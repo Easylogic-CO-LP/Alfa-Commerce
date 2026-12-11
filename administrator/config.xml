@@ -1212,17 +1212,6 @@
                     label="COM_ALFA_MEDIA_CONFIG_FETCH_MAX_SIZE_LABEL"
                     description="COM_ALFA_MEDIA_CONFIG_FETCH_MAX_SIZE_DESC"
             />
-            <field
-                    name="media_fetch_timeout"
-                    type="number"
-                    default="15"
-                    min="1"
-                    max="120"
-                    step="1"
-                    filter="integer"
-                    label="COM_ALFA_MEDIA_CONFIG_FETCH_TIMEOUT_LABEL"
-                    description="COM_ALFA_MEDIA_CONFIG_FETCH_TIMEOUT_DESC"
-            />
         </fieldset>
 
     </fieldset>
@@ -1347,20 +1336,6 @@
                     label="COM_ALFA_LAYOUT_ITEM_CATEGORIES_LABEL"
                     description="COM_ALFA_CONFIG_LAYOUT_ITEM_CATEGORIES_DESC"
             />
-
-            <!-- The buy box's payment and shipping methods: in their frame, or not shown. A menu item may choose its
-                 own. -->
-            <field
-                    name="item_methods"
-                    type="list"
-                    default="frame"
-                    label="COM_ALFA_LAYOUT_ITEM_METHODS"
-                    description="COM_ALFA_CONFIG_LAYOUT_ITEM_METHODS_DESC"
-                    validate="options"
-            >
-                <option value="frame">COM_ALFA_LAYOUT_ITEM_METHODS_FRAME</option>
-                <option value="none">COM_ALFA_LAYOUT_ITEM_METHODS_NONE</option>
-            </field>
 
             <field
                     name="item_sections"

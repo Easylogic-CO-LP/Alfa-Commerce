@@ -40,7 +40,7 @@ final class MediaFetchRefused extends RuntimeException
     public const TOO_LARGE = 'the file is larger than %d MB (Options, Images, Images by URL)';
 
     /** A fetch that took longer than allowed. @since 2.3.0 */
-    public const TIMEOUT = 'it did not arrive within %d seconds (Options, Images, Images by URL)';
+    public const TIMEOUT = 'it did not arrive within %d seconds';
 
     /** A transfer that failed (the connection, TLS). @since 2.3.0 */
     public const TRANSFER = 'the connection to it failed';

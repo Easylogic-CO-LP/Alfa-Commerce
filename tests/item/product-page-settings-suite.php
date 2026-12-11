@@ -4,7 +4,7 @@
  * THE PRODUCT PAGE'S SETTINGS ON THE LIST MENU ITEM, AND THE RELATED PRODUCTS WITHOUT A COUNT.
  *
  * A products list menu item carries the product page's settings in a group of its own, Product page display, with a
- * note that they are for the product page opened through the menu item and not for the list's cards: the eight the
+ * note that they are for the product page opened through the menu item and not for the list's cards: the seven the
  * single product menu item carries, the same fields in the same order. The product page reads them as it reads the
  * single product menu item's, through Joomla's active menu item (SiteApplication::getParams() merges its parameters
  * over the Options'), on the page's one chain (the view's chosen()); no resolver of their own. Joomla has no include
@@ -27,21 +27,29 @@
  *   [PS3] ★ with no related product to show, the part draws nothing, its heading included; the page asks for them on
  *         every full page, with no count to stop it.
  *   [PS4] ★ the list menu item: a group of its own, Product page display, with its note, after the list's Layouts,
- *         holding the eight product page settings in the single product menu item's order, each field equal to the
+ *         holding the seven product page settings in the single product menu item's order, each field equal to the
  *         single product menu item's, attribute for attribute and option for option; the list's Layouts keep the
  *         list's five and nothing of the product page.
- *   [PS5] ★ every menu item type with a product page setting carries all eight, equal; the Options carry the same
- *         eight in the same order, of the same type and label, with the same choices less Use Global.
- *   [PS6] ★ the list menu item's three new settings (related products layout, sections, methods) resolve on a product
- *         page whose address goes through it: posted on the menu item's form as Joomla's menu item screen loads it,
- *         validated and kept; merged over the Options as Joomla merges the active menu item; read by the view's chain
- *         (the menu item's when the product and its category set none, the Options' on Use Global, the product's own
- *         first), and the methods by the menu item, then the Options.
+ *   [PS5] ★ every menu item type with a product page setting carries all seven, equal; the Options carry the same
+ *         seven in the same order, of the same type and label, with the same choices less Use Global.
+ *   [PS6] ★ the list menu item's two new settings (related products layout, sections) resolve on a product page whose
+ *         address goes through it: posted on the menu item's form as Joomla's menu item screen loads it, validated and
+ *         kept; merged over the Options as Joomla merges the active menu item; read by the view's chain (the menu
+ *         item's when the product and its category set none, the Options' on Use Global, the product's own first).
  *   [PS7] ★ the list's cards read none of the product page settings: the list's view, model and templates ask for
- *         none of the eight.
+ *         none of the seven.
  *   [PS8] the words: the view says the menu level is the active menu item, which follows the address through the
  *         listing's category (CategoryAncestry::linkCategory()), and no longer that the page never depends on the way
- *         in; the methods help says a menu item can set its own.
+ *         in.
+ *   [PS9] ★ the payment and shipping methods on the product page have no setting of the page (decision 1 of 11 Dec):
+ *         no field in the Options or either menu item, no language key, no reader; the buy box draws each kind's block
+ *         by each method's own switch, unless a page section the product shows holds the whole block.
+ *   [PS10] ★ a link to a sold-out variant of a product that sells in another opens its card on the link's variant,
+ *         shown as sold out, with the shop hiding products out of stock and without (decision 10 of 11 Dec: no
+ *         change): the card would open on the selling one with no link; the link's choice is the sold-out one, and the
+ *         card resolves on it, complete and not to be added to the cart; the shop's hiding changes none of it. That
+ *         the listing keeps such a product while it hides sold-out ones (one published combination sells) is its SQL
+ *         rule (StockVisibilityPolicy::condition()), read by the database suites.
  *
  * Joomla's libraries with no database: the forms are read from this copy's files, the view is built without its
  * constructor and only its chain method is called, the related part is drawn with a stand-in for its view.
@@ -92,7 +100,9 @@ require_once \dirname(__DIR__) . '/harness/Components.php';
 use Alfa\Component\Alfa\Administrator\Event\Catalog\RelatedResolveEvent;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Site\Service\Catalog\RelatedProducts;
+use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
 use Alfa\Component\Alfa\Site\View\Item\HtmlView;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Form\Form;
@@ -115,8 +125,8 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
         . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
 };
 
-// The eight product page settings, in the single product menu item's order.
-$eight = ['item_layout', 'item_images_layout', 'item_images_grid_columns', 'item_manufacturers_layout', 'item_categories_layout', 'item_methods', 'item_sections', 'item_related_layout'];
+// The seven product page settings, in the single product menu item's order.
+$seven = ['item_layout', 'item_images_layout', 'item_images_grid_columns', 'item_manufacturers_layout', 'item_categories_layout', 'item_sections', 'item_related_layout'];
 $itemMenu = $siteRoot . '/tmpl/item/default.xml';
 $listMenu = $siteRoot . '/tmpl/items/default.xml';
 $strings = parse_ini_file($language, false, INI_SCANNER_RAW) ?: [];
@@ -261,7 +271,7 @@ $check('[PS4] ★ a group of its own after the list\'s Layouts, labelled Product
     'Product page display',
     'These settings are for the product page opened through this menu item, not for the cards of the list.',
 ]);
-$check('[PS4] ★ it holds the eight product page settings, in the single product menu item\'s order', $group === null ? [] : $names($group->xpath('field')), $eight);
+$check('[PS4] ★ it holds the seven product page settings, in the single product menu item\'s order', $group === null ? [] : $names($group->xpath('field')), $seven);
 
 /**
  * A field as written: its attributes and its options, comparable between files.
@@ -282,28 +292,28 @@ $asWritten = static function (?\SimpleXMLElement $field): array {
     return ['attributes' => $attributes, 'options' => array_map(static fn (\SimpleXMLElement $option): array => [(string) $option['value'], (string) $option], $field->xpath('option'))];
 };
 $fieldIn = static fn (string $file, string $name): ?\SimpleXMLElement => simplexml_load_file($file)->xpath('//fields[@name="params"]//field[@name="' . $name . '"]')[0] ?? null;
-$unequal = array_values(array_filter($eight, static fn (string $name): bool => $asWritten($fieldIn($listMenu, $name)) !== $asWritten($fieldIn($itemMenu, $name)) || $asWritten($fieldIn($listMenu, $name)) === []));
+$unequal = array_values(array_filter($seven, static fn (string $name): bool => $asWritten($fieldIn($listMenu, $name)) !== $asWritten($fieldIn($itemMenu, $name)) || $asWritten($fieldIn($listMenu, $name)) === []));
 $check('[PS4] ★ each is the single product menu item\'s field, attribute for attribute and option for option', $unequal, []);
 $check('[PS4] the list\'s Layouts keep the list\'s five, and no product page setting is anywhere else on the list menu item', [
     $names($list->xpath('//fields[@name="params"]/fieldset[@name="layouts"]/field')),
-    array_values(array_diff($names($list->xpath('//fields[@name="params"]/fieldset[@name!="product_page"]/field')), array_diff($names($list->xpath('//fields[@name="params"]/fieldset[@name!="product_page"]/field')), $eight))),
+    array_values(array_diff($names($list->xpath('//fields[@name="params"]/fieldset[@name!="product_page"]/field')), array_diff($names($list->xpath('//fields[@name="params"]/fieldset[@name!="product_page"]/field')), $seven))),
 ], [['items_layout', 'items_card_layout', 'items_card_images_layout', 'items_card_images_count', 'items_categories_layout'], []]);
 
 // PS5
-echo "PS5 every menu item type and the Options carry the same eight\n";
+echo "PS5 every menu item type and the Options carry the same seven\n";
 $menuFiles = glob($siteRoot . '/tmpl/*/*.xml') ?: [];
 $carrying = [];
 
 foreach ($menuFiles as $file) {
-    $carried = array_values(array_intersect($names(simplexml_load_file($file)->xpath('//fields[@name="params"]//field')), $eight));
+    $carried = array_values(array_intersect($names(simplexml_load_file($file)->xpath('//fields[@name="params"]//field')), $seven));
 
     if ($carried !== []) {
-        $carrying[basename(\dirname($file)) . '/' . basename($file)] = $carried === $eight && array_filter($eight, static fn (string $name): bool => $asWritten($fieldIn($file, $name)) !== $asWritten($fieldIn($itemMenu, $name))) === [];
+        $carrying[basename(\dirname($file)) . '/' . basename($file)] = $carried === $seven && array_filter($seven, static fn (string $name): bool => $asWritten($fieldIn($file, $name)) !== $asWritten($fieldIn($itemMenu, $name))) === [];
     }
 }
 
 ksort($carrying);
-$check('[PS5] ★ the menu item types with a product page setting carry all eight, equal: the single product and the products list', $carrying, ['item/default.xml' => true, 'items/default.xml' => true]);
+$check('[PS5] ★ the menu item types with a product page setting carry all seven, equal: the single product and the products list', $carrying, ['item/default.xml' => true, 'items/default.xml' => true]);
 $options = simplexml_load_file($configFile)->xpath('//fieldset[@name="layouts_item"]')[0] ?? null;
 
 /**
@@ -314,13 +324,13 @@ $kindOf = static fn (?\SimpleXMLElement $field): array => $field === null ? [] :
     (string) $field['label'],
     array_values(array_filter(array_map(static fn (\SimpleXMLElement $option): string => (string) $option['value'], $field->xpath('option')), static fn (string $value): bool => $value !== '')),
 ];
-$check('[PS5] ★ the Options carry the same eight in the same order, each of the same type, label and choices less Use Global', [
+$check('[PS5] ★ the Options carry the same seven in the same order, each of the same type, label and choices less Use Global', [
     $options === null ? [] : $names($options->xpath('field')),
-    array_values(array_filter($eight, static fn (string $name): bool => $kindOf($options?->xpath('field[@name="' . $name . '"]')[0] ?? null) !== $kindOf($fieldIn($itemMenu, $name)))),
-], [$eight, []]);
+    array_values(array_filter($seven, static fn (string $name): bool => $kindOf($options?->xpath('field[@name="' . $name . '"]')[0] ?? null) !== $kindOf($fieldIn($itemMenu, $name)))),
+], [$seven, []]);
 
 // PS6
-echo "PS6 the three resolve through the list menu item\n";
+echo "PS6 the two resolve through the list menu item\n";
 // The list menu item's group, its fields as the file writes them, in the item's params as Joomla's menu item screen
 // loads a layout's file. The group alone: the list's other settings load their choices from the shop's database.
 $form = new Form('com_menus.item.test');
@@ -329,9 +339,9 @@ $form->load('<form><fields name="params">' . ($group?->asXML() ?: '') . '</field
 // of note stands in for the one saving, and the Options as a new shop has them.
 $form->setCurrentUser(new User());
 Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
-$posted = ['params' => ['item_related_layout' => 'wide', 'item_sections' => 'tabs', 'item_methods' => 'none']];
+$posted = ['params' => ['item_related_layout' => 'wide', 'item_sections' => 'tabs']];
 $kept = $form->filter($posted);
-$check('[PS6] ★ the menu item\'s form takes the three, validates them against their choices and keeps them on save', [
+$check('[PS6] ★ the menu item\'s form takes the two, validates them against their choices and keeps them on save', [
     $form->validate($kept) === true,
     (static function (array $kept): array {
         ksort($kept);
@@ -339,7 +349,7 @@ $check('[PS6] ★ the menu item\'s form takes the three, validates them against 
         return $kept;
     })(array_intersect_key((array) ($kept['params'] ?? []), $posted['params'])),
     $form->validate(['params' => ['item_sections' => 'carousel']]) === true,
-], [true, ['item_methods' => 'none', 'item_related_layout' => 'wide', 'item_sections' => 'tabs'], false]);
+], [true, ['item_related_layout' => 'wide', 'item_sections' => 'tabs'], false]);
 
 $view = (new ReflectionClass(HtmlView::class))->newInstanceWithoutConstructor();
 $chosen = new ReflectionMethod(HtmlView::class, 'chosen');
@@ -348,11 +358,11 @@ $chosen = new ReflectionMethod(HtmlView::class, 'chosen');
  * The product page's choices with the list menu item active: the Options' with the menu item's parameters merged over
  * them, as SiteApplication::getParams() merges the active menu item's (MenuItem::getParams(), Registry::merge()).
  *
- * @return array{related: string, sections: string, methods: string}
+ * @return array{related: string, sections: string}
  */
 $pageOf = static function (array $menuParams, array $own = [], array $category = []) use ($view, $chosen): array {
     $menuItem = new MenuItem(['id' => 101, 'query' => ['option' => 'com_alfa', 'view' => 'items', 'category_id' => '5'], 'params' => json_encode($menuParams)]);
-    $params = (new Registry(['item_related_layout' => 'default', 'item_sections' => 'stacked', 'item_methods' => 'frame']))->merge($menuItem->getParams());
+    $params = (new Registry(['item_related_layout' => 'default', 'item_sections' => 'stacked']))->merge($menuItem->getParams());
     $item = new stdClass();
     $item->layouts = $own;
     $item->id_category_default = 5;
@@ -363,26 +373,24 @@ $pageOf = static function (array $menuParams, array $own = [], array $category =
     return [
         'related' => $chosen->invoke($view, 'related', 'item_related_layout'),
         'sections' => $chosen->invoke($view, 'sections', 'item_sections'),
-        'methods' => (string) $params->get('item_methods', 'frame'),
     ];
 };
 $saved = (array) ($kept['params'] ?? []);
-$check('[PS6] ★ a product and category that set none take the list menu item\'s three', $pageOf($saved), ['related' => 'wide', 'sections' => 'tabs', 'methods' => 'none']);
-$check('[PS6] ★ Use Global on the list menu item gives the Options\'', $pageOf(['item_related_layout' => '', 'item_sections' => '', 'item_methods' => '']), ['related' => 'default', 'sections' => 'stacked', 'methods' => 'frame']);
-$check('[PS6] ★ the product\'s own and then its default category\'s still come first for the two on the chain; the methods read the menu item', $pageOf($saved, ['related' => 'compact'], ['sections' => 'accordion']), ['related' => 'compact', 'sections' => 'accordion', 'methods' => 'none']);
+$check('[PS6] ★ a product and category that set none take the list menu item\'s two', $pageOf($saved), ['related' => 'wide', 'sections' => 'tabs']);
+$check('[PS6] ★ Use Global on the list menu item gives the Options\'', $pageOf(['item_related_layout' => '', 'item_sections' => '']), ['related' => 'default', 'sections' => 'stacked']);
+$check('[PS6] ★ the product\'s own and then its default category\'s still come first', $pageOf($saved, ['related' => 'compact'], ['sections' => 'accordion']), ['related' => 'compact', 'sections' => 'accordion']);
 $check('[PS6] the page reads them through the page\'s options, Joomla\'s merge of the active menu item, with no resolver of their own', [
     str_contains($display, '$this->params = PageParams::of($app);'),
     str_contains($read($siteRoot . '/src/Helper/PageParams.php'), "\$app->getParams('com_alfa')"),
     str_contains($display, "\$this->chosen(key: 'related', param: 'item_related_layout')"),
     str_contains($display, "\$this->chosen(key: 'sections', param: 'item_sections')"),
-    str_contains($display, "\$this->methodsShown = (string) \$this->params->get('item_methods', 'frame') !== 'none';"),
-], [true, true, true, true, true]);
+], [true, true, true, true]);
 
 // PS7
 echo "PS7 the list's cards read none of them\n";
 $listing = [$siteRoot . '/src/View/Items/HtmlView.php', $siteRoot . '/src/Model/ItemsModel.php', ...(glob($siteRoot . '/tmpl/items/*.php') ?: [])];
-$asking = array_values(array_filter($listing, static fn (string $file): bool => preg_match("/'(" . implode('|', $eight) . ")'/", (string) file_get_contents($file)) === 1));
-$check('[PS7] ★ the list\'s view, model and templates ask for none of the eight', array_map('basename', $asking), []);
+$asking = array_values(array_filter($listing, static fn (string $file): bool => preg_match("/'(" . implode('|', $seven) . ")'/", (string) file_get_contents($file)) === 1));
+$check('[PS7] ★ the list\'s view, model and templates ask for none of the seven', array_map('basename', $asking), []);
 
 // PS8
 echo "PS8 the words\n";
@@ -393,10 +401,61 @@ $check('[PS8] the view says the menu level is the active menu item, which follow
     str_contains($viewText, 'CategoryAncestry::linkCategory()'),
     str_contains($viewText, 'the page looks the same at its one address, whichever list opened it'),
 ], [false, true, true, false]);
-$check('[PS8] the methods help says a menu item can set its own, not only a product page menu item', [
-    str_contains((string) ($strings['COM_ALFA_CONFIG_LAYOUT_ITEM_METHODS_DESC'] ?? ''), 'A menu item can set its own.'),
-    array_values(array_filter(array_keys($strings), static fn (string $key): bool => str_contains((string) $strings[$key], 'product page menu item'))),
-], [true, []]);
+
+// PS9
+echo "PS9 the payment and shipping methods have no setting of the page\n";
+$itemPage = $read($siteRoot . '/tmpl/item/default.php');
+$check('[PS9] ★ no field in the Options or either menu item, no language key, no reader', [
+    'options' => \count(simplexml_load_file($adminRoot . '/config.xml')->xpath('//field[@name="item_methods"]') ?: []),
+    'menus' => \count(simplexml_load_file($itemMenu)->xpath('//field[@name="item_methods"]') ?: []) + \count(simplexml_load_file($listMenu)->xpath('//field[@name="item_methods"]') ?: []),
+    'keys' => array_values(array_filter(array_keys($strings), static fn (string $key): bool => str_contains($key, 'ITEM_METHODS'))),
+    'readers' => array_map('basename', array_keys(array_filter(
+        $sources($siteRoot) + $sources($adminSrc) + $sources($adminRoot . '/tmpl'),
+        static fn (string $text): bool => str_contains($text, 'item_methods') || str_contains($text, 'methodsShown'),
+    ))),
+], ['options' => 0, 'menus' => 0, 'keys' => [], 'readers' => []]);
+$check('[PS9] ★ the buy box draws each kind\'s block by each method\'s own switch, unless a page section the product shows holds the whole block', [
+    str_contains($itemPage, "<?php if (!PageSections::holds(\$this->item, TextTokens::PAYMENT)): ?>\n        <?php echo Layout::render('item.methods', ['item' => \$this->item, 'kind' => 'payment', 'heading' => true]); ?>"),
+    str_contains($itemPage, "<?php if (!PageSections::holds(\$this->item, TextTokens::SHIPPING)): ?>\n        <?php echo Layout::render('item.methods', ['item' => \$this->item, 'kind' => 'shipment', 'heading' => true]); ?>"),
+], [true, true]);
+
+// PS10
+echo "PS10 a link to a sold-out variant of a product that sells in another\n";
+// The product: red small (501) sold out, blue large (502) in stock, red small first in order and set as its default;
+// the link names red small. Each read once with the shop hiding products out of stock and once without.
+$selling = clone $product;
+$selling->combinations = [
+    (object) ['id' => 501, 'value_ids' => [11, 21], 'in_stock' => false, 'ordering' => 1, 'default_on' => 1],
+    (object) ['id' => 502, 'value_ids' => [12, 22], 'in_stock' => true, 'ordering' => 2, 'default_on' => 0],
+];
+$soldOutLink = RelatedLink::to(9)->onCombination(501);
+$opened = [];
+
+foreach (['hiding' => StockVisibilityPolicy::ACTION_HIDE_OUT_OF_STOCK, 'not hiding' => StockVisibilityPolicy::ACTION_NONE] as $shop => $action) {
+    Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => json_encode(['stock_action' => $action])])]);
+    $choice = RelatedProducts::selectionOf(data: $selling, link: $soldOutLink);
+    // As the listing opens a preselected card (ItemsModel): the link's dimensions constrain it, drawn or not.
+    $card = CombinationResolver::resolve($selling->fields, $selling->combinations, $choice['selection'] ?? [], array_keys($choice['selection'] ?? []));
+    $opened[$shop] = [
+        'the shop hides' => (new StockVisibilityPolicy())->globalAction() === StockVisibilityPolicy::ACTION_HIDE_OUT_OF_STOCK,
+        'with no link' => CombinationResolver::defaultSelection($selling->fields, $selling->combinations),
+        'the link\'s choice' => $choice,
+        'opens on' => $card->activeCombination->id ?? null,
+        'complete' => $card->complete,
+        'to the cart' => $card->canAddToCart,
+    ];
+}
+
+Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+$want = [
+    'with no link' => [1 => 12, 2 => 22],
+    'the link\'s choice' => ['selection' => [1 => 11, 2 => 21], 'optionValueIds' => []],
+    'opens on' => 501,
+    'complete' => true,
+    'to the cart' => false,
+];
+$check('[PS10] ★ the card opens on the link\'s sold-out variant, complete and not to be added to the cart, where with no link it opens on the selling one: the shop hiding products out of stock', $opened['hiding'], ['the shop hides' => true] + $want);
+$check('[PS10] ★ and the same with the shop not hiding them', $opened['not hiding'], ['the shop hides' => false] + $want);
 
 echo "\nproduct page settings: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

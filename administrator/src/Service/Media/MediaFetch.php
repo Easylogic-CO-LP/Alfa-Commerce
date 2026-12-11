@@ -26,7 +26,7 @@ use Joomla\CMS\Factory;
  * public, the connection made to the address vetted and no other, through no proxy whatever the environment names, so
  * a DNS answer that changes in between cannot point inside (OutboundAddressGuard); a redirect followed only to an
  * address vetted the same way, at most MAX_REDIRECTS of them; the body cut off past the size Options, Images sets, and
- * the whole fetch past its seconds; the file then judged by its content, never by its name or the type the server
+ * the whole fetch past its seconds (DEFAULT_SECONDS); the file then judged by its content, never by its name or the type the server
  * states: an image of a type the shop takes, or nothing.
  *
  * @api READ ONLY: fetch an image from an outside address with the guards above; the answer is a temporary file the
@@ -51,7 +51,7 @@ final class MediaFetch
     public const DEFAULT_MAX_MB = 10;
 
     /**
-     * The seconds a fetch may take when Options sets none.
+     * The seconds a fetch may take, its redirects included.
      *
      * @since  2.3.0
      */
@@ -68,7 +68,7 @@ final class MediaFetch
      * @param Closure|null $vet How an address is vetted, fn (string $url): array{host: string, port: int, ip: string},
      *                          throwing OutboundAddressRefused; null for OutboundAddressGuard::vet() with http allowed.
      * @param int|null $maxBytes The largest body taken; null for Options, Images, Images by URL.
-     * @param int|null $seconds The seconds a fetch may take, redirects included; null for Options.
+     * @param int|null $seconds The seconds a fetch may take, redirects included; null for {@see self::DEFAULT_SECONDS}.
      *
      * @since  2.3.0
      */
@@ -77,7 +77,7 @@ final class MediaFetch
         $this->vet = $vet ?? static fn (string $url): array => OutboundAddressGuard::vet(url: $url, httpsOnly: false);
         $params = ComponentHelper::getParams('com_alfa');
         $this->maxBytes ??= max(1, (int) $params->get('media_fetch_max_size', self::DEFAULT_MAX_MB)) * 1024 * 1024;
-        $this->seconds ??= max(1, (int) $params->get('media_fetch_timeout', self::DEFAULT_SECONDS));
+        $this->seconds ??= self::DEFAULT_SECONDS;
     }
 
     /**

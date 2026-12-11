@@ -205,6 +205,9 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_item_fields' => ['field_name'],
         '#__alfa_price_group_sets' => ['requested_at', 'prepared_through', 'left_out'],
         '#__alfa_document_types' => ['requires_original'],
+        // The New days per category (decision 3 of 11 Dec): a product's own New until and the shop's days cover it.
+        '#__alfa_categories' => ['new_days'],
+        '#__alfa_items' => ['category_new_days'],
     ];
 
     /**
@@ -288,15 +291,13 @@ class com_alfaInstallerScript extends InstallerScript
             'discount_rules' => ["tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the discount rules apply; 0 = excluded from every discount rule, whatever the rules say'", 'is_virtual'],
             'created' => ["datetime DEFAULT NULL COMMENT 'UTC: when the product was made; NULL on a product made before the date was kept, which is then never new'", 'created_by'],
             'label_settings' => ["text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner'", 'discount_rules'],
-            'new_label' => ["tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new: until new_until, else for the days of its categories or of the Options), 1 = always, 0 = never'", 'label_settings'],
-            'new_until' => ["datetime DEFAULT NULL COMMENT 'UTC: the product counts as new until this moment, whatever the days of its categories and of the shop, while its New label is as the shop; NULL = for the days'", 'new_label'],
-            'category_new_days' => ["int(11) UNSIGNED DEFAULT NULL COMMENT 'The days the product counts as new for by its categories: the longest a category of its own sets or takes from a parent; NULL = none sets any, the shop''s days (Options). Kept by the shop from the categories, never written by hand'", 'new_until'],
+            'new_label' => ["tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new: until new_until, else for the shop''s days, Options), 1 = always, 0 = never'", 'label_settings'],
+            'new_until' => ["datetime DEFAULT NULL COMMENT 'UTC: the product counts as new until this moment, whatever the shop''s days, while its New label is as the shop; NULL = for the shop''s days (Options)'", 'new_label'],
             'search_build' => ["int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The build of the shop''s search index (#__alfa_search_words) this product''s search words were written in; 0 = none written yet, or the product changed and its words are owed'", 'price_combination_id'],
             'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Products list): shown where a menu item or a module asks for featured products only, and first under the Featured first order; 0 = not featured'", 'state'],
         ],
         '#__alfa_categories' => [
             'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Categories list): shown where a module tab asks for featured categories only; 0 = not featured'", 'state'],
-            'new_days' => ["int(11) UNSIGNED DEFAULT NULL COMMENT 'The days its products count as new for, 0 for none by days; NULL = as its parent category, and at the top as the shop (Options)'", 'featured'],
         ],
         '#__alfa_manufacturers' => [
             'featured' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Manufacturers list): shown where a module tab asks for featured manufacturers only; 0 = not featured'", 'state'],
@@ -581,15 +582,38 @@ class com_alfaInstallerScript extends InstallerScript
     ];
 
     /**
-     * The settings Joomla reads from a module's own parameters to cache what it draws: "cache", "cache_time" and
-     * "cachemode" where it draws the module (Document\Renderer\Html\ModuleRenderer), "owncache" and "cache_time"
-     * where a module caches through ModuleHelper::moduleCache(). Joomla reads them whatever the module's form shows, so
-     * a module keeps the one an earlier manifest gave it until an update drops it ({@see self::uncacheModules()}).
+     * The settings that go, by the place they are stored in: the component's Options (its row in #__extensions), its
+     * product and product list menu items (#__menu), and the modules of the package (#__modules). An update drops a key
+     * of a place's list from every row of that place where the release no longer declares it (config.xml, the view's
+     * default.xml, the module's manifest), so a key still declared stays and a stored value never outlives its field
+     * ({@see self::retireSettings()}). A setting that moves elsewhere is moved by its own step before this one.
+     * - Options: the methods on the product page (item_methods: each method's own switch shows it, decision 1), the time
+     *   allowed for an image fetch and the largest image fetched (media_fetch_timeout, media_fetch_max_size: the fetch's
+     *   own 15 seconds and Joomla's Media limit, decisions 2 and 8).
+     * - Menus: the methods on the product page, on the product and the product list menu items (decision 1).
+     * - Modules: the settings Joomla reads from a module's own parameters to cache what it draws, "cache", "cache_time"
+     *   and "cachemode" where it draws the module (Document\Renderer\Html\ModuleRenderer), "owncache" and
+     *   "cache_time" where a module caches through ModuleHelper::moduleCache(), which Joomla reads whatever the
+     *   module's form shows; the filters module's options per group (group_lengths: a number on each row of the
+     *   sections composer, decision 7).
+     *
+     * @var array{options: string[], menus: string[], modules: string[]}
+     * @since 2.3.0
+     */
+    private const RETIRED_SETTINGS = [
+        'options' => ['item_methods', 'media_fetch_timeout', 'media_fetch_max_size'],
+        'menus'   => ['item_methods'],
+        'modules' => ['cache', 'cache_time', 'cachemode', 'owncache', 'group_lengths'],
+    ];
+
+    /**
+     * The component's views whose menu items keep settings of {@see self::RETIRED_SETTINGS}' menus: the product and the
+     * product list.
      *
      * @var string[]
      * @since 2.3.0
      */
-    private const MODULE_CACHE_SETTINGS = ['cache', 'cache_time', 'cachemode', 'owncache'];
+    private const RETIRED_SETTINGS_VIEWS = ['item', 'items'];
 
     /**
      * Colour settings of the bundled modules whose manifest stored a fixed default until 2.3.0, by module, then
@@ -2580,12 +2604,13 @@ class com_alfaInstallerScript extends InstallerScript
             $this->clearRetiredNotices();
         }
 
-        // On update, a module of the package saved with a cache setting its manifest no longer declares loses it, so
-        // what the release declares decides whether Joomla caches it. A filters module's colours that still hold an old
-        // fixed default are emptied: they take the storefront's.
+        // On update, a setting that goes is dropped where the release no longer declares it: the Options, the product
+        // and product list menu items, the modules of the package (a module's cache setting among them, so what the
+        // release declares decides whether Joomla caches it). A filters module's colours that still hold an old fixed
+        // default are emptied: they take the storefront's.
         if ($type === 'update')
         {
-            $this->uncacheModules($parent);
+            $this->retireSettings($parent);
             $this->dropOldDefaults();
         }
 
@@ -4453,94 +4478,167 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * Drop from every module of the package each setting of {@see self::MODULE_CACHE_SETTINGS} that its manifest in
-     * this release does not declare, so what the release declares decides whether Joomla caches the module, never a
-     * value stored before it. The filters and the search modules declared Joomla's cache setting until 2.3.0 (Use
-     * Global by default), and with the site's cache on Joomla kept one copy of each and showed it on every page: the
-     * filters of one category on every other, one visitor's search term to the next. Their manifests declare none
-     * now, as Joomla's own search and login modules, and a module saved before keeps "cache" and "cache_time", and the
-     * search module "cachemode", until this step drops them. The manifests are read from the package being installed;
-     * a module's other settings are not touched. A failure is written to the maintenance log and the update goes on.
+     * Drop each setting of {@see self::RETIRED_SETTINGS} from every row of its place where the release being installed
+     * no longer declares it: the component's Options against config.xml, the product and product list menu items
+     * against their view's default.xml, each module of the package against its manifest. A key still declared stays,
+     * so a setting is dropped in the release that takes its field away and never before; the other settings of a row
+     * are not touched, and a row of no such key, or of settings that cannot be read, is not written. The filters and the
+     * search modules declared Joomla's cache setting until 2.3.0 (Use Global by default), and with the site's cache on
+     * Joomla kept one copy of each and showed it on every page; a module saved before keeps "cache" and "cache_time",
+     * and the search module "cachemode", until this step drops them. The files are read from the package being
+     * installed (on a site already installed, from where Joomla laid them). The maintenance log names the place and how
+     * many rows, never a value; a failure is written there and the update goes on.
      *
      * @param   mixed  $parent  The installer adapter providing the package manifest.
      *
      * @return  void
      * @since   2.3.0
      */
-    private function uncacheModules($parent): void
+    private function retireSettings($parent): void
     {
         try
         {
-            $source  = $parent->getParent()->getPath('source');
+            $source  = rtrim((string) $parent->getParent()->getPath('source'), '/');
+            $db      = Factory::getContainer()->get('DatabaseDriver');
+            // A file of the package as the package lays it, else as Joomla laid it on a site.
+            $file    = static function (array $paths) use ($source): ?\SimpleXMLElement {
+                foreach ($paths as $path)
+                {
+                    $xml = is_file($source . '/' . $path) ? @simplexml_load_file($source . '/' . $path) : false;
+
+                    if ($xml !== false)
+                    {
+                        return $xml;
+                    }
+                }
+
+                return null;
+            };
+            $declared = static fn (\SimpleXMLElement $xml, string $path): array => array_map(
+                static fn (\SimpleXMLElement $field): string => (string) $field['name'],
+                $xml->xpath($path) ?: [],
+            );
+
+            // The component's Options.
+            $config = $file(['administrator/config.xml', 'administrator/components/com_alfa/config.xml']);
+
+            if ($config !== null)
+            {
+                $this->retireFrom(
+                    db:    $db,
+                    table: '#__extensions',
+                    where: $db->quoteName('type') . ' = ' . $db->quote('component') . ' AND ' . $db->quoteName('element') . ' = ' . $db->quote('com_alfa'),
+                    stale: array_values(array_diff(self::RETIRED_SETTINGS['options'], $declared($config, '//field[@name]'))),
+                    place: 'the Options of com_alfa',
+                );
+            }
+
+            // The product and the product list menu items.
+            foreach (self::RETIRED_SETTINGS_VIEWS as $view)
+            {
+                $layout = $file(['site/tmpl/' . $view . '/default.xml', 'components/com_alfa/tmpl/' . $view . '/default.xml']);
+
+                if ($layout === null)
+                {
+                    continue;
+                }
+
+                $link = 'index.php?option=com_alfa&view=' . $view;
+                $this->retireFrom(
+                    db:    $db,
+                    table: '#__menu',
+                    where: '(' . $db->quoteName('link') . ' = ' . $db->quote($link) . ' OR ' . $db->quoteName('link') . ' LIKE ' . $db->quote($link . '&%') . ')',
+                    stale: array_values(array_diff(self::RETIRED_SETTINGS['menus'], $declared($layout, '//field[@name]'))),
+                    place: 'the ' . $view . ' menu items of com_alfa',
+                );
+            }
+
+            // The modules of the package.
             $modules = method_exists($parent, 'getManifest')
                 ? $parent->getManifest()->modules
                 : $parent->get('manifest')->modules;
-            $db      = Factory::getContainer()->get('DatabaseDriver');
 
             foreach ($modules === null ? [] : $modules->children() as $module)
             {
                 $element  = (string) $module['module'];
-                $manifest = @simplexml_load_file($source . '/modules/' . $element . '/' . $element . '.xml');
+                $manifest = $file(['modules/' . $element . '/' . $element . '.xml']);
 
-                if ($manifest === false)
+                if ($manifest === null)
                 {
                     continue;
                 }
 
-                $declared = [];
-
-                foreach ($manifest->xpath('config/fields//fieldset/field[@name]') ?: [] as $field)
-                {
-                    $declared[] = (string) $field['name'];
-                }
-
-                $stale = array_values(array_diff(self::MODULE_CACHE_SETTINGS, $declared));
-
-                if ($stale === [])
-                {
-                    continue;
-                }
-
-                $rows = $db->setQuery(
-                    $db->getQuery(true)
-                        ->select($db->quoteName(['id', 'params']))
-                        ->from($db->quoteName('#__modules'))
-                        ->where($db->quoteName('module') . ' = ' . $db->quote($element))
-                )->loadObjectList() ?: [];
-                $dropped = 0;
-
-                foreach ($rows as $row)
-                {
-                    $params = json_decode((string) $row->params, true);
-
-                    if (!\is_array($params) || array_intersect_key($params, array_flip($stale)) === [])
-                    {
-                        continue;
-                    }
-
-                    $db->setQuery(
-                        $db->getQuery(true)
-                            ->update($db->quoteName('#__modules'))
-                            ->set($db->quoteName('params') . ' = ' . $db->quote((string) json_encode(array_diff_key($params, array_flip($stale)))))
-                            ->where($db->quoteName('id') . ' = ' . (int) $row->id)
-                    )->execute();
-                    $dropped++;
-                }
-
-                if ($dropped > 0)
-                {
-                    self::maintenanceLog(
-                        line:     sprintf('Update to %s: the cache settings %s no longer declares were dropped from %d of its modules.', self::SCHEMA_VERSION, $element, $dropped),
-                        priority: \Joomla\CMS\Log\Log::INFO,
-                    );
-                }
+                $this->retireFrom(
+                    db:    $db,
+                    table: '#__modules',
+                    where: $db->quoteName('module') . ' = ' . $db->quote($element),
+                    stale: array_values(array_diff(self::RETIRED_SETTINGS['modules'], $declared($manifest, 'config/fields//fieldset/field[@name]'))),
+                    place: 'the modules ' . $element,
+                );
             }
         }
         catch (\Throwable $e)
         {
             self::maintenanceLog(
-                line:     sprintf('Update to %s: the cache settings the modules of the package no longer declare could not be dropped: %s', self::SCHEMA_VERSION, $e->getMessage()),
+                line:     sprintf('Update to %s: the settings the release no longer declares could not be dropped: %s', self::SCHEMA_VERSION, $e->getMessage()),
                 priority: \Joomla\CMS\Log\Log::WARNING,
+            );
+        }
+    }
+
+    /**
+     * Drop the keys given from the settings (the params column) of every row of a table the condition names; a row of
+     * none of them, or of settings that cannot be read, is not written. The maintenance log names the place and how
+     * many rows, never a value.
+     *
+     * @param   \Joomla\Database\DatabaseInterface  $db     The site's database.
+     * @param   string                                 $table  The table, '#__' first.
+     * @param   string                                 $where  The rows, as SQL.
+     * @param   string[]                               $stale  The keys to drop.
+     * @param   string                                 $place  The place, as the log names it.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function retireFrom(\Joomla\Database\DatabaseInterface $db, string $table, string $where, array $stale, string $place): void
+    {
+        if ($stale === [])
+        {
+            return;
+        }
+
+        $key     = $table === '#__extensions' ? 'extension_id' : 'id';
+        $rows    = $db->setQuery(
+            $db->getQuery(true)
+                ->select([$db->quoteName($key, 'id'), $db->quoteName('params')])
+                ->from($db->quoteName($table))
+                ->where($where)
+        )->loadObjectList() ?: [];
+        $dropped = 0;
+
+        foreach ($rows as $row)
+        {
+            $params = json_decode((string) $row->params, true);
+
+            if (!\is_array($params) || array_intersect_key($params, array_flip($stale)) === [])
+            {
+                continue;
+            }
+
+            $db->setQuery(
+                $db->getQuery(true)
+                    ->update($db->quoteName($table))
+                    ->set($db->quoteName('params') . ' = ' . $db->quote((string) json_encode(array_diff_key($params, array_flip($stale)))))
+                    ->where($db->quoteName($key) . ' = ' . (int) $row->id)
+            )->execute();
+            $dropped++;
+        }
+
+        if ($dropped > 0)
+        {
+            self::maintenanceLog(
+                line:     sprintf('Update to %s: the settings %s no longer declare were dropped from %d of them.', self::SCHEMA_VERSION, $place, $dropped),
+                priority: \Joomla\CMS\Log\Log::INFO,
             );
         }
     }

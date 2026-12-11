@@ -1,14 +1,16 @@
 <?php
 
 /**
- * A webhook receiver for the receiver suite, run by PHP's built-in server on 127.0.0.1 only:
+ * A receiver for the suites that send to an address of their own (the webhooks' receiver suite, the image fetch
+ * suite), run by PHP's built-in server on 127.0.0.1 only:
  *
  *   php -S 127.0.0.1:<port> receiver.php   (with RECEIVER_DIR naming a folder of the suite's own)
  *
  * Every request is kept in RECEIVER_DIR as request-<n>.json (its method, address, headers and body exactly as
  * received) and is answered by the first planned answer of RECEIVER_DIR/plan.json, which it takes off the plan: a
- * status, headers and a body; or maxChanges, which answers 413 when the body carries more changes than that and 200
- * otherwise. With nothing planned it answers 200. It never acts on what it receives.
+ * status, headers and a body, or a body of pad bytes in its place, after sleep seconds when it names them; or
+ * maxChanges, which answers 413 when the body carries more changes than that and 200 otherwise. With nothing planned
+ * it answers 200. It never acts on what it receives.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -44,12 +46,16 @@ if (isset($answer['maxChanges'])) {
     $answer = $changes > (int) $answer['maxChanges'] ? ['status' => 413, 'body' => 'too large: ' . $changes . ' changes'] : ['status' => 200];
 }
 
+if (isset($answer['sleep'])) {
+    usleep((int) round((float) $answer['sleep'] * 1000000));
+}
+
 http_response_code((int) ($answer['status'] ?? 200));
 
 foreach ((array) ($answer['headers'] ?? []) as $name => $value) {
     header($name . ': ' . $value);
 }
 
-echo (string) ($answer['body'] ?? 'ok');
+echo isset($answer['pad']) ? str_repeat('x', max(0, (int) $answer['pad'])) : (string) ($answer['body'] ?? 'ok');
 
 return true;

@@ -62,8 +62,6 @@
 
             <?php echo $this->form->renderField('featured'); ?>
 
-            <?php echo $this->form->renderField('new_days'); ?>
-
             <?php echo $this->form->renderField('version_note'); ?>
 
             <fieldset class="options-form">

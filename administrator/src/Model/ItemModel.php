@@ -31,7 +31,6 @@ use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
@@ -1247,8 +1246,8 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
-     * States under New until what the product counts as new for without a date of its own: the days its categories
-     * give it (as last written on it, CategoryNewDays), else the shop's (Options, General, Products), else none.
+     * States under New until what the product counts as new for without a date of its own: the shop's days (Options,
+     * General, Products), else none.
      *
      * The line is the product's state now, not a description of the field, so it stands on a line of its own, set apart.
      *
@@ -1268,18 +1267,8 @@ class ItemModel extends AlfaAdminModel
             return;
         }
 
-        $itemId = (int) ($form->getValue('id') ?: $this->getState($this->getName() . '.id', 0));
-        $categoryDays = $itemId > 0 ? $this->getDatabase()->setQuery(
-            'SELECT ' . $this->getDatabase()->quoteName(NewProducts::CATEGORY_DAYS_COLUMN) . ' FROM ' . $this->getDatabase()->quoteName('#__alfa_items')
-            . ' WHERE ' . $this->getDatabase()->quoteName('id') . ' = ' . $itemId,
-        )->loadResult() : null;
         $shopDays = NewProducts::days();
-
-        $line = match (true) {
-            $categoryDays !== null => Text::plural('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_CATEGORIES', (int) $categoryDays),
-            $shopDays > 0 => Text::plural('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_SHOP', $shopDays),
-            default => Text::_('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_NONE'),
-        };
+        $line = $shopDays > 0 ? Text::plural('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_SHOP', $shopDays) : Text::_('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_NONE');
 
         $form->setFieldAttribute(name: $name, attribute: 'description', value: Text::_((string) $form->getFieldAttribute(name: $name, attribute: 'description'))
             . '<span class="d-block mt-1 fst-italic">' . htmlspecialchars($line, ENT_QUOTES, 'UTF-8') . '</span>');
@@ -2254,10 +2243,6 @@ class ItemModel extends AlfaAdminModel
 
             AlfaHelper::setAssocsToDb($currentId, $newCategories, '#__alfa_items_categories', 'item_id', 'category_id');
             AlfaHelper::setAssocsToDb($currentId, $data['manufacturers'] ?? [], '#__alfa_items_manufacturers', 'item_id', 'manufacturer_id');
-
-            // The days its categories give it to count as new for, as they stand with this save, in its transaction:
-            // the catalogue reads them with the product's row (CategoryNewDays).
-            CategoryNewDays::write(db: $db, itemIds: [(int) $currentId]);
 
             // The categories whose cache the commit clears (old + new).
             $affectedCategories = array_unique(array_merge(
@@ -5114,8 +5099,7 @@ class ItemModel extends AlfaAdminModel
         // The New label's choice: as the shop (NULL, the form's empty choice), always or never.
         $table->{ItemLabels::NEW_COLUMN} = ItemLabels::newChoice($table->{ItemLabels::NEW_COLUMN} ?? null);
 
-        // New until: the product's own date as the shop, or none (NULL) for the days. The days its categories give it
-        // are written after the categories, from them (save()).
+        // New until: the product's own date as the shop, or none (NULL) for the shop's days.
         if (empty($table->{NewProducts::UNTIL_COLUMN}) || (int) $table->{NewProducts::UNTIL_COLUMN} <= 0) {
             $table->{NewProducts::UNTIL_COLUMN} = null;
         }

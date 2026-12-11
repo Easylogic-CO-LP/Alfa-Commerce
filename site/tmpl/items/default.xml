@@ -323,19 +323,6 @@
                     label="COM_ALFA_LAYOUT_ITEM_CATEGORIES_LABEL"
             />
 
-            <!-- The buy box's payment and shipping methods: in their frame, or not shown. -->
-            <field
-                    name="item_methods"
-                    type="list"
-                    label="COM_ALFA_LAYOUT_ITEM_METHODS"
-                    description="COM_ALFA_LAYOUT_ITEM_METHODS_DESC"
-                    validate="options"
-            >
-                <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="frame">COM_ALFA_LAYOUT_ITEM_METHODS_FRAME</option>
-                <option value="none">COM_ALFA_LAYOUT_ITEM_METHODS_NONE</option>
-            </field>
-
             <field
                     name="item_sections"
                     type="list"

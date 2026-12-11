@@ -3,7 +3,7 @@
 /**
  * A MARK OWED TO THE PRODUCTS FOLLOWS THE PRODUCTS, NEVER THE DISTANCE BETWEEN THEIR IDS.
  *
- * A change that reaches products a condition names (the new products' settings, a category's days, a brand, a field)
+ * A change that reaches products a condition names (the new products' settings, a brand, a field)
  * marks them owed a rebuild (ProjectionManager::markForRebuildWhere()) or owed their words (WordIndex::oweWhere()), one
  * statement a range of 1,000 ids, so no statement scans or locks the whole catalogue. Both walked every range from the
  * lowest id to the highest, products in it or not: a shop whose ids lie far apart sent a statement for each empty range
