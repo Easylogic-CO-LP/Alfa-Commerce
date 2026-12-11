@@ -87,6 +87,14 @@ require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
 require_once \dirname(__DIR__) . '/harness/OwnStatuses.php';
 require_once \dirname(__DIR__) . '/harness/OwnProduct.php';
 
+// On a site, the default seal on Joomla's driver from its first statement: HO2 lists the site's tables before any class
+// Joomla's own loaders do not know comes, so SuiteStart would attach it late (builds 92 and 93: "seal began late after 2
+// statements", the driver's connecting and HO2's listing).
+if ($installed) {
+    \Joomla\CMS\Factory::getContainer();
+    DefaultSeal::begin();
+}
+
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentDraft;
@@ -291,10 +299,6 @@ if (!$installed) {
         ->alias('JSession', 'session.cli')
         ->alias(Session::class, 'session.cli')
         ->alias(SessionInterface::class, 'session.cli');
-    // The default seal on Joomla's driver from its first statement: the application's own statements come before any
-    // class Joomla's loaders do not know, so SuiteStart would attach it late (build 92: "seal began late after 2
-    // statements").
-    DefaultSeal::begin();
     $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
     Factory::$application = $app;
     $app->loadLanguage();
