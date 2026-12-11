@@ -15,6 +15,10 @@
  *   [RT2] the places' lists: what goes from the Options (the methods on the product page, the image fetch's time and
  *         largest size), from the menus (the methods), from the modules (Joomla's cache settings, the filters' options
  *         per group); and run again, nothing is written
+ *   [RT3] ★ a module switch that is now Use Global, Show or Hide (the filters module's Discount rules, decision 6):
+ *         a Yes or No a module stored (true or false, 1 or 0) becomes its own Show ('1') or Hide ('0'), its other
+ *         settings kept; one stored as a choice already, one that holds none, and a module of another type are not
+ *         written; the log names the module and how many; run again, nothing is written
  *
  * The modules' cache settings, the first of them:
  *
@@ -435,6 +439,37 @@ $check('[RT2] what goes from the Options, the menus and the modules', $script->g
 ]);
 $retiredAgain = $retire(new Places($retired['rows']));
 $check('[RT2] run again: nothing written, nothing logged', [array_values(array_filter($retiredAgain['ran'], static fn (string $sql): bool => str_starts_with($sql, 'UPDATE'))), $retiredAgain['log']], [[], []]);
+
+// ── RT3 ─────────────────────────────────────────────────────────────────────
+echo "RT3 a switch that is now a choice\n";
+$switches = static function (Modules $db) use ($script, $log): array {
+    $container = new \Joomla\DI\Container();
+    $container->share('DatabaseDriver', $db);
+    Factory::$container = $container;
+    $db->ran = [];
+    $log->lines = [];
+    $script->getMethod('switchesToChoices')->invoke($script->newInstanceWithoutConstructor());
+
+    return ['rows' => $db->rows, 'ran' => $db->ran, 'log' => $log->lines];
+};
+$heldSwitches = [
+    21 => ['module' => 'mod_alfa_filters', 'params' => '{"show_discount":true,"animation":"fromLeft"}'],
+    22 => ['module' => 'mod_alfa_filters', 'params' => '{"show_discount":false}'],
+    23 => ['module' => 'mod_alfa_filters', 'params' => '{"show_discount":1}'],
+    24 => ['module' => 'mod_alfa_filters', 'params' => '{"show_discount":"0"}'],
+    25 => ['module' => 'mod_alfa_filters', 'params' => '{"animation":"fromRight"}'],
+    26 => ['module' => 'mod_custom', 'params' => '{"show_discount":true}'],
+];
+$kept = $switches(new Modules($heldSwitches));
+$check('[RT3] ★ a Yes or No a filters module stored becomes its own Show or Hide, its other settings kept', [$params($kept, 21), $params($kept, 22), $params($kept, 23)], [
+    ['show_discount' => '1', 'animation' => 'fromLeft'], ['show_discount' => '0'], ['show_discount' => '1'],
+]);
+$check('[RT3] ★ one stored as a choice already, one that holds none and a module of another type are not written; the log names the module and how many', [
+    $kept['rows'][24]['params'], $kept['rows'][25]['params'], $kept['rows'][26]['params'], \count($writes($kept)), $kept['log'],
+], [$heldSwitches[24]['params'], $heldSwitches[25]['params'], $heldSwitches[26]['params'], 3, ['Update to 2.3.0: the switches of mod_alfa_filters that are now a choice were kept as their own in 3 of its modules.']]);
+$keptAgain = $switches(new Modules($kept['rows']));
+$check('[RT3] run again: nothing written, nothing logged', [$writes($keptAgain), $keptAgain['log']], [[], []]);
+$check('[RT3] the update runs it before the step that drops the settings that go', preg_match('/\$this->switchesToChoices\(\);\s*\$this->retireSettings\(\$parent\);/', (string) file_get_contents($repository . '/script.php')), 1);
 
 echo "\nretired settings: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

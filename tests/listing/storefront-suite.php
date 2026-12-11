@@ -12,8 +12,9 @@
  *         that the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS state alike; a rule written without it
  *         is in the shop's filters; the rule's form offers the switch, Yes by default; the list's bar shows the rules that
  *         narrow the list only while the Options show the filter and each of them is in the shop's filters, and carries
- *         them as one hidden value otherwise, which the bar's layout draws bare; the facet reads no rule while the
- *         Options hide the filter, and leaves out a rule taken out of the shop's filters; the Discounts list shows the
+ *         them as one hidden value otherwise, which the bar's layout draws bare; the facet's read does not ask the
+ *         Options (a filters module's own choice decides whether it is asked, decision 6 of 11 Dec), and leaves out a
+ *         rule taken out of the shop's filters; the Discounts list shows the
  *         switch and the REST resource reads it.
  *   [SF4] ★ the product page's payment and shipping methods have no setting of the page (decision 1 of 11 Dec):
  *         neither menu item nor the Options offer one and no key of it is left; the buy box draws each kind's block
@@ -326,8 +327,9 @@ try {
         $siteForm = $listing([])->getFilterForm();
         $filter['siteForm'] = $siteForm ? $siteForm->getFieldAttribute('search', 'data-search-context', '', 'filter') : null;
         $filter['shown'] = [$bar([$r1]), $bar([$r2]), $bar([$r1, $r2]), $bar([])];
+        $facetShown = $listing([])->getAvailableDiscounts(withCounts: true);
         $options->set('discount_filter', 0);
-        $filter['hidden'] = [$bar([$r1]), $listing([])->getAvailableDiscounts(withCounts: true)];
+        $filter['hidden'] = [$bar([$r1]), $listing([])->getAvailableDiscounts(withCounts: true) === $facetShown];
 
         // The bar's layout draws a carried filter bare: a hidden input, no wrapper and no label. The bar is drawn with
         // that filter alone: the other filters read the storefront's own lists, which are not under test here.
@@ -412,8 +414,8 @@ if (isset($result['error'])) {
         $check('[SF3] the listing\'s filter form read here is the storefront\'s (its search box searches the catalogue)', $filter['siteForm'], 'catalogue');
         $check('[SF3] ★ the list\'s bar shows a rule that narrows the list while it is in the shop\'s filters; a rule taken out, or a pair with one taken out, is carried unseen as one value; no rule, no field',
             $filter['shown'], [['shown', (string) $r1], ['hidden', (string) $r2], ['hidden', $r1 . ',' . $r2], ['none']]);
-        $check('[SF3] ★ with the Options hiding the filter, the bar carries even a rule in the filters unseen, and the facet reads no rule at all',
-            $filter['hidden'], [['hidden', (string) $r1], []]);
+        $check('[SF3] ★ with the Options hiding the filter, the bar carries even a rule in the filters unseen; the facet reads the rules as with the Options showing it, a module\'s own choice deciding whether it is asked',
+            $filter['hidden'], [['hidden', (string) $r1], true]);
         $check('[SF3] ★ the bar\'s layout draws the carried filter bare: a hidden input with the rules, no wrapper around it', $filter['drawn'], ['hidden', (string) $r2, false]);
 
         if ($filter['facet'] === null) {

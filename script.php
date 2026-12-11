@@ -616,6 +616,17 @@ class com_alfaInstallerScript extends InstallerScript
     private const RETIRED_SETTINGS_VIEWS = ['item', 'items'];
 
     /**
+     * Module settings that were a Yes or No switch and are now Use Global (''), Show ('1') or Hide ('0'), by module.
+     * A switch was stored as Joomla's boolean filter writes it, true or false; the update stores a Yes or No a module
+     * holds as its own Show or Hide, so a site keeps its choice, and a module that holds none follows the Options. The
+     * filters module's Discount rules (show_discount), decision 6 of 11 Dec ({@see self::switchesToChoices()}).
+     *
+     * @var array<string, string[]>
+     * @since 2.3.0
+     */
+    private const SWITCHES_NOW_CHOICES = ['mod_alfa_filters' => ['show_discount']];
+
+    /**
      * Colour settings of the bundled modules whose manifest stored a fixed default until 2.3.0, by module, then
      * setting, then that old default. Joomla wrote the default into every module saved since, so an emptied box came
      * back as the default and a stored one cannot be told from a choice. From 2.3.0 these store nothing by default and
@@ -2604,12 +2615,14 @@ class com_alfaInstallerScript extends InstallerScript
             $this->clearRetiredNotices();
         }
 
-        // On update, a setting that goes is dropped where the release no longer declares it: the Options, the product
-        // and product list menu items, the modules of the package (a module's cache setting among them, so what the
-        // release declares decides whether Joomla caches it). A filters module's colours that still hold an old fixed
-        // default are emptied: they take the storefront's.
+        // On update, a module's switch that is now a choice keeps a stored Yes or No as the module's own; a setting that
+        // goes is dropped where the release no longer declares it: the Options, the product and product list menu
+        // items, the modules of the package (a module's cache setting among them, so what the release declares decides
+        // whether Joomla caches it). A filters module's colours that still hold an old fixed default are emptied: they
+        // take the storefront's.
         if ($type === 'update')
         {
+            $this->switchesToChoices();
             $this->retireSettings($parent);
             $this->dropOldDefaults();
         }
@@ -4639,6 +4652,86 @@ class com_alfaInstallerScript extends InstallerScript
             self::maintenanceLog(
                 line:     sprintf('Update to %s: the settings %s no longer declare were dropped from %d of them.', self::SCHEMA_VERSION, $place, $dropped),
                 priority: \Joomla\CMS\Log\Log::INFO,
+            );
+        }
+    }
+
+    /**
+     * Store, in every module of {@see self::SWITCHES_NOW_CHOICES}, a Yes or No its switch holds (true or false as
+     * Joomla's boolean filter wrote it, or 1 or 0) as the module's own Show ('1') or Hide ('0'): read as the new
+     * choice, an empty value would be Use Global, so a stored No would follow the Options instead. A module that holds
+     * the setting as a choice already, or does not hold it, is not written; its other settings are not touched. The
+     * maintenance log names the module and how many, never a value; a failure is written there and the update goes on.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function switchesToChoices(): void
+    {
+        try
+        {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+
+            foreach (self::SWITCHES_NOW_CHOICES as $element => $settings)
+            {
+                $rows    = $db->setQuery(
+                    $db->getQuery(true)
+                        ->select($db->quoteName(['id', 'params']))
+                        ->from($db->quoteName('#__modules'))
+                        ->where($db->quoteName('module') . ' = ' . $db->quote($element))
+                )->loadObjectList() ?: [];
+                $written = 0;
+
+                foreach ($rows as $row)
+                {
+                    $params = json_decode((string) $row->params, true);
+
+                    if (!\is_array($params))
+                    {
+                        continue;
+                    }
+
+                    $changed = false;
+
+                    foreach ($settings as $setting)
+                    {
+                        $held = $params[$setting] ?? null;
+
+                        if (\is_bool($held) || \is_int($held))
+                        {
+                            $params[$setting] = $held ? '1' : '0';
+                            $changed          = true;
+                        }
+                    }
+
+                    if (!$changed)
+                    {
+                        continue;
+                    }
+
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->update($db->quoteName('#__modules'))
+                            ->set($db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params)))
+                            ->where($db->quoteName('id') . ' = ' . (int) $row->id)
+                    )->execute();
+                    $written++;
+                }
+
+                if ($written > 0)
+                {
+                    self::maintenanceLog(
+                        line:     sprintf('Update to %s: the switches of %s that are now a choice were kept as their own in %d of its modules.', self::SCHEMA_VERSION, $element, $written),
+                        priority: \Joomla\CMS\Log\Log::INFO,
+                    );
+                }
+            }
+        }
+        catch (\Throwable $e)
+        {
+            self::maintenanceLog(
+                line:     sprintf('Update to %s: the switches of the modules that are now a choice could not be kept: %s', self::SCHEMA_VERSION, $e->getMessage()),
+                priority: \Joomla\CMS\Log\Log::WARNING,
             );
         }
     }
