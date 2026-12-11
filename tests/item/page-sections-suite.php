@@ -601,9 +601,8 @@ namespace {
         str_contains($itemPage, 'PageSections::holds('),
         str_contains($display, 'ob_start(); try { parent::display($tpl); } finally { $output = (string) ob_get_clean(); }'),
         substr_count($view, 'echo PageSections::settle('),
-        str_contains($display, '$holdsBlock = PageSections::holds($this->item, TextTokens::PAYMENT) || PageSections::holds($this->item, TextTokens::SHIPPING);'),
-        str_contains($display, "if (\\in_array(\$sectionsMode, ['stacked', 'tabs', 'accordion'], true) && (!\$reload || \$holdsBlock)) {"),
-    ], [1, 1, false, true, 1, true, true]);
+        str_contains($display, "if (RequestScalar::cmd(\$input, 'tmpl', '') !== '' && !PageSections::holds(\$this->item, TextTokens::PAYMENT) && !PageSections::holds(\$this->item, TextTokens::SHIPPING)) { \$this->sectionsMode = ''; } elseif (\\in_array(\$sectionsMode, ['stacked', 'tabs', 'accordion'], true)) { \$this->sectionsMode = \$sectionsMode; }"),
+    ], [1, 1, false, true, 1, true]);
 
     // The counts as the checks left them (read through a function: is_same() writes them).
     [$passed, $failed] = tally();

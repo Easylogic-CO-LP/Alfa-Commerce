@@ -210,10 +210,11 @@ class HtmlView extends BaseHtmlView
         // reload then prints what the page printed, and places the buy box's blocks as the page did
         // (PageSections::settle()).
         $sectionsMode = $this->chosen(key: 'sections', param: 'item_sections');
-        $reload = RequestScalar::cmd($input, 'tmpl', '') !== '';
-        $holdsBlock = PageSections::holds($this->item, TextTokens::PAYMENT) || PageSections::holds($this->item, TextTokens::SHIPPING);
 
-        if (\in_array($sectionsMode, ['stacked', 'tabs', 'accordion'], true) && (!$reload || $holdsBlock)) {
+        if (RequestScalar::cmd($input, 'tmpl', '') !== ''
+            && !PageSections::holds($this->item, TextTokens::PAYMENT) && !PageSections::holds($this->item, TextTokens::SHIPPING)) {
+            $this->sectionsMode = '';
+        } elseif (\in_array($sectionsMode, ['stacked', 'tabs', 'accordion'], true)) {
             $this->sectionsMode = $sectionsMode;
         }
 
