@@ -74,9 +74,17 @@ if ($installed) {
     \define('JPATH_BASE', $docroot . '/administrator');
     require $docroot . '/administrator/includes/defines.php';
     require JPATH_LIBRARIES . '/bootstrap.php';
-    \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $repository . '/administrator/src');
-    \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $repository . '/site/src');
 }
+
+// The component's code, which HC2 reads and whose classes the suite loads: the repository's, or on a site the
+// installed copy this suite is part of. The suite maps the component's two namespaces to it in either place: on a
+// site no application has mapped the extensions' namespaces when HC1 and HC2 run (HC3 starts the first one), and HC2
+// reads MethodKind (build 99: its class was not found there).
+$sources = $installed
+    ? [$repository . '/src', JPATH_SITE . '/components/com_alfa/src']
+    : [$repository . '/administrator/src', $repository . '/site/src'];
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $sources[0]);
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $sources[1]);
 
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/HeldCatalogue.php';
@@ -152,10 +160,6 @@ $check('[HC1] ★ the tables of the enabled plugins of Alfa\'s groups, by the na
 // ── HC2 ─────────────────────────────────────────────────────────────────────
 echo "HC2 every catalogue table the code names, and what the shop derives\n";
 $named = [];
-$component = $installed ? \dirname(__DIR__, 2) : $repository;
-$sources = $installed
-    ? [$component . '/src', JPATH_SITE . '/components/com_alfa/src']
-    : [$repository . '/administrator/src', $repository . '/site/src'];
 
 foreach ($sources as $source) {
     $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS));
