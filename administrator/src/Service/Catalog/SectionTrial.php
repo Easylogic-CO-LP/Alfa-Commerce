@@ -370,9 +370,9 @@ final class SectionTrial
     /**
      * The product as the storefront's product model reads it for the visitor: its categories, its own sections and the
      * methods its buy box offers him, each method of a block with core's row, as the page's view collects them
-     * ({@see MethodSurfaces::collect()}), so a section that prints a whole block ({ashipping}) draws it as the page does.
-     * No plugin draws its parts for it here (plugin.layouts off, no method's plugin asked): the trial asks what the page
-     * shows of the section, not how the fields' and the methods' plugins draw the buy box.
+     * ({@see MethodSurfaces::collect()}), so a section that prints a whole block ({ashipping}) draws it as the page
+     * does. No plugin draws its parts for it here (plugin.layouts off, no method's plugin asked): the trial asks what
+     * the page shows of the section, not how the fields' and the methods' plugins draw the buy box.
      *
      * @param int $itemId The product.
      * @param User $visitor The visitor.
