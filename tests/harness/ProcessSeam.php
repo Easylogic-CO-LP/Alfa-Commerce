@@ -1210,10 +1210,12 @@ final class ProcessSeam
      * Run one operation under a monitor of the suite's own (a statement made to fail, the statements recorded), in the
      * place of the monitor the driver holds, and hand that one back however the operation ends: the seam's watch over
      * this process's statements, where the seam holds copies (the header). A null monitor runs the operation as it is.
-     * The default seal's step comes first all the while (DefaultSeal::statement()), and the seam's seal next while
-     * sealed: no statement of the operation goes unjudged, and the session's copy is made when the operation's first
-     * statement names #__session (build 92: places-reads' session started inside an operation the suite watched, no
-     * copy was made, and the seam's seal refused the session's row).
+     * The session's copy comes first (DefaultSeal::session()), then the seam's seal while sealed, which refuses and
+     * counts as outside the operation, then the default seal (DefaultSeal::statement()), then the suite's monitor: no
+     * statement of the operation goes unjudged, none is refused twice, and the session's copy is made when the
+     * operation's first statement names #__session (build 92: places-reads' session started inside an operation the
+     * suite watched, no copy was made, and the seam's seal refused the session's row; build 93: the default seal judged
+     * first and threw where the seam refuses and counts, PS14).
      *
      * @template T
      *
@@ -1249,12 +1251,16 @@ final class ProcessSeam
              */
             public function startQuery(string $sql, ?array $boundParams = null): void
             {
-                DefaultSeal::statement(connection: $this->db, sql: $sql);
+                // The session's copy first; then, while sealed, the seam's seal, which refuses and counts what it
+                // refuses (untouched()), as outside the operation; then the default seal, which judges what the seam's
+                // seal let or did not judge; then the suite's monitor. A statement is refused once, by one judge.
+                DefaultSeal::session(connection: $this->db, sql: $sql);
 
                 if ($this->sealed) {
                     ProcessSeam::guard($sql);
                 }
 
+                DefaultSeal::statement(connection: $this->db, sql: $sql);
                 $this->suite->startQuery($sql, $boundParams);
             }
 
@@ -2269,6 +2275,11 @@ final class ProcessSeam
      */
     public static function beforeStatement(string $sql): void
     {
+        // The session's copy first, so the seal finds it whichever statement names #__session first (DefaultSeal).
+        if (self::$db !== null) {
+            DefaultSeal::session(connection: self::$db, sql: $sql);
+        }
+
         self::guard($sql);
         $count = (int) self::$db?->getCount();
         $unseen = $count > self::$watched + 1;
