@@ -81,6 +81,9 @@ final class DefaultSeal
     /** @var array<string, true> The lines this process wrote to the record already. */
     private static array $written = [];
 
+    /** @var list<string> Every refusal of this process, as its statement threw it (refusals()). */
+    private static array $refusals = [];
+
     /**
      * Every connection watched, by the connection: the site's prefix its statements are judged by, whether it holds the
      * process's session (Joomla's own driver), and the temporary tables made on it, which only it sees.
@@ -567,10 +570,26 @@ final class DefaultSeal
         $names = implode(', ', array_map(static fn (string $table): string => '#__' . substr($table, \strlen($prefix)), $tables));
         $kind = $readOnly ? self::LOCKED_READ : self::WRITE;
         self::line(kind: $kind, tables: $names, sql: $sql);
-
-        return 'a statement the default seal refused, before it ran (' . $kind . ' ' . $names . '): no process of a suite writes or locks'
+        $sentence = 'a statement the default seal refused, before it ran (' . $kind . ' ' . $names . '): no process of a suite writes or locks'
             . ' the shop\'s tables; it works on a run of its own tables (IsolatedRun) or in the seam\'s copies (ProcessSeam): '
             . mb_substr((string) preg_replace('/\s+/', ' ', trim($sql)), 0, 160);
+        self::$refusals[] = $sentence;
+
+        return $sentence;
+    }
+
+    /**
+     * Every statement the default seal refused in this process, as each threw it, whether or not the code that ran it
+     * caught it (the product turns a failed tidy-up into a warning: build 95, a currency's delete over REST). A process
+     * of a suite says them in its answer (ApiCallWorker), and the seam counts them (ProcessSeam::refusedIn()).
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public static function refusals(): array
+    {
+        return self::$refusals;
     }
 
     /**
