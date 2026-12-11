@@ -21,9 +21,11 @@
  *   [FR4] ★ a line's pricing states the field it refuses (LinePricing), so an order line's write answers at it.
  *   [FR5] ★ every field refusal of every layer states its field, so the answer is 422 at it whichever made it: the
  *         API's own checks, a model's validate() and save(), a table's check() (carried into the model's errors by
- *         AlfaAdminModel), the shared save asking the model's stated refusal first on the validate path, and the three
- *         that answered 409 (a SKU another unit holds, taken; a line's product, locked; a webhook's stored address,
- *         invalid); and every 400 the API still answers is a query parameter's (a malformed request keeps its status).
+ *         AlfaAdminModel), the shared save asking the model's stated refusal first on the validate path, and those that
+ *         answered 409 (a SKU another unit holds, taken; a line's product, locked; a webhook's stored address, invalid;
+ *         a stock line's SKU that names no unit it can take, the registry's code; a test e-mail with nothing for its
+ *         recipient, invalid); and every 400 the API still answers is a query parameter's (a malformed request keeps
+ *         its status).
  *   [FR6] ★ a table's check states the field it refuses, run on the table without its database: a currency's code and
  *         its decimal places, a discount's value, a cart rule's action_value, a place's two-letter code; each 422 at
  *         the field the form and the API name it by.
@@ -242,10 +244,17 @@ $stated = [
     'save: a tax' => [$adminRoot . '/src/Model/TaxModel.php', ["refuseField(pointer: '/categories'"]],
     'save: a webhook' => [$adminRoot . '/src/Model/WebhookModel.php', ["refuseField(pointer: '/topics'", "RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_WEBHOOK_ERROR_URL'"]],
     // A refusal that concerns one field answered 409 before: a SKU another unit holds, a line's product, a webhook's
-    // stored address; now 422 at the field, the code saying the kind.
+    // stored address, a stock line's SKU that names no unit it can take, a test e-mail with nothing for its recipient;
+    // now 422 at the field, the code saying the kind.
     'catalog: a SKU another unit holds' => [$adminRoot . '/src/Service/Catalog/SkuIndex.php', ["code: 'taken', sentence: Text::sprintf('COM_ALFA_SKU_IN_USE'", "pointer: '/sku', status: Refusal::INVALID,"]],
     'api: a product\'s SKU another unit holds' => [$apiRoot . '/src/Controller/ItemsController.php', ['if ($error instanceof SkuInUseException) { return new RefusedException(refusal: $error->refusal); }']],
     'api: a line\'s product' => [$apiRoot . '/src/Controller/OrderopsController.php', ["throw RefusedException::invalid(code: 'locked', sentence: 'A line", "add the new product', pointer: '/id_item');"]],
+    'inventory: a stock line named by its SKU' => [$adminRoot . '/src/Service/Inventory/InventoryCommands.php', [
+        '$this->refuse(code: $unit->code, sentence: $unit->sentence, pointer: $pointer . \'/sku\');',
+    ]],
+    'order status: a test e-mail with nothing for its recipient' => [$adminRoot . '/src/Service/Order/EmailService.php', [
+        "throw RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_NO_CONTENT'), pointer: '/recipient');",
+    ]],
     'api: a webhook saved as stored' => [$apiRoot . '/src/Controller/WebhooksController.php', [
         '$refusals = $valid === false ? FormRefusals::of(form: $form, data: $data) : []; if ($refusals !== []) { throw new RefusalsException(refusals: $refusals); }',
         'if ($error instanceof RefusedException) { throw $error; }',

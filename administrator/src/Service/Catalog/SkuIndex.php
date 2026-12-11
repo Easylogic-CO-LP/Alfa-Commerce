@@ -67,7 +67,8 @@ final class SkuIndex
 
     /**
      * The unit a SKU names, or why it names none: unknown (422), held by more than one unit (409), archived (409), or a
-     * product's own SKU while its stock is held by its combinations (409).
+     * product's own SKU while its stock is held by its combinations (409). These are a read's statuses (filter[sku]);
+     * a write that names its unit by the SKU refuses its sku field with the same code, 422 at it (InventoryCommands).
      *
      * @param string $sku The SKU, trimmed here.
      *

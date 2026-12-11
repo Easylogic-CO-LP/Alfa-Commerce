@@ -655,7 +655,7 @@ class EmailService
         );
 
         if (empty($positions)) {
-            throw RefusedException::conflict(code: 'no_content', sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_NO_CONTENT'), pointer: '/recipient');
+            throw RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_NO_CONTENT'), pointer: '/recipient');
         }
 
         $tokens = self::buildTokens(order: $order, status: $status, langTag: $langTag);

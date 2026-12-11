@@ -37,8 +37,8 @@
  *          parts (200, html); a recipient that is not one refused (400). Send test, mail off in the request's process
  *          (MailOff, carried to it by the harness): the message for the run's own order (SP5's) is composed and the
  *          mailer refuses it, 409 mail_off with Joomla's sentence; an address that is not one and an order id that is
- *          not one refused at their pointers (422); the staff's e-mail, which has no parts, refused (409 at
- *          /recipient). Nothing is sent: the destination is test@easylogic.gr all the same
+ *          not one refused at their pointers (422); the staff's e-mail, which has no parts, refused at the recipient
+ *          (422 at /recipient, 409 before). Nothing is sent: the destination is test@easylogic.gr all the same
  *   [SP5]  ★ gap 22, the order's internal note: written by the order's update (PATCH note) through the order screen's
  *          save and read back in the order's answer (note); an update of another key keeps it
  *   [SP6]  ★ gap 27, the Status e-mail card's Send again, mail off in the request's process: 201 with its task
@@ -421,9 +421,9 @@ try {
     $badAddress = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'not an address']);
     $badOrder = $ask('POST', $testRoute, ['order_id' => 'x', 'destination' => 'test@easylogic.gr']);
     $noParts = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'admin']);
-    $check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
+    $check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 422 at /recipient (409 before)', [
         $errors($offline), ApiCall::errorTitle($offline) !== '', $errors($badAddress), $errors($badOrder), $errors($noParts),
-    ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['409 /recipient']]);
+    ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['422 /recipient']]);
 
     // [SP5] gap 22, the internal note.
     $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);

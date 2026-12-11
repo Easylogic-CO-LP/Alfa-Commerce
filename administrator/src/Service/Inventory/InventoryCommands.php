@@ -525,8 +525,11 @@ final class InventoryCommands
 
             $unit = SkuIndex::unit(sku: $line['sku']);
 
+            // A SKU that names no unit the line can take is a refusal of the line's sku, as every refusal of a field of
+            // a write is: 422 at it, the registry's code saying which kind (unknown, held by two units, archived, a
+            // product's own SKU while its variants hold the stock).
             if ($unit instanceof Refusal) {
-                $this->refusals[] = $unit->at($pointer . '/sku');
+                $this->refuse(code: $unit->code, sentence: $unit->sentence, pointer: $pointer . '/sku');
 
                 return null;
             }

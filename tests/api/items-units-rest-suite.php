@@ -59,6 +59,9 @@
  *          product's id in meta.id, the product saved with everything else the request sent
  *   [IU11] ★ (changelog: a field refusal answers 422 at the field) a SKU another product holds, given to a product,
  *          answers 422 at /sku (409 before) with the registry's sentence naming it; the product keeps its own
+ *   [IU12] ★ (changelog: a field refusal answers 422 at the field) POST v1/alfa/inventory/adjustments with a line named
+ *          by a SKU two products hold and one named by the SKU of an archived product answers 422 at each line's sku
+ *          (409 before); nothing changed
  *   [IU10] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on
  *          a connection of the census's own under the shop's prefix, no table was made there, and the media folders
  *          hold the files they held (BackgroundTables::FILES); no statement of the run, in
@@ -99,6 +102,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaFetch;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressGuard;
@@ -178,9 +182,13 @@ $imageUrl = rtrim(Uri::root(), '/') . '/media/com_alfa/images/placeholders/no-im
 
 $logs = [];
 
-/** One request as a REST client sends it, its PHP problems kept. */
-$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
-    $answer = $api->request($method, $route, $body, raw: true);
+/**
+ * One request as a REST client sends it, its PHP problems kept.
+ *
+ * @param array<string, string> $headers Request headers besides the token (Idempotency-Key), by name.
+ */
+$ask = static function (string $method, string $route, ?array $body = null, array $headers = []) use ($api, &$logs): array {
+    $answer = $api->request($method, $route, $body, raw: true, headers: $headers);
     $logs[] = $answer['log'];
 
     return $answer;
@@ -471,6 +479,25 @@ try {
     $check('[IU11] ★ (changelog: a field refusal answers 422 at the field) a SKU another product holds answers 422 at /sku (409 before) with the registry\'s sentence naming it; the product keeps its own', [
         $taken['status'], (string) ($taken['json']['errors'][0]['source']['pointer'] ?? ''), str_contains($title($taken), $heldSku), $skuOf($priced),
     ], [422, '/sku', true, $ownSku]);
+
+    // [IU12] Stock lines named by a SKU that names no unit a line can take: one SKU two products hold (written to their
+    // rows, so the registry holds neither), and the SKU of a product archived after the save that registered it.
+    $twinSku = 'OWNP-' . $run . '-TWIN';
+    $twins = [OwnProduct::make(db: $db, tag: $run, columns: $quiet + ['sku' => $twinSku]), OwnProduct::make(db: $db, tag: $run, columns: $quiet + ['sku' => $twinSku])];
+    $archived = OwnProduct::make(db: $db, tag: $run, columns: $quiet);
+    $archivedSku = 'OWNP-' . $run . '-ARCHIVED';
+    $registered = $ask('PATCH', 'v1/alfa/items/' . $archived, ['sku' => $archivedSku]);
+    $db->setQuery("UPDATE `{$p}alfa_items` SET state = " . CombinationState::ARCHIVED . " WHERE id = {$archived}")->execute();
+    $skuItems = implode(', ', [...$twins, $archived]);
+    $bySku = $ask('POST', 'v1/alfa/inventory/adjustments', ['reason' => $run . ' lines by SKU', 'lines' => [
+        ['sku' => $twinSku, 'location_id' => $location, 'set' => '1'],
+        ['sku' => $archivedSku, 'location_id' => $location, 'set' => '1'],
+    ]], ['Idempotency-Key' => $run . '-lines-by-sku']);
+    $check('[IU12] ★ (changelog: a field refusal answers 422 at the field) a stock line named by a SKU two products hold, and one named by an archived product\'s SKU, answer 422 at each line\'s sku (409 before); nothing changed', [
+        $registered['status'], $bySku['status'],
+        array_map(static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''), (array) ($bySku['json']['errors'] ?? [])),
+        $count("SELECT COUNT(*) FROM `{$p}alfa_inventory_movements` WHERE item_id IN ({$skuItems})"),
+    ], [200, 422, ['422 /lines/0/sku', '422 /lines/1/sku'], 0]);
 } catch (\Throwable $e) {
     $check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }
