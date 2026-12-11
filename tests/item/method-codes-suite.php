@@ -18,6 +18,11 @@
  *         show=content the descriptions; none of them asks a plugin or draws the block's layout.
  *   [MC3] the methods' slots are printed by the block's layout alone (item.methods): no template or other layout of
  *         the storefront prints them, so a plugin's part stands nowhere but below its method in the block.
+ *   [MC4] ★ the method's own values set in the administration, no price (the owner's answer B): show=image prints a
+ *         method's picture through core's own layout of it (methods.image), nothing for a method without one, and
+ *         the block's pictures without a number; with show=label, image=yes puts each picture before its name; a
+ *         code refuses image= without show=label, a value of image= other than yes or no, and show=price; none of
+ *         them asks a plugin.
  *
  * Joomla's libraries with no database: the codes, the block's layouts and the page's collection are the component's
  * own; the published methods stand in AlfaHelper's cache and their pictures in MediaHelper's memo of the request, the
@@ -182,6 +187,54 @@ namespace {
     sort($printers);
     $check('[MC3] the methods\' slots are printed by the block\'s layout alone, so a part stands below its method in the block and nowhere else', $printers, ['layouts/item/methods.php']);
 
+    // ── MC4 ─────────────────────────────────────────────────────────────────
+    echo "MC4 the pictures, through core's own layout of them\n";
+    // Pictures for card and cod, none for bank, as MediaHelper's memo of the request holds them.
+    (new \ReflectionProperty(\Alfa\Component\Alfa\Administrator\Helper\MediaHelper::class, 'mediaRead'))->setValue(null, ['payment|1,2,3|0|0' => [
+        1 => [(object) ['url' => 'images/card.png', 'thumbnail_url' => 'images/card-small.png', 'alt' => 'Card']],
+        3 => [(object) ['url' => 'images/cod.png', 'alt' => '']],
+    ]]);
+    $cod = '<span class="method-image"><img src="images/cod.png" alt="" loading="lazy"></span>';
+    $card = '<span class="method-image"><img src="images/card-small.png" alt="Card" loading="lazy"></span>';
+    $check('[MC4] ★ show=image: one method\'s picture through methods.image, nothing for a method without one; without a number the block\'s pictures, in order', [
+        trim($prepare('<p>{apayment 3 show=image}</p>')),
+        trim($prepare('<p>{apayment 2 show=image}</p>')),
+        trim($prepare('<p>{apayment show=image}</p>')),
+    ], [
+        '<p><span class="amethods-images">' . $cod . '</span></p>',
+        '',
+        '<p><span class="amethods-images">' . $card . $cod . '</span></p>',
+    ]);
+    $check('[MC4] ★ show=label image=yes puts each method\'s picture before its name; without it the names alone', [
+        trim($prepare('<p>{apayment show=label image=yes}</p>')),
+        trim($prepare('<p>{apayment show=label image=no}</p>')),
+    ], [
+        '<p><span class="amethods-names">' . $card . 'Method 1, ' . $cod . 'Method 3</span></p>',
+        '<p><span class="amethods-names">Method 1, Method 3</span></p>',
+    ]);
+    $read = static function (string $code): string {
+        preg_match('/^\{([a-z]+)(.*)\}$/s', $code, $parts);
+        $token = \Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens::parse(name: $parts[1] ?? '', said: $parts[2] ?? '', typed: $code);
+
+        return \is_string($token) ? $token : 'read';
+    };
+    $check('[MC4] ★ a code refuses image= without show=label, a value of image= other than yes or no, and show=price; show=image and image=yes with show=label are read', [
+        $read('{apayment 3 show=content image=yes}'),
+        $read('{apayment image=yes}'),
+        $read('{apayment show=label image=large}'),
+        $read('{apayment show=price}'),
+        $read('{apayment 3 show=image}'),
+        $read('{ashipping show=label image=yes}'),
+    ], [
+        \Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens::UNKNOWN_OPTION,
+        \Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens::UNKNOWN_OPTION,
+        \Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens::BAD_VALUE,
+        \Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens::BAD_VALUE,
+        'read',
+        'read',
+    ]);
+    $check('[MC4] none of them asks a plugin', $asked, ['card#1', 'cod#3']);
+
     echo "\nmethod codes: {$pass} passed, {$fail} failed\n";
     exit($fail === 0 ? 0 : 1);
 }
@@ -217,7 +270,7 @@ namespace Alfa\Component\Alfa\Site\Helper {
         }
 
         /** The layouts drawn from the component's own files. */
-        private const OWN = ['item.methods', 'item.surfaces', 'tokens.apayment', 'tokens.ashipping', 'tokens.methods'];
+        private const OWN = ['item.methods', 'item.surfaces', 'tokens.apayment', 'tokens.ashipping', 'tokens.methods', 'methods.image'];
 
         public static function render(string $layout, array|object $data = [], string $pluginType = '', string $pluginName = ''): string
         {
