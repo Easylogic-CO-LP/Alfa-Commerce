@@ -239,7 +239,12 @@ if ($installed) {
     if (\in_array($options['child'] ?? '', ['claims', 'receivers', 'blanked'], true)) {
         require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
         require_once \dirname(__DIR__) . '/harness/OwnShop.php';
-        IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zpsrun', settings: [])->siteTables();
+        // The component's tables and Joomla's configuration with the shop's rows first (the runner's tables the seam
+        // holds, the assets' root a Super User of the run's own is made under; build 92: siteTables() alone laid them
+        // empty or not at all), then Joomla's other tables.
+        $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zpsrun', settings: []);
+        $isolated->heldOrders();
+        $isolated->siteTables();
     }
 
     $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);

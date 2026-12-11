@@ -75,6 +75,8 @@
  *   [IR17] ★ on a site's MySQL: a run started by a suite's first lines, its site's framework booted and nothing of the
  *         component's reachable yet, no application, lays the shop's orders and shuts the runner's gates in its slots
  *         (ProcessSeam::extensionClasses(): build 87 stopped 46 suites there, the runner's class not found)
+ *   [IR20] ★ a run asked with a word of the wrong form fails the suite (exit 1) with a FAIL line naming the word, never
+ *         an environment skip (build 92: four suites with such a word were skipped, exit 2, in every build since 88)
  *   [IR19] ★ on a site's MySQL: a run whose process holds the seam's copies of its own tables (a kit engaged on the
  *         run's driver) leaves none of its tables at its end (build 88: every run left the tables the seam held, a DROP
  *         TABLE reaching the copy of the same name)
@@ -215,11 +217,12 @@ function ir_answer(string $said): mixed
     return null;
 }
 
-// [IR4]'s run, in a process of its own: the cart and its coupons, a row in each, every other table of Joomla's, then
-// its end, as asked. What it holds is printed for the suite, which judges it.
+// [IR4]'s run, in a process of its own: the cart and its coupons, a row in each, the media's records the media code
+// reads (build 92: the run lacked them, "Table ..._alfa_media doesn't exist"), every other table of Joomla's, then its
+// end, as asked. What it holds is printed for the suite, which judges it.
 if (isset($options['child'])) {
     $child = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zir' . $options['child'], settings: []);
-    $child->componentTables(installSql: $installSql, tables: ['alfa_cart', 'alfa_cart_coupons', 'alfa_meta']);
+    $child->componentTables(installSql: $installSql, tables: ['alfa_cart', 'alfa_cart_coupons', 'alfa_meta', 'alfa_media']);
     $child->siteTables();
     $cdb = $child->db;
     $cdb->setQuery("INSERT INTO `#__alfa_cart` (`id`, `id_user_info_delivery`, `id_user_info_invoice`, `id_currency`, `id_customer`, `added`, `updated`, `recognize_key`) VALUES (1, 0, 0, 0, 0, '2026-01-01 00:00:00', '2026-01-01 00:00:00', '" . str_repeat('a', 64) . "')")->execute();
@@ -251,6 +254,13 @@ if (isset($options['child'])) {
         throw new RuntimeException('the run stops here, as [IR4] asks');
     }
 
+    exit(0);
+}
+
+// [IR20]'s run, in a process of its own: a word of the wrong form.
+if (isset($options['badword'])) {
+    IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zBad-Word', settings: []);
+    echo "started\n";
     exit(0);
 }
 
@@ -1038,6 +1048,15 @@ $check('[IR15] ★ read by the version alone: 3.23.1 lacks UPSERT, 3.7.17 lacks 
     array_map(static fn (string $line): string => (string) strtok($line, ' '), IsolatedRun::sqliteLacks(version: '3.7.17')),
     IsolatedRun::sqliteLacks(version: '3.24.0'), IsolatedRun::sqliteLacks(version: '3.46.1'),
 ], [['UPSERT'], ['pragma_table_info(),', 'UPSERT'], [], []]);
+
+// ── IR20 ────────────────────────────────────────────────────────────────────
+echo "IR20 a word of the wrong form fails the suite\n";
+$process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'badword=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+$said = (string) stream_get_contents($pipes[1]);
+stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$check('[IR20] ★ a word of the wrong form: exit 1 and a FAIL line naming the word, not exit 2', [proc_close($process), trim($said)], [1, "FAIL the run: The run's word zBad-Word is not z and two to ten lowercase letters."]);
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

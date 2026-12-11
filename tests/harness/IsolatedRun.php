@@ -287,7 +287,9 @@ final class IsolatedRun
     /**
      * The run's configuration and database, before anything reads them: the site's configuration (on a site) or one
      * for SQLite in memory, the suite's settings over it, the run's log folder as Joomla's log path, and the database.
-     * A run that cannot start ends with 2 and says why.
+     * A run the machine cannot start (no pdo_sqlite, an older SQLite, no site's MySQL, a database that does not answer)
+     * ends with 2, the suite skipped for its environment; a word of the wrong form, or folders the run cannot make, fail
+     * the suite (exit 1); each says why.
      *
      * @param  string                $docroot    The Joomla docroot the suite runs on.
      * @param  bool                  $installed  Whether the suite is the installed copy's (no administrator/src beside it).
@@ -297,7 +299,7 @@ final class IsolatedRun
     public static function start(string $docroot, bool $installed, string $word, array $settings): self
     {
         if (preg_match('/^z[a-z]{2,10}$/', $word) !== 1) {
-            self::stop("The run's word {$word} is not z and two to ten lowercase letters.");
+            self::fail("The run's word {$word} is not z and two to ten lowercase letters.");
         }
 
         $siteConfig = $docroot . '/configuration.php';
@@ -308,14 +310,14 @@ final class IsolatedRun
             require_once $siteConfig;
         } else {
             if (!class_exists(\PDO::class) || !\in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
-                self::stop("PHP's pdo_sqlite is needed: the run's tables are made on SQLite in memory.");
+                self::lacks("PHP's pdo_sqlite is needed: the run's tables are made on SQLite in memory.");
             }
 
             $version = (string) (new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn();
             $lacks = self::sqliteLacks(version: $version);
 
             if ($lacks !== []) {
-                self::stop('This PHP\'s SQLite ' . $version . ' lacks ' . implode(' and ', $lacks) . '.');
+                self::lacks('This PHP\'s SQLite ' . $version . ' lacks ' . implode(' and ', $lacks) . '.');
             }
 
             // No site's database is reached: the configuration names SQLite in memory, and the run's database is made below.
@@ -363,7 +365,7 @@ final class IsolatedRun
      * comments, character sets or engine options, a column that numbers itself an INTEGER PRIMARY KEY, an enum a TEXT,
      * MySQL's current_timestamp() SQLite's CURRENT_TIMESTAMP, and a column MySQL computes (GENERATED ALWAYS AS) a plain
      * column, which SQLite leaves empty: a suite that reads one runs on MySQL. A table named that the install SQL does
-     * not make, or none made at all, ends the run with 2.
+     * not make, or none made at all, fails the suite (exit 1).
      *
      * @param  string             $installSql  The component's install.mysql.utf8.sql.
      * @param  list<string>|null  $tables      The tables, without the prefix (alfa_items, alfa_item_fields); null for
@@ -376,7 +378,7 @@ final class IsolatedRun
         $unknown = array_diff($tables ?? [], array_column($found, 1));
 
         if ($unknown !== []) {
-            self::stop('Not in the install SQL: ' . implode(', ', $unknown));
+            self::fail('Not in the install SQL: ' . implode(', ', $unknown));
         }
 
         $wanted = static fn (string $table): bool => $tables === null || \in_array($table, $tables, true);
@@ -425,13 +427,13 @@ final class IsolatedRun
         }
 
         if ($made === []) {
-            self::stop('The install SQL ' . $installSql . ' makes no table.');
+            self::fail('The install SQL ' . $installSql . ' makes no table.');
         }
     }
 
     /**
      * A CREATE TABLE statement with each named constraint named with the run's prefix (#__, which the database
-     * replaces), as its tables are. A name that would pass MySQL's 64 characters ends the run with 2.
+     * replaces), as its tables are. A name that would pass MySQL's 64 characters fails the suite (exit 1).
      *
      * @param  string  $statement  The statement, as the install SQL writes it.
      * @param  string  $prefix     The run's table prefix.
@@ -440,7 +442,7 @@ final class IsolatedRun
     {
         return (string) preg_replace_callback('/\bCONSTRAINT\s+`(\w+)`/i', static function (array $named) use ($prefix): string {
             if (\strlen($prefix . $named[1]) > 64) {
-                self::stop("The constraint {$named[1]} under the run's prefix {$prefix} passes MySQL's 64 characters.");
+                self::fail("The constraint {$named[1]} under the run's prefix {$prefix} passes MySQL's 64 characters.");
             }
 
             return 'CONSTRAINT `#__' . $named[1] . '`';
@@ -624,7 +626,7 @@ final class IsolatedRun
     public function shopTables(array $tables, array $empty = []): array
     {
         if (!$this->onSite) {
-            self::stop("The shop's tables are laid on a site's MySQL only: run the installed copy.");
+            self::lacks("The shop's tables are laid on a site's MySQL only: run the installed copy.");
         }
 
         $db = $this->db;
@@ -942,7 +944,7 @@ final class IsolatedRun
         $db = DefaultSeal::watched(match ($type) {
             'mysqli' => new IsolatedMysqli($options),
             'mysql' => new IsolatedMysql($options),
-            default => self::stop("The site's database is {$type}: a run on a site is on MySQL."),
+            default => self::lacks("The site's database is {$type}: a run on a site is on MySQL."),
         });
         self::$driver = $db;
         $db->setDispatcher($container->get(DispatcherInterface::class));
@@ -1009,7 +1011,7 @@ final class IsolatedRun
 
         // A site without a prefix names its tables as the words of a statement: no statement could be told apart.
         if ($sitePrefix === '') {
-            self::stop("The site's tables have no prefix: a run beside them could not tell its statements from the shop's.");
+            self::lacks("The site's tables have no prefix: a run beside them could not tell its statements from the shop's.");
         }
 
         $db = self::driver($container, $prefix);
@@ -1061,7 +1063,7 @@ final class IsolatedRun
             $swept = array_values(array_filter($runTables('/^' . $word . '[0-9a-f]{6}_/'), static fn (string $table): bool => !str_starts_with($table, $sitePrefix)));
             self::own(static fn () => $drop($swept));
         } catch (\Throwable $e) {
-            self::stop("The site's database cannot be reached: " . ErrorText::of($e));
+            self::lacks("The site's database cannot be reached: " . ErrorText::of($e));
         }
 
         if ($swept !== []) {
@@ -1106,7 +1108,7 @@ final class IsolatedRun
         try {
             OwnFolders::make(word: $word, prefix: $prefix);
         } catch (\RuntimeException $e) {
-            self::stop('The run cannot make its folders: ' . $e->getMessage() . '.');
+            self::fail('The run cannot make its folders: ' . $e->getMessage() . '.');
         }
 
         self::$folders = $prefix;
@@ -1192,7 +1194,7 @@ final class IsolatedRun
         $folder = sys_get_temp_dir() . '/' . $word . '-log-' . bin2hex(random_bytes(3));
 
         if (!mkdir($folder, 0700)) {
-            self::stop("The run's log folder {$folder} cannot be made.");
+            self::fail("The run's log folder {$folder} cannot be made.");
         }
 
         ProcessEnd::folder($folder);
@@ -1216,10 +1218,30 @@ final class IsolatedRun
         ProcessEnd::last(what: $what, work: $work);
     }
 
-    private static function stop(string $reason): never
+    /**
+     * What the machine lacks for the run (PHP's pdo_sqlite, a SQLite of the version the run needs, a site's MySQL, a
+     * database that answers): the suite is skipped for its environment, exit 2, saying why.
+     *
+     * @param  string  $reason  What it lacks.
+     */
+    private static function lacks(string $reason): never
     {
         fwrite(STDERR, $reason . "\n");
         exit(2);
+    }
+
+    /**
+     * The suite's own mistake (a word the run cannot take, a table the install SQL does not make, a name past MySQL's
+     * length) or a run that cannot make what it needs: a failure of the suite, named, never an environment skip (build
+     * 92: four suites with a word of the wrong form were skipped, exit 2, in every build since 88 and never ran).
+     *
+     * @param  string  $reason  What failed.
+     */
+    private static function fail(string $reason): never
+    {
+        echo '  FAIL the run: ' . $reason . "\n";
+        fwrite(STDERR, $reason . "\n");
+        exit(1);
     }
 }
 

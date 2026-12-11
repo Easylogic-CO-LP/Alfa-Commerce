@@ -72,7 +72,11 @@ $container->alias('session', 'session.cli')
 
 // The suite's run, before anything reads the database; a process it starts (RW4) reads the run's table by its name.
 if (!isset($options['child'])) {
-    IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zsumsrun', settings: [])->siteTables();
+    // The component's tables and Joomla's configuration with the shop's rows first, the runner's tables the seam holds
+    // among them (build 92, RW3: siteTables() alone laid no table of the component), then Joomla's other tables.
+    $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zsumsrun', settings: []);
+    $isolated->heldOrders();
+    $isolated->siteTables();
 }
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
