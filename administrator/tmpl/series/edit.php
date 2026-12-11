@@ -9,7 +9,6 @@
 
 defined('_JEXEC') or die;
 
-use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -82,9 +81,8 @@ $hasDocuments = !empty($this->item->id) && (int) ($this->item->next_number ?? 1)
                 <?php echo Text::_('COM_ALFA_DOCUMENT_POSITIONS_NOTE_TITLE'); ?>
             </summary>
             <div class="alfa-fold-body">
-                <?php // %1$s = active admin template element (e.g. 'atum') so
-                      // the override steps name the real template + exact path. ?>
-                <?php echo Text::sprintf('COM_ALFA_DOCUMENT_POSITIONS_NOTE_BODY', Factory::getApplication()->getTemplate()); ?>
+                <?php // What a layout, a position and a section are; the manual holds the rest. ?>
+                <?php echo Text::_('COM_ALFA_DOCUMENT_POSITIONS_NOTE_BODY'); ?>
             </div>
         </details>
 
