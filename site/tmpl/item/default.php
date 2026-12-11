@@ -140,8 +140,8 @@
         <?php endif; ?>
 
         <?php // Payment methods, then shipping methods: two framed blocks (the layout item.methods), each drawn while at
-              // least one of its methods is set to show on the product, one method per row (the part its plugin draws,
-              // else its image and name). Each method's own switch is the one switch. A page section the product shows
+              // least one of its methods is set to show on the product, one method per row (its image, its name and its
+              // description, then what its plugin adds below it). Each method's own switch is the one switch. A page section the product shows
               // whose text holds the whole block, {apayment} or {ashipping}, draws it in its place instead. ?>
         <?php if (!PageSections::holds($this->item, TextTokens::PAYMENT)): ?>
         <?php echo Layout::render('item.methods', ['item' => $this->item, 'kind' => 'payment', 'heading' => true]); ?>

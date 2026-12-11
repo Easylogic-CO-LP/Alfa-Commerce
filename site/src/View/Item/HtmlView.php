@@ -12,9 +12,7 @@ namespace Alfa\Component\Alfa\Site\View\Item;
 // No direct access
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
-use Alfa\Component\Alfa\Administrator\Event\ItemFields\Surfaces;
 use Alfa\Component\Alfa\Administrator\Event\Payments\ItemViewEvent as PaymentsItemViewEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\ItemViewEvent as ShipmentsItemViewEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
@@ -39,6 +37,8 @@ use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\RecentlyViewed;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
 use Alfa\Component\Alfa\Site\Model\ItemModel;
+use Alfa\Component\Alfa\Site\Service\Catalog\MethodSurfaces;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Alfa\Component\Alfa\Site\Service\Catalog\RelatedProducts;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
@@ -216,87 +216,34 @@ class HtmlView extends BaseHtmlView
         // Resolve price settings once for all items
         $this->priceSettings = PriceSettings::get();
 
-        /*
-         *  Setting up alfa-payments onProductView event call to be used on tmpl.
-         */
-        $onItemViewEventName = 'onItemView';
+        // THE PAYMENT AND SHIPPING METHODS of the page (MethodSurfaces): each block's rows, core's drawing of each method
+        // (its image, its title, its description: the layout methods.item) then what its plugin adds below it, and the
+        // other places a method's plugin asks for. The product page is where payment and shipping plugins draw (their
+        // hooks can issue a redirect, so they are asked from the view layer); what they draw joins the SAME
+        // $item->surfaces container as the item fields: one source-agnostic render model, insertion order preserved,
+        // handed to the item as a read-only map after each method. The images of a block's methods are read in one call
+        // per kind.
+        $images = [];
 
-        // The product page is the one place where payment/shipment plugins may run
-        // (their hooks can issue a redirect, so they stay in the view layer). What
-        // they produce is aggregated into the SAME $item->surfaces container as the
-        // item fields: one source-agnostic render model, insertion order preserved.
-        // Collected here and handed to the item as a read-only map after each method,
-        // as the model hands the fields' surfaces.
-        $slots = (array) ($this->item->surfaces ?? []);
-
-        // One row per method, in the order every method keeps: the part its plugin draws for the methods block when
-        // it draws one, else core's drawing of the method (its image when the shop set one, its title, its
-        // description: the layout methods.item). The images of the methods shown are read in one call per kind.
-        $images = [
-            'payment' => $this->methodImages(kind: 'payment', methods: (array) $this->item->payment_methods),
-            'shipment' => $this->methodImages(kind: 'shipment', methods: (array) $this->item->shipment_methods),
-        ];
-
-        foreach ($this->item->payment_methods as &$payment_method) {
-            if (!$payment_method->show_on_product) {
-                unset($this->item->payment_methods[$payment_method->id]);
-                continue;
-            }
-
-            $paymentEvent = new PaymentsItemViewEvent($onItemViewEventName, [
-                'subject' => $this->item,
-                'method' => $payment_method,
-            ]);
-
-            // A configured method whose plugin is unavailable, or that fails, must not fatal the whole product page.
-            $this->askMethodPlugin(group: 'alfa-payments', type: (string) $payment_method->type, event: $paymentEvent);
-
-            if ($paymentEvent->hasRedirect()) {
-                $app->redirect(
-                    $paymentEvent->getRedirectUrl(),
-                    $paymentEvent->getRedirectCode() ?? 303,
-                );
-
-                return;
-            }
-
-            if (!isset($paymentEvent->getSurfaces()[ItemSurface::PaymentMethods->value])) {
-                $slots[ItemSurface::PaymentMethods->value][] = $this->methodDescriptor(method: $payment_method, image: $images['payment'][(int) $payment_method->id] ?? null);
-            }
-
-            $this->appendMethodSurfaces(slots: $slots, event: $paymentEvent, group: 'alfa-payments', type: (string) $payment_method->type);
-            $this->item->surfaces = new SurfaceMap($slots);
+        foreach (['payment', 'shipment'] as $kind) {
+            $images[$kind] = $this->methodImages(kind: $kind, methods: ProductMethods::inBlock((array) ($this->item->{$kind . '_methods'} ?? [])));
         }
 
-        foreach ($this->item->shipment_methods as &$shipment_method) {
-            if (!$shipment_method->show_on_product) {
-                unset($this->item->shipment_methods[$shipment_method->id]);
-                continue;
-            }
+        $methods = MethodSurfaces::collect(
+            item:        $this->item,
+            slots:       (array) ($this->item->surfaces ?? []),
+            images:      $images,
+            ask:         fn (string $group, string $type, PaymentsItemViewEvent|ShipmentsItemViewEvent $event) => $this->askMethodPlugin(group: $group, type: $type, event: $event),
+            sellsOnline: (bool) ($this->item->sellsOnline ?? true),
+        );
 
-            $shipment_event = new ShipmentsItemViewEvent($onItemViewEventName, [
-                'subject' => $this->item,
-                'method' => $shipment_method,
-            ]);
+        if ($methods['redirect'] !== null) {
+            $app->redirect($methods['redirect']->getRedirectUrl(), $methods['redirect']->getRedirectCode() ?? 303);
 
-            $this->askMethodPlugin(group: 'alfa-shipments', type: (string) $shipment_method->type, event: $shipment_event);
-
-            if ($shipment_event->hasRedirect()) {
-                $app->redirect(
-                    $shipment_event->getRedirectUrl(),
-                    $shipment_event->getRedirectCode() ?? 303,
-                );
-
-                return;
-            }
-
-            if (!isset($shipment_event->getSurfaces()[ItemSurface::ShipmentMethods->value])) {
-                $slots[ItemSurface::ShipmentMethods->value][] = $this->methodDescriptor(method: $shipment_method, image: $images['shipment'][(int) $shipment_method->id] ?? null);
-            }
-
-            $this->appendMethodSurfaces(slots: $slots, event: $shipment_event, group: 'alfa-shipments', type: (string) $shipment_method->type);
-            $this->item->surfaces = new SurfaceMap($slots);
+            return;
         }
+
+        $this->item->surfaces = new SurfaceMap($methods['slots']);
 
         // ITEM FIELDS selectors + cart slot are harvested by the model
         // (ItemModel::dispatchFieldSurfaces, gated by the 'plugin.layouts' state),
@@ -379,10 +326,10 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The images of the methods shown on the product page, by method id: the first media row of each, read in one call.
+     * The images of a block's methods, by method id: the first media row of each, read in one call.
      *
      * @param string $kind 'payment' or 'shipment'.
-     * @param array<object> $methods The methods of that kind.
+     * @param array<object> $methods The methods of the block ({@see ProductMethods::inBlock()}).
      *
      * @return array<int, object>
      *
@@ -390,13 +337,7 @@ class HtmlView extends BaseHtmlView
      */
     private function methodImages(string $kind, array $methods): array
     {
-        $ids = [];
-
-        foreach ($methods as $method) {
-            if (!empty($method->show_on_product)) {
-                $ids[] = (int) $method->id;
-            }
-        }
+        $ids = array_map(static fn (object $method): int => (int) $method->id, $methods);
 
         $images = [];
 
@@ -407,60 +348,6 @@ class HtmlView extends BaseHtmlView
         }
 
         return $images;
-    }
-
-    /**
-     * A method plugin's parts for the product page, added to the page's slots: each part in the place the plugin
-     * asked its event for. When the shop sells nothing online (catalogue-only mode) none of them lands in the buy
-     * area: there is no add to cart for them to stand beside, and the model has left that area to plain read-only
-     * lists of the product's fields.
-     *
-     * @param array $slots The page's slots, added to.
-     * @param object $event The method's onItemView event, asked.
-     * @param string $group The plugin's group.
-     * @param string $type The method's plugin.
-     *
-     * @since  2.3.0
-     */
-    private function appendMethodSurfaces(array &$slots, object $event, string $group, string $type): void
-    {
-        $own = [];
-        Surfaces::appendTo(target: $own, event: $event, ownerGroup: $group, ownerName: $type);
-        $buyArea = [ItemSurface::BuyForm->value, ItemSurface::NearAddToCart->value];
-
-        foreach ($own as $slot => $descriptors) {
-            if (!($this->item->sellsOnline ?? true) && \in_array($slot, $buyArea, true)) {
-                continue;
-            }
-
-            foreach ($descriptors as $descriptor) {
-                $slots[$slot][] = $descriptor;
-            }
-        }
-    }
-
-    /**
-     * Core's own row for one method in the methods block of the product page: the layout methods.item (its image,
-     * its name, the description the shop wrote), drawn when the method's plugin draws no part of its own there.
-     *
-     * @param object $method The method.
-     * @param object|null $image Its image, or null.
-     *
-     * @return array The surface descriptor.
-     *
-     * @since  2.3.0
-     */
-    private function methodDescriptor(object $method, ?object $image): array
-    {
-        return [
-            'layout' => 'methods.item',
-            'layoutData' => ['method' => $method, 'image' => $image],
-            'layoutPluginType' => '',
-            'layoutPluginName' => '',
-            'showon' => '',
-            'fieldId' => null,
-            'fieldType' => null,
-        ];
     }
 
     /**

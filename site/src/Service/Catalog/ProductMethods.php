@@ -83,6 +83,22 @@ final class ProductMethods
     }
 
     /**
+     * The methods of a product page's block of one kind, of those that apply to the product: each set to show on the
+     * product page by its own switch (show_on_product), in the order given. The block is the buy box's, or the one a
+     * text prints whole ({apayment}, {ashipping}).
+     *
+     * @param array<object> $methods The methods that apply, of one kind.
+     *
+     * @return list<object>
+     *
+     * @since  2.3.0
+     */
+    public static function inBlock(array $methods): array
+    {
+        return array_values(array_filter($methods, static fn (mixed $method): bool => \is_object($method) && !empty($method->show_on_product)));
+    }
+
+    /**
      * The product as the method lists judge it, one line of the methods' scope: its categories, its manufacturers and
      * its own shipping list ({@see ItemShipments::allowed()}, [] for every method). The product page offers the methods
      * that admit it ({@see AlfaHelper::getFilteredMethods()}), and a section's Try on a product tells why one does not.

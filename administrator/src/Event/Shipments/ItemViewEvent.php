@@ -44,9 +44,10 @@ class ItemViewEvent extends ShipmentsLayoutEvent
     }
 
     /**
-     * The method's row in the shipment-methods area. Set, it is the whole row, drawn in place of core's (the
-     * method's image, title and description), so the plugin's layout shows whatever of those it wants shown; not
-     * set, core draws the row. Fluent, no enum import: shipmentMethods()->setLayout('x')->setData([...]).
+     * What the method adds below its row in the shipment-methods area. Core always draws the row (the method's
+     * image, its title and the description the shop wrote), so the plugin's layout draws only its addition, never the
+     * title or the description again; not set, the row stands alone. Fluent, no enum import:
+     * shipmentMethods()->setLayout('x')->setData([...]).
      *
      *
      * @since  2.0.0

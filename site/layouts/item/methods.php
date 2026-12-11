@@ -8,8 +8,8 @@
  */
 
 /**
- * The product page's payment methods or shipment methods block: one frame, one method per row (the part its plugin
- * draws, else core's drawing of the method, the layout methods.item). In the buy form the frame carries its heading; in
+ * The product page's payment methods or shipment methods block: one frame, one method per row (core's drawing of the
+ * method, the layout methods.item, then what its plugin adds below it). In the buy form the frame carries its heading; in
  * a page section of that type the section's heading stands for it, and the buy form draws no block
  * (PageSections::holds()). Nothing when no method of the kind is shown on the product.
  *
