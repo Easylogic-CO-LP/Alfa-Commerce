@@ -135,6 +135,18 @@ namespace {
     $pass = 0;
     $fail = 0;
 
+    /**
+     * The checks passed and failed so far.
+     *
+     * @return array{0: int, 1: int}
+     */
+    function tally(): array
+    {
+        global $pass, $fail;
+
+        return [(int) $pass, (int) $fail];
+    }
+
     function is_same(string $what, mixed $got, mixed $want): void
     {
         global $pass, $fail;
@@ -409,7 +421,8 @@ namespace {
     is_same('[PS8] a placed section whose variables show nothing adds no block', PageSections::placed(product([page_section(72, '', '<p>{apayment}</p>', placement: 'price')])), []);
 
     $contribute = strpos($view, 'PageSections::contribute($this->item);');
-    $shippingMethods = strpos($view, 'foreach ($this->item->shipment_methods as');
+    // The payment and shipping methods are collected in one call for both kinds (MethodSurfaces).
+    $shippingMethods = strpos($view, 'MethodSurfaces::collect(');
     $display = strpos($view, 'parent::display($tpl);');
     is_same('[PS8] ★ the product view adds the blocks once the payment and shipment methods are collected, before the page is drawn', [$contribute !== false, $shippingMethods !== false && $shippingMethods < $contribute, $display !== false && $contribute < $display], [true, true, true]);
 
@@ -475,9 +488,11 @@ namespace {
         \in_array(['content.prepare', '<p>Code {aproduct sku show=value}.</p><p>{afield 3}</p>', ContentPrepare::CONTEXT], \Joomla\CMS\HTML\HTMLHelper::$calls, true),
     ], ['<p>Code JMP-12.</p><p><dl><dt>Knit gauge</dt><dd>7</dd></dl></p>', true]);
 
-    echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+    // The counts as the checks left them (read through a function: is_same() writes them).
+    [$passed, $failed] = tally();
+    echo ($failed > 0 ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
 
-    exit($fail ? 1 : 0);
+    exit($failed > 0 ? 1 : 0);
 }
 
 namespace Alfa\Component\Alfa\Site\Helper {
