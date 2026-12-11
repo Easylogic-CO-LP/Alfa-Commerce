@@ -68,6 +68,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInter
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -251,7 +252,7 @@ $memberId = OwnShop::account($db, 'payment-amount member', array_values(array_un
  * @param bool     $credit  Ask to spend the customer's credit.
  */
 $place = static function (array $lines, ?int $place, string $coupon = '', int $user = 0, bool $credit = false, ?int $wantShipment = null, ?CartSubject $subject = null) use (
-    $db, $p, $app, $currency, $details, &$created
+    $db, $p, $app, $currency, $details, $runStatus, &$created
 ): array {
     $row = (object) [
         'id_payment' => 0, 'id_shipment' => 0,
@@ -297,11 +298,15 @@ $place = static function (array $lines, ?int $place, string $coupon = '', int $u
         $subject === null ? new User($user) : null,
         $subject,
     );
+    // The order lands in the run's quiet status, which tells nobody: mail is off on a run (MailOff), and an e-mail the
+    // shop owes with mail off is a failed task by its own design (staff resend it once mail is on). In the shop's
+    // initial status the placement's e-mail to the customer failed so for every order (build 90).
     $ok = $placement->place(new PlacementCommand(
         delivery: $details + ($place !== null ? ['country' => $place] : []),
         paymentMethodId: $payment,
         shipmentMethodId: $shipment,
         useCredit: $credit,
+        initialStatusId: $runStatus,
     ));
 
     $orderId = (int) ($placement->getOrder()->id ?? 0);
@@ -3854,6 +3859,7 @@ check('no statement of the run named a table of the shop\'s (each refused before
 $counted = BackgroundTables::judge(before: $before, after: $counts(), prefix: $shopPrefix);
 check('every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X');
+check('[X] ★ the run\'s work finished: no task of its orders is left pending, running or failed, read from the run\'s queue, which keeps every task as history', OrderTasks::unfinished(db: $oracle, orderIds: $created['orders'] ?? []), []);
 
 echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', $created['carts']))), '; users=', implode(',', [$memberId, $customerId, $operatorId]), "\n";
 

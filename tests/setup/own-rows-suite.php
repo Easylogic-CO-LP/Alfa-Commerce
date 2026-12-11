@@ -30,8 +30,9 @@
  *         every other scope, no copy held
  *   [OR9] ★ one rule: no kit calls the seam's writers itself, and OwnShop has no run test of its own
  *         (OwnRows::onRun()); no suite under tests/ that starts a run calls ProcessSeam::engage() or
- *         ProcessSeam::insert(), but the seam's and the run's own suites (process-seam, default-seal, isolated-run)
- *         and own-shop-rows, whose seam case runs off a run in its parent process
+ *         ProcessSeam::insert(), but the seam's and the run's own suites (process-seam, default-seal, isolated-run,
+ *         and row-sums, whose RW3 measures the seam and ShopChanges on 100,000 rows) and own-shop-rows, whose seam
+ *         case runs off a run in its parent process
  *   [OR10] ★ delete() on a run removes the rows named in the run's table, a list matching any of its values; a removal
  *          that names no row is refused
  *
@@ -81,22 +82,39 @@ $component = \dirname(__DIR__, 2);
 
 use Joomla\Database\Sqlite\SqliteDriver;
 
-/** SQLite answering the two listings the kits read as MySQL says them: a run's tables by a pattern, a table's columns. */
+/**
+ * SQLite answering the two listings the kits read as MySQL says them: a run's tables by a pattern, a table's columns.
+ * Only the forms SQLite 3.7.17 knows (the build's server): a table's columns come from PRAGMA table_info, whose rows
+ * name a column 'name', answered as MySQL's 'Field' (no pragma_table_info(), a table-valued function of 3.16).
+ */
 final class OwnRowsSqlite extends SqliteDriver
 {
+    /** Whether the statement asked last is a listing of a table's columns. */
+    private bool $columns = false;
+
     public function replacePrefix($sql, $prefix = '#__')
     {
         $sql = trim((string) parent::replacePrefix($sql, $prefix));
+        $this->columns = false;
 
         if (preg_match("/^SHOW TABLES LIKE ('(?:[^']|'')*')$/", $sql, $like) === 1) {
             return "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE " . $like[1] . " ESCAPE '\\'";
         }
 
         if (preg_match('/^SHOW COLUMNS FROM `([a-z0-9_]+)`$/', $sql, $table) === 1) {
-            return "SELECT name AS Field FROM pragma_table_info('" . $table[1] . "')";
+            $this->columns = true;
+
+            return "PRAGMA table_info('" . $table[1] . "')";
         }
 
         return $sql;
+    }
+
+    public function loadAssocList($key = '', $column = '')
+    {
+        $rows = parent::loadAssocList($key, $column);
+
+        return $this->columns ? array_map(static fn (array $row): array => ['Field' => $row['name']] + $row, $rows) : $rows;
     }
 }
 
@@ -357,8 +375,10 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tests, Fi
 }
 
 sort($onRunSeam);
-$check('[OR9] ★ no suite that starts a run engages or writes through the seam itself, but the seam\'s and the run\'s own suites and own-shop-rows (its seam case off a run)', $onRunSeam, [
-    'setup/default-seal-suite.php', 'setup/isolated-run-suite.php', 'setup/own-shop-rows-suite.php', 'setup/process-seam-suite.php',
+// Allowed, by name: the seam's and the run's own suites, which test the seam itself (row-sums' RW3 measures the seam
+// and ShopChanges on 100,000 rows), and own-shop-rows, whose seam case runs off a run in its parent process.
+$check('[OR9] ★ no suite that starts a run engages or writes through the seam itself, but the seam\'s and the run\'s own suites (row-sums among them) and own-shop-rows (its seam case off a run)', $onRunSeam, [
+    'setup/default-seal-suite.php', 'setup/isolated-run-suite.php', 'setup/own-shop-rows-suite.php', 'setup/process-seam-suite.php', 'setup/row-sums-suite.php',
 ]);
 
 // ── OR10 ────────────────────────────────────────────────────────────────────

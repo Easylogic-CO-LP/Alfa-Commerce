@@ -85,6 +85,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
@@ -761,9 +762,11 @@ echo "\n[RS7] a start that waited for the order's lock is decided again under it
 
 $childCode = <<<'CHILD'
 $in = json_decode(stream_get_contents(STDIN), true);
+// The default seal's one way in for a connection of PHP's own, judged by the site's prefix.
+require_once $in['seal'];
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
-    $m = new mysqli($in['host'], $in['user'], $in['password'], $in['db']);
+    $m = DefaultSeal::mysqli(host: $in['host'], user: $in['user'], password: $in['password'], database: $in['db'], prefix: $in['site']);
     $m->set_charset('utf8mb4');
     $m->query('SET SESSION innodb_lock_wait_timeout = 20');
     $m->begin_transaction();
@@ -780,7 +783,7 @@ try {
 }
 CHILD;
 
-$whileAnotherBooks = static function (int $orderId, array $statements, \Closure $call) use ($childCode, $config, $p): array {
+$whileAnotherBooks = static function (int $orderId, array $statements, \Closure $call) use ($childCode, $config, $p, $shopPrefix): array {
     $line = '';
     $rest = '';
     $result = null;
@@ -799,6 +802,8 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
         'user' => (string) $config->get('user'),
         'password' => (string) $config->get('password'),
         'db' => (string) $config->get('db'),
+        'site' => $shopPrefix,
+        'seal' => JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php',
         'statements' => $statements,
     ]));
     fclose($pipes[0]);
@@ -1646,6 +1651,7 @@ $check('[X1] no statement of the run named a table of the shop\'s (each refused 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $shopPrefix);
 $check('[X1] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
+$check('[X1] ★ the run\'s work finished: no task of its orders is left pending, running or failed, read from the run\'s queue, which keeps every task as history', OrderTasks::unfinished(db: $oracle, orderIds: $orders), []);
 
 echo "\nrefund-reservation: {$pass} passed, {$fail} failed\n";
 

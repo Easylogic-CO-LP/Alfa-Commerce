@@ -109,6 +109,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -141,10 +142,11 @@ SiteTemplate::pin($app);
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
+// A second connection, by the default seal's one way for a driver (DefaultSeal::watched()).
+$oracle = DefaultSeal::watched((new DatabaseFactory())->getDriver($conf->get('dbtype'), [
     'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
     'database' => $conf->get('db'), 'prefix' => $p,
-]);
+]));
 
 $pass = 0;
 $fail = 0;

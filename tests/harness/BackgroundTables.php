@@ -86,6 +86,7 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/ProcessEnd.php';
+require_once __DIR__ . '/DefaultSeal.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
 use Joomla\CMS\Factory;
@@ -926,16 +927,18 @@ final class BackgroundTables
 
     /**
      * A connection of the census's own to the site's database, as the site's configuration names it: it reads what is
-     * committed, and the real tables, never a copy another connection holds.
+     * committed, and the real tables, never a copy another connection holds. It comes in by the default seal's one way
+     * (DefaultSeal::watched()), so a statement of it that would write a table of the shop's is refused as Joomla's own
+     * driver's is.
      */
     public static function second(): DatabaseInterface
     {
         $config = Factory::getContainer()->get('config');
 
-        return (new DatabaseFactory())->getDriver((string) $config->get('dbtype'), [
+        return DefaultSeal::watched((new DatabaseFactory())->getDriver((string) $config->get('dbtype'), [
             'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
             'database' => $config->get('db'), 'prefix' => $config->get('dbprefix'),
-        ]);
+        ]));
     }
 
     /**
