@@ -478,8 +478,8 @@
         </field>
 
         <!-- How long the product counts as new while its choice is as the shop: until this date (UTC, the row's
-             new_until column), whatever the days; empty for the days of its categories, else the shop's
-             (NewProducts). ItemModel::describeNewUntil() says under it what an empty date gives this product. -->
+             new_until column), whatever the days; empty for the shop's days (NewProducts).
+             ItemModel::describeNewUntil() says under it what an empty date gives. -->
         <field name="new_until" type="calendar" translateformat="true" showtime="true" filter="user_utc"
                showon="new_label!:0,1"
                label="COM_ALFA_FORM_LBL_ITEM_NEW_UNTIL" description="COM_ALFA_FORM_DESC_ITEM_NEW_UNTIL"/>

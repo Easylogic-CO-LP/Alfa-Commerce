@@ -27,7 +27,7 @@ use Joomla\Database\DatabaseInterface;
  *
  * Three kinds come from here, in this order: the automatic New label (its look set once in Options > General >
  * Products, next to the days), shown on a product as the product chose (its new_label column): while NewProducts says
- * it is new (until its own date, else for the days of its categories or of the shop), always, or never, in its own
+ * it is new (until its own date, else for the shop's days), always, or never, in its own
  * corner or one of the product's; the shop's labels (the Labels screen,
  * `#__alfa_labels`) the product ticks, each in the corner and at the places of the card and of the product page the
  * product chose for it or the label's own; and the product's own labels, each between its dates. The fourth kind, a discount's sale tag,
@@ -38,7 +38,7 @@ use Joomla\Database\DatabaseInterface;
  *
  * What the catalogue list pays: one query for the page's products' ticks ({@see self::warm()},
  * ItemLabels::forItems()) and one for the shop's published labels, once a request ({@see self::predefined()}); the New
- * check and the product's own labels read the created, publish_up, new_label, new_until, category_new_days and
+ * check and the product's own labels read the created, publish_up, new_label, new_until and
  * label_settings columns the list already selects.
  *
  * @since  2.3.0
@@ -227,7 +227,7 @@ final class Labels
      * automatically there (no slot in the context). These are the ones drawn on the product's slots
      * ({@see self::contribute()}).
      *
-     * @param object $item The product (id, created, publish_up, new_label, new_until, category_new_days, label_settings).
+     * @param object $item The product (id, created, publish_up, new_label, new_until, label_settings).
      * @param bool $isListing True for a catalogue card, false for the product page.
      * @param string|null $now The moment (UTC); the pricing engine's clock when omitted.
      *
@@ -255,7 +255,7 @@ final class Labels
      * A label without a text is left out, and one of the product's own labels outside its dates. The sale tags are
      * not among them: a discount's tag is the discount's ({@see self::contribute()}).
      *
-     * @param object $item The product (id, created, publish_up, new_label, new_until, category_new_days, label_settings).
+     * @param object $item The product (id, created, publish_up, new_label, new_until, label_settings).
      * @param string|null $now The moment (UTC); the pricing engine's clock when omitted.
      *
      * @return list<Label>
@@ -277,7 +277,7 @@ final class Labels
         $labels = [];
 
         // The New label while the product counts as new: as it chose, always or never, or as the shop, until its own
-        // date, else for the days of its categories or of the shop (none at no days).
+        // date, else for the shop's days (none at no days).
         if (NewProducts::isItemNew(item: $item, now: $now)) {
             $labels[] = self::placed(self::newLabel(), ['corner' => $settings['new']['corner']]);
         }

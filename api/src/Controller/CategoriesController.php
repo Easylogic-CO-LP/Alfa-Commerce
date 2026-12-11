@@ -12,7 +12,6 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
 use Joomla\CMS\MVC\Controller\ApiController;
 
 /**
@@ -22,9 +21,7 @@ use Joomla\CMS\MVC\Controller\ApiController;
  */
 class CategoriesController extends ApiController
 {
-    use HasApiGuards {
-        preprocessSaveData as private guardedPreprocessSaveData;
-    }
+    use HasApiGuards;
 
     /**
      * The content type of the item.
@@ -56,27 +53,6 @@ class CategoriesController extends ApiController
             'allowedUserGroups',
             'robots',
         ];
-    }
-
-    /**
-     * A null the write sends for the days its products count as new for reads as the empty value, as its parent: the
-     * form keeps an empty value and drops a null, which would keep the stored one. Then the guards' own preparation.
-     *
-     * @param array $data The write's data, as the API reads it.
-     *
-     * @return array
-     *
-     * @since  2.3.0
-     */
-    protected function preprocessSaveData(array $data): array
-    {
-        $body = $this->requestBody();
-
-        if (\array_key_exists(CategoryNewDays::COLUMN, $body) && $body[CategoryNewDays::COLUMN] === null) {
-            $data[CategoryNewDays::COLUMN] = '';
-        }
-
-        return $this->guardedPreprocessSaveData(data: $data);
     }
 
     /**

@@ -14,7 +14,6 @@ namespace Alfa\Component\Alfa\Api\View\Categories;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Model\CategoriesModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
 use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Alfa\Component\Alfa\Api\View\ListsTranslations;
@@ -56,8 +55,6 @@ class JsonApiView extends ApiItemView
         'meta_desc',
         'state',
         'featured',
-        // The days its products count as new for (0: none by days); null as its parent, at the top as the shop.
-        'new_days',
         'meta_data',
         'robots',
         // Who may see it and buy its products (user ids, Joomla user group ids; none for everyone), and its layout
@@ -154,10 +151,6 @@ class JsonApiView extends ApiItemView
 
         if (isset($item->layouts) && \is_array($item->layouts)) {
             $item->layouts = (object) $item->layouts;
-        }
-
-        if (\is_object($item) && property_exists($item, CategoryNewDays::COLUMN)) {
-            $item->{CategoryNewDays::COLUMN} = CategoryNewDays::stored($item->{CategoryNewDays::COLUMN});
         }
 
         return parent::prepareItem($item);
