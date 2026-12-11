@@ -37,7 +37,7 @@ final class MediaFetchRefused extends RuntimeException
     public const STATUS = 'the server answered %d';
 
     /** A body larger than the size allowed. @since 2.3.0 */
-    public const TOO_LARGE = 'the file is larger than %d MB (Options, Images, Images by URL)';
+    public const TOO_LARGE = 'the file is larger than %d MB (Joomla\'s Media Options, Maximum Size)';
 
     /** A fetch that took longer than allowed. @since 2.3.0 */
     public const TIMEOUT = 'it did not arrive within %d seconds';
