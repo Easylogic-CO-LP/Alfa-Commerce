@@ -21,8 +21,9 @@ use Joomla\Database\DatabaseInterface;
 
 /**
  * The payment and shipping methods a page section's text names ({apayment}, {ashipping 2}), and what its form says of
- * them before anyone opens a product page: a product page shows a method only when the shop published it, its plugin
- * is installed and switched on, and it is set to show on the product page; a text whose methods none of that holds
+ * them before anyone opens a product page: a product page shows a method only when the shop published it and its
+ * plugin is installed and switched on; a kind named whole ({apayment}) shows only those set to show on the product
+ * page, and a method named by its number shows whatever that switch says. A text whose methods none of that holds
  * shows nothing for them.
  *
  * @since  2.3.0
@@ -144,8 +145,9 @@ final class SectionMethods
     /**
      * What the section form warns of the methods these texts name: of a kind named whole, that no method of it is
      * published with its plugin switched on, or that none of those is set to show on the product page; of a method
-     * named by its number, that none has the number, or that it is not published, its plugin is off, or it is not set
-     * to show on the product page. Each warning once, with the address of the kind's list.
+     * named by its number, that none has the number, or that it is not published or its plugin is off (its switch for
+     * the product page is no reason: a method named by its number shows whatever it says). Each warning once, with the
+     * address of the kind's list.
      *
      * @param DatabaseInterface $db The database.
      * @param list<string> $texts The texts, HTML: a section's body in each language.
@@ -181,7 +183,6 @@ final class SectionMethods
                     $method === null => Text::sprintf('COM_ALFA_PAGESECTION_METHOD_MISSING_' . $upper, $variable, $id),
                     !$method['published'] => Text::sprintf('COM_ALFA_PAGESECTION_METHOD_UNPUBLISHED', $variable, $method['name']),
                     !$method['available'] => Text::sprintf('COM_ALFA_PAGESECTION_METHOD_PLUGIN_OFF', $variable, $method['name']),
-                    !$method['show_on_product'] => Text::sprintf('COM_ALFA_PAGESECTION_METHOD_NOT_SHOWN', $variable, $method['name'], $shown),
                     default => '',
                 };
             }

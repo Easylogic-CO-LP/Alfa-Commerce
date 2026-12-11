@@ -20,10 +20,15 @@ use Joomla\CMS\Factory;
 /**
  * The payment or shipping methods a text names ({apayment}, {ashipping}), each with the picture the shop set for it.
  *
- * On a product's page: the methods its buy box lists, those that apply to the product and to the visitor and are set to
- * show on the product page, read once by the page. In any other text, which names no product: the methods that apply
- * to every product and to the visitor (no category, manufacturer or product list of theirs keeps one out), whatever
- * their setting for the product page, since that page is not drawn.
+ * On a product's page: the methods that apply to the product and to the visitor, read once by the page. A method's own
+ * switch for the product page (show_on_product) governs the block alone, the buy box's or the one a text prints whole
+ * ({@see self::inBlock()}): a code that names a method by its number shows it whatever that switch says, while the
+ * product and the visitor can use it (the owner's decision 1, b, ruling R2). A method that does not apply is never
+ * shown, whatever names it. In any other text, which names no product: the methods that apply to every product and to
+ * the visitor (no category, manufacturer or product list of theirs keeps one out), whatever their setting for the
+ * product page, since that page is not drawn.
+ *
+ *   a product page, Card (switch on) and Bank (switch off): {apayment} -> Card; {apayment 2} (Bank) -> Bank
  *
  * @since  2.3.0
  */
@@ -45,7 +50,9 @@ final class ProductMethods
     private static array $shopWide = [];
 
     /**
-     * The methods of one kind a text names, in the shop's order, each with its picture (image, null without one).
+     * The methods of one kind that apply, in the shop's order, each with its picture (image, null without one): on a
+     * product's page every one that applies to the product and the visitor, whatever its own switch for the page (a
+     * code chooses among them, {@see self::forCode()}); in a text of no product every one that applies to every product.
      *
      * @param string $kind {@see self::PAYMENT} or {@see self::SHIPMENT}.
      * @param object|null $item The product whose page is drawn; null for a text of no product.
@@ -59,10 +66,7 @@ final class ProductMethods
         $kind = $kind === self::SHIPMENT ? self::SHIPMENT : self::PAYMENT;
 
         if ($item !== null) {
-            $methods = array_values(array_filter(
-                (array) ($item->{$kind . '_methods'} ?? []),
-                static fn (mixed $method): bool => \is_object($method) && !empty($method->show_on_product),
-            ));
+            $methods = array_values(array_filter((array) ($item->{$kind . '_methods'} ?? []), static fn (mixed $method): bool => \is_object($method)));
 
             return self::withImages(kind: $kind, methods: $methods);
         }
@@ -80,6 +84,28 @@ final class ProductMethods
         }
 
         return self::$shopWide[$kind];
+    }
+
+    /**
+     * The methods a code of a text shows, of those that apply ({@see self::of()}): the one it names by its number,
+     * whatever its own switch for the product page; without a number, on a product's page the block's
+     * ({@see self::inBlock()}), in a text of no product every one. A number no method that applies has shows nothing.
+     *
+     * @param array<object> $methods The methods that apply, of the code's kind.
+     * @param int $id The number the code names; 0 for none.
+     * @param bool $onProductPage Whether the text is on a product's page.
+     *
+     * @return list<object>
+     *
+     * @since  2.3.0
+     */
+    public static function forCode(array $methods, int $id, bool $onProductPage): array
+    {
+        if ($id > 0) {
+            return array_values(array_filter($methods, static fn (mixed $method): bool => \is_object($method) && (int) ($method->id ?? 0) === $id));
+        }
+
+        return $onProductPage ? self::inBlock($methods) : array_values($methods);
     }
 
     /**

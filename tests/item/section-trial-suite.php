@@ -23,8 +23,10 @@
  *   [ST2] the methods a text names: a kind whole ({ashipping}, {ashipping show=label}) or by number ({apayment 3}), in
  *         every language, each once; a text that names none names no kind.
  *   [ST3] the form's warnings of the methods: none published with its plugin on, none of those set to show on the
- *         product page (counted), a number no method has, a method not published, its plugin off, or not shown on the
- *         product page; a method the page shows says nothing; each warning once, with its kind's list.
+ *         product page (counted), a number no method has, a method not published, or its plugin off; a method named
+ *         by its number whose switch for the product page is No says nothing, the page showing it whatever that switch
+ *         says (the owner's decision 1, b, ruling R2); a method the page shows says nothing; each warning once, with
+ *         its kind's list.
  *   [ST4] the template's pages: the default site template's overrides of the product page, the child's before the
  *         parent's, each read with its parts from both; a part is not a page; the places each prints (the sections
  *         under the product, the description with them, each other place by its slot); the pages that leave a place
@@ -34,7 +36,7 @@
  *   [ST6] the one judge of a method: the method lists offer exactly the methods it refuses nothing, for a visitor not
  *         logged in and for a group's customer; every reason it gives in words, with the categories, manufacturers,
  *         groups and customers named, each reason of a method told; not published, plugin off and not shown on the
- *         product page come first.
+ *         product page come first, the last of them only for a method the text names with its kind alone.
  *   [ST7] the trial's visitor and section: a visitor not logged in is Joomla's guest; a group's customer holds the
  *         group's line and the access levels whose rules hold one of it, Public among them; a group that does not exist
  *         is no visitor; the posted section is read with its key as the page writes keys, in the language tried and in
@@ -241,11 +243,10 @@ namespace {
     ]);
     $texts = static fn (array $warnings): array => array_column($warnings, 'text');
     is_same('[ST3] ★ every payment method named, none of those published with their plugin on set to show on the product page: said once, counted', $texts(SectionMethods::warnings(db: $methods, texts: ['<p>{apayment}</p>', '<p>{apayment show=label}</p>'])), ['COM_ALFA_PAGESECTION_METHODS_NONE_SHOWN_PAYMENT#2:COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT']);
-    is_same('[ST3] ★ a method by number: missing, not published, plugin off (named by its number without a name), not shown on the product page; each once', $texts(SectionMethods::warnings(db: $methods, texts: ['<p>{apayment 9} {apayment 3} {apayment 4} {apayment 1}</p>', '<p>{apayment 3}</p>'])), [
+    is_same('[ST3] ★ a method by number: missing, not published, plugin off (named by its number without a name), each once; one whose switch for the product page is No says nothing, the page showing it', $texts(SectionMethods::warnings(db: $methods, texts: ['<p>{apayment 9} {apayment 3} {apayment 4} {apayment 1}</p>', '<p>{apayment 3}</p>'])), [
         'COM_ALFA_PAGESECTION_METHOD_MISSING_PAYMENT:{apayment 9}|9',
         'COM_ALFA_PAGESECTION_METHOD_UNPUBLISHED:{apayment 3}|Bank transfer',
         'COM_ALFA_PAGESECTION_METHOD_PLUGIN_OFF:{apayment 4}|#4',
-        'COM_ALFA_PAGESECTION_METHOD_NOT_SHOWN:{apayment 1}|Cash on delivery|COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT',
     ]);
     is_same('[ST3] a method the product pages show says nothing, and neither does a kind one of whose methods they show', SectionMethods::warnings(db: $methods, texts: ['<p>{ashipping 5}</p><p>{ashipping}</p>']), []);
     is_same('[ST3] ★ no shipping method published with its plugin on: the whole kind says so, with the list of its kind', SectionMethods::warnings(db: new TableRows(['#__alfa_shipments' => [['id' => 7, 'state' => 0, 'type' => 'courier', 'show_on_product' => 1, 'name' => 'Courier']]]), texts: ['<p>{ashipping show=label}</p>']), [['text' => 'COM_ALFA_PAGESECTION_METHODS_NONE_SHIPMENT', 'link' => 'index.php?option=com_alfa&view=shipments', 'list' => 'COM_ALFA_PAGESECTION_METHODS_LIST_SHIPMENT']]);
@@ -374,6 +375,10 @@ namespace {
         ['COM_ALFA_PAGESECTION_TRIAL_METHOD_PLUGIN_OFF', 'COM_ALFA_PAGESECTION_TRIAL_METHOD_NOT_SHOWN:COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT'],
     ]);
     is_same('[ST6] a row named that has no name is named by its number', $why([], (object) (['id' => 1, 'manufacturers' => '77'] + $open)), ['COM_ALFA_PAGESECTION_TRIAL_METHOD_MANUFACTURERS:#77']);
+    $whyByNumber = static fn (array $flags): array => $reasons->invoke(null, $names, 'shipment', $flags + ['id' => 0, 'name' => 'x', 'published' => true, 'available' => true, 'show_on_product' => true], null, $line, new User(), [1, 9], 'en_gb', false);
+    is_same('[ST6] ★ a method the text names by its number: its switch for the product page is no reason (R2), the others are', [
+        $whyByNumber(['show_on_product' => false]), $whyByNumber(['available' => false, 'show_on_product' => false]),
+    ], [['COM_ALFA_PAGESECTION_TRIAL_METHOD_NOT_OFFERED'], ['COM_ALFA_PAGESECTION_TRIAL_METHOD_PLUGIN_OFF']]);
 
     // [ST7] The trial's visitor and section.
     $levels = new TableRows(['#__viewlevels' => [

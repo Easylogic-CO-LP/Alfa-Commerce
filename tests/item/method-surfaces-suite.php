@@ -25,6 +25,11 @@
  *         decision 1d, the ruling on the declaration): AlfaPluginHelper::implementsOwn() answers yes for a handler
  *         its class implements, one a base of its own implements, an anonymous plugin's, and no for the empty
  *         defaults of Alfa's bases, which the core therefore never asks; the product view asks through draws().
+ *   [MS7] ★ a method's switch for the product page governs the block alone (the ruling R2): the block, and a code
+ *         without a number on a product page, keep to the methods set to show there; a code that names a method by its
+ *         number shows it whatever its switch, while it applies; a number no method that applies has shows nothing;
+ *         in a text of no product every method that applies shows; a switched-off method gets no row in the block
+ *         and its plugin is not asked; the text codes and ProductMethods::of() read it so.
  *
  * Joomla's libraries with no database: the methods, the images and the plugins are stand-ins given to the one call; the
  * events, the places and the descriptors are the component's own.
@@ -71,6 +76,7 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\Payments\ItemViewEvent as PaymentsItemViewEvent;
 use Alfa\Component\Alfa\Site\Service\Catalog\MethodSurfaces;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 
 $pass = 0;
 $fail = 0;
@@ -281,6 +287,27 @@ $check('[MS6] ★ its own class implements: none, the product page\'s, its own b
     ['onItemView' => true, 'onCartView' => false, 'onCartViewAssets' => false, 'onCalculateShippingCost' => true],
 ]);
 $check('[MS6] the product view asks a method\'s plugin through draws()', [str_contains($view, '$plugins->draws($plugin, $event->getName())'), str_contains($view, '->declares(')], [true, false]);
+
+// ── MS7 ─────────────────────────────────────────────────────────────────────
+echo "MS7 the switch governs the block alone\n";
+$applying = [$method(1, 'card'), $method(2, 'bank', false), $method(3, 'cod')];
+$ids = static fn (array $methods): array => array_map(static fn (object $m): int => (int) $m->id, $methods);
+$check('[MS7] ★ the block keeps to the methods set to show on the product page', $ids(ProductMethods::inBlock($applying)), [1, 3]);
+$check('[MS7] ★ a code: by its number the method whatever its switch, a number that applies to none nothing; without a number the block\'s on a product page, every one in a text of no product', [
+    $ids(ProductMethods::forCode(methods: $applying, id: 2, onProductPage: true)),
+    $ids(ProductMethods::forCode(methods: $applying, id: 7, onProductPage: true)),
+    $ids(ProductMethods::forCode(methods: $applying, id: 0, onProductPage: true)),
+    $ids(ProductMethods::forCode(methods: $applying, id: 0, onProductPage: false)),
+], [[2], [], [1, 3], [1, 2, 3]]);
+$asked = [];
+$switched = MethodSurfaces::collect(item: $product($applying, []), slots: [], images: [], ask: $plugins(['bank' => ['paymentMethods' => 'part']]), sellsOnline: true);
+$check('[MS7] ★ a switched-off method gets no row in the block and its plugin is not asked', [$slot($switched['slots'], ItemSurface::PaymentMethods), $asked], [['row:1', 'row:3'], ['alfa-payments/card#1', 'alfa-payments/cod#3']]);
+$variables = (string) file_get_contents($siteRoot . '/src/Service/Content/TextVariables.php');
+$productMethods = (string) file_get_contents($siteRoot . '/src/Service/Catalog/ProductMethods.php');
+$check('[MS7] the text codes choose through forCode(); ProductMethods::of() gives a product page every method that applies, with no switch of its own', [
+    str_contains($variables, 'ProductMethods::forCode(methods: $methods, id: $token->id, onProductPage: $page !== null)'),
+    str_contains($productMethods, '$methods = array_values(array_filter((array) ($item->{$kind . \'_methods\'} ?? []), static fn (mixed $method): bool => \\is_object($method)));'),
+], [true, true]);
 
 echo "\nmethod surfaces: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
