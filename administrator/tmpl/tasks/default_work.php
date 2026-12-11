@@ -187,7 +187,7 @@ $reasonInput = fn (string $form, int $id): string => '<label class="form-label s
                 <?php if ($item->history !== []) : ?>
                     <details>
                         <summary><?php echo Text::sprintf('COM_ALFA_TASKS_HISTORY', \count($item->history)); ?></summary>
-                        <ol class="mb-0">
+                        <ol class="mb-0 alfa-task-history">
                             <?php foreach ($item->history as $entry) : ?>
                                 <li>
                                     <?php echo $date((string) ($entry['at'] ?? '')); ?>,

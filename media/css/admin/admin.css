@@ -661,6 +661,14 @@
     white-space: nowrap;
 }
 
+/* A task's history (Tools > Tasks, the Details column) folds open and closed without a jump: its lines wrap to the
+   column's width and never set it (inline-size containment), so the column is as wide with them shown as with them
+   hidden, and no row moves sideways at the fold's last step. */
+:where(.alfa-app) .alfa-task-history {
+    contain: inline-size;
+    overflow-wrap: anywhere;
+}
+
 /* A table that folds on a phone: Tools > Tasks' jobs, the orders list, the order's payments, shipments, items,
    documents, reconciliation, totals, coupons, history and document previews, and the order builder's addresses and
    lines. Below 480 px a row's cells wrap onto as many lines as the screen needs, in their
