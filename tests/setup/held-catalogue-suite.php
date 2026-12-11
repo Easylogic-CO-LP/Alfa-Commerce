@@ -5,14 +5,16 @@
  * tests/harness/HeldCatalogue.php holds the catalogue's tables, and what a model's save writes beside them, in this
  * process's copies (ProcessSeam): suites saved products, categories and manufacturers inside a transaction rolled back
  * after, and the shop's own tables held the run's rows and their locks while it ran.
- *   [HC1] ★ from a site's listing it holds every table of a family (the products and every table named after them,
- *         the variants, options and field values, the categories, the manufacturers and the labels with theirs, the
- *         media, the page sections with theirs, the search tables, the inventory's tables) and beside them Joomla's action log, the SKU index and the
- *         shipping methods, of the site's prefix alone, and nothing else; and the tables of the enabled plugins of
- *         Alfa's groups, by the name Joomla gives a plugin, and no other plugin's or group's
- *   [HC2] ★ every catalogue table the product's code names is of a family; the SKU index SkuIndex writes, the shipping
- *         methods ItemMethods locks and every table the inventory's code names are held; holding the catalogue holds
- *         what the shop derives from its prices: the group sets, the price contexts and the index
+ *   [HC1] ★ from a site's listing it holds every table of a family (the products and every table named after them, the
+ *         variants, options and field values, the categories, the manufacturers and the labels with theirs, the media,
+ *         the page sections with theirs, the search tables, the inventory's tables) and beside them Joomla's action
+ *         log, the SKU index and the shipping and payment methods, of the site's prefix alone, and nothing else; and
+ *         the tables of the enabled plugins of Alfa's groups, by the name Joomla gives a plugin, and no other plugin's
+ *         or group's
+ *   [HC2] ★ every catalogue table the product's code names is of a family; the SKU index SkuIndex writes, the methods
+ *         of both kinds ItemMethods locks, each in the table its kind names, and every table the inventory's code names
+ *         are held; holding the catalogue holds what the shop derives from its prices: the group sets, the price
+ *         contexts and the index
  *   [HC3] ★ on a site, sealed: a product saved through the item screen's model with a price, a category and a
  *         manufacturer of the run's own and the run's own shipping method (OwnMethods), then featured from the list,
  *         then saved again with another SKU and its stock tracking switched on with an opening figure, runs; the SKU
@@ -84,6 +86,7 @@ require_once \dirname(__DIR__) . '/harness/MailOff.php';
 require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
@@ -115,22 +118,23 @@ $listing = [
     'jos_alfa_item_field_values', 'jos_alfa_item_labels', 'jos_alfa_categories', 'jos_alfa_categories_en_gb', 'jos_alfa_categories_users',
     'jos_alfa_manufacturers', 'jos_alfa_manufacturers_el_gr', 'jos_alfa_labels', 'jos_alfa_labels_en_gb', 'jos_alfa_media',
     'jos_alfa_search_words', 'jos_alfa_inventory_stock', 'jos_alfa_inventory_movements', 'jos_action_logs', 'jos_alfa_skus',
-    'jos_alfa_shipments', 'jos_alfa_page_sections', 'jos_alfa_page_sections_en_gb', 'jos_alfa_page_section_categories',
+    'jos_alfa_shipments', 'jos_alfa_payments', 'jos_alfa_page_sections', 'jos_alfa_page_sections_en_gb', 'jos_alfa_page_section_categories',
     'jos_alfa_page_section_excluded_categories',
     // Not the catalogue's: another record that begins alike, the orders, the rules, the customers' details, Joomla's, the
     // methods' names and scopes (OwnMethods holds them for the methods of the run's own).
     'jos_alfa_itemsx', 'jos_alfa_categoriesx', 'jos_alfa_order_items', 'jos_alfa_discounts', 'jos_alfa_tax_items', 'jos_alfa_user_info',
     'jos_users', 'jos_action_logs_users', 'jos_alfa_mediax', 'jos_alfa_inventoryx', 'jos_alfa_skusx', 'jos_alfa_shipments_en_gb',
-    'jos_alfa_shipment_taxes', 'jos_alfa_shipment_categories', 'jos_alfa_pages',
+    'jos_alfa_shipment_taxes', 'jos_alfa_shipment_categories', 'jos_alfa_payments_en_gb', 'jos_alfa_payment_categories', 'jos_alfa_pages',
     // Another site's tables in the same database.
     'abc_alfa_items', 'abc_action_logs',
 ];
-$check('[HC1] ★ every table of a family, Joomla\'s action log, the SKU index and the shipping methods, of the site\'s prefix alone, sorted; nothing else', HeldCatalogue::tables(listed: $listing, prefix: 'jos_'), [
+$check('[HC1] ★ every table of a family, Joomla\'s action log, the SKU index and the shipping and payment methods, of the site\'s prefix alone, sorted; nothing else', HeldCatalogue::tables(listed: $listing, prefix: 'jos_'), [
     'action_logs', 'alfa_categories', 'alfa_categories_en_gb', 'alfa_categories_users', 'alfa_inventory_movements', 'alfa_inventory_stock',
     'alfa_item_combinations', 'alfa_item_combinations_en_gb', 'alfa_item_field_values', 'alfa_item_labels', 'alfa_item_option_values',
     'alfa_items', 'alfa_items_categories', 'alfa_items_el_gr', 'alfa_items_en_gb', 'alfa_items_price_index', 'alfa_items_prices',
     'alfa_labels', 'alfa_labels_en_gb', 'alfa_manufacturers', 'alfa_manufacturers_el_gr', 'alfa_media', 'alfa_page_section_categories',
-    'alfa_page_section_excluded_categories', 'alfa_page_sections', 'alfa_page_sections_en_gb', 'alfa_search_words', 'alfa_shipments', 'alfa_skus',
+    'alfa_page_section_excluded_categories', 'alfa_page_sections', 'alfa_page_sections_en_gb', 'alfa_payments', 'alfa_search_words', 'alfa_shipments',
+    'alfa_skus',
 ]);
 $plugins = [HeldCatalogue::plugin(group: 'alfa-search', element: 'x'), HeldCatalogue::plugin(group: 'alfa', element: 'base')];
 $check('[HC1] ★ the tables of the enabled plugins of Alfa\'s groups, by the name Joomla gives a plugin: not another plugin\'s whose name begins alike, not a disabled one\'s, not another group\'s, not another site\'s', [
@@ -175,26 +179,36 @@ foreach ($sources as $source) {
 ksort($named);
 $named = array_keys($named);
 $check('[HC2] ★ every catalogue table the product\'s code names is held (' . \count($named) . ' named)', array_values(array_diff($named, HeldCatalogue::tables(listed: array_map(static fn (string $t): string => 'jos_' . $t, $named), prefix: 'jos_'))), []);
-// What a product save reaches beyond the catalogue's own names: the SKU index SkuIndex writes, the shipping methods
+// What a product save reaches beyond the catalogue's own names: the SKU index SkuIndex writes, the methods
 // ItemMethods reads under a shared lock, and every table the inventory's code names, which a stock figure and the
-// switch of stock tracking write.
-$beyond = ['alfa_skus' => [], 'alfa_shipments' => [], 'alfa_inventory_' => []];
+// switch of stock tracking write. ItemMethods names the methods' table by the kind it is given
+// (MethodKind::methodTable()), and a product's save gives it every kind (ItemModel): a file that names a table so
+// reaches the table of every kind.
+$beyond = ['alfa_skus' => [], 'alfa_shipments' => [], 'alfa_payments' => [], 'alfa_inventory_' => []];
 $reaching = [$sources[0] . '/Service/Catalog/SkuIndex.php', $sources[0] . '/Service/Catalog/ItemMethods.php', ...(glob($sources[0] . '/Service/Inventory/*.php') ?: [])];
 
 foreach ($reaching as $file) {
-    preg_match_all("/'#__(alfa_skus|alfa_shipments|alfa_inventory_[a-z_]+)'/", (string) file_get_contents($file), $found);
+    $code = (string) file_get_contents($file);
+    preg_match_all("/'#__(alfa_skus|alfa_shipments|alfa_payments|alfa_inventory_[a-z_]+)'/", $code, $found);
+    $tables = $found[1];
 
-    foreach ($found[1] as $table) {
+    if (str_contains($code, '->methodTable()')) {
+        foreach (MethodKind::cases() as $kind) {
+            $tables[] = substr($kind->methodTable(), \strlen('#__'));
+        }
+    }
+
+    foreach ($tables as $table) {
         $beyond[str_starts_with($table, 'alfa_inventory_') ? 'alfa_inventory_' : $table][$table] = true;
     }
 }
 
 $beyond = array_map(static fn (array $tables): array => array_keys($tables), $beyond);
 $reached = array_merge(...array_values($beyond));
-$check('[HC2] ★ the SKU index, the shipping methods and every inventory table a product save reaches are held (' . \count($beyond['alfa_inventory_']) . ' inventory tables named)', [
+$check('[HC2] ★ the SKU index, the shipping and the payment methods and every inventory table a product save reaches are held (' . \count($beyond['alfa_inventory_']) . ' inventory tables named)', [
     array_map(static fn (array $tables): bool => $tables !== [], $beyond),
     array_values(array_diff($reached, HeldCatalogue::tables(listed: array_map(static fn (string $t): string => 'jos_' . $t, $reached), prefix: 'jos_'))),
-], [['alfa_skus' => true, 'alfa_shipments' => true, 'alfa_inventory_' => true], []]);
+], [['alfa_skus' => true, 'alfa_shipments' => true, 'alfa_payments' => true, 'alfa_inventory_' => true], []]);
 $check('[HC2] holding the catalogue holds the group sets, the price contexts and the index with it', array_values(array_diff(
     ['alfa_price_group_sets', 'alfa_price_contexts', 'alfa_items_price_index', 'alfa_items_price_index_discounts'],
     ProcessSeam::copies(HeldCatalogue::tables(listed: ['jos_alfa_items', 'jos_alfa_items_prices'], prefix: 'jos_')),
