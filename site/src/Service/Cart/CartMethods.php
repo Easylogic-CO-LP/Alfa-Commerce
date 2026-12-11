@@ -725,9 +725,9 @@ final class CartMethods
     }
 
     /**
-     * Every method of a kind the cart's lines allow, before place or shipping
-     * narrowing: the list a name can still be read from once a method has
-     * stopped being offered.
+     * Every method of a kind the cart's lines and customer allow, before place
+     * or shipping narrowing: whether a place scope is what keeps a method off
+     * ({@see self::restrictsByPlace()}).
      *
      * @param string $kind 'payment' or 'shipment'.
      *
@@ -753,8 +753,9 @@ final class CartMethods
     }
 
     /**
-     * A method's name for a message, or its id when even the candidates have
-     * forgotten it.
+     * A method's name for a message, read from every published method of the kind ({@see self::published()}), which
+     * nothing about the cart narrows: a method its lines' own lists, its categories or its customer leave out is named
+     * when it is dropped. Its id only when it is not published at all.
      *
      * @param string $kind 'payment' or 'shipment'.
      * @param int $id The method id.
@@ -763,7 +764,7 @@ final class CartMethods
      */
     public function name(string $kind, int $id): string
     {
-        return (string) ($this->candidates($kind)[$id]->name ?? ('#' . $id));
+        return (string) ($this->published($kind)[$id]->name ?? ('#' . $id));
     }
 
     /**
@@ -847,9 +848,8 @@ final class CartMethods
     /**
      * Drop the offered sets, so the next ask reads them again.
      *
-     * The candidate lists are NOT dropped: they are the unnarrowed answer to a
-     * question the place and the carrier do not change, and a name still has to
-     * be readable for a method that has just stopped being offered.
+     * The candidate lists are NOT dropped: they are the answer to a question
+     * the place and the carrier do not change.
      *
      * @since  2.0.0
      */

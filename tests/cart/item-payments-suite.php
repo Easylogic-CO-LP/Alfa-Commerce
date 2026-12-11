@@ -39,6 +39,8 @@
  *          method and the product it cannot pay for, and placement's refusal too.
  *   [PL11] ★ a shop whose published payment methods are all only for a customer group the guest is not in: the same,
  *          with the plain sentences, for no product is the reason.
+ *   [PL12] ★ a payment method chosen before the cart came to hold a product not paid with it is dropped, and the
+ *          notice names it, not its number.
  *   [PL13] ★ a guest's first look, no address given yet, in a shop whose payment methods and shipping methods are all
  *          limited to a place: both lists ask for the delivery country, by the one rule (CartMethods::needs()), and
  *          neither says that no method is available.
@@ -54,9 +56,9 @@
  * PL13 the shipping methods taken out of the published state too, and a payment and a shipping method limited to the
  * shop's first place; the methods published again after; all written in this process's copies, the work sealed
  * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named.
- * The carts of PL1 to PL5 are opened as an operator placement; those of PL6, PL9 to PL11 and PL13 as a guest's
- * storefront visit, settled as the cart page settles them, the checkout form drawn by its own templates, and
- * placement's own payment check asked of them (harness CheckoutPage); nothing is placed. Nothing survives the run and
+ * The carts of PL1 to PL5 are opened as an operator placement; those of PL6 and PL9 to PL13 as a guest's storefront
+ * visit, settled as the cart page settles them, with the checkout form drawn by its own templates and placement's own
+ * payment check asked where an arm reads them (harness CheckoutPage); nothing is placed. Nothing survives the run and
  * no shop stock is read or moved.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-payments-suite.php
@@ -321,6 +323,17 @@ try {
         'failures' => [['code' => 'COM_ALFA_ORDER_NO_PAYMENT_FOR_PRODUCTS', 'params' => ['reasons' => $disjoint['notShared']]]],
         'told' => [Text::sprintf('COM_ALFA_ORDER_NO_PAYMENT_FOR_PRODUCTS', $disjoint['notShared'])],
     ]);
+
+    // [PL12] The guest chose A, then the cart holds only a product paid with B.
+    $dropping = $cartOf([[$onlyB, null]]);
+    $db->setQuery("UPDATE `{$p}alfa_cart` SET id_payment = {$a} WHERE id = {$dropping}")->execute();
+    [, $dropped] = CheckoutPage::settle($dropping, $guest);
+    $droppedNotices = $dropped->offers->notices('payment');
+    $check('[PL12] ★ the chosen method the product is not paid with is dropped, and the notice names it, not its number', [
+        $dropped->offers->selectedPaymentId === $a,
+        \in_array(Text::sprintf('COM_ALFA_CART_PAYMENT_NO_LONGER_AVAILABLE', 'ALFA PL method A ' . $run), $droppedNotices, true),
+        array_values(array_filter($droppedNotices, static fn (string $notice): bool => str_contains($notice, '#' . $a))),
+    ], [false, true, []]);
 
     // The state changes and the deletes below go through the payment method's model, as its list, its form and its
     // REST resource send them.

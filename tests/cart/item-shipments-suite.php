@@ -55,21 +55,23 @@
  *          (Unavailable); the checkout shows its shipping section with the plain sentence, then the products' sentence
  *          naming both; placement's shipping check refuses it with no carrier named, naming the products, not the
  *          delivery address.
+ *   [IS19] ★ a carrier chosen before the cart came to hold a product not shipped with it is dropped, and the notice
+ *          names it, not its number.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
  *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: the methods' tables in this process's copies, the shop's methods unpublished there, with a payment and a
- * shipping method of the kit's own that no arm names (OwnMethods); two published carriers of this run's own,
- * admitted to everyone (the 0 row of each scope), three published, priced products in no category that do not track
- * stock, one product with three variant rows, two carts of this run's own and, for [IS17], a category of this run, a
- * carrier that does not deliver it and a product in it, all written in this process's copies, the work sealed
- * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named.
- * Nothing survives the run and no shop stock is read or moved. The first two carriers are made before the first
- * question about methods: the method set is read once per process. The carts are opened as an operator placement,
- * which keeps the scoped list without asking the carriers for a price (the lists are the question here, not a
- * quote); IS18's as a guest's storefront visit, settled as the cart page settles it, the checkout form drawn by its
- * own templates, and placement's own shipping check asked of it (harness CheckoutPage); nothing is placed.
+ * shipping method of the kit's own that no arm names (OwnMethods); two published carriers of this run's own, admitted
+ * to everyone (the 0 row of each scope), three published, priced products in no category that do not track stock, one
+ * product with three variant rows, two carts of this run's own and, for [IS17], a category of this run, a carrier that
+ * does not deliver it and a product in it, all written in this process's copies, the work sealed (InventoryFixtures,
+ * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing survives the
+ * run and no shop stock is read or moved. The first two carriers are made before the first question about methods: the
+ * method set is read once per process. The carts are opened as an operator placement, which keeps the scoped list
+ * without asking the carriers for a price (the lists are the question here, not a quote); IS18's and IS19's as a
+ * guest's storefront visit, settled as the cart page settles it, with the checkout form drawn by its own templates and
+ * placement's own shipping check asked where an arm reads them (harness CheckoutPage); nothing is placed.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-shipments-suite.php
  *
@@ -297,6 +299,17 @@ try {
         'failures' => [['code' => 'COM_ALFA_ORDER_NO_SHIPMENT_FOR_PRODUCTS', 'params' => ['reasons' => $notShared]]],
         'told' => [Text::sprintf('COM_ALFA_ORDER_NO_SHIPMENT_FOR_PRODUCTS', $notShared)],
     ]);
+
+    // [IS19] The guest chose carrier A, then the cart holds only a product shipped with B.
+    $dropping = $cartOf([$onlyB]);
+    $db->setQuery("UPDATE `{$p}alfa_cart` SET id_shipment = {$a} WHERE id = {$dropping}")->execute();
+    [, $dropped] = CheckoutPage::settle($dropping, $guest);
+    $droppedNotices = $dropped->offers->notices('shipment');
+    $check('[IS19] ★ the chosen carrier the product is not shipped with is dropped, and the notice names it, not its number', [
+        $dropped->offers->selectedShipmentId === $a,
+        \in_array(Text::sprintf('COM_ALFA_CART_SHIPMENT_NO_LONGER_AVAILABLE', 'ALFA IS carrier A ' . $run), $droppedNotices, true),
+        array_values(array_filter($droppedNotices, static fn (string $notice): bool => str_contains($notice, '#' . $a))),
+    ], [false, true, []]);
 
     // [IS4] the reader, on rows of a product with variants
     $variants = $product();
