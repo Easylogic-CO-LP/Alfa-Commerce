@@ -82,7 +82,14 @@ final class StockAlertEmail implements TaskHandler
 
         $unit = 'alert:' . $id;
 
-        if (!$run->shouldAttempt(unit: $unit) || !(new BuyableUnit($db))->by(itemId: (int) $alert->id_item, combinationId: (int) $alert->id_combination, userId: (int) $alert->id_user)) {
+        $buyable = (new BuyableUnit($db))->by(
+            itemId: (int) $alert->id_item,
+            combinationId: (int) $alert->id_combination,
+            userId: (int) $alert->id_user,
+            placeId: (int) $alert->id_place,
+        );
+
+        if (!$buyable || !$run->shouldAttempt(unit: $unit)) {
             return;
         }
 

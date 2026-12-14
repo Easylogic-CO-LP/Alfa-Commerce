@@ -412,9 +412,9 @@ namespace {
     $hash = StockAlerts::addressHash(address: '203.0.113.7', secret: 'suite-secret');
     $ask = static fn (array $over = []): string => $alerts->ask(...$over + [
         'itemId' => 7, 'combinationId' => 0, 'email' => 'Eleni@Example.invalid', 'consent' => true, 'offered' => true, 'membersOnly' => false,
-        'userId' => 0, 'language' => 'el-GR', 'addressHash' => $hash, 'now' => $now,
+        'userId' => 0, 'placeId' => 85, 'language' => 'el-GR', 'addressHash' => $hash, 'now' => $now,
     ]);
-    $rows = static fn (): array => array_map(static fn (array $row): array => array_map(static fn ($value) => $value === null ? null : (string) $value, $row), (array) $lite->setQuery('SELECT id_item, id_combination, email, id_user, language, ip_hash, created, notified, waiting, token FROM x_alfa_stock_alerts ORDER BY id')->loadAssocList());
+    $rows = static fn (): array => array_map(static fn (array $row): array => array_map(static fn ($value) => $value === null ? null : (string) $value, $row), (array) $lite->setQuery('SELECT id_item, id_combination, email, id_user, id_place, language, ip_hash, created, notified, waiting, token FROM x_alfa_stock_alerts ORDER BY id')->loadAssocList());
     $check('[SA4] ★ refused: no consent, a unit that does not offer it, a guest where signed-in customers only may ask, an address that is none; nothing written', $try(static fn (): array => [
         $ask(['consent' => false]),
         $ask(['offered' => false]),
@@ -430,7 +430,7 @@ namespace {
     ], [true, false, false, false]);
     $check('[SA4] ★ taken: the address in lower case, the language, the keyed hash of the network address and never the address, waiting', $try(static fn (): array => [$ask(), $rows()]), [
         StockAlerts::ASKED,
-        [['id_item' => '7', 'id_combination' => '0', 'email' => 'eleni@example.invalid', 'id_user' => '0', 'language' => 'el-GR', 'ip_hash' => hash_hmac('sha256', '203.0.113.7', 'suite-secret'), 'created' => $now, 'notified' => null, 'waiting' => '1', 'token' => null]],
+        [['id_item' => '7', 'id_combination' => '0', 'email' => 'eleni@example.invalid', 'id_user' => '0', 'id_place' => '85', 'language' => 'el-GR', 'ip_hash' => hash_hmac('sha256', '203.0.113.7', 'suite-secret'), 'created' => $now, 'notified' => null, 'waiting' => '1', 'token' => null]],
     ]);
     $check('[SA4] ★ asked again, in other letters: the same answer, still one row; a signed-in customer of a members-only shop for a variant: a second row with the account', $try(static fn (): array => [
         $ask(['email' => '  ELENI@example.INVALID ']),

@@ -886,6 +886,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   `id_combination` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The variant (#__alfa_item_combinations); 0 for a product without variants',
   `email` varchar(254) NOT NULL COMMENT 'The address to tell, in lower case',
   `id_user` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The customer''s Joomla account when the request was made signed in; 0 for a guest',
+  `id_place` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The place (#__alfa_places) the product page was priced for; 0 when none was known',
   `language` varchar(20) NOT NULL DEFAULT '' COMMENT 'The language the request was made in (el-GR): the e-mail is written in it',
   `ip_hash` char(64) NOT NULL DEFAULT '' COMMENT 'A keyed hash of the address the request came from, for the limit per address; never the address itself',
   `created` datetime NOT NULL COMMENT 'When it was asked (UTC)',

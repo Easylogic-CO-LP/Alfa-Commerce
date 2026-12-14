@@ -31,8 +31,8 @@ use Joomla\Database\ParameterType;
  * published and within its period, the variant is published, and the shop's stock rule lets it be sold. Of a customer
  * ({@see self::by()}): the catalogue shows the product to that customer (the product's and the categories' audiences,
  * the categories' publishing), and a price applies to them, from the quantity the product page opens with or from a
- * larger one, as the notify button asks it. A customer is the account the request was made with, or a guest; priced in
- * the shop's default currency with no place known, as the storefront prices a visitor it knows nothing of.
+ * larger one, as the notify button asks it. A customer is the account the request was made with, or a guest, at the
+ * place the product page was priced for, or with no place known; priced in the shop's default currency.
  *
  * @since  2.3.0
  */
@@ -93,10 +93,11 @@ final class BuyableUnit
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      * @param int $userId The customer's account, 0 for a guest.
+     * @param int $placeId The place the product page was priced for, 0 for none.
      *
      * @since  2.3.0
      */
-    public function by(int $itemId, int $combinationId, int $userId): bool
+    public function by(int $itemId, int $combinationId, int $userId, int $placeId): bool
     {
         if (!$this->onSale(itemId: $itemId, combinationId: $combinationId)) {
             return false;
@@ -118,7 +119,8 @@ final class BuyableUnit
         $price = (new PriceCalculator())->calculateUnits(
             units: [$itemId => [$combinationId]],
             quantities: [$itemId => PricingIntent::catalog()->getQuantityForItem($item)],
-            context: PriceContext::forIndex(currencyId: Currency::getDefault()->getId(), placeId: 0, usergroupId: 0)->withCustomer(customer: $customer),
+            context: PriceContext::forIndex(currencyId: Currency::getDefault()->getId(), placeId: 0, usergroupId: 0)
+                ->withCustomer(customer: $customer)->withLocation(placeId: $placeId),
         )[$itemId][$combinationId] ?? null;
 
         return $price !== null && ($price->isPriced() || $price->pricedFrom() !== null);

@@ -210,6 +210,7 @@ final class StockAlerts
      *                      ({@see self::offeredBy()}).
      * @param bool $membersOnly Whether the shop takes requests from signed-in customers only.
      * @param int $userId The visitor's account, 0 for a guest.
+     * @param int $placeId The place the product page was priced for, 0 when none was known.
      * @param string $language The language the request is made in (el-GR).
      * @param string $addressHash The network address's keyed hash ({@see self::addressHash()}).
      * @param string $now The moment, UTC (Y-m-d H:i:s).
@@ -218,7 +219,7 @@ final class StockAlerts
      *
      * @since  2.3.0
      */
-    public function ask(int $itemId, int $combinationId, string $email, bool $consent, bool $offered, bool $membersOnly, int $userId, string $language, string $addressHash, string $now): string
+    public function ask(int $itemId, int $combinationId, string $email, bool $consent, bool $offered, bool $membersOnly, int $userId, int $placeId, string $language, string $addressHash, string $now): string
     {
         if (!$offered || $itemId <= 0 || $combinationId < 0) {
             return self::NOT_OFFERED;
@@ -256,6 +257,7 @@ final class StockAlerts
             'id_combination' => $combinationId,
             'email' => $email,
             'id_user' => max(0, $userId),
+            'id_place' => max(0, $placeId),
             'language' => substr($language, 0, 20),
             'ip_hash' => $addressHash,
             'created' => $now,
@@ -403,22 +405,22 @@ final class StockAlerts
     }
 
     /**
-     * The waiting requests of a unit after an id, oldest first, with the account each was made with (0 for a guest): a
-     * bite of the job's walk.
+     * The waiting requests of a unit after an id, oldest first, with the account each was made with (0 for a guest) and
+     * the place it was priced for (0 for none): a bite of the job's walk.
      *
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      * @param int $afterId The last id of the bite before, 0 at the start.
      * @param int $limit How many.
      *
-     * @return array<int, int> The account by the request's id.
+     * @return array<int, array{user: int, place: int}> By the request's id.
      *
      * @since  2.3.0
      */
     public function waitingAfter(int $itemId, int $combinationId, int $afterId, int $limit): array
     {
         $query = $this->db->getQuery(true)
-            ->select($this->db->quoteName(['id', 'id_user']))
+            ->select($this->db->quoteName(['id', 'id_user', 'id_place']))
             ->from($this->db->quoteName(self::TABLE))
             ->where($this->db->quoteName('id_item') . ' = :item')
             ->where($this->db->quoteName('id_combination') . ' = :combination')
@@ -432,7 +434,7 @@ final class StockAlerts
         $waiting = [];
 
         foreach ($this->db->setQuery($query, 0, max(1, $limit))->loadObjectList() ?: [] as $row) {
-            $waiting[(int) $row->id] = (int) $row->id_user;
+            $waiting[(int) $row->id] = ['user' => (int) $row->id_user, 'place' => (int) $row->id_place];
         }
 
         return $waiting;

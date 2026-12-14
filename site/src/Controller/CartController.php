@@ -38,6 +38,7 @@ use Alfa\Component\Alfa\Site\Service\Checkout\OrderPlacement;
 use Alfa\Component\Alfa\Site\Service\Checkout\SessionOrder;
 use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
 use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Exception;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
@@ -423,6 +424,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
                 offered: $offered,
                 membersOnly: $membersOnly,
                 userId: $userId,
+                placeId: (int) PriceContext::fromSession()->getLocationId(),
                 language: $this->app->getLanguage()->getTag(),
                 addressHash: StockAlerts::addressHash(address: (string) IpHelper::getIp(), secret: (string) $this->app->get('secret')),
                 now: Factory::getDate()->toSql(),

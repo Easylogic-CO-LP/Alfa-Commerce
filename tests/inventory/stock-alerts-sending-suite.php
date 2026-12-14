@@ -27,7 +27,8 @@
  *   [SN7] ★ stock that came back while the product could not be bought: the rise while it is unpublished sends nothing,
  *         nor does the daily run; published with no price, the unit is on sale and its customer still cannot buy it, so
  *         nothing is sent; with a price, the daily run sends the request's e-mail once, and a second run sends nothing.
- *         One customer's price is not another's: a price for one account's group sends to that account alone. A
+ *         One customer's price is not another's: a price for one account, or for one place, sends to the requests made
+ *         with it alone. A
  *         request whose e-mail failed for good is with staff: no run writes it again. In memory the daily run's write
  *         is asked for and refused by SQLite, and the e-mail is run by hand; the mailer is the suite's own, which
  *         keeps the message and sends nothing.
@@ -143,7 +144,7 @@ $run->componentTables(installSql: $installSql, tables: [
     'alfa_stock_alerts', 'alfa_items', 'alfa_item_combinations', 'alfa_tasks', 'alfa_work_declarations', 'alfa_task_slots',
     'alfa_inventory_integrity_holds', 'alfa_inventory_stock', 'alfa_inventory_locations', 'alfa_outbound_consumers', 'alfa_meta',
     // What a price is read from, and who may see a product: the customer's half of "can be bought".
-    'alfa_currencies', 'alfa_items_prices', 'alfa_item_option_values', 'alfa_items_categories', 'alfa_items_manufacturers',
+    'alfa_places', 'alfa_currencies', 'alfa_items_prices', 'alfa_item_option_values', 'alfa_items_categories', 'alfa_items_manufacturers',
     'alfa_items_users', 'alfa_items_usergroups', 'alfa_categories', 'alfa_categories_users', 'alfa_categories_usergroups',
     'alfa_discounts', 'alfa_discount_categories', 'alfa_discount_items', 'alfa_discount_manufacturers', 'alfa_discount_places',
     'alfa_discount_usergroups', 'alfa_discount_users', 'alfa_taxes', 'alfa_tax_categories', 'alfa_tax_items',
@@ -302,7 +303,8 @@ $emails = static fn (): array => array_map(
     $work(StockAlertEmail::NAME),
 );
 $unitNow = new BuyableUnit($db);
-$outOfStock = $unitNow->by(itemId: 7, combinationId: 0, userId: 0);
+$nobody = ['user' => 0, 'place' => 0];
+$outOfStock = $unitNow->by(itemId: 7, combinationId: 0, userId: 0, placeId: 0);
 $whileOut = $run->onSite ? [$step(), $emails()] : null;
 // Product 7 in stock: five on the shelf of the shop's one location, its figures saying so.
 $db->setQuery("INSERT INTO `#__alfa_inventory_locations` (`id`, `title`, `state`) VALUES (1, 'Shelf', 1)")->execute();
@@ -310,10 +312,10 @@ $db->setQuery('INSERT INTO `#__alfa_inventory_stock` (`item_id`, `combination_id
 $db->setQuery('UPDATE `#__alfa_items` SET `stock` = 5, `available_quantity` = 5 WHERE `id` = 7')->execute();
 $check('[SN2] ★ product 7 out of stock is not sellable, in stock it is; its waiting requests oldest first, not the one sent nor 8\'s', [
     $outOfStock,
-    $unitNow->by(itemId: 7, combinationId: 0, userId: 0),
+    $unitNow->by(itemId: 7, combinationId: 0, userId: 0, placeId: 0),
     $alerts->waitingAfter(itemId: 7, combinationId: 0, afterId: 0, limit: 50),
     $alerts->waitingAfter(itemId: 7, combinationId: 0, afterId: $first, limit: 50),
-], [false, true, [$first => 0, $second => 0], [$second => 0]]);
+], [false, true, [$first => $nobody, $second => $nobody], [$second => $nobody]]);
 
 if ($run->onSite) {
     // Written outside a transaction, each e-mail runs as it is written, mail off: it fails, and the request waits.
@@ -554,7 +556,7 @@ $runDaily = static function () use ($daily, $db, $run, $job): string {
     return ($result['owed'] ?? 0) > 0 ? 'owed' : 'nothing owed';
 };
 $late = $alert(8, 'test@easylogic.gr');
-$guestCan = static fn (): array => [$unitNow->onSale(itemId: 8, combinationId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 0)];
+$guestCan = static fn (): array => [$unitNow->onSale(itemId: 8, combinationId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 0, placeId: 0)];
 // The shelf filled while product 8 is unpublished: the rise is told as the stock's writer tells it.
 $db->setQuery('UPDATE `#__alfa_items` SET `state` = 0, `stock` = 3, `available_quantity` = 3 WHERE `id` = 8')->execute();
 $db->setQuery('INSERT INTO `#__alfa_inventory_stock` (`item_id`, `combination_id`, `location_id`, `quantity`, `reserved_quantity`) VALUES (8, 0, 1, 3, 0)')->execute();
@@ -581,8 +583,24 @@ $db->setQuery('UPDATE `#__alfa_items_prices` SET `user_id` = 42 WHERE `item_id` 
 PriceDataLoader::forgetLoaded();
 $db->setQuery("INSERT INTO `#__users` (`id`, `name`, `username`, `email`, `password`, `block`, `sendEmail`, `registerDate`, `params`) VALUES (42, 'Eleni', 'eleni', 'test+eleni@easylogic.gr', '', 0, 0, '2026-01-01 00:00:00', '{}')")->execute();
 $check('[SN7] ★ a price for one account: that account can buy the product, a guest and another account cannot', [
-    $unitNow->by(itemId: 8, combinationId: 0, userId: 42), $unitNow->by(itemId: 8, combinationId: 0, userId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 43),
+    $unitNow->by(itemId: 8, combinationId: 0, userId: 42, placeId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 0, placeId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 43, placeId: 0),
 ], [true, false, false]);
+
+// A price for one place: a request made on a page priced for it can be bought, one with no place known or another's
+// cannot.
+$db->setQuery('UPDATE `#__alfa_items_prices` SET `user_id` = 0, `country_id` = 85 WHERE `item_id` = 8')->execute();
+$db->setQuery("INSERT INTO `#__alfa_places` (`id`, `code2`, `code3`, `parent_id`, `state`) VALUES (85, 'GR', 'GRC', 0, 1), (86, 'CY', 'CYP', 0, 1)")->execute();
+PriceDataLoader::forgetLoaded();
+$here = $alert(8, 'test+place@easylogic.gr');
+$db->setQuery('UPDATE `#__alfa_stock_alerts` SET `id_place` = 85 WHERE `id` = ' . $here)->execute();
+$nowhere = $alert(8, 'test+nowhere@easylogic.gr');
+$before = \count($taken);
+$check('[SN7] ★ a price for one place: the request made on a page priced for it is sent, one with no place known waits', [
+    $unitNow->by(itemId: 8, combinationId: 0, userId: 0, placeId: 85), $unitNow->by(itemId: 8, combinationId: 0, userId: 0, placeId: 0),
+    $unitNow->by(itemId: 8, combinationId: 0, userId: 0, placeId: 86),
+    $alerts->waitingAfter(itemId: 8, combinationId: 0, afterId: 0, limit: 10),
+    $ran($taskOf($here))['history'], $ran($taskOf($nowhere))['history'], \count($taken) - $before,
+], [true, false, false, [$here => ['user' => 0, 'place' => 85], $nowhere => ['user' => 0, 'place' => 0]], [['alert:' . $here, TaskRun::DONE]], [], 1]);
 
 // Two requests for 7: one whose e-mail failed for good, one new. The job leaves the first to staff.
 $withStaff = $alert(7, 'test+staff@easylogic.gr');

@@ -118,10 +118,11 @@ final class StockAlertsJob implements JobHandler
         $withStaff = $waiting === [] ? [] : self::withStaff(itemId: $itemId);
         $can = [];
 
-        foreach ($waiting as $id => $userId) {
-            $can[$userId] ??= $buyable->by(itemId: $itemId, combinationId: $combinationId, userId: $userId);
+        foreach ($waiting as $id => $asked) {
+            $customer = $asked['user'] . ':' . $asked['place'];
+            $can[$customer] ??= $buyable->by(itemId: $itemId, combinationId: $combinationId, userId: $asked['user'], placeId: $asked['place']);
 
-            if (!$can[$userId] || isset($withStaff[$id])) {
+            if (!$can[$customer] || isset($withStaff[$id])) {
                 continue;
             }
 
