@@ -122,7 +122,7 @@ use Joomla\Plugin\Privacy\User\Extension\UserPlugin;
 $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zprivacy', settings: $settings);
 $run->componentTables(installSql: $admin . '/sql/install.mysql.utf8.sql', tables: [
     'alfa_maintenance', 'alfa_currencies', 'alfa_places', 'alfa_form_fields', 'alfa_users', 'alfa_user_info', 'alfa_items', 'alfa_item_combinations',
-    'alfa_orders', 'alfa_orders_statuses', 'alfa_order_items', 'alfa_order_item_fields', 'alfa_order_payments', 'alfa_order_shipments',
+    'alfa_item_combination_values', 'alfa_orders', 'alfa_orders_statuses', 'alfa_order_items', 'alfa_order_item_fields', 'alfa_order_payments', 'alfa_order_shipments',
     'alfa_order_downloads', 'alfa_order_cart_rule', 'alfa_order_contributions', 'alfa_documents', 'alfa_customer_credit_accounts',
     'alfa_customer_credit_transactions', 'alfa_cart', 'alfa_cart_items', 'alfa_cart_item_fields', 'alfa_cart_coupons', 'alfa_stock_alerts',
     'alfa_orderstatus_recipients', 'alfa_action_once',

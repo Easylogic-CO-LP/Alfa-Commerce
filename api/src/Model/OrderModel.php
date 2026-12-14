@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\LineChoices;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
@@ -296,6 +297,16 @@ class OrderModel extends AdminOrderModel implements AnswersItem
                 'manual_discount_percent' => self::decimal(value: $l->manual_discount_percent),
                 'manual_discount_scope' => (string) $l->manual_discount_scope,
                 'tax_rate' => self::decimal(value: $l->tax_rate ?? null),
+                // What the customer chose on the line, every choice: value is empty for a field whose plugin says
+                // nothing of it, in_name is true where the line's name says the choice already.
+                'choices' => array_map(static fn (object $choice): array => [
+                    'id_item_field' => $choice->id_item_field,
+                    'id_item_field_value' => $choice->id_item_field_value,
+                    'label' => $choice->label,
+                    'value' => $choice->value,
+                    'price_impact_tax_incl' => self::decimal(value: $choice->impact_amount),
+                    'in_name' => $choice->in_name,
+                ], LineChoices::of(line: $l)),
             ],
             $rows($item->items ?? null),
         );

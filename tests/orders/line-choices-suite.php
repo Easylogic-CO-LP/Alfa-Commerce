@@ -15,6 +15,12 @@
  *   [LC4] ★ the order freezes the words as they were said; the order's page, the staff's list and the customer's export
  *         read them in the language of the reader; a field with no words prints its name alone.
  *   [LC5] ★ hostile text typed by a customer is kept as typed and printed escaped everywhere.
+ *   [LC6] ★ the order's e-mail prints them under the product's name, the name and the choices in the order's language
+ *         whoever sends it: an option from a list, a typed text, a variant's values, except the ones the variant's name
+ *         says already, which the order page leaves out too; a paid option of the same word stays.
+ *   [LC7] ★ hostile text is escaped in the e-mail, and a brace a customer typed is never read as one of its {tokens}.
+ *   [LC8] ★ the REST API answers the line's choices as data: field, value, words, what each added to the price, and
+ *         whether the name says it.
  *
  * The plugin of the two fields is the run's own. The run is on tables of its own (harness IsolatedRun): SQLite in
  * memory in the repository, the site's MySQL under a prefix of its own on an installed copy; the component's tables
@@ -43,6 +49,7 @@ $component = \dirname(__DIR__, 2);
 $installed = !is_dir($component . '/administrator/src');
 $admin = $installed ? $component : $component . '/administrator';
 $site = $installed ? $docroot . '/components/com_alfa' : $component . '/site';
+$api = $installed ? $docroot . '/api/components/com_alfa' : $component . '/api';
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
@@ -84,6 +91,7 @@ define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_a
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $admin . '/src');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $site . '/src');
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Api', $api . '/src');
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
@@ -94,7 +102,9 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\ItemFieldsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
+use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
+use Alfa\Component\Alfa\Api\Model\OrderModel as ApiOrderModel;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\CartLineConfiguration;
 use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
@@ -401,6 +411,89 @@ $check('[LC5] ★ the staff\'s list and the line\'s window escape every name and
     preg_match_all('/echo\s+(?!" |\$this->escape)[^;]*\$configField->(?:label|value)/', $list), str_contains($list, '$this->escape($configField->value)'),
     preg_match_all('/echo\s+(?!\$this->escape|\$soldField->value !== \'\')[^;]*\$soldField/', $popup), str_contains($popup, "\$soldField->value !== '' ? ': ' . \$this->escape(\$soldField->value)"),
 ], [0, true, 0, true]);
+
+// ── LC6 ─────────────────────────────────────────────────────────────────────
+echo "LC6 the order's e-mail\n";
+$prepared = new ReflectionMethod(EmailService::class, 'buildLayoutContext');
+$mail = static function (string $language) use ($prepared, $admin): string {
+    $order = (object) ['id' => 900, 'id_currency' => 1, 'items' => OrderHelper::getOrderItems(900)];
+    $items = $prepared->invoke(null, $order, (object) ['id' => 1], 'customer', $language)['items'];
+
+    return (new FileLayout('emails.partials.order_items', $admin . '/layouts'))->render(['items' => $items]);
+};
+$cells = static function (string $html) use ($textOf): array {
+    preg_match_all('~<tr>\s*<td[^>]*>(.*?)</td>~s', $html, $rows);
+
+    return array_map(static fn (string $cell): string => $textOf(str_replace('</div>', ' / ', $cell)), $rows[1]);
+};
+
+try {
+    // A shirt in two colours and two sizes, its red L named by the shop; and a box the customer pays for, red too.
+    foreach ($names as $table => [$key]) {
+        foreach (['en_gb', 'el_gr'] as $at => $tag) {
+            foreach ($table === 'alfa_item_fields' ? [5 => ['Colour', 'Χρώμα'], 6 => ['Size', 'Μέγεθος']] : [51 => ['Red', 'Κόκκινο'], 61 => ['L', 'L'], 32 => ['Red', 'Κόκκινο']] as $id => $text) {
+                $db->setQuery("INSERT INTO `#__{$table}_{$tag}` VALUES ({$id}, " . $db->quote($text[$at]) . ')')->execute();
+            }
+        }
+    }
+
+    foreach ([51, 61] as $value) {
+        $db->setQuery("INSERT INTO `#__alfa_item_combination_values` (`combination_id`, `value_id`) VALUES (71, {$value})")->execute();
+    }
+
+    $line = static fn (int $id, string $name, ?int $combination): int => $insert('alfa_order_items', ['id' => $id, 'id_item' => 7, 'id_order' => 900, 'id_combination' => $combination, 'id_shipment_method' => 0, 'name' => $name, 'quantity' => 1, 'total_price_tax_incl' => '30.00000000', 'total_price_tax_excl' => '30.00000000', 'unit_price_tax_incl' => '30.00000000', 'unit_price_tax_excl' => '30.00000000', 'base_total_tax_excl' => '30.00000000', 'base_total_tax_incl' => '30.00000000', 'added' => '2026-12-14 10:00:0' . ($id - 504)]);
+    $line(505, '{"en_gb":"Shirt, red, L","el_gr":"Μπλούζα Large"}', 71);
+    $line(506, '{"en_gb":"Shirt"}', 71);
+    $of = static fn (int $value): array => ['value_id' => $value, 'payload' => null, 'words' => null];
+    $paidRed = ['tax_factor' => 1.0, 'lines' => [['kind' => 'option', 'value_id' => 32, 'operation' => '+', 'amount' => 2.0, 'apply_on' => 'start', 'impact_net' => 2.0]]];
+
+    foreach ([505, 506] as $id) {
+        ItemFieldsSnapshot::freezeSelection(orderItemId: $id, orderId: 900, rows: [5 => $of(51), 6 => $of(61), 3 => $of(32)], item: $ring, breakdown: $paidRed, currency: $currency);
+    }
+
+    $check('[LC6] ★ an e-mail in Greek sent by staff reading English, and one in English: the name and the choices in the e-mail\'s language; the colour and size its name says are left out, the paid box of the same word and the ones the name does not say are there', [$cells($mail('el-GR')), $cells($mail('en-GB'))], [
+        ['Δαχτυλίδι Κουτί: Ξύλινο / Χάραξη: Γράμματα: Ada / Κάρτα: ' . $hostile . ' / Συσκευασία', 'Μπλούζα Large Χρώμα: Κόκκινο / Μέγεθος: L / Κουτί: Κόκκινο', 'Shirt Χρώμα: Κόκκινο / Μέγεθος: L / Κουτί: Κόκκινο'],
+        ['Ring Box: Wooden / Engraving: Letters: Ada / Card: ' . $hostile . ' / Packing', 'Shirt, red, L Box: Red', 'Shirt Colour: Red / Size: L / Box: Red'],
+    ]);
+    $shown = $inLanguage('en-GB', static fn (): array => array_column(OrderConfirmation::read(900)->lines, 'options'));
+    $check('[LC6] ★ the customer\'s order page prints the same choices', $shown, [['Box: Wooden', 'Engraving: Letters: Ada', 'Card: ' . $hostile, 'Packing'], ['Box: Red'], ['Colour: Red', 'Size: L', 'Box: Red']]);
+} catch (Throwable $e) {
+    $stopped('LC6', $e);
+}
+
+// ── LC7 ─────────────────────────────────────────────────────────────────────
+echo "LC7 hostile text in the e-mail\n";
+
+try {
+    $freeze(504, $ring, [1 => 'Ada', 2 => '{order_number} {{SITE_NAME}} <img src=x onerror=alert(1)>', 4 => 'x'], [3 => 31]);
+    $partial = $mail('en-GB');
+    $replaced = str_replace(['{order_number}', '{{SITE_NAME}}'], 'SECRET-900', $partial);
+    $check('[LC7] ★ printed escaped, its braces no token: what the customer typed is what the reader sees', [
+        str_contains($partial, '<img'), str_contains($partial, '{'), str_contains($replaced, 'SECRET-900'), str_contains($cells($partial)[0] ?? '', 'Card: {order_number} {{SITE_NAME}} <img src=x onerror=alert(1)>'),
+    ], [false, false, false, true]);
+} catch (Throwable $e) {
+    $stopped('LC7', $e);
+}
+
+// ── LC8 ─────────────────────────────────────────────────────────────────────
+echo "LC8 the REST API\n";
+
+try {
+    $orders = (new ReflectionClass(ApiOrderModel::class))->newInstanceWithoutConstructor();
+    $orders->setDatabase($db);
+    $record = (object) ['id' => 900, 'items' => $inLanguage('en-GB', static fn (): array => OrderHelper::getOrderItems(900))];
+    (new ReflectionMethod(ApiOrderModel::class, 'projectOrderDetail'))->invoke($orders, $record, static fn ($value) => null, $currency);
+    $check('[LC8] ★ every choice of each line, as data', [$record->lines[1]['choices'], array_column($record->lines[0]['choices'], 'value', 'label')], [
+        [
+            ['id_item_field' => 5, 'id_item_field_value' => 51, 'label' => 'Colour', 'value' => 'Red', 'price_impact_tax_incl' => '0', 'in_name' => true],
+            ['id_item_field' => 6, 'id_item_field_value' => 61, 'label' => 'Size', 'value' => 'L', 'price_impact_tax_incl' => '0', 'in_name' => true],
+            ['id_item_field' => 3, 'id_item_field_value' => 32, 'label' => 'Box', 'value' => 'Red', 'price_impact_tax_incl' => '2', 'in_name' => false],
+        ],
+        ['Box' => 'Wooden', 'Engraving' => 'Letters: Ada', 'Card' => '{order_number} {{SITE_NAME}} <img src=x onerror=alert(1)>', 'Packing' => ''],
+    ]);
+} catch (Throwable $e) {
+    $stopped('LC8', $e);
+}
 
 echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
