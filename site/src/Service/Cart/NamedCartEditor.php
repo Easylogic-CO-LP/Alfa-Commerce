@@ -14,6 +14,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
@@ -113,7 +114,7 @@ final class NamedCartEditor
             line: $line,
             itemCount: $state->itemCount(),
             quantity: $state->quantity(),
-            grandTotal: $again->computation->totals()->grandTotal(),
+            grandTotal: static fn (): Money => $again->computation->totals()->grandTotal(),
             stockLimit: $cart->lines->stockLimit(),
         );
     }

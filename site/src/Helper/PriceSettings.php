@@ -281,24 +281,26 @@ class PriceSettings
     }
 
     /**
-     * Merge group settings with global fallback
+     * A display's own choices over the display they inherit: the one way the shop puts them together, for a customer
+     * group over the shop's Options (resolveUserGroup()) and for anything else that keeps its own choices over the
+     * visitor's display (a module's price settings over PriceSettings::get()).
      *
-     * Group values of 0 or 1 are used directly; all other values
-     * fall back to global configuration.
+     * For each setting, an own 0 (hide) or 1 (show) is used; anything else (no value, an empty value, which is how a
+     * choice to inherit is stored) takes the inherited value.
      *
-     * @param array $group User group settings
-     * @param array $global Global settings
+     * @param array $own The display's own choices, by setting; other keys are ignored.
+     * @param array $base The display they inherit (a resolved one, every setting present).
      *
-     * @return array Merged settings array
+     * @return array Every setting of FIELDS, each 0 or 1.
      * @since  1.0.0
      */
-    private static function merge(array $group, array $global): array
+    public static function merge(array $own, array $base): array
     {
         $merged = [];
 
         foreach (self::FIELDS as $field) {
-            $value = isset($group[$field]) ? (int) $group[$field] : -1;
-            $merged[$field] = ($value === 0 || $value === 1) ? $value : ($global[$field] ?? 1);
+            $value = (string) ($own[$field] ?? '');
+            $merged[$field] = ($value === '0' || $value === '1') ? (int) $value : (int) ($base[$field] ?? 1);
         }
 
         return $merged;

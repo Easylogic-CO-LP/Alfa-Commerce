@@ -301,6 +301,40 @@ class CartRepository
     }
 
     /**
+     * How many lines a cart holds and how many pieces in all, in one statement: the lines a reading of the cart holds,
+     * those of a product whose row is gone left out as the reading leaves them out.
+     *
+     * @param int $cartId The cart.
+     *
+     * @return array{lines: int, quantity: int}
+     *
+     * @throws CartPersistenceException When the database refuses the statement.
+     *
+     * @since  2.3.0
+     */
+    public function lineCounts(int $cartId): array
+    {
+        $db = $this->db;
+
+        try {
+            $row = $db->setQuery(
+                $db->getQuery(true)
+                    ->select([
+                        'COUNT(*) AS ' . $db->quoteName('lines'),
+                        'COALESCE(SUM(' . $db->quoteName('l.quantity') . '), 0) AS ' . $db->quoteName('quantity'),
+                    ])
+                    ->from($db->quoteName('#__alfa_cart_items', 'l'))
+                    ->join('INNER', $db->quoteName('#__alfa_items', 'i'), $db->quoteName('i.id') . ' = ' . $db->quoteName('l.id_item'))
+                    ->where($db->quoteName('l.id_cart') . ' = ' . (int) $cartId),
+            )->loadObject();
+        } catch (Throwable $e) {
+            throw new CartPersistenceException('lineCounts', $cartId, $e);
+        }
+
+        return ['lines' => (int) ($row->lines ?? 0), 'quantity' => (int) ($row->quantity ?? 0)];
+    }
+
+    /**
      * What a line currently holds.
      *
      * @param int $cartId The cart that must own it.

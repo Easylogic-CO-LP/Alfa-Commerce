@@ -123,24 +123,24 @@
                 <fieldset name="base_price" label="MOD_ALFA_CART_BASE_PRICE_LABEL">
                     <field
                             name="base_price_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_BASE_PRICE_SHOW_LABEL"
                             description="MOD_ALFA_CART_BASE_PRICE_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="base_price_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_BASE_PRICE_LABEL_DESC"
-                            class="btn-group"
-                            showon="base_price_show:1"
+                            showon="base_price_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -150,24 +150,24 @@
                 <fieldset name="discount_amount" label="MOD_ALFA_CART_DISCOUNT_LABEL">
                     <field
                             name="discount_amount_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_DISCOUNT_SHOW_LABEL"
                             description="MOD_ALFA_CART_DISCOUNT_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="discount_amount_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_DISCOUNT_LABEL_DESC"
-                            class="btn-group"
-                            showon="discount_amount_show:1"
+                            showon="discount_amount_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -177,24 +177,24 @@
                 <fieldset name="base_price_with_discounts" label="MOD_ALFA_CART_SUBTOTAL_LABEL">
                     <field
                             name="base_price_with_discounts_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SUBTOTAL_SHOW_LABEL"
                             description="MOD_ALFA_CART_SUBTOTAL_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="base_price_with_discounts_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_SUBTOTAL_LABEL_DESC"
-                            class="btn-group"
-                            showon="base_price_with_discounts_show:1"
+                            showon="base_price_with_discounts_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -204,24 +204,24 @@
                 <fieldset name="tax_amount" label="MOD_ALFA_CART_TAX_LABEL">
                     <field
                             name="tax_amount_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_TAX_SHOW_LABEL"
                             description="MOD_ALFA_CART_TAX_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="tax_amount_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_TAX_LABEL_DESC"
-                            class="btn-group"
-                            showon="tax_amount_show:1"
+                            showon="tax_amount_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -231,24 +231,24 @@
                 <fieldset name="base_price_with_tax" label="MOD_ALFA_CART_BASE_WITH_TAX_LABEL">
                     <field
                             name="base_price_with_tax_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_BASE_WITH_TAX_SHOW_LABEL"
                             description="MOD_ALFA_CART_BASE_WITH_TAX_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="base_price_with_tax_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_BASE_WITH_TAX_LABEL_DESC"
-                            class="btn-group"
-                            showon="base_price_with_tax_show:1"
+                            showon="base_price_with_tax_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -258,24 +258,24 @@
                 <fieldset name="final_price" label="MOD_ALFA_CART_FINAL_PRICE_LABEL">
                     <field
                             name="final_price_show"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_FINAL_PRICE_SHOW_LABEL"
                             description="MOD_ALFA_CART_FINAL_PRICE_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="final_price_show_label"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_FINAL_PRICE_LABEL_DESC"
-                            class="btn-group"
-                            showon="final_price_show:1"
+                            showon="final_price_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -285,12 +285,12 @@
                 <fieldset name="price_breakdown" label="MOD_ALFA_CART_BREAKDOWN_LABEL">
                     <field
                             name="price_breakdown_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_BREAKDOWN_SHOW_LABEL"
                             description="MOD_ALFA_CART_BREAKDOWN_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>

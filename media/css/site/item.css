@@ -143,16 +143,17 @@
     cursor: pointer;
 }
 
-/* The class is also a link (Choose options, Personalise): a template's a:hover /
-   a:focus must not recolour its label. */
-:where(.alfa-app) .item-cart-btn:hover {
-    background-color: var(--alfa-action-primary-bg-hover);
+/* The class is also a link (Choose options, Personalise). A template colours and underlines links on hover, focus
+   and visited (a:hover, a:focus, a:visited), and an element with one state outranks the button's one class: a visited
+   Choose options took the template's link colour on the button. Its words keep their colour and no underline in each
+   of those states, one class and one state, still inside :where(), so a template can style it on purpose. */
+:where(.alfa-app) .item-cart-btn:is(:hover, :focus, :visited, :active) {
     color: var(--alfa-action-primary-color);
     text-decoration: none;
 }
 
-:where(.alfa-app) .item-cart-btn:focus {
-    color: var(--alfa-action-primary-color);
+:where(.alfa-app) .item-cart-btn:hover {
+    background-color: var(--alfa-action-primary-bg-hover);
 }
 
 /* PRODUCT IMAGES SECTION */

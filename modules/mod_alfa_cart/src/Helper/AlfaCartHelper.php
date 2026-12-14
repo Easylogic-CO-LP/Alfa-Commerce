@@ -9,11 +9,13 @@
 
 namespace Alfa\Module\AlfaCart\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
+use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
+use Alfa\Component\Alfa\Site\Service\Cart\CheckoutAddress;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Helper\ModuleHelper;
@@ -21,6 +23,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Session\Session;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
 
@@ -29,20 +32,21 @@ defined('_JEXEC') or die;
 class AlfaCartHelper
 {
     /**
+     * AJAX endpoint: the drawer's lines and totals, read when the visitor opens it, or while it is open and another
+     * surface changed the cart (AlfaCartHelper::reading()). A look: nothing is changed.
+     *
      * @throws Exception
      * @since  1.0.0
      */
-
     public static function reloadAjax()
     {
-        if (!$module = ModuleHelper::getModule('mod_alfa_cart')) {
+        $app = Factory::getApplication();
+
+        if (!$params = self::instanceParams($app->getInput())) {
             return;
         }
 
         self::refuseInCatalogueOnly();
-
-        $app = Factory::getApplication();
-        $params = new Registry($module->params);
 
         $priceSettings = self::buildPriceSettings($params);
 
@@ -50,7 +54,7 @@ class AlfaCartHelper
         $lang->load('mod_alfa_cart');
         $lang->load('com_alfa');
 
-        $snapshot = CartService::ambient()->summary(CartResolution::Current);
+        $snapshot = self::reading();
 
         $displayData = [
             'snapshot' => $snapshot,
@@ -60,10 +64,9 @@ class AlfaCartHelper
         $result = self::renderItems($displayData);
         $response_data = [
             'tmpl' => $result,
-            'total_quantity' => $snapshot->quantity,
-            'total_items' => $snapshot->itemCount,
+            'total_quantity' => $snapshot->quantity ?? 0,
+            'total_items' => $snapshot->itemCount ?? 0,
             'priceSettings' => $priceSettings,
-            // 'isEmpty' => $isEmpty
         ];
 
         // Send the response as JSON
@@ -73,6 +76,45 @@ class AlfaCartHelper
 
         $app->close();
     }
+    /**
+     * AJAX endpoint: how much the cart holds, for a drawer that is closed when another surface changes the cart: the
+     * drawer as the page draws it (counted from the cart's rows, AlfaCartHelper::counts(), its lines and totals read
+     * when it is opened) and the toggler's figures. Nothing is priced, no plugin is asked and nothing is changed.
+     *
+     * @throws Exception
+     * @since  2.3.0
+     */
+    public static function countAjax()
+    {
+        $app = Factory::getApplication();
+
+        if (!$params = self::instanceParams($app->getInput())) {
+            return;
+        }
+
+        self::refuseInCatalogueOnly();
+
+        $lang = $app->getLanguage();
+        $lang->load('mod_alfa_cart');
+        $lang->load('com_alfa');
+
+        $counts = self::counts();
+        $result = self::renderItems([
+            'snapshot' => null,
+            'counts' => $counts,
+            'priceSettings' => self::buildPriceSettings($params),
+        ]);
+
+        header('Content-Type: application/json');
+        echo new JsonResponse([
+            'tmpl' => $result,
+            'total_quantity' => $counts['quantity'],
+            'total_items' => $counts['lines'],
+        ], 'Module cart counted!', false);
+
+        $app->close();
+    }
+
     /**
      * AJAX endpoint: add the requested item/quantity to the cart, then return the re-rendered cart-items
      * layout plus totals as JSON. Closes the application after responding.
@@ -84,14 +126,14 @@ class AlfaCartHelper
      */
     public static function setQuantityAjax()
     {
-        if (!$module = ModuleHelper::getModule('mod_alfa_cart')) {
+        $app = WebApp::of(Factory::getApplication());
+        $input = $app->getInput();
+
+        if (!$params = self::instanceParams($input)) {
             return;
         }
 
         self::refuseInCatalogueOnly();
-
-        $app = WebApp::of(Factory::getApplication());
-        $input = $app->getInput();
 
         // CSRF: this mutates the cart, so a forged cross-site request must be rejected.
         if (!Session::checkToken('post')) {
@@ -99,8 +141,6 @@ class AlfaCartHelper
             echo new JsonResponse(null, Text::_('JINVALID_TOKEN_NOTICE'), true);
             $app->close();
         }
-
-        $params = new Registry($module->params);
 
         $lang = $app->getLanguage();
         $lang->load('mod_alfa_cart');
@@ -123,8 +163,10 @@ class AlfaCartHelper
         // line removed when it reaches 0, and ownership is scoped to this cart.
         // What comes back is the verdict and a reading of the cart the change
         // left behind, never the thing that made it.
-        $outcome = CartService::ambient()->setLineQuantity((int) $lineId, (int) $quantity);
+        $outcome = CartService::ambient()->setLineQuantity((int) $lineId, (int) $quantity, self::place());
         $errorOccurred = !$outcome->succeeded;
+        // The cart the change left, its money settled as the cart page settles it (none for a cart left empty), so the
+        // drawer's totals stay the cart page's.
         $snapshot = $outcome->snapshot;
 
         // The drawer answers every change, a refused one included, with the
@@ -140,8 +182,8 @@ class AlfaCartHelper
 
         $response_data = [
             'tmpl' => $result,
-            'total_quantity' => $snapshot->quantity,
-            'total_items' => $snapshot->itemCount,
+            'total_quantity' => $snapshot->quantity ?? 0,
+            'total_items' => $snapshot->itemCount ?? 0,
         ];
 
         header('Content-Type: application/json');
@@ -173,65 +215,142 @@ class AlfaCartHelper
     }
 
     /**
-     * Build the price-display settings array from the module parameters, toggling each price component
-     * (and its label) according to the corresponding _show / _show_label params.
+     * How much the visitor's cart holds, counted from its rows (CartService::counts()): what the page draws the drawer
+     * from. No product is read, nothing is priced, no plugin is asked and no carrier quotes, so a page whose drawer
+     * stays closed costs one lookup and one count; a visitor who cannot have a cart yet costs nothing.
      *
-     * @param Registry $params The module parameters.
+     * @return array{lines: int, quantity: int}
      *
-     * @return array The resolved price settings for the cart layout.
+     * @since  2.3.0
+     */
+    public static function counts(): array
+    {
+        return CartService::ambient()->counts();
+    }
+
+    /**
+     * The drawer's reading, taken when the visitor opens it: the cart opened for checkout and its money settled as the
+     * cart page settles it, at the delivery place the checkout holds for this visitor (CheckoutCart::settleMoney()):
+     * the chosen methods reconciled and their contributions counted, so the drawer's totals are the cart page's, figure
+     * for figure. No method plugin is asked what to show, as the drawer shows no method; the lines' own surfaces,
+     * which the drawer draws, are read with the lines. An empty cart, or a visitor who cannot have one yet, has no
+     * reading: the empty drawer is drawn from nothing.
+     *
+     * @return CartSnapshot|null The reading, or null when there is nothing to read.
+     *
+     * @since  2.3.0
+     */
+    public static function reading(): ?CartSnapshot
+    {
+        $service = CartService::ambient();
+
+        if (!$service->canHaveCart()) {
+            return null;
+        }
+
+        $checkout = $service->openCheckout();
+
+        return $checkout->isEmpty() ? null : $checkout->settleMoney(self::place());
+    }
+
+    /**
+     * Where the checkout holds that this visitor's cart is going, as the cart page's model asks it.
+     *
+     * @since  2.3.0
+     */
+    private static function place(): ?int
+    {
+        return CheckoutAddress::place(userId: (int) Factory::getApplication()->getIdentity()?->id);
+    }
+
+    /**
+     * Each line's picture, by line id: a variant's own first picture when it has one, else its product's first (the
+     * shop's placeholder where the product has none, as the product lists show it). The products' pictures come with
+     * the lines (the cart reads its products as the lists do); the variants' are read here, in one query for every
+     * line.
+     *
+     * @param object[] $lines The reading's lines.
+     *
+     * @return array<int, string> The picture's address by line id; a line with none is absent.
+     *
+     * @since  2.3.0
+     */
+    public static function pictures(array $lines): array
+    {
+        $combinations = array_values(array_unique(array_filter(array_map(
+            static fn (object $line): int => (int) ($line->combination_id ?? 0),
+            $lines,
+        ))));
+        $own = $combinations === [] ? [] : MediaHelper::getMediaData(origin: 'combination', itemIDs: $combinations);
+        $pictures = [];
+
+        foreach ($lines as $line) {
+            $media = $own[(int) ($line->combination_id ?? 0)][0] ?? $line->data->medias[0] ?? null;
+            $url = (string) ($media->thumbnail_url ?? '');
+
+            if ($url !== '') {
+                $pictures[(int) $line->id] = $url;
+            }
+        }
+
+        return $pictures;
+    }
+
+    /**
+     * The prices this instance shows: what the visitor's user group sees on the product page (PriceSettings::get()),
+     * with the instance's own Show or Hide over it, setting by setting, by the shop's one rule for putting own choices
+     * over a display (PriceSettings::merge()). A setting left at "As the visitor's user group" is stored empty and
+     * follows the group.
+     *
+     * @param Registry $params The instance's settings.
+     *
+     * @return array Every price setting, each 0 or 1.
      * @since  1.0.0
      */
     public static function buildPriceSettings(Registry $params): array
     {
-        $builder = PriceSettings::make();
+        return PriceSettings::merge(own: $params->toArray(), base: PriceSettings::get());
+    }
 
-        if ($params->get('base_price_show', 0)) {
-            $builder->show(
-                'base_price',
-                (bool) $params->get('base_price_show_label', 1),
-            );
+    /**
+     * The settings of the instance that asked: an AJAX answer redraws the drawer of the instance whose script sent it
+     * (module_id), so two instances on one page each keep their own prices. Read by its id among the published cart
+     * modules this visitor may see, whatever page they are assigned to (an AJAX request names no page); a request that
+     * names none, or one that is not such a module, is answered for the first cart module, as before.
+     *
+     * @param Input $input The request.
+     *
+     * @return Registry|null The settings, or null when no cart module is published.
+     *
+     * @since  2.3.0
+     */
+    public static function instanceParams(Input $input): ?Registry
+    {
+        $id = \is_array($input->get('module_id', null, 'raw')) ? 0 : $input->getInt('module_id', 0);
+
+        if ($id > 0) {
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $levels = Factory::getApplication()->getIdentity()->getAuthorisedViewLevels();
+            $query = $db->getQuery(true)
+                ->select($db->quoteName('params'))
+                ->from($db->quoteName('#__modules'))
+                ->where([
+                    $db->quoteName('id') . ' = ' . $id,
+                    $db->quoteName('module') . ' = ' . $db->quote('mod_alfa_cart'),
+                    $db->quoteName('published') . ' = 1',
+                    $db->quoteName('client_id') . ' = 0',
+                ])
+                ->whereIn($db->quoteName('access'), array_map('intval', $levels));
+            $params = $db->setQuery($query)->loadResult();
+
+            if (\is_string($params)) {
+                return new Registry($params);
+            }
         }
 
-        if ($params->get('discount_amount_show', 0)) {
-            $builder->show(
-                'discount_amount',
-                (bool) $params->get('discount_amount_show_label', 1),
-            );
-        }
+        $module = ModuleHelper::getModule('mod_alfa_cart');
 
-        if ($params->get('base_price_with_discounts_show', 0)) {
-            $builder->show(
-                'base_price_with_discounts',
-                (bool) $params->get('base_price_with_discounts_show_label', 1),
-            );
-        }
-
-        if ($params->get('tax_amount_show', 0)) {
-            $builder->show(
-                'tax_amount',
-                (bool) $params->get('tax_amount_show_label', 1),
-            );
-        }
-
-        if ($params->get('base_price_with_tax_show', 0)) {
-            $builder->show(
-                'base_price_with_tax',
-                (bool) $params->get('base_price_with_tax_show_label', 1),
-            );
-        }
-
-        if ($params->get('final_price_show', 1)) {
-            $builder->show(
-                'final_price',
-                (bool) $params->get('final_price_show_label', 0),
-            );
-        }
-
-        if ($params->get('price_breakdown_show', 0)) {
-            $builder->show('price_breakdown');
-        }
-
-        return $builder->get();
+        return $module && $module->id ? new Registry($module->params) : null;
     }
 
     /**

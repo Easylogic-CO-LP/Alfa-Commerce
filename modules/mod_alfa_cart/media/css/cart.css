@@ -23,6 +23,11 @@
     --alfa-cart-radius: var(--alfa-radius, 4px);
     --alfa-cart-radius-panel: var(--alfa-radius-panel, 4px);
     --alfa-cart-radius-sm: calc(var(--alfa-cart-radius) * 0.75);
+    /* The panel's inner spacing: the rows, the header's sides and the footer keep this distance from the panel's
+       edges, so the names, the total and the button line up. One value, as the radius. */
+    --alfa-cart-inset: 15px;
+    /* A line's picture: its side, smaller on a phone's narrow drawer (below). */
+    --alfa-cart-thumb: 64px;
 }
 
 /* While the panel is open the page behind it does not scroll: the script marks the page's root, <html>, so the rule
@@ -33,7 +38,7 @@ html.mod-alfa-cart-no-scroll {
 
 /* header */
 :where(.mod-alfa-cart) .cart-header{
-    padding: 30px 15px;
+    padding: 30px var(--alfa-cart-inset);
     background-color: var(--alfa-cart-raised);
     border-bottom: 1px solid var(--alfa-cart-hairline);
     /* The panel owns the corner radius (each opening sets which corners are round, the Corner radius their size); the
@@ -87,26 +92,146 @@ html.mod-alfa-cart-no-scroll {
     gap:5px;
 }
 
+/* A line (default_line.php): its picture at the start, then its name, its choices, and a row of its quantity and its
+   prices. */
 :where(.mod-alfa-cart) .cart-item-outer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 15px;
+    display: grid;
+    grid-template-columns: var(--alfa-cart-thumb) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 12px;
+    padding: var(--alfa-cart-inset);
     border-bottom: 1px solid var(--alfa-cart-hairline);
 }
-:where(.mod-alfa-cart) .cart-item-details{
+
+:where(.mod-alfa-cart) .cart-item-thumb {
+    display: block;
+    width: var(--alfa-cart-thumb);
+    height: var(--alfa-cart-thumb);
+    object-fit: cover;
+    border-radius: var(--alfa-cart-radius-sm);
+    background-color: var(--alfa-cart-raised);
+}
+
+:where(.mod-alfa-cart) .cart-item-main {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    flex-grow: 1;
     /* As narrow as the line leaves it, whatever its longest word: the name wraps (below). */
     min-width: 0;
 }
+
+:where(.mod-alfa-cart) .cart-item-details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
 :where(.mod-alfa-cart) .cart-item-name {
     font-size: 1.125rem;
     color: var(--alfa-cart-surface-color);
+    text-decoration: none;
     /* A name of one word longer than the cart is wide wraps rather than widen the cart. */
     overflow-wrap: anywhere;
+}
+
+/* The name links to the product's page and keeps the panel's text colour in every state, whatever the template does
+   with its links (a:hover, a:focus, a:visited outrank one class); it is underlined while pointed at or focused by the
+   keyboard. One class and one state, still inside :where(). */
+:where(.mod-alfa-cart) .cart-item-name:is(:hover, :focus, :visited, :active) {
+    color: var(--alfa-cart-surface-color);
+    text-decoration: none;
+}
+
+:where(.mod-alfa-cart) .cart-item-name:is(:hover, :focus-visible) {
+    text-decoration: underline;
+}
+
+/* The quantity and the remove button at the start, the prices at the end: on a narrow line the prices go under them,
+   still at the end. */
+:where(.mod-alfa-cart) .cart-item-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 12px;
+}
+
+:where(.mod-alfa-cart) .cart-item-price {
+    margin-inline-start: auto;
+    max-width: 100%;
+    min-width: 0;
+}
+
+/* A line's prices (default_price.php): one amount alone, or a row each, the label at the start and the amount at the
+   end, the amounts of every row ending at the same edge. A long label wraps; an amount never does. */
+:where(.mod-alfa-cart) .cart-line-figures {
+    display: grid;
+    grid-template-columns: minmax(0, auto) auto;
+    column-gap: 10px;
+    row-gap: 2px;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+:where(.mod-alfa-cart) .cart-line-row {
+    display: contents;
+}
+
+:where(.mod-alfa-cart) .cart-line-row dt {
+    grid-column: 1;
+    margin: 0;
+    color: var(--alfa-cart-muted);
+    overflow-wrap: anywhere;
+}
+
+:where(.mod-alfa-cart) .cart-line-row dd {
+    grid-column: 2;
+    margin: 0;
+    text-align: end;
+    white-space: nowrap;
+}
+
+:where(.mod-alfa-cart) .cart-line-final dd,
+:where(.mod-alfa-cart) .cart-line-subtotal:last-child dd,
+:where(.mod-alfa-cart) .cart-line-total dd {
+    font-weight: 600;
+}
+
+:where(.mod-alfa-cart) .cart-line-was {
+    margin-inline-end: 6px;
+    color: var(--alfa-cart-muted);
+}
+
+/* Words the eye does not need beside the amount, read out by a screen reader: a label its setting hides, and that the
+   struck figure is the price before the discount. */
+:where(.mod-alfa-cart) .cart-line-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+:where(.mod-alfa-cart) .cart-line-words {
+    color: var(--alfa-cart-muted);
+}
+
+:where(.mod-alfa-cart) .cart-line-breakdown {
+    margin-top: 4px;
+    font-size: 0.875rem;
+}
+
+:where(.mod-alfa-cart) .cart-line-breakdown ol {
+    margin: 4px 0 0;
+    padding-inline-start: 1.2em;
+}
+
+@media (max-width: 360px) {
+    :where(.mod-alfa-cart) {
+        --alfa-cart-thumb: 48px;
+    }
 }
 
 :where(.mod-alfa-cart) .cart-item-remove {
@@ -165,11 +290,21 @@ html.mod-alfa-cart-no-scroll {
     transition: filter 0.15s ease;
 }
 
+/* The button keeps its words' colour in every state. A template colours links on hover, focus and visited
+   (a:hover, a:focus), and an element with one state outranks the button's one class: on a dark button the words took
+   the template's link colour and could not be read. The states are named here, one class and one state, still inside
+   :where(), so a template that styles the button on purpose can. */
+:where(.mod-alfa-cart) .cart-checkout:is(:hover, :focus, :visited, :active) {
+    color: var(--alfa-cart-cta-color);
+    text-decoration: none;
+}
+
 :where(.mod-alfa-cart) .cart-checkout:hover {
     filter: brightness(0.9);
 }
 
-:where(.mod-alfa-cart) .cart-empty {
+/* The empty drawer's sentence, and the one a drawer shows while its lines are read on opening. */
+:where(.mod-alfa-cart) :is(.cart-empty, .cart-loading) {
     justify-content: center;
     display: flex;
     align-items: center;
@@ -178,7 +313,8 @@ html.mod-alfa-cart-no-scroll {
 /* footer */
 :where(.mod-alfa-cart) .cart-footer{
     box-shadow: 0 -5px 10px #00000029;
-    padding: 30px 40px;
+    /* The panel's inner spacing, as the rows: the total and the button line up with the lines above. */
+    padding: var(--alfa-cart-inset);
     background-color: var(--alfa-cart-raised);
     border-end-start-radius: inherit;
     border-end-end-radius: inherit;
@@ -187,13 +323,59 @@ html.mod-alfa-cart-no-scroll {
     gap: 10px;
 }
 
-:where(.mod-alfa-cart) .cart-footer .totals-row{
+/* The totals: the cart page's rows (default_totals.php), each label at the start and its amount at the end, the
+   figures lined up from row to row. A long label wraps; an amount never does. The total stands apart. */
+:where(.mod-alfa-cart) .totals-rows {
+    margin: 0;
+    display: grid;
+    gap: 4px;
+}
+
+:where(.mod-alfa-cart) .totals-row {
     display: flex;
-    gap: 5px;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+:where(.mod-alfa-cart) .totals-label {
+    margin: 0;
+    min-width: 0;
+    color: var(--alfa-cart-muted);
+    overflow-wrap: anywhere;
+}
+
+:where(.mod-alfa-cart) .totals-value {
+    margin: 0;
+    text-align: end;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+:where(.mod-alfa-cart) .totals-was {
+    margin-inline-end: 6px;
+    color: var(--alfa-cart-muted);
+}
+
+:where(.mod-alfa-cart) .totals-total {
+    padding-top: 6px;
+    border-top: 1px solid var(--alfa-cart-hairline);
+    font-weight: 600;
+}
+
+:where(.mod-alfa-cart) .totals-total .totals-label {
+    color: var(--alfa-cart-surface-color);
 }
 
 /* Shipping before a method is chosen: words, not an amount, so they recede. */
 :where(.mod-alfa-cart) .cart-shipping-later {
+    color: var(--alfa-cart-muted);
+}
+
+/* Where the goods are priced, when the cart page says it. */
+:where(.mod-alfa-cart) .cart-priced-at {
+    margin: 0;
+    font-size: 0.875rem;
     color: var(--alfa-cart-muted);
 }
 

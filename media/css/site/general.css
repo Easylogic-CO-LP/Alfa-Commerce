@@ -107,6 +107,13 @@
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+/* A link drawn as an action (Back to orders, Continue shopping, View cart, Edit) takes no underline in any state. A
+   template underlines links on hover and focus (a:hover, a:focus), which outranks the one class that sets none; the
+   variants' colours below hold by their two classes. One class and one state, still inside :where(). */
+:where(.alfa-app) .action:is(:hover, :focus, :visited, :active) {
+    text-decoration: none;
+}
+
 :where(.alfa-app) .action:disabled,
 :where(.alfa-app) .action.disabled {
     opacity: 0.5;

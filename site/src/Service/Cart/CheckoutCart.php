@@ -71,8 +71,7 @@ final class CheckoutCart
     public function settle(?int $placeId): CartSnapshot
     {
         $computation = $this->cart->computation;
-        $computation->bindDeliveryPlace($placeId);
-        $this->cart->reconciliation->reconcile();
+        $this->bind(placeId: $placeId);
 
         $state = $this->cart->hydrator->current();
         $empty = $state->isEmpty();
@@ -95,6 +94,37 @@ final class CheckoutCart
         }
 
         return $this->snapshots->from($this->cart->hydrator->current(), $computation, $paymentViews, $shipmentViews);
+    }
+
+    /**
+     * The settled reading's money alone, for a surface that shows no method: the place bound and the chosen methods
+     * reconciled as settle() binds and reconciles them, so its totals are settle()'s figure for figure, and no method
+     * plugin is asked what to show (no onCartView, no assets): a plugin's display events run only where its
+     * surfaces are shown. The reading carries no offers.
+     *
+     * @param int|null $placeId Where the checkout says the cart is going.
+     *
+     * @since  2.3.0
+     */
+    public function settleMoney(?int $placeId): CartSnapshot
+    {
+        $this->bind(placeId: $placeId);
+
+        return $this->snapshots->plain($this->cart->hydrator->current(), $this->cart->computation);
+    }
+
+    /**
+     * Where the order is going, bound first, then the chosen methods reconciled against what is offered there: the
+     * one start of every settled reading.
+     *
+     * @param int|null $placeId Where the checkout says the cart is going.
+     *
+     * @since  2.3.0
+     */
+    private function bind(?int $placeId): void
+    {
+        $this->cart->computation->bindDeliveryPlace($placeId);
+        $this->cart->reconciliation->reconcile();
     }
 
     /**

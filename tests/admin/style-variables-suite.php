@@ -2110,7 +2110,7 @@ $assets = json_decode((string) file_get_contents($shopMedia . '/joomla.asset.jso
 $fieldAsset = array_values(array_filter($assets, static fn (array $asset): bool => ($asset['name'] ?? '') === 'com_alfa.cart-field' && ($asset['type'] ?? '') === 'style'))[0] ?? [];
 $fieldLayout = (string) file_get_contents($siteLayouts . '/cart/field.php');
 $cartDispatcher = (string) file_get_contents($moduleFile('mod_alfa_cart', 'src/Dispatcher/Dispatcher.php'));
-$cartItems = (string) file_get_contents($moduleFile('mod_alfa_cart', 'tmpl/default_items.php'));
+$cartTotals = (string) file_get_contents($moduleFile('mod_alfa_cart', 'tmpl/default_totals.php'));
 $fieldClasses = ['.cart-item-fields', '.cart-item-field-label', '.cart-item-field-value'];
 $check('[SV16] ★ a line\'s chosen options look as the shop draws them, from one stylesheet: its own asset, loaded by the cart.field layout and by the module (whose lines can arrive after an add); the cart page\'s and the module\'s stylesheets give them no look of their own', [
     array_map(static fn (string $class): bool => str_contains($fieldFlat, ':where(.alfa-app) ' . $class . ' {'), $fieldClasses),
@@ -2123,7 +2123,7 @@ $check('[SV16] ★ in the cart the options\' label and value take the cart\'s Te
     str_contains($fieldFlat, '.cart-item-field-value { color: var(--alfa-muted-color); }'),
     str_contains($cartFlat, ':where(.mod-alfa-cart) .cart-item-fields { --alfa-surface-color: var(--alfa-cart-surface-color); --alfa-muted-color: var(--alfa-cart-muted); }'),
     str_contains($cartFlat, ':where(.mod-alfa-cart) .cart-shipping-later { color: var(--alfa-cart-muted); }'),
-    (bool) preg_match("/<span class=\"cart-shipping-later\"><\\?php echo Text::_\\('MOD_ALFA_CART_SHIPPING_LATER'\\); \\?><\\/span>/", $cartItems),
+    (bool) preg_match("/<span class=\"cart-shipping-later\"><\\?php echo Text::_\\('COM_ALFA_CART_SUMMARY_SHIPPING_LATER'\\); \\?><\\/span>/", $cartTotals),
 ], [true, true, true, true]);
 $check('[SV16] ★ the stepper takes the cart\'s Lines and borders and Corner radius, which are the storefront\'s while empty', [
     str_contains($cartFlat, ':where(.mod-alfa-cart) .stepper { --alfa-hairline: var(--alfa-cart-hairline); --alfa-radius: var(--alfa-cart-radius); }'),

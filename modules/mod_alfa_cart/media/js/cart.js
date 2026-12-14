@@ -19,6 +19,8 @@ function setUpCart(cartOuter) {
     // The drawer announces alfa:cart:changed under this name and ignores its own
     // announcement; another cart module's, under the same name, it re-reads for.
     const CART_CHANGED_SOURCE = 'cart-module';
+    // The instance this drawer is: its AJAX answers are drawn with its own settings.
+    const moduleId = encodeURIComponent(cartOuter.dataset.moduleId || '0');
     let announcing = false;
 
     // A newer re-read supersedes an older one, so the last answer is the one shown.
@@ -136,14 +138,20 @@ function setUpCart(cartOuter) {
         await changeQuantity(lineId, quantity);
     });
 
-    // Another surface changed the cart: re-read the drawer. The drawer's own
-    // changes are applied from their answer, so its own signal is ignored.
+    // Another surface changed the cart. An open drawer, or one an add is about to open ("Open the cart"),
+    // re-reads its lines and totals; a closed one asks only how much the cart holds, drawn waiting, and reads
+    // the rest when it is opened. The drawer's own changes are applied from their answer, so its own signal
+    // is ignored.
     document.addEventListener("alfa:cart:changed", (event) => {
         if (announcing && event.detail && event.detail.source === CART_CHANGED_SOURCE) {
             return;
         }
 
-        syncCart();
+        if (openAfterSync || cartItemsWrapper.classList.contains("cart--visible")) {
+            syncCart();
+        } else {
+            readCart('count');
+        }
     });
 
     // With "Open the cart" the drawer is the add's confirmation: claim the add so
@@ -205,7 +213,7 @@ function setUpCart(cartOuter) {
         params.append('quantity', quantity);
 
         const basePath = Joomla.getOptions('system.paths').base || '';
-        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=setQuantity&format=json';
+        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=setQuantity&format=json&module_id=' + moduleId;
 
         try {
             const response = await fetch(url, {
@@ -256,14 +264,17 @@ function setUpCart(cartOuter) {
      * Re-fetch and re-render the drawer without mutating the cart. A look: it never
      * announces alfa:cart:changed. A newer re-read supersedes this one.
      *
+     * @param {string} method 'reload': the lines and totals, for a drawer the visitor sees; 'count': how
+     *                        much the cart holds, the drawer drawn waiting for its lines.
+     *
      * @return {Promise<string>} 'applied', 'aborted' (a newer re-read took over) or 'failed'.
      */
-    async function reloadCart() {
+    async function readCart(method) {
         reloadController.abort();
         reloadController = new AbortController();
 
         const basePath = Joomla.getOptions('system.paths').base || '';
-        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=reload&format=json';
+        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=' + method + '&format=json&module_id=' + moduleId;
 
         try {
             const response = await fetch(url, { signal: reloadController.signal });
@@ -294,7 +305,7 @@ function setUpCart(cartOuter) {
 
     /** Re-read the drawer; open it when an add claimed by "Open the cart" is waiting. */
     async function syncCart() {
-        const outcome = await reloadCart();
+        const outcome = await readCart('reload');
 
         // A superseded re-read decides nothing: the newer one opens the drawer.
         if (outcome === 'aborted') {
@@ -351,6 +362,12 @@ function setUpCart(cartOuter) {
         }
 
         if (!cartItemsWrapper.classList.contains("cart--visible")) {
+            // The page drew the drawer from how much the cart holds: its lines and totals are read now,
+            // by the drawer's own request, and drawn in the open drawer when they arrive.
+            if (cartOuter.querySelector('[data-cart-items]').hasAttribute('data-cart-pending')) {
+                readCart('reload');
+            }
+
             // Opened as a modal first and laid out closed there, so the opening is a
             // transition from the closed look rather than a jump to the open one.
             if (!cartItemsWrapper.open) {
