@@ -9,8 +9,8 @@
  * priced differently, the lowest to the highest; no price when none applies. It is read from the price rows by the shop's
  * engine, never from the storefront's price index, once for each different price. A product whose published variants
  * have more than ItemListPrices::VARIANT_PRICES different prices is not summed up (display bound). A click opens the
- * price window (PriceWindow, layout prices), whose Save (item.savePrices) writes the product's price rows and its
- * variants' price cells through the item save.
+ * price window (PriceWindow, layout prices), whose Save (item.applyPrices) and Save & Close (item.savePrices) write the
+ * product's price rows and its variants' price cells through the item save.
  *
  *   [LP1] ★ one figure: a product without variants shows what the engine charges, the price card's after-discounts
  *         figure for its any-context row.
@@ -43,6 +43,9 @@
  *   [LW9] ★ a cell that would take a variant's custom discount with it is refused, nothing written.
  *   [LW10] ★ a save over prices changed since the window read them is refused, nothing written.
  *   [LW11] ★ a product another user holds checked out opens read only and its save is refused, nothing written.
+ *   [LW12] ★ the window's buttons do what they say: Save (Joomla's Apply) comes back to the window open, Save & Close
+ *         asks it to close, in that order; a refused Save & Close comes back open, and a window shown read only has
+ *         neither. What closes it: admin/list-windows-suite.php.
  *   [LE1] the product's price editor posts a presence marker with it; a variant's editor (its Studio) does not.
  *   [LE2] ★ the product form's save with its editor emptied of every row removes them; a form without the editor
  *         keeps them.
@@ -116,6 +119,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\PricingIntent;
 use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
+use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
@@ -309,8 +313,11 @@ $described = static fn (ItemPriceFigure $f): array => [
     'unpriced' => $f->unpriced, 'prices' => $f->prices,
 ];
 
-/** The window's Save, as the toolbar posts it: item.savePrices on the real controller, with the form's token. */
-$saveWindow = static function (int $itemId, array $jform, string $state) use ($app, $factory): array {
+/**
+ * The window's Save & Close, or its Save (applyPrices), as the toolbar posts it: the task of the real controller, with
+ * the form's token.
+ */
+$saveWindow = static function (int $itemId, array $jform, string $state, string $task = 'savePrices') use ($app, $factory): array {
     $input = $app->getInput();
     $input->post->set('jform', $jform);
     $input->post->set('prices_state', $state);
@@ -320,14 +327,36 @@ $saveWindow = static function (int $itemId, array $jform, string $state) use ($a
     $app->getMessageQueue(true);
 
     $controller = $factory->createController('Item', 'Administrator', [], $app, $input);
-    $controller->savePrices();
+    $controller->{$task}();
     $read = static fn (string $name) => (new \ReflectionProperty($controller, $name))->getValue($controller);
 
     return [
         'saved' => str_contains((string) $read('redirect'), 'saved=1'),
+        'closes' => str_contains((string) $read('redirect'), 'close=1'),
         'message' => (string) $read('message'),
         'queue' => array_map(static fn (array $m): string => (string) $m['message'], $app->getMessageQueue(true)),
     ];
+};
+
+/** The toolbar of the window as its view draws it: each Save's task and its word, in their order, none when read only. */
+$saveButtons = static function (object $window, string $property, string $method) use ($app, $factory): array {
+    $document = new HtmlDocument();
+    $view = $factory->createView('Item', 'Administrator', 'Html');
+    $view->setDocument($document);
+    $view->setCurrentUser($app->getIdentity());
+    $view->{$property} = $window;
+    (new \ReflectionMethod($view, $method))->invoke($view);
+    $buttons = [];
+
+    foreach ($document->getToolbar()->getItems() as $button) {
+        $task = (string) $button->getTask();
+
+        if ($task !== '') {
+            $buttons[] = [$task, (string) $button->getText()];
+        }
+    }
+
+    return $buttons;
 };
 
 /** What a window save must leave alone: the product's own columns and links, and every variant's own columns. */
@@ -550,6 +579,7 @@ try {
     $after = $figureOf($pVar);
     $result['save'] = [
         'saved' => $saved['saved'],
+        'closes' => $saved['closes'],
         'message' => $saved['message'],
         'rows' => $rowsOf($pVar),
         'untouched' => $untouched($pVar) === $keptVariants,
@@ -566,6 +596,7 @@ try {
     $kept = $app->getUserState(PriceWindow::KEPT_POST);
     $result['invalid'] = [
         'saved' => $refused['saved'],
+        'closes' => $refused['closes'],
         'said' => \in_array(Text::sprintf('COM_ALFA_COMBI_QUICK_PRICE_INVALID', '#' . $vS, '1.123456789'), $refused['queue'], true),
         'rows' => $rowsOf($pVar) === $rowsBefore,
         'kept' => [(int) ($kept['id'] ?? 0), (string) ($kept['prices'][0]['value'] ?? '')],
@@ -596,6 +627,7 @@ try {
     ], PricesState::ofItems([$pOne])[$pOne]);
     $result['stale'] = [
         'saved' => $stale['saved'],
+        'closes' => $stale['closes'],
         'message' => $stale['message'],
         'rows' => $rowsOf($pVar) === $rowsBefore,
     ];
@@ -612,9 +644,20 @@ try {
         'editable' => $held->editable(),
         'by' => $held->heldBy,
         'saved' => $heldSave['saved'],
+        'closes' => $heldSave['closes'],
         'message' => $heldSave['message'],
         'rows' => $rowsOf($pVar) === $rowsBefore,
     ];
+
+    // [LW12] the buttons: read only as held, then free again; a Save of the product's row as it stands.
+    $result['buttons'] = ['held' => $saveButtons($held, 'priceWindow', 'addPriceWindowToolbar')];
+    ProcessSeam::update('alfa_items', ['checked_out' => null, 'checked_out_time' => null], ['id' => $pVar]);
+    $result['buttons']['free'] = $saveButtons(PriceWindow::open(itemId: $pVar, userId: $super), 'priceWindow', 'addPriceWindowToolbar');
+    $applied = $saveWindow($pVar, [
+        'prices' => [['id' => $productRow] + $posted('25')],
+        'combination_price_cells' => [],
+    ], PricesState::ofItems([$pVar])[$pVar], 'applyPrices');
+    $result['buttons']['applied'] = [$applied['saved'], $applied['closes']];
 
     // [LE1] the product's editor posts its presence marker; a variant's editor (its Studio) does not.
     $pEmpty = $product('empty', [$posted('70'), $posted('71')]);
@@ -879,6 +922,13 @@ if (isset($result['error'])) {
     $check('[LW11] ★ another user holds the product: the window is read only, the save refused with the list\'s notice, nothing written',
         [$result['held']['editable'], $result['held']['by'], $result['held']['saved'], $result['held']['message'], $result['held']['rows']],
         [false, $super + 100000, false, Text::_('COM_ALFA_INLINE_LOCKED'), true]);
+    $check('[LW12] ★ the buttons: Save, then Save & Close; a window shown read only has neither',
+        [$result['buttons']['free'], $result['buttons']['held']],
+        [[['item.applyPrices', 'JTOOLBAR_APPLY'], ['item.savePrices', 'JTOOLBAR_SAVE']], []]);
+    $check('[LW12] ★ Save comes back to the window open, Save & Close asks it to close',
+        [$result['buttons']['applied'], [$result['save']['saved'], $result['save']['closes']]], [[true, false], [true, true]]);
+    $check('[LW12] ★ a refused Save & Close comes back open (a price refused, prices changed elsewhere, another user\'s hold)',
+        [$result['invalid']['closes'], $result['stale']['closes'], $result['held']['closes']], [false, false, false]);
 
     echo "\nan editor emptied of every row\n";
     $check('[LE1] the product\'s editor posts its presence marker; a variant\'s editor does not',

@@ -5,8 +5,9 @@
  * frame (actions.js, data-action-frame-link). This file runs on both sides:
  *
  *   the window   after a save it sends the list the product's cells, as the list's own layouts drew them on the server
- *                (template[data-item-window-cell], each named by the cell it replaces); its Close button closes the
- *                frame, or goes back to the products when the window was opened on its own page;
+ *                (template[data-item-window-cell], each named by the cell it replaces), and closes when its Save & Close
+ *                was the one ([data-item-window-done]); its Close button closes the frame, or goes back to the products
+ *                when the window was opened on its own page;
  *   the list     the cells sent by the window it opened replace the product's cells ([data-inline-cell][data-id]), as
  *                the list's other refreshed cells are replaced.
  *
@@ -80,26 +81,41 @@
         }, origin);
     };
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', sendCells);
-    } else {
-        sendCells();
-    }
+    // The frame closes; on a page of its own, back to the products, the address the Close button holds.
+    const leave = () => {
+        if (framed) {
+            window.parent.postMessage({ messageType: 'alfa:action-frame', reload: false }, origin);
 
-    // The window's Close: the frame closes; on a page of its own, back to the products.
-    document.addEventListener('click', (event) => {
-        const close = event.target.closest('[data-item-window-close]');
-
-        if (!close) {
             return;
         }
 
-        event.preventDefault();
+        const products = document.querySelector('[data-item-window-close]')?.dataset.itemWindowClose;
 
-        if (framed) {
-            window.parent.postMessage({ messageType: 'alfa:action-frame', reload: false }, origin);
-        } else if (close.dataset.itemWindowClose) {
-            window.location.href = close.dataset.itemWindowClose;
+        if (products) {
+            window.location.href = products;
+        }
+    };
+
+    // The cells first: the list takes them from the frame while it is open.
+    const back = () => {
+        sendCells();
+
+        if (document.querySelector('[data-item-window-done]')) {
+            leave();
+        }
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', back);
+    } else {
+        back();
+    }
+
+    // The window's Close.
+    document.addEventListener('click', (event) => {
+        if (event.target.closest('[data-item-window-close]')) {
+            event.preventDefault();
+            leave();
         }
     });
 })();

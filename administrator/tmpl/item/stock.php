@@ -19,9 +19,9 @@ use Joomla\CMS\Router\Route;
  * The items list's stock window: a product's stock changed without opening the product, in the shared action frame the
  * list opens it in (actions.js). On top the product's own stock in the item form's own stock field (its figure at each
  * location on a shop with several; for a product with variants, the total of theirs), below it its variants
- * (stock_variants.php). Save posts to item.saveStock, which
- * writes through the item save and the stock ledger and comes back here; the list's Stock and Available cells of the
- * product are then sent to the list behind the window (item-window.js).
+ * (stock_variants.php). Save posts to item.applyStock and Save & Close to item.saveStock, which write through the item
+ * save and the stock ledger and come back here; the list's Stock and Available cells of the product are then sent to the
+ * list behind the window, which closes after it when Save & Close asked it (item-window.js).
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Item\HtmlView $this
  */
@@ -42,6 +42,10 @@ $this->getDocument()->getWebAssetManager()
     <?php // The product's cells as the list draws them now, for the list behind the window. ?>
     <template data-item-window-cell="<?php echo $this->escape($cellName); ?>" data-id="<?php echo $window->itemId; ?>"><?php echo $cellMarkup; ?></template>
 <?php endforeach; ?>
+
+<?php if ($this->windowCloses) : ?>
+    <span data-item-window-done hidden></span>
+<?php endif; ?>
 
 <form action="<?php echo Route::_('index.php?option=com_alfa&view=item&layout=stock&id=' . $window->itemId); ?>"
       method="post" name="adminForm" id="adminForm" class="form-validate stock-window">
