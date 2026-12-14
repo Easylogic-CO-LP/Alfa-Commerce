@@ -26,9 +26,10 @@
  *   SC11 a change of a shop product's stock counts whoever it names, saying what and who: a real user's stock edit, a
  *        direct write to a product's stock column alone with no movement, a stock row alone, a reservation a real user
  *        added; a change of the product's other columns does not
- *   SC9  a task about an order or a product the run made (subject_type and subject_id) names the run; one about another order, a
- *        subject of another kind with the same id, or no subject, does not; the core names a task's subject by the
- *        kinds ShopChanges::SUBJECTS reads alone (its code read in the repository; SKIP in an installed copy)
+ *   SC9  a task about an order or a product the run made (subject_type and subject_id) names the run; one about
+ *        another order, a subject of another kind with the same id, or no subject, does not; the core names a task's
+ *        subject by the kinds ShopChanges::SUBJECTS reads alone (its code read in the repository; SKIP in an
+ *        installed copy)
  *
  *   php tests/setup/shop-changes-suite.php joomla=<docroot>
  *
