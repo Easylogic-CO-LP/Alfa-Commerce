@@ -21,9 +21,9 @@ use SimpleXMLElement;
 /**
  * A form reads dates that no one typed on a screen: a record's stored values laid back, what code gives, a REST body.
  *
- * A calendar of an edit form is drawn and typed in the date order of the operator's language (translateformat): 14-12-2026
+ * A calendar of an edit form is drawn and typed in the date order of the operator's language (translateformat): 25-03-2031
  * 10:00:00 in Greek. Joomla's calendar field then reads every value in that order, whoever sends it, and throws on a
- * stored 2026-12-14 10:00:00. In English the two orders are the same. {@see self::read()} runs a step in which the form,
+ * stored 2031-03-25 10:00:00. In English the two orders are the same. {@see self::read()} runs a step in which the form,
  * and every form its subforms hold, reads a date as Joomla's Date does, in any language, and leaves the form as it was:
  * a subform's form is one of the whole request's, and a screen drawn or read after keeps the operator's order. The REST
  * API has no screen: a form it loads reads dates so from then on ({@see self::always()}).
@@ -70,7 +70,7 @@ final class StoredDates
 
     /**
      * A date a screen's calendar posted where no form filters it (a list's date filter), in the one order every language
-     * reads: 14-12-2026 posted in Greek is 2026-12-14. Text that is not in the operator's order (a link's, a bookmark's)
+     * reads: 25-03-2031 posted in Greek is 2031-03-25. Text that is not in the operator's order (a link's, a bookmark's)
      * is answered as it came.
      *
      * @param string $posted The text posted.
