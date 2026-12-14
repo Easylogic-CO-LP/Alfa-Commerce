@@ -134,7 +134,7 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Joomla\CMS\Form\Form;
@@ -289,7 +289,7 @@ $app->loadDocument();
 SiteTemplate::pin($app);
 Components::set(['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
 // The categories' tree: Clothes 3 > Knitwear 7; Furniture 30.
-(new ReflectionProperty(PageSectionRecords::class, 'parents'))->setValue(null, [3 => 0, 7 => 3, 30 => 0]);
+(new ReflectionProperty(CategoryScope::class, 'parents'))->setValue(null, [3 => 0, 7 => 3, 30 => 0]);
 
 // The records: a published rule in its period, a page section placed under the product, a label shown on cards and page.
 $records = [
@@ -443,7 +443,7 @@ foreach ([
 
 $listedOn = static fn (int $sectionId): array => array_map('intval', $lite->setQuery(
     'SELECT `a`.`id` FROM `#__alfa_items` AS `a` WHERE `a`.`state` = 1 AND '
-    . PageSectionRecords::reachSql(db: $lite, sectionId: $sectionId, categories: [3], withSubcategories: true, excluded: [], itemId: '`a`.`id`')
+    . CategoryScope::sections()->reachSql(db: $lite, id: $sectionId, categories: [3], withSubcategories: true, excluded: [], itemId: '`a`.`id`')
     . ' ORDER BY `a`.`id`',
 )->loadColumn() ?: []);
 $check('[RC3] ★ the Reach list leaves out the product that hides it, and keeps the one that replaces it with its own text', $listedOn(9), [1, 3, 6]);
@@ -463,7 +463,7 @@ $check('[RC3] ★ the section\'s Try on a product agrees: it says hidden for exa
 $database->records = [$records['section'][0] => $records['section'][1]];
 $drawn = $drawList('section', 9);
 $listed = array_values(array_filter($drawn['asked'], static fn (array $one): bool => $one[0] === 'objects' && str_starts_with($one[1], 'SELECT a.*')));
-$check('[RC3] the drawn Reach list of a section asks with the same condition, hidden rows of the section left out', str_contains($listed[0][1] ?? '', 'NOT EXISTS (SELECT 1 FROM `#__alfa_item_sections` AS `hs` WHERE `hs`.`item_id` = `a`.`id` AND `hs`.`page_section_id` = 9 AND `hs`.`hidden` = 1)'), true);
+$check('[RC3] the drawn Reach list of a section asks with the same condition, hidden rows of the section left out', str_contains($listed[0][1] ?? '', 'NOT EXISTS (SELECT 1 FROM `#__alfa_item_sections` AS `scope_off` WHERE `scope_off`.`item_id` = `a`.`id` AND `scope_off`.`page_section_id` = 9 AND `scope_off`.`hidden` = 1)'), true);
 
 // [RC4]
 echo "RC4 what is not shown automatically says so\n";

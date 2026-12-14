@@ -106,6 +106,8 @@ namespace {
         'TextToken' => ['administrator/src/Service/Catalog/TextToken.php', 'administrator/components/com_alfa/src/Service/Catalog/TextToken.php'],
         'TextTokens' => ['administrator/src/Service/Catalog/TextTokens.php', 'administrator/components/com_alfa/src/Service/Catalog/TextTokens.php'],
         'PageSectionRecords' => ['administrator/src/Service/Catalog/PageSectionRecords.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionRecords.php'],
+        'CategoryScope' => ['administrator/src/Service/Catalog/CategoryScope.php', 'administrator/components/com_alfa/src/Service/Catalog/CategoryScope.php'],
+        'ItemSections' => ['administrator/src/Service/Catalog/ItemSections.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemSections.php'],
         'MethodKind' => ['administrator/src/Service/Catalog/MethodKind.php', 'administrator/components/com_alfa/src/Service/Catalog/MethodKind.php'],
         'ItemMethods' => ['administrator/src/Service/Catalog/ItemMethods.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemMethods.php'],
         'SectionMethods' => ['administrator/src/Service/Catalog/SectionMethods.php', 'administrator/components/com_alfa/src/Service/Catalog/SectionMethods.php'],
@@ -143,6 +145,7 @@ namespace {
 
     use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
     use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+    use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionMethods;
@@ -214,17 +217,17 @@ namespace {
 
     // The categories' tree both judges read: Clothes 3 > Knitwear 7; Gift cards 20 > Digital 21; Furniture 30.
     $parents = [3 => 0, 7 => 3, 20 => 0, 21 => 20, 30 => 0];
-    (new \ReflectionProperty(PageSectionRecords::class, 'parents'))->setValue(null, $parents);
+    (new \ReflectionProperty(CategoryScope::class, 'parents'))->setValue(null, $parents);
     (new \ReflectionProperty(MethodCategoryScope::class, 'parents'))->setValue(null, $parents);
 
     // [ST1] A section's categories.
     $section = static fn (array $categories = [], bool $with = true, array $excluded = []): array => ['categories' => $categories, 'with_subcategories' => $with, 'excluded' => $excluded];
-    is_same('[ST1] ★ Except in wins whatever the section names, and a category above the product\'s holds it: a card of Gift cards > Digital in a section of Gift cards except Gift cards', PageSectionRecords::refusalOf(section: $section([20], true, [20]), categoryIds: [21]), ['excluded' => [20], 'named' => []]);
-    is_same('[ST1] ★ a product in none of the section\'s categories names them: a mug (Furniture) and a section of Clothes', PageSectionRecords::refusalOf(section: $section([3, 20]), categoryIds: [30]), ['excluded' => [], 'named' => [3, 20]]);
-    is_same('[ST1] with the subcategories a jumper only in Clothes > Knitwear is reached; without them it is not, and Clothes is named', [PageSectionRecords::refusalOf(section: $section([3], true), categoryIds: [7]), PageSectionRecords::refusalOf(section: $section([3], false), categoryIds: [7])], [null, ['excluded' => [], 'named' => [3]]]);
-    is_same('[ST1] a section of no category reaches every product, one with an exclusion all but those inside it', [PageSectionRecords::refusalOf(section: $section(), categoryIds: [30]), PageSectionRecords::refusalOf(section: $section([], true, [20]), categoryIds: [30])], [null, null]);
+    is_same('[ST1] ★ Except in wins whatever the section names, and a category above the product\'s holds it: a card of Gift cards > Digital in a section of Gift cards except Gift cards', CategoryScope::sections()->refusalOf(record: $section([20], true, [20]), categoryIds: [21]), ['excluded' => [20], 'named' => []]);
+    is_same('[ST1] ★ a product in none of the section\'s categories names them: a mug (Furniture) and a section of Clothes', CategoryScope::sections()->refusalOf(record: $section([3, 20]), categoryIds: [30]), ['excluded' => [], 'named' => [3, 20]]);
+    is_same('[ST1] with the subcategories a jumper only in Clothes > Knitwear is reached; without them it is not, and Clothes is named', [CategoryScope::sections()->refusalOf(record: $section([3], true), categoryIds: [7]), CategoryScope::sections()->refusalOf(record: $section([3], false), categoryIds: [7])], [null, ['excluded' => [], 'named' => [3]]]);
+    is_same('[ST1] a section of no category reaches every product, one with an exclusion all but those inside it', [CategoryScope::sections()->refusalOf(record: $section(), categoryIds: [30]), CategoryScope::sections()->refusalOf(record: $section([], true, [20]), categoryIds: [30])], [null, null]);
     is_same('[ST1] ★ reaches() is refusalOf() saying nothing, case by case', array_map(
-        static fn (array $case): bool => PageSectionRecords::reaches(section: $case[0], categoryIds: $case[1]) === (PageSectionRecords::refusalOf(section: $case[0], categoryIds: $case[1]) === null),
+        static fn (array $case): bool => CategoryScope::sections()->reaches(record: $case[0], categoryIds: $case[1]) === (CategoryScope::sections()->refusalOf(record: $case[0], categoryIds: $case[1]) === null),
         [[$section([20], true, [20]), [21]], [$section([3]), [30]], [$section([3], false), [7]], [$section([3]), [7]], [$section(), [30]], [$section([], true, [3]), [7, 30]]],
     ), [true, true, true, true, true, true]);
 
@@ -295,7 +298,7 @@ namespace {
     // [ST5] The notice follows the published sections.
     $published = static function (array $placements): void {
         PageSectionRecords::forget();
-        (new \ReflectionProperty(PageSectionRecords::class, 'parents'))->setValue(null, [3 => 0, 7 => 3, 20 => 0, 21 => 20, 30 => 0]);
+        (new \ReflectionProperty(CategoryScope::class, 'parents'))->setValue(null, [3 => 0, 7 => 3, 20 => 0, 21 => 20, 30 => 0]);
         (new \ReflectionProperty(PageSectionRecords::class, 'published'))->setValue(null, ['en_gb' => array_map(static fn (string $placement): array => ['placement' => $placement], $placements)]);
         ConditionNotice::$calls = [];
         NotificationHelper::$pushed = [];

@@ -92,7 +92,7 @@ final class SectionVariables
             $scope = static fn (string $alias): string => 'SELECT 1 FROM ' . $db->quoteName('#__alfa_item_field_categories', $alias)
                 . ' WHERE ' . $db->quoteName($alias . '.item_field_id') . ' = ' . $db->quoteName('a.id');
             $query->where('(NOT EXISTS (' . $scope('sc') . ') OR EXISTS (' . $scope('sc2') . ' AND ' . $db->quoteName('sc2.category_id')
-                . ' IN (' . implode(',', PageSectionRecords::lineage(categoryIds: $categories, withSubcategories: $withSubcategories)) . ')))');
+                . ' IN (' . implode(',', CategoryScope::lineage(categoryIds: $categories, withSubcategories: $withSubcategories)) . ')))');
         }
 
         MultilingualHelper::addMultilingualJoinToQuery(

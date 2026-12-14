@@ -44,7 +44,7 @@ use RuntimeException;
  * its own sections, the methods its buy box offers him), so the answer is the page's, judged by the same rules. First
  * the visitor must be able to open the product's page at all (published, within its dates, its access lists admitting
  * him). Then the section: published, within its dates, its access level one of the visitor's, its categories reaching
- * the product ({@see PageSectionRecords::refusalOf()}; a row of the product that replaces a section which does not
+ * the product ({@see CategoryScope::refusalOf()}; a row of the product that replaces a section which does not
  * reach it is named as not applying), not hidden by the product, with a title, its text showing
  * something once its variables are drawn ({@see PageSections::shows()}), and its placement printed by the site
  * template's own product pages ({@see SectionTemplateCheck}). A method is shown when the buy box offers it
@@ -452,7 +452,7 @@ final class SectionTrial
             $reasons[] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_ACCESS', self::levelName(db: $db, id: $section['access']));
         }
 
-        $refusal = PageSectionRecords::refusalOf(section: $section, categoryIds: array_map('intval', array_keys((array) ($item->categories ?? []))));
+        $refusal = CategoryScope::sections()->refusalOf(record: $section, categoryIds: array_map('intval', array_keys((array) ($item->categories ?? []))));
 
         if ($refusal !== null && $refusal['excluded'] !== []) {
             $reasons[] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_EXCLUDED', self::list(self::categoryNames(db: $db, ids: $refusal['excluded'], language: $language), $refusal['excluded']));

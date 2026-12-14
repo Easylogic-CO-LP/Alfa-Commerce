@@ -13,15 +13,25 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
- * The list of the shop's labels: in their order, each with how many products tick it.
+ * The list of the shop's labels: in their order, each with its categories and how many products show it.
  *
  * @since  2.3.0
  */
 class LabelsModel extends AlfaListModel
 {
+    /**
+     * The page's rows once their categories and counts are read; null until then.
+     *
+     * @var list<object>|null
+     * @since  2.3.0
+     */
+    private ?array $enriched = null;
+
     /**
      * @var string The entity a plugin targets with $context->targets('label').
      * @since  2.3.0
@@ -52,6 +62,73 @@ class LabelsModel extends AlfaListModel
         }
 
         parent::__construct($config, $factory);
+    }
+
+    /**
+     * The rows of the page, each with the categories whose products show it and those it is not shown in ({id, name};
+     * none for a label that shows only on the products given it), and how many products show it (item_count): the
+     * products, unpublished ones too, given it one by one or reached by its categories and not turning it off, as the
+     * products list its count links to, filtered by the label, lists them. One query counts the whole page.
+     *
+     * @return mixed Array of data items on success, false on failure.
+     *
+     * @since  2.3.0
+     */
+    public function getItems()
+    {
+        if ($this->enriched !== null) {
+            return $this->enriched;
+        }
+
+        $items = parent::getItems();
+
+        if (empty($items)) {
+            return $items;
+        }
+
+        $db = $this->getDatabase();
+        $related = static fn (string $idsProperty): array => MultilingualHelper::fetchRelated(
+            db:                $db,
+            items:             $items,
+            idsProperty:       $idsProperty,
+            table:             '#__alfa_categories',
+            langTableBase:     '#__alfa_categories',
+            langPrimaryColumn: 'id_category',
+            langFields:        ['name'],
+        );
+        $categories = $related('category_ids');
+        $excluded = $related('excluded_ids');
+        $scopes = [];
+
+        foreach ($items as $item) {
+            $ids = array_values(array_filter(array_map('intval', explode(',', (string) ($item->category_ids ?? '')))));
+
+            if ($ids !== []) {
+                $scopes[(int) $item->id] = [
+                    'categories' => $ids,
+                    CategoryScope::SUBCATEGORIES => (int) ($item->{CategoryScope::SUBCATEGORIES} ?? 1) === 1,
+                    'excluded' => array_values(array_filter(array_map('intval', explode(',', (string) ($item->excluded_ids ?? ''))))),
+                ];
+            }
+        }
+
+        $counts = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('lf.label_id') . ', COUNT(DISTINCT ' . $db->quoteName('li.id') . ') AS ' . $db->quoteName('cnt'))
+                ->from($db->quoteName('#__alfa_items', 'li'))
+                ->join('INNER', '(' . ItemLabels::pairsSql(db: $db, labelIds: array_map(static fn (object $item): int => (int) $item->id, $items), scopes: $scopes) . ') AS '
+                    . $db->quoteName('lf') . ' ON ' . $db->quoteName('lf.item_id') . ' = ' . $db->quoteName('li.id'))
+                ->where($db->quoteName('li.state') . ' IN (0, 1)')
+                ->group($db->quoteName('lf.label_id')),
+        )->loadAssocList('label_id', 'cnt') ?: [];
+
+        foreach ($items as $item) {
+            MultilingualHelper::bindRelated($item, 'categories', $categories);
+            MultilingualHelper::bindRelated($item, 'excluded_categories', $excluded);
+            $item->item_count = (int) ($counts[(int) $item->id] ?? 0);
+        }
+
+        return $this->enriched = $items;
     }
 
     /**
@@ -122,18 +199,19 @@ class LabelsModel extends AlfaListModel
             fields:            ['name'],
         );
 
-        // How many products tick the label: a correlated subquery, as the manufacturers list counts (DISTINCT a.*
-        // plus a bare HAVING forbid a junction join); the item states mirror the Items list default so the badge and
-        // the linked list agree.
-        $query->select(
-            '(SELECT COUNT(DISTINCT ' . $db->quoteName('il.item_id') . ')'
-            . ' FROM ' . $db->quoteName('#__alfa_item_labels', 'il')
-            . ' INNER JOIN ' . $db->quoteName('#__alfa_items', 'li')
-            . ' ON ' . $db->quoteName('li.id') . ' = ' . $db->quoteName('il.item_id')
-            . ' WHERE ' . $db->quoteName('il.label_id') . ' = ' . $db->quoteName('a.id')
-            . ' AND ' . $db->quoteName('li.state') . ' IN (0, 1)'
-            . ') AS ' . $db->quoteName('item_count'),
-        );
+        // The categories of both lists as correlated subqueries (no join, so the page's count stays right); their
+        // names, and how many products show each label, are read for the page in getItems().
+        foreach (['category_ids' => CategoryScope::labels()->categories, 'excluded_ids' => CategoryScope::labels()->excluded] as $alias => $table) {
+            MultilingualHelper::addRelatedIdsToQuery(
+                query:         $query,
+                mainAlias:     'a',
+                mainPk:        'id',
+                junctionTable: $table,
+                junctionFk:    CategoryScope::labels()->column,
+                junctionValue: 'category_id',
+                selectAlias:   $alias,
+            );
+        }
 
         // Filter by published state
         $published = $this->getState('filter.state');

@@ -32,14 +32,13 @@ use Joomla\Database\ParameterType;
  * dates and access level, so the read is the same for every visitor and every moment of the request; it picks those a
  * product's categories admit, the visitor's access levels include and whose dates hold the moment when it asks
  * ({@see self::forItem()}), and the next moment one of them begins or ends ({@see self::nextChange()}), which the
- * product page's caching follows. A section's Reach and the products list list the published products it shows on
- * ({@see self::reachSql()}), by one rule: its categories admit the product, and the product does not hide it on its
- * Sections tab (a row of ItemSections that replaces it with Hide this section on this product), as its page does not
- * show it then. A row that replaces it with a text of its own keeps the product: the section's place shows that text.
+ * product page's caching follows. A section's Reach and the products list list the published products it shows on,
+ * by one rule: its categories admit the product, and the product does not hide it on its Sections tab (a row of
+ * ItemSections that replaces it with Hide this section on this product), as its page does not show it then. A row that
+ * replaces it with a text of its own keeps the product: the section's place shows that text.
  *
- * A section's categories, for example Clothes, with the subcategories: a jumper in Clothes > Knitwear shows it. Without
- * them: only the products of Clothes itself. Except Gift cards: a product of Gift cards, or of Gift cards > Digital,
- * does not show it, whatever its other categories.
+ * The categories are the shared scope's, the labels' too ({@see CategoryScope::sections()}): it judges whether they
+ * reach a product and states the same rule as a condition for the lists.
  *
  * @since  2.3.0
  */
@@ -117,14 +116,6 @@ final class PageSectionRecords
      * @since  2.3.0
      */
     private static array $published = [];
-
-    /**
-     * The categories' parents read in this request (id => parent id), read once when a section needs them.
-     *
-     * @var array<int, int>|null
-     * @since  2.3.0
-     */
-    private static ?array $parents = null;
 
     /**
      * A key as the page uses it: lower-case letters, digits and hyphens, at most 64 characters, never digits alone;
@@ -257,8 +248,7 @@ final class PageSectionRecords
         )->loadObjectList() ?: [];
 
         $ids = array_map(static fn (object $row): int => (int) $row->id, $rows);
-        $categories = self::links(db: $db, table: self::CATEGORIES, ids: $ids);
-        $excluded = self::links(db: $db, table: self::EXCLUDED, ids: $ids);
+        $links = CategoryScope::sections()->links(db: $db, ids: $ids);
         $texts = SectionTexts::of(db: $db, table: self::TABLE, langPk: self::LANG_PK, ids: $ids);
         $out = [];
 
@@ -272,8 +262,8 @@ final class PageSectionRecords
                 'publish_up' => self::moment($row->publish_up),
                 'publish_down' => self::moment($row->publish_down),
                 'with_subcategories' => (int) $row->with_subcategories === 1,
-                'categories' => $categories[$id] ?? [],
-                'excluded' => $excluded[$id] ?? [],
+                'categories' => $links['categories'][$id] ?? [],
+                'excluded' => $links['excluded'][$id] ?? [],
             ] + ($texts[$id] ?? ['title' => '', 'body' => '', 'default_title' => '', 'default_body' => '']);
         }
 
@@ -299,7 +289,7 @@ final class PageSectionRecords
 
     /**
      * Of these sections, in their order, those a product of these categories shows to a visitor with these access
-     * levels at this moment: a section its categories reach ({@see self::reaches()}), whose access level is one of the
+     * levels at this moment: a section its categories reach ({@see CategoryScope::reaches()}), whose access level is one of the
      * visitor's, and whose publishing dates hold the moment (begun: no start, or a start at or before it; not ended:
      * no end, or an end at or after it).
      *
@@ -379,152 +369,12 @@ final class PageSectionRecords
     public static function forget(): void
     {
         self::$published = [];
-        self::$parents = null;
-    }
-
-    /**
-     * Whether a section's categories reach a product of these categories: a section that names none, or one of the
-     * product's, or with the subcategories one above one of the product's; and none of the categories it is not shown
-     * in is one of the product's or above one of them ({@see self::refusalOf()}).
-     *
-     * @param array $section The section (categories, with_subcategories, excluded).
-     * @param list<int> $categoryIds The product's categories.
-     * @param array<int, int>|null $parents The categories' parents (id => parent id); read when a section needs them
-     *                                      and none are given.
-     *
-     * @since  2.3.0
-     */
-    public static function reaches(array $section, array $categoryIds, ?array $parents = null): bool
-    {
-        return self::refusalOf(section: $section, categoryIds: $categoryIds, parents: $parents) === null;
-    }
-
-    /**
-     * Why a section's categories do not reach a product of these categories, the one judge of {@see self::reaches()}:
-     * the categories it is not shown in that hold the product (one of its categories, or one above them), which win
-     * whatever it names; else, when it names categories and the product is in none of them (with the subcategories:
-     * in none of them nor below one), the categories it names. Null when the section reaches the product. A section's
-     * Try on a product names them.
-     *
-     * @param array $section The section (categories, with_subcategories, excluded).
-     * @param list<int> $categoryIds The product's categories.
-     * @param array<int, int>|null $parents The categories' parents (id => parent id); read when a section needs them
-     *                                      and none are given.
-     *
-     * @return array{excluded: list<int>, named: list<int>}|null
-     *
-     * @since  2.3.0
-     */
-    public static function refusalOf(array $section, array $categoryIds, ?array $parents = null): ?array
-    {
-        $categoryIds = array_values(array_unique(array_map('intval', $categoryIds)));
-        $named = array_values(array_map('intval', (array) ($section['categories'] ?? [])));
-        $excluded = array_values(array_map('intval', (array) ($section['excluded'] ?? [])));
-        $withSubcategories = !empty($section['with_subcategories']);
-        $lineage = [];
-
-        if ($excluded !== [] || ($named !== [] && $withSubcategories)) {
-            $lineage = self::withAncestors(categoryIds: $categoryIds, parents: $parents ?? self::parents());
-        }
-
-        $holding = array_values(array_intersect($excluded, $lineage));
-
-        if ($holding !== []) {
-            return ['excluded' => $holding, 'named' => []];
-        }
-
-        if ($named === [] || array_intersect($named, $withSubcategories ? $lineage : $categoryIds) !== []) {
-            return null;
-        }
-
-        return ['excluded' => [], 'named' => $named];
-    }
-
-    /**
-     * These categories with every category above them and, with the subcategories, every category below them: the
-     * categories whose products, or whose fields, a section of these categories may meet.
-     *
-     * @param list<int> $categoryIds The categories.
-     * @param bool $withSubcategories Whether the categories below them count.
-     *
-     * @return list<int>
-     *
-     * @since  2.3.0
-     */
-    public static function lineage(array $categoryIds, bool $withSubcategories): array
-    {
-        $categoryIds = array_values(array_unique(array_filter(array_map('intval', $categoryIds), static fn (int $id): bool => $id > 0)));
-        $out = self::withAncestors(categoryIds: $categoryIds, parents: self::parents());
-
-        if ($withSubcategories) {
-            $out = array_values(array_unique(array_merge($out, self::withDescendants(categoryIds: $categoryIds, children: self::children()))));
-        }
-
-        return $out;
-    }
-
-    /**
-     * The condition a product meets when a section of these categories reaches it ({@see self::reaches()}) and its page
-     * shows it, over the product's id: the products list's filter by a section and the section's Reach. A product
-     * whose own row hides the section ({@see ItemSections::HIDDEN}) does not meet it, as its page leaves the section
-     * out; one whose row replaces it with its own text does.
-     *
-     * @param DatabaseInterface $db The database.
-     * @param int $sectionId The section, 0 while it is new (no product can hide it yet).
-     * @param list<int> $categories The categories it applies to (none = every product).
-     * @param bool $withSubcategories Whether they reach the categories below them.
-     * @param list<int> $excluded The categories it is not shown in.
-     * @param string $itemId The product's id, quoted (a.id).
-     *
-     * @since  2.3.0
-     */
-    public static function reachSql(DatabaseInterface $db, int $sectionId, array $categories, bool $withSubcategories, array $excluded, string $itemId): string
-    {
-        $categories = array_values(array_unique(array_filter(array_map('intval', $categories), static fn (int $id): bool => $id > 0)));
-        $excluded = array_values(array_unique(array_filter(array_map('intval', $excluded), static fn (int $id): bool => $id > 0)));
-        $children = ($excluded !== [] || ($categories !== [] && $withSubcategories)) ? self::children() : [];
-        $in = static fn (array $ids): string => 'SELECT ' . $db->quoteName('ic.item_id') . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'ic')
-            . ' WHERE ' . $db->quoteName('ic.category_id') . ' IN (' . implode(',', $ids) . ')';
-        $where = [];
-
-        if ($categories !== []) {
-            $where[] = $itemId . ' IN (' . $in($withSubcategories ? self::withDescendants(categoryIds: $categories, children: $children) : $categories) . ')';
-        }
-
-        if ($excluded !== []) {
-            $where[] = $itemId . ' NOT IN (' . $in(self::withDescendants(categoryIds: $excluded, children: $children)) . ')';
-        }
-
-        // The products that hide it on their Sections tab: their page leaves it out.
-        if ($sectionId > 0) {
-            $where[] = 'NOT EXISTS (SELECT 1 FROM ' . $db->quoteName(ItemSections::TABLE, 'hs')
-                . ' WHERE ' . $db->quoteName('hs.item_id') . ' = ' . $itemId
-                . ' AND ' . $db->quoteName('hs.' . ItemSections::REPLACES) . ' = ' . $sectionId
-                . ' AND ' . $db->quoteName('hs.' . ItemSections::HIDDEN) . ' = 1)';
-        }
-
-        return $where === [] ? '1 = 1' : '(' . implode(' AND ', $where) . ')';
-    }
-
-    /**
-     * The categories a section is stored with: those it applies to and those it is not shown in, and whether the first
-     * reach their subcategories. A section that does not exist has none and reaches them.
-     *
-     * @param DatabaseInterface $db The database.
-     * @param int $id The section.
-     *
-     * @return array{categories: list<int>, with_subcategories: bool, excluded: list<int>}
-     *
-     * @since  2.3.0
-     */
-    public static function storedReach(DatabaseInterface $db, int $id): array
-    {
-        return self::storedReaches(db: $db, ids: [$id])[$id] ?? ['categories' => [], 'with_subcategories' => true, 'excluded' => []];
+        CategoryScope::forget();
     }
 
     /**
      * Every page section, whatever its state, in the order of the list: id, key, state, publishing dates, placement,
-     * and the categories it is stored with ({@see self::storedReaches()}). What the administrator's pickers of a page
+     * and the categories it is stored with ({@see CategoryScope::stored()}). What the administrator's pickers of a page
      * section weigh ({@see self::pickerReason()}). Three statements.
      *
      * @param DatabaseInterface $db The database.
@@ -541,7 +391,7 @@ final class PageSectionRecords
                 ->from($db->quoteName(self::TABLE))
                 ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC'),
         )->loadObjectList() ?: [];
-        $reaches = self::storedReaches(db: $db, ids: array_map(static fn (object $row): int => (int) $row->id, $rows));
+        $reaches = CategoryScope::sections()->stored(db: $db, ids: array_map(static fn (object $row): int => (int) $row->id, $rows));
         $out = [];
 
         foreach ($rows as $row) {
@@ -618,7 +468,7 @@ final class PageSectionRecords
     /**
      * Why a picker of the page section a product's row replaces marks a section, by the one rule of the record pickers
      * ({@see RecordPickerPolicy}): archived or in the trash first; then, when the product's categories are known, a
-     * section whose categories do not reach them ({@see self::reaches()}), which a product's row cannot turn on and
+     * section whose categories do not reach them ({@see CategoryScope::reaches()}), which a product's row cannot turn on and
      * whose place it takes only once they do; then unpublished, then outside its dates. Null for a section the product
      * shows by its categories, published within its dates.
      *
@@ -643,7 +493,7 @@ final class PageSectionRecords
             return $own;
         }
 
-        if ($categoryIds !== null && !self::reaches(section: $section, categoryIds: $categoryIds)) {
+        if ($categoryIds !== null && !CategoryScope::sections()->reaches(record: $section, categoryIds: $categoryIds)) {
             return RecordPickerPolicy::NOT_APPLYING;
         }
 
@@ -651,49 +501,8 @@ final class PageSectionRecords
     }
 
     /**
-     * The categories these sections are stored with, by id: those each applies to and those it is not shown in, and
-     * whether the first reach their subcategories. A section that does not exist is left out. Three statements.
-     *
-     * @param DatabaseInterface $db The database.
-     * @param list<int> $ids The sections.
-     *
-     * @return array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}>
-     *
-     * @since  2.3.0
-     */
-    public static function storedReaches(DatabaseInterface $db, array $ids): array
-    {
-        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
-
-        if ($ids === []) {
-            return [];
-        }
-
-        $with = $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName(['id', 'with_subcategories']))
-                ->from($db->quoteName(self::TABLE))
-                ->whereIn($db->quoteName('id'), $ids),
-        )->loadObjectList() ?: [];
-        $categories = self::links(db: $db, table: self::CATEGORIES, ids: $ids);
-        $excluded = self::links(db: $db, table: self::EXCLUDED, ids: $ids);
-        $out = [];
-
-        foreach ($with as $row) {
-            $id = (int) $row->id;
-            $out[$id] = [
-                'categories' => $categories[$id] ?? [],
-                'with_subcategories' => (int) $row->with_subcategories === 1,
-                'excluded' => $excluded[$id] ?? [],
-            ];
-        }
-
-        return $out;
-    }
-
-    /**
      * Of these sections, those a product of these categories shows to a visitor with these access levels, whatever
-     * their dates: a section its categories reach ({@see self::reaches()}), whose access level is one of the
+     * their dates: a section its categories reach ({@see CategoryScope::reaches()}), whose access level is one of the
      * visitor's.
      *
      * @param list<array> $sections The sections.
@@ -711,121 +520,8 @@ final class PageSectionRecords
         return array_values(array_filter(
             $sections,
             static fn (array $section): bool => \in_array((int) $section['access'], $levels, true)
-                && self::reaches(section: $section, categoryIds: $categoryIds),
+                && CategoryScope::sections()->reaches(record: $section, categoryIds: $categoryIds),
         ));
-    }
-
-    /**
-     * The rows of a table of the sections' categories, by section.
-     *
-     * @param DatabaseInterface $db The database.
-     * @param string $table {@see self::CATEGORIES} or {@see self::EXCLUDED}.
-     * @param list<int> $ids The sections.
-     *
-     * @return array<int, list<int>>
-     *
-     * @since  2.3.0
-     */
-    private static function links(DatabaseInterface $db, string $table, array $ids): array
-    {
-        $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
-        $out = [];
-
-        if ($ids === []) {
-            return $out;
-        }
-
-        foreach ($db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName(['page_section_id', 'category_id']))
-                ->from($db->quoteName($table))
-                ->whereIn($db->quoteName('page_section_id'), $ids),
-        )->loadObjectList() ?: [] as $link) {
-            $out[(int) $link->page_section_id][] = (int) $link->category_id;
-        }
-
-        return $out;
-    }
-
-    /**
-     * Every category's parent, read once per request ({@see RecordPickerPolicy::categoryTree()}).
-     *
-     * @return array<int, int>
-     *
-     * @since  2.3.0
-     */
-    private static function parents(): array
-    {
-        return self::$parents ??= array_map(static fn (array $node): int => $node['parent'], RecordPickerPolicy::categoryTree());
-    }
-
-    /**
-     * Every category's children, from the parents.
-     *
-     * @return array<int, list<int>>
-     *
-     * @since  2.3.0
-     */
-    private static function children(): array
-    {
-        $children = [];
-
-        foreach (self::parents() as $id => $parent) {
-            $children[$parent][] = $id;
-        }
-
-        return $children;
-    }
-
-    /**
-     * These categories and every category above them, each once, a chain that loops ending where it loops.
-     *
-     * @param list<int> $categoryIds The categories.
-     * @param array<int, int> $parents The categories' parents.
-     *
-     * @return list<int>
-     *
-     * @since  2.3.0
-     */
-    private static function withAncestors(array $categoryIds, array $parents): array
-    {
-        $seen = [];
-
-        foreach ($categoryIds as $id) {
-            while ($id > 0 && !isset($seen[$id])) {
-                $seen[$id] = true;
-                $id = (int) ($parents[$id] ?? 0);
-            }
-        }
-
-        return array_keys($seen);
-    }
-
-    /**
-     * These categories and every category below them, each once.
-     *
-     * @param list<int> $categoryIds The categories.
-     * @param array<int, list<int>> $children The categories' children.
-     *
-     * @return list<int>
-     *
-     * @since  2.3.0
-     */
-    private static function withDescendants(array $categoryIds, array $children): array
-    {
-        $seen = array_fill_keys($categoryIds, true);
-        $queue = $categoryIds;
-
-        while ($queue !== []) {
-            foreach ($children[array_shift($queue)] ?? [] as $child) {
-                if (!isset($seen[$child])) {
-                    $seen[$child] = true;
-                    $queue[] = $child;
-                }
-            }
-        }
-
-        return array_keys($seen);
     }
 
     /**

@@ -422,11 +422,11 @@ namespace {
         'label.xml' => \array_slice($built['label.xml'], 0, 7) === $laid['label.xml'],
         'item_own_label.xml' => \array_slice($built['item_own_label.xml'], 0, 7) === $laid['item_own_label.xml'],
     ], ['options' => 'administrator/components/com_alfa/forms/label_look.xml', 'label.xml' => true, 'item_own_label.xml' => true]);
-    $check('[LN6] ★ each form\'s own fields follow as before: a label\'s id, note, filter switch and publishing; an own label\'s period', [
+    $check('[LN6] ★ each form\'s own fields follow as before: a label\'s id, note, its categories (the page sections\' three), filter switch and publishing; an own label\'s period', [
         array_column(\array_slice($built['label.xml'], 7), 'name'),
         array_column(\array_slice($built['item_own_label.xml'], 7), 'name'),
     ], [
-        ['id', 'record_note', 'filterable', 'state', 'publish_up', 'publish_down', 'created_by', 'modified_by', 'modified', 'checked_out', 'checked_out_time'],
+        ['id', 'record_note', 'categories', 'with_subcategories', 'excluded_categories', 'filterable', 'state', 'publish_up', 'publish_down', 'created_by', 'modified_by', 'modified', 'checked_out', 'checked_out_time'],
         ['publish_up', 'publish_down'],
     ]);
     $check('[LN6] ★ the models build them so, LabelLook the one way; a discount\'s badge keeps its own fields', [
