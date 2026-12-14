@@ -40,7 +40,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 use Throwable;
@@ -973,16 +972,7 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        $pathway = $this->app->getPathway();
-        $categoryPath = CategoryHelper::getCategoryPath($this->category->id);
-
-        foreach ($categoryPath as $category) {
-            $link = Route::_('index.php?option=com_alfa&view=items&category_id=' . $category['id']);
-
-            if (!in_array($category['name'], $pathway->getPathwayNames())) {
-                $pathway->addItem($category['name'], $link);
-            }
-        }
+        self::addToTrail(pathway: $this->app->getPathway(), categories: CategoryHelper::getCategoryPath((int) $this->category->id));
     }
 
     /**

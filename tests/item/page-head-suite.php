@@ -28,7 +28,8 @@
  *          read back as the name was typed.
  *   [PH11] ★ each of the two Options switches its own part off, both leave the page as it was drawn.
  *   [PH12] ★ the breadcrumb trail: none of Alfa's on a page where Joomla's Breadcrumbs module prints its own, the same
- *          trail where it does not, of a product's and of a category's page.
+ *          trail where it does not, of a product's and of a category's page, one inside another category. Every
+ *          address is whole in Joomla's data and in Alfa's, the same in both, and the link beside the words goes there.
  *   [PH13] ★ a share tag the page holds already stays, with the tags that belong to it; one in a comment is no tag.
  *   [PH14] the buy form's reload and a page without a head get nothing.
  *   [PH15] ★ twelve variants are told with the queries two are: none is read by itself.
@@ -77,6 +78,7 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
@@ -210,9 +212,11 @@ try {
     }
 
     $category = $fx->category(state: 1);
-    $categoryName = (string) $db->setQuery(
-        'SELECT ' . $db->quoteName('name') . ' FROM ' . $db->quoteName('#__alfa_categories_' . $first) . ' WHERE ' . $db->quoteName('id_category') . ' = ' . $category,
-    )->loadResult();
+    $inside = $fx->category(state: 1);
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_categories') . ' SET ' . $db->quoteName('parent_id') . ' = ' . $category . ' WHERE ' . $db->quoteName('id') . ' = ' . $inside)->execute();
+    [$categoryName, $insideName] = array_map(static fn (int $id): string => (string) $db->setQuery(
+        'SELECT ' . $db->quoteName('name') . ' FROM ' . $db->quoteName('#__alfa_categories_' . $first) . ' WHERE ' . $db->quoteName('id_category') . ' = ' . $id,
+    )->loadResult(), [$category, $inside]);
 
     /** The price settings of the visitor are resolved once a request: each draw is one. */
     $forget = static function (): void {
@@ -510,16 +514,26 @@ try {
     $module = (object) ['id' => 900001, 'module' => 'mod_breadcrumbs', 'title' => 'Breadcrumbs', 'position' => 'breadcrumbs', 'params' => '{"showHome":1}', 'showtitle' => 0, 'style' => '', 'menuid' => 0, 'name' => 'breadcrumbs', 'content' => ''];
     $trails = [];
     $twice = [];
+    $addresses = [];
+    $origin = Uri::getInstance()->toString(['scheme', 'host', 'port']);
 
-    foreach (['Item' => ['id' => $simple, 'category_id' => $category], 'Items' => ['category_id' => $category]] as $name => $query) {
+    foreach (['Item' => ['id' => $simple, 'category_id' => $category], 'Items' => ['category_id' => $inside]] as $name => $query) {
         $own = $says($draw($name, $query)[0])['data']['BreadcrumbList'] ?? [];
         ob_start();
         $app->bootModule('mod_breadcrumbs', 'site')->getDispatcher(module: clone $module, application: $app, input: $app->getInput())->dispatch();
-        ob_end_clean();
+        preg_match_all('/<a href="([^"]+)"[^>]*class="pathway"/', (string) ob_get_clean(), $links);
         $asset = $app->getDocument()->getWebAssetManager()->getAsset('script', 'inline.breadcrumbs-schemaorg');
         $joomlas = (array) json_decode((string) $asset->getOption('content'), true);
         $trails[$name] = [\array_slice($trail($own), 1), \array_slice($trail($joomlas), 1), array_column((array) ($own['itemListElement'] ?? []), 'position'),
             array_filter(array_column((array) ($own['itemListElement'] ?? []), 'item'), static fn (string $part): bool => preg_match('#^https?://#', $part) !== 1)];
+        // The categories' addresses, the home page's aside: in Joomla's data, in Alfa's, and where the words link to.
+        $ids = array_values(array_filter(array_map(static fn (array $part): string => (string) ($part['item']['@id'] ?? ''), \array_slice((array) ($joomlas['itemListElement'] ?? []), 1))));
+        $addresses[$name] = [
+            array_filter($ids, static fn (string $id): bool => !str_starts_with($id, $origin . '/')),
+            \array_slice(array_column((array) ($own['itemListElement'] ?? []), 'item'), 1) === $ids,
+            array_map(static fn (string $link): string => $origin . $link, \array_slice($links[1], 1)) === ($name === 'Item' ? $ids : \array_slice($ids, 0, -1)),
+            \count($ids),
+        ];
         $with = $draw($name, $query, '<script type="application/ld+json">' . $asset->getOption('content') . '</script>')[0];
         $older = $draw($name, $query, '<link data-crumbs="https://schema.org/BreadcrumbList" href="/x">')[0];
         $twice[$name] = [substr_count($with, '"BreadcrumbList"'), $says($older)['data']['BreadcrumbList'] ?? null];
@@ -527,8 +541,9 @@ try {
 
     $check('[PH12] ★ with no module, the trail is the one Joomla\'s module would print after the home page, each address whole', $trails, [
         'Item' => [[$categoryName, $named('PH mug')], [$categoryName, $named('PH mug')], [1, 2, 3], []],
-        'Items' => [[$categoryName], [$categoryName], [1, 2], []],
+        'Items' => [[$categoryName, $insideName], [$categoryName, $insideName], [1, 2, 3], []],
     ]);
+    $check('[PH12] ★ every category\'s address is whole in the module\'s data, the one Alfa states, and the one the words link to', $addresses, ['Item' => [[], true, true, 1], 'Items' => [[], true, true, 2]]);
     $check('[PH12] ★ with the module, its own trail is the only one, printed as data or beside the links', $twice, ['Item' => [1, null], 'Items' => [1, null]]);
     [$page] = $draw('Items', ['category_id' => $category]);
     $said = $says($page);

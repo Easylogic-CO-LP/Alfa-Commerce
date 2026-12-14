@@ -493,12 +493,7 @@ class HtmlView extends BaseHtmlView
         $pathway = $app->getPathway();
 
         // The categories down to the one the product's link goes through: never one whose page the visitor is refused.
-        foreach (self::breadcrumbCategories(item: $this->item, asked: (int) $this->category_id) as $category) {
-            $link = Route::_('index.php?option=com_alfa&view=items&category_id=' . $category['id']);
-            if (!in_array($category['name'], $pathway->getPathwayNames())) {
-                $pathway->addItem($category['name'], $link);
-            }
-        }
+        self::addToTrail(pathway: $pathway, categories: self::breadcrumbCategories(item: $this->item, asked: (int) $this->category_id));
 
         $breadcrumbTitle = $this->item->name;
 
