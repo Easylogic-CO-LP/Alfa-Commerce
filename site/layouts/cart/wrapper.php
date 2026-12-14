@@ -17,8 +17,9 @@
  *   MAIN   - the core add-to-cart (on a card, possibly the core cart.options
  *            link), or a plugin's replacement ($item->cart).
  *   NOTIFY - the "notify me when available" control (cart.notify), drawn when
- *            the model's cart state offers it; outside MAIN, so a replaced or
- *            absent add to cart (catalogue-only mode) keeps it.
+ *            the model's cart state offers it: a unit that could be bought once
+ *            in stock, so never without a price or in catalogue-only mode;
+ *            outside MAIN, so a plugin's replacement of the add to cart keeps it.
  *   CHILD  - append-only siblings (wishlist, buy-now); the component-owned region
  *            wrapper keeps this slot alive even when MAIN is replaced.
  *

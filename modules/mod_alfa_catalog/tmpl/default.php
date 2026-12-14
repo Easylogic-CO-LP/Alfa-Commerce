@@ -20,6 +20,7 @@
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\StockAlertDialog;
 use Alfa\Module\AlfaCatalog\Site\Helper\AlfaCatalogHelper;
 
 $moduleId = (int) $module->id;
@@ -69,3 +70,5 @@ $tabbed = \count($groups) > 1;
     <?php endforeach; ?>
 
 </div>
+<?php // The shop's back-in-stock request window, once per page, when a card here offers the notify button. ?>
+<?php echo StockAlertDialog::draw(); ?>

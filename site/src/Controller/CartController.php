@@ -20,12 +20,14 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Helper\CartShows;
 use Alfa\Component\Alfa\Site\Helper\Layout;
 use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Helper\StockAlertDialog;
 use Alfa\Component\Alfa\Site\Model\CartModel;
 use Alfa\Component\Alfa\Site\Model\ItemModel;
 use Alfa\Component\Alfa\Site\Service\Cart\CartMessaging;
@@ -49,6 +51,8 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\UserFactoryAwareInterface;
 use Joomla\CMS\User\UserFactoryAwareTrait;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Utilities\IpHelper;
 use Throwable;
 
 /**
@@ -354,6 +358,108 @@ class CartController extends FormController implements UserFactoryAwareInterface
         $this->app->sendHeaders();
 
         echo $response;
+        $this->app->close();
+    }
+
+    /**
+     * AJAX task: ask to be told by e-mail when a product, or a variant of it, can be bought again (the notify button's
+     * window, layout cart.notify_dialog). The answer is JSON: success with the sentence the window shows, or a refusal
+     * with what to do. The page's token is required (sent as the add to cart sends it), then the site's captcha when it
+     * has one (StockAlertDialog::form()), then the request is judged against the product as this visitor sees it: the
+     * item model resolves the posted unit (item_id, sel[field]=value) and its cart state must offer the button for the
+     * combination posted (showNotify: out of stock, stock action Notify, a price that applies, the shop selling; the
+     * catalogue-only mode refuses every cart task before it). StockAlerts takes the rest: who may ask, the consent box,
+     * the address, the limits and one waiting request per address and unit. No address is written to a log.
+     *
+     * @since  2.3.0
+     */
+    public function notify(): void
+    {
+        if (!$this->checkToken('post', false)) {
+            $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_EXPIRED'));
+
+            return;
+        }
+
+        $itemId = RequestScalar::int($this->input, 'item_id', 0);
+        $combinationId = RequestScalar::int($this->input, 'combination_id', 0);
+        $userId = (int) $this->app->getIdentity()->id;
+        $membersOnly = StockAlertDialog::membersOnly();
+
+        // A signed-out visitor of a shop that takes signed-in customers only is told to sign in: the window drew no
+        // captcha.
+        if (!$membersOnly || $userId > 0) {
+            $form = StockAlertDialog::form();
+
+            if ($form->validate(['captcha' => (string) $this->input->post->get('captcha', '', 'raw')]) !== true) {
+                $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_CAPTCHA'));
+
+                return;
+            }
+        }
+
+        $offered = false;
+
+        if ($itemId > 0) {
+            try {
+                $model = Models::of($this->getModel('Item'), ItemModel::class);
+                // The cart state alone: skip the field display surfaces.
+                $model->setState('plugin.layouts', false);
+                $state = $model->getItem($itemId)->cartState ?? null;
+                $offered = StockAlerts::offeredBy(cartState: \is_object($state) ? $state : null, combinationId: $combinationId);
+            } catch (Throwable $e) {
+                // A product that is gone or hidden (404) offers nothing; anything else is written down, by its id.
+                if ($e->getCode() !== 404) {
+                    AlfaLog::register();
+                    Log::add('Back-in-stock request for product #' . $itemId . ' not judged: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+                }
+            }
+        }
+
+        try {
+            $outcome = (new StockAlerts(Factory::getContainer()->get(DatabaseInterface::class)))->ask(
+                itemId: $itemId,
+                combinationId: $combinationId,
+                email: $this->input->post->getString('email', ''),
+                consent: $this->input->post->getInt('consent', 0) === 1,
+                offered: $offered,
+                membersOnly: $membersOnly,
+                userId: $userId,
+                language: $this->app->getLanguage()->getTag(),
+                addressHash: StockAlerts::addressHash(address: (string) IpHelper::getIp(), secret: (string) $this->app->get('secret')),
+                now: Factory::getDate()->toSql(),
+            );
+        } catch (Throwable $e) {
+            AlfaLog::register();
+            Log::add('Back-in-stock request for product #' . $itemId . ' not kept: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+            $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_NOT_SENT'));
+
+            return;
+        }
+
+        $this->stockAlertAnswer(taken: $outcome === StockAlerts::ASKED, message: Text::_(match ($outcome) {
+            StockAlerts::ASKED => 'COM_ALFA_STOCK_ALERT_ASKED',
+            StockAlerts::SIGN_IN => 'COM_ALFA_STOCK_ALERT_SIGN_IN',
+            StockAlerts::NO_CONSENT => 'COM_ALFA_STOCK_ALERT_NO_CONSENT',
+            StockAlerts::BAD_EMAIL => 'COM_ALFA_STOCK_ALERT_BAD_EMAIL',
+            StockAlerts::TOO_MANY => 'COM_ALFA_STOCK_ALERT_TOO_MANY',
+            default => 'COM_ALFA_STOCK_ALERT_NOT_OFFERED',
+        }));
+    }
+
+    /**
+     * The back-in-stock request's answer, as JSON, and the end of the request.
+     *
+     * @param bool $taken Whether the request was taken.
+     * @param string $message The sentence the window shows.
+     *
+     * @since  2.3.0
+     */
+    private function stockAlertAnswer(bool $taken, string $message): void
+    {
+        $this->app->setHeader(name: 'Content-Type', value: 'application/json; charset=utf-8', replace: true);
+        $this->app->sendHeaders();
+        echo new JsonResponse(null, $message, !$taken);
         $this->app->close();
     }
 

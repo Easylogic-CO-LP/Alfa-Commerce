@@ -12,6 +12,7 @@ namespace Alfa\Module\AlfaCatalog\Site\Helper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
+use Alfa\Component\Alfa\Site\Helper\StockAlertDialog;
 use Alfa\Module\AlfaCatalog\Site\Provider\ProductsProvider;
 use Alfa\Module\AlfaCatalog\Site\Provider\Providers;
 use Joomla\CMS\Factory;
@@ -771,7 +772,8 @@ final class AlfaCatalogHelper
             $app->getLanguage()->load('com_alfa', JPATH_SITE);
         }
 
-        echo new JsonResponse(['html' => isset($groups[0]) ? self::renderGroup(module: $module, params: $params, group: $groups[0]) : '']);
+        // A card of the tab that offers the notify button brings the shop's request window, when the page has none.
+        echo new JsonResponse(['html' => isset($groups[0]) ? self::renderGroup(module: $module, params: $params, group: $groups[0]) . StockAlertDialog::draw() : '']);
 
         $app->close();
     }

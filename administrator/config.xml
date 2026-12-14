@@ -318,6 +318,15 @@
                 <option value="2">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_HIDE_OUT_OF_STOCK</option>
             </field>
 
+            <!-- The notify button's window: who may send it. -->
+            <field name="stock_alert_who" type="list"
+                   label="COM_ALFA_CONFIG_STOCK_ALERT_WHO_LABEL"
+                   description="COM_ALFA_CONFIG_STOCK_ALERT_WHO_DESC"
+                   default="everyone">
+                <option value="everyone">COM_ALFA_CONFIG_STOCK_ALERT_WHO_EVERYONE</option>
+                <option value="members">COM_ALFA_CONFIG_STOCK_ALERT_WHO_MEMBERS</option>
+            </field>
+
             <field
                     name="stock_low"
                     type="number"
