@@ -27,19 +27,22 @@ use Joomla\Database\DatabaseInterface;
  *
  * Three kinds come from here, in this order: the automatic New label (its look set once in Options > General >
  * Products, next to the days), shown on a product as the product chose (its new_label column): while NewProducts says
- * it is new (until its own date, else for the shop's days), always, or never, in its own
- * corner or one of the product's; the shop's labels (the Labels screen,
- * `#__alfa_labels`) the product ticks, each in the corner and at the places of the card and of the product page the
- * product chose for it or the label's own; and the product's own labels, each between its dates. The fourth kind, a discount's sale tag,
- * comes from the product's applied discounts, and {@see self::contribute()} puts all four on the product's surface
- * slots: one item.labels descriptor per slot, per corner in the image slot, so the labels of one corner stack one under
- * the other and a template keeps rendering its slots as before. A label set to Not shown automatically in a context is
- * drawn on no slot there and stays in the product's labels ({@see self::carried()}), for a template override to print.
+ * it is new (until its own date, else for the shop's days), always, or never, in its own corner or one of the
+ * product's; the shop's labels (the Labels screen, `#__alfa_labels`) the product ticks, each in the corner and at the
+ * places of the card and of the product page the product chose for it or the label's own, and those whose categories
+ * reach the product, which the product did not turn off, at the label's own places (ItemLabels::shows()); and the
+ * product's own labels, each between its dates. The fourth kind, a discount's sale tag, comes from the product's
+ * applied discounts, and {@see self::contribute()} puts all four on the product's surface slots: one item.labels
+ * descriptor per slot, per corner in the image slot, so the labels of one corner stack one under the other and a
+ * template keeps rendering its slots as before. A label set to Not shown automatically in a context is drawn on no slot
+ * there and stays in the product's labels ({@see self::carried()}), for a template override to print.
  *
- * What the catalogue list pays: one query for the page's products' ticks ({@see self::warm()},
- * ItemLabels::forItems()) and one for the shop's published labels, once a request ({@see self::predefined()}); the New
- * check and the product's own labels read the created, publish_up, new_label, new_until and
- * label_settings columns the list already selects.
+ * What the catalogue list pays: one query for the page's products' rows ({@see self::warm()}, ItemLabels::rowsOf()),
+ * and once a request one for the shop's published labels and two for their categories ({@see self::predefined()}) and,
+ * when a label's categories need it, one for the categories' tree (CategoryScope); never one per product. A product's
+ * categories are those the list's row and the product page already hold (category_ids, categories): the categories the
+ * visitor sees it in, as the page sections read them. The New check and the product's own labels read the created,
+ * publish_up, new_label, new_until and label_settings columns the list already selects.
  *
  * @since  2.3.0
  */
@@ -100,6 +103,23 @@ final class Labels
     private static array $rows = [];
 
     /**
+     * The labels the products read so far turn off where their categories would show them, by product id; [] for a
+     * product with none.
+     *
+     * @var array<int, list<int>>
+     * @since  2.3.0
+     */
+    private static array $hidden = [];
+
+    /**
+     * The categories of the shop's published labels that name some, by id; null until read.
+     *
+     * @var array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}>|null
+     * @since  2.3.0
+     */
+    private static ?array $scopes = null;
+
+    /**
      * The shop's labels a product may show now: published and within their publishing period, by id, in the order of
      * the Labels screen. Their names are in the request's language.
      *
@@ -114,12 +134,30 @@ final class Labels
         }
 
         $labels = [];
+        $rows = self::records(publishedOnly: true);
 
-        foreach (self::records(publishedOnly: true) as $row) {
+        foreach ($rows as $row) {
             $labels[(int) $row->id] = self::fromRecord($row);
         }
 
+        self::$scopes = ItemLabels::scopesOf(db: Factory::getContainer()->get(DatabaseInterface::class), labels: $rows);
+
         return self::$predefined = $labels;
+    }
+
+    /**
+     * The categories of the shop's published labels that name some, by id, read with them once a request
+     * ({@see self::predefined()}): what the storefront's labels filter and its counts reach products by.
+     *
+     * @return array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}>
+     *
+     * @since  2.3.0
+     */
+    public static function scopes(): array
+    {
+        self::predefined();
+
+        return self::$scopes ?? [];
     }
 
     /**
@@ -167,6 +205,7 @@ final class Labels
                 'state' => (int) $row->state,
                 'publish_up' => $row->publish_up,
                 'publish_down' => $row->publish_down,
+                'with_subcategories' => (int) ($row->with_subcategories ?? 1),
                 'label' => self::fromRecord($row),
             ];
         }
@@ -192,8 +231,9 @@ final class Labels
     }
 
     /**
-     * Read the ticks of these products in one query, for the products not read yet; the list calls it once for its
-     * page, so {@see self::of()} then costs no query per card.
+     * Read the rows of these products in one query, the labels each is given one by one and those it turns off, for
+     * the products not read yet; the list calls it once for its page, so {@see self::of()} then costs no query per
+     * card.
      *
      * @param int[] $itemIds The products.
      *
@@ -215,10 +255,11 @@ final class Labels
             return;
         }
 
-        $read = ItemLabels::forItems(db: Factory::getContainer()->get(DatabaseInterface::class), itemIds: array_values($missing));
+        $read = ItemLabels::rowsOf(db: Factory::getContainer()->get(DatabaseInterface::class), itemIds: array_values($missing));
 
         foreach ($missing as $itemId) {
-            self::$rows[$itemId] = $read[$itemId] ?? [];
+            self::$rows[$itemId] = $read['ticks'][$itemId] ?? [];
+            self::$hidden[$itemId] = $read['hidden'][$itemId] ?? [];
         }
     }
 
@@ -241,21 +282,22 @@ final class Labels
     }
 
     /**
-     * The labels a product carries, in order: the New label, the shop's labels it ticks, its own labels; the same on
-     * its page and on its cards. A label that is not shown automatically in a context (Not shown automatically, no
-     * slot there) is among them: it is drawn nowhere by itself there, and a template override prints it where it wants
-     * from the product's labels, which the storefront models fill from here: $this->item->labels on the product page
-     * (tmpl/item/default.php) and on a card of the shop's listings (tmpl/items/default_item.php), and $item->labels on
-     * a card drawn from the items model's products by any other extension. Each label has its name, colours (bg,
-     * color) and class, and {@see Label::shownOn()} says whether it is drawn by itself, on the product page (false) or
-     * on a card (true):
+     * The labels a product carries, in order: the New label, the shop's labels it ticks or its categories reach and it
+     * does not turn off ({@see ItemLabels::shows()}), its own labels; the same on its page and on its cards. A label
+     * that is not shown automatically in a context (Not shown automatically, no slot there) is among them: it is drawn
+     * nowhere by itself there, and a template override prints it where it wants from the product's labels, which the
+     * storefront models fill from here: $this->item->labels on the product page (tmpl/item/default.php) and on a card
+     * of the shop's listings (tmpl/items/default_item.php), and $item->labels on a card drawn from the items model's
+     * products by any other extension. Each label has its name, colours (bg, color) and class, and
+     * {@see Label::shownOn()} says whether it is drawn by itself, on the product page (false) or on a card (true):
      *
      *   foreach ($this->item->labels as $label) { if (!$label->shownOn(false)) { echo $label->name; } }
      *
      * A label without a text is left out, and one of the product's own labels outside its dates. The sale tags are
      * not among them: a discount's tag is the discount's ({@see self::contribute()}).
      *
-     * @param object $item The product (id, created, publish_up, new_label, new_until, label_settings).
+     * @param object $item The product (id, created, publish_up, new_label, new_until, label_settings, and its categories:
+     *                     category_ids as the list's row holds them, or categories by id as the product page does).
      * @param string|null $now The moment (UTC); the pricing engine's clock when omitted.
      *
      * @return list<Label>
@@ -282,9 +324,14 @@ final class Labels
             $labels[] = self::placed(self::newLabel(), ['corner' => $settings['new']['corner']]);
         }
 
+        $scopes = self::scopes();
+        $categories = $scopes === [] ? [] : self::categoriesOf(item: $item);
+
         foreach (self::predefined() as $labelId => $label) {
             if (\array_key_exists($labelId, $ticks)) {
                 $labels[] = self::placed($label, $ticks[$labelId]);
+            } elseif (ItemLabels::shows(labelId: $labelId, ticks: $ticks, hidden: self::$hidden[$itemId] ?? [], scope: $scopes[$labelId] ?? null, categoryIds: $categories)) {
+                $labels[] = $label;
             }
         }
 
@@ -300,8 +347,8 @@ final class Labels
     /**
      * Put the product's labels and its sale tags on its surface slots, for the templates' Surface::render(): one
      * item.labels descriptor per slot, and per corner in the image slot, in which the labels stand in order: the sale
-     * tags of the applied discounts with a slot in the context, then {@see self::of()}. The item's surfaces are read-only
-     * once handed out: the labels join a new map of them, made only when a label is added.
+     * tags of the applied discounts with a slot in the context, then {@see self::of()}. The item's surfaces are
+     * read-only once handed out: the labels join a new map of them, made only when a label is added.
      *
      * @param object $item The rendered item (carries ->price and ->surfaces).
      * @param bool $isListing True for a catalogue card (ItemListSurface slots), false for the product page (ItemSurface).
@@ -406,6 +453,8 @@ final class Labels
         self::$filterable = null;
         self::$new = null;
         self::$rows = [];
+        self::$hidden = [];
+        self::$scopes = null;
     }
 
     /**
@@ -422,7 +471,7 @@ final class Labels
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.state', 'a.publish_up', 'a.publish_down', 'a.bg', 'a.color', 'a.class', 'a.list_slot', 'a.item_slot', 'a.corner', 'a.filterable']))
+            ->select($db->quoteName(['a.id', 'a.state', 'a.publish_up', 'a.publish_down', 'a.bg', 'a.color', 'a.class', 'a.list_slot', 'a.item_slot', 'a.corner', 'a.filterable', 'a.with_subcategories']))
             ->from($db->quoteName('#__alfa_labels', 'a'))
             ->order($db->quoteName('a.ordering') . ' ASC')
             ->order($db->quoteName('a.id') . ' ASC');
@@ -444,6 +493,24 @@ final class Labels
         );
 
         return $db->setQuery($query)->loadObjectList() ?: [];
+    }
+
+    /**
+     * A product's categories as the storefront holds them: the list's row's category_ids (the ids, comma separated),
+     * else the product page's categories, by id.
+     *
+     * @param object $item The product.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    private static function categoriesOf(object $item): array
+    {
+        $ids = isset($item->category_ids) ? (\is_array($item->category_ids) ? $item->category_ids : explode(',', (string) $item->category_ids))
+            : array_keys(\is_array($item->categories ?? null) ? $item->categories : []);
+
+        return array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
     }
 
     /**

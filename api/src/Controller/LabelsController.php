@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
 use Joomla\CMS\MVC\Controller\ApiController;
 
 /**
@@ -39,6 +40,19 @@ class LabelsController extends ApiController
      * @since  2.3.0
      */
     protected $default_view = 'labels';
+
+    /**
+     * The categories whose products show a label and those it is not shown in: a PATCH that leaves a list out keeps
+     * it.
+     *
+     * @return string[]
+     *
+     * @since  2.3.0
+     */
+    protected function preserveOnPatch(): array
+    {
+        return [CategoryScope::FIELD_CATEGORIES, CategoryScope::FIELD_EXCLUDED];
+    }
 
     /**
      * Labels list view amended to add filtering of data: filter[search], filter[state], filter[filterable].

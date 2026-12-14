@@ -14,10 +14,10 @@
  *     the row was added with + and wherever the row was dragged, so each row's panel puts into its own row;
  *   - hides the variables whose data-variable-search does not hold what the panel's search box holds, and a group
  *     left with none;
- *   - on a section's screen, asks the form's address (data-refresh) for the panel's fields, the reach count and the
- *     checks again when the section's categories, its subcategories switch, its excluded categories or its placement
- *     change, posting them with the text each of the section's editors holds then (under its textarea's name), and puts
- *     the markup it answers in [data-section-fields], [data-section-reach] and [data-section-checks];
+ *   - on a section's screen, asks the form's address (data-refresh) for the panel's fields and the checks again when
+ *     the section's categories, its subcategories switch or its placement change, posting them with the text each of
+ *     the section's editors holds then (under its textarea's name), and puts the markup it answers in
+ *     [data-section-fields] and [data-section-checks];
  *   - on a product's form, asks the product panels' address for the fields again when the product's main category or
  *     its other categories change, and puts the markup it answers in every row's panel and in the panel of the template
  *     a new row is made from.
@@ -35,7 +35,7 @@
     };
 
     const PANEL = '[data-section-variables]';
-    const SECTION_WATCHED = ['jform[categories][]', 'jform[with_subcategories]', 'jform[excluded_categories][]', 'jform[placement]'];
+    const SECTION_WATCHED = ['jform[categories][]', 'jform[with_subcategories]', 'jform[placement]'];
     const PRODUCT_WATCHED = ['jform[categories][]', 'jform[id_category_default]'];
 
     let editors = null;
@@ -133,16 +133,14 @@
         Alfa.refusal.show(panel, message || Joomla.Text._(key));
     };
 
-    // A section's screen: one panel, its fields, the reach and the checks.
+    // A section's screen: one panel, its fields and the checks.
     const watchSection = (panel, form) => {
         let timer = 0;
 
         const refresh = () => {
             const data = new FormData();
-            const id = form.querySelector('[name="jform[id]"]');
 
             data.append(panel.getAttribute('data-token'), '1');
-            data.append('id', id ? id.value : '0');
             append(data, form, SECTION_WATCHED);
 
             // The section's text in each language as its editor holds it now, for the checks of the methods it names.
@@ -166,15 +164,10 @@
                     Alfa.refusal.clear(panel);
 
                     const fields = panel.querySelector('[data-section-fields]');
-                    const reach = document.querySelector('[data-section-reach]');
                     const checks = document.querySelector('[data-section-checks]');
 
                     if (fields) {
                         fields.innerHTML = answer.data.fields;
-                    }
-
-                    if (reach) {
-                        reach.innerHTML = answer.data.reach;
                     }
 
                     if (checks) {

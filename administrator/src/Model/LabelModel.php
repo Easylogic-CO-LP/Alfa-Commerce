@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
 use Joomla\CMS\Factory;
@@ -26,7 +27,9 @@ use Throwable;
 
 /**
  * One of the shop's labels: a badge a product ticks on its Labels tab, with its name per language, its look, where it
- * shows and whether the storefront filters offer it ({@see \Alfa\Component\Alfa\Site\Service\Catalog\Labels}).
+ * shows, the categories whose products show it by themselves, whether those reach their subcategories and the
+ * categories it is not shown in (CategoryScope::labels()), and whether the storefront filters offer it
+ * ({@see \Alfa\Component\Alfa\Site\Service\Catalog\Labels}).
  *
  * @since  2.3.0
  */
@@ -101,7 +104,31 @@ class LabelModel extends AlfaAdminModel
     }
 
     /**
-     * Method to save the form data: the row and its name per language, in one transaction.
+     * The label with the categories whose products show it and those it is not shown in.
+     *
+     * @param int|null $pk The record id.
+     *
+     * @return object|bool The record, false on failure.
+     *
+     * @since  2.3.0
+     */
+    public function getItem($pk = null)
+    {
+        $item = parent::getItem($pk);
+
+        if ($item && !empty($item->id)) {
+            foreach (CategoryScope::labels()->formValue(id: (int) $item->id) as $field => $categories) {
+                $item->{$field} = $categories;
+            }
+        }
+
+        return $item;
+    }
+
+    /**
+     * Method to save the form data: the row, its name per language and its categories of both lists, in one
+     * transaction. A NEW category of either list must be available (not archived or trashed, nor inside one); one the
+     * label already names is kept.
      *
      * @param array $data The form data.
      *
@@ -121,8 +148,15 @@ class LabelModel extends AlfaAdminModel
         $rawData = $input->post->get('jform', [], 'array');
         $data = MultilingualHelper::mergeValidatedFormData($data, $rawData, $this->getForm($data, false));
 
-        $pk = $data['id'] ?? (int) $this->getState($this->getName() . '.id');
+        $pk = (int) ($data['id'] ?? (int) $this->getState($this->getName() . '.id'));
         $isNew = $pk <= 0;
+
+        // The categories, refused before anything is written.
+        $categoryRefusal = CategoryScope::labels()->refusalForSave(id: $isNew ? 0 : $pk, data: $data);
+
+        if ($categoryRefusal !== null) {
+            return $this->refuseField(pointer: '/' . $categoryRefusal[0], sentence: $categoryRefusal[1]);
+        }
 
         // Alfa's before-save is asked before the transaction: no plugin code runs under it.
         $asked = $this->alfaAskSave(data: $data);
@@ -135,9 +169,9 @@ class LabelModel extends AlfaAdminModel
         // would commit the label's row without its name.
         MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_labels', primaryColumnName: 'id_label', data: $data);
 
-        // ONE TRANSACTION for the label's row and its name per language: a save that ends between the two leaves
-        // neither, never a label without a name. onAlfaAdminAfterSave and onContentAfterSave wait for its commit, so a
-        // listener reads the label as saved, name included.
+        // ONE TRANSACTION for the label's row, its name per language and its categories: a save that ends between them
+        // leaves none of it, never a label without a name. onAlfaAdminAfterSave and onContentAfterSave wait for its
+        // commit, so a listener reads the label as saved, name included.
         $db = $this->alfaDriver();
         $db->transactionStart(true);
 
@@ -150,7 +184,7 @@ class LabelModel extends AlfaAdminModel
                 return false;
             }
 
-            $currentId = $isNew ? (int) $this->getState($this->getName() . '.id') : (int) $pk;
+            $currentId = $isNew ? (int) $this->getState($this->getName() . '.id') : $pk;
 
             // MULTILINGUAL: the name per language. A label has no alias.
             MultilingualHelper::saveMultilingualData(
@@ -160,6 +194,10 @@ class LabelModel extends AlfaAdminModel
                 data:              $data,
                 aliasFields:       [],
             );
+
+            // The categories whose products show it (no row: only the products given it one by one) and those it is
+            // not shown in.
+            CategoryScope::labels()->write(id: $currentId, data: $data);
 
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
@@ -172,8 +210,8 @@ class LabelModel extends AlfaAdminModel
     }
 
     /**
-     * Method to delete one or more records, with the rows of the products that tick them and their names, in one
-     * transaction.
+     * Method to delete one or more records, with the rows of the products that tick them or turn them off, their
+     * categories and their names, in one transaction.
      *
      * @param array &$pks An array of record primary keys.
      *
@@ -215,12 +253,13 @@ class LabelModel extends AlfaAdminModel
                 return false;
             }
 
-            // The products' ticks of the deleted labels.
+            // The products' rows of the deleted labels, and their categories.
             $db->setQuery(
                 $db->getQuery(true)
                     ->delete($db->quoteName(ItemLabels::TABLE))
                     ->whereIn($db->quoteName('label_id'), $pks),
             )->execute();
+            CategoryScope::labels()->drop(db: $db, ids: $pks);
 
             // MULTILINGUAL: the per-language rows of the deleted labels, with them: a delete that ends here leaves the
             // labels and their names as they were.

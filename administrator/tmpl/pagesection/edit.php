@@ -153,7 +153,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="row">
         <div class="col-lg-9">
             <?php // Where the page shows it, with what the product pages would leave out of it, then which products show
-                  // it, with how many that is. ?>
+                  // it (the toolbar's Reach lists them). ?>
             <fieldset class="adminform">
                 <?php echo $this->form->renderField('placement'); ?>
                 <?php echo $this->form->renderField('manual_note'); ?>
@@ -162,13 +162,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 <?php echo $this->form->renderField('categories'); ?>
                 <?php echo $this->form->renderField('with_subcategories'); ?>
                 <?php echo $this->form->renderField('excluded_categories'); ?>
-                <?php echo $this->form->renderField('reach'); ?>
             </fieldset>
         </div>
         <div class="col-lg-3">
-            <?php // Beside them, as a module's status and access are: whether it is published and who sees it. ?>
+            <?php // Beside them, as a module's edit screen has it: whether it is published and who sees it, its dates,
+                  // then the record's facts. ?>
             <?php echo $this->form->renderField('state'); ?>
             <?php echo $this->form->renderField('access'); ?>
+            <?php echo $this->form->renderField('publish_up'); ?>
+            <?php echo $this->form->renderField('publish_down'); ?>
+            <?php echo $this->form->renderField('created_by'); ?>
+            <?php echo $this->form->renderField('modified_by'); ?>
+            <?php echo $this->form->renderField('modified'); ?>
+            <?php echo $this->form->renderField('id'); ?>
         </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
@@ -180,24 +186,6 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="alfa-section-text">
         <?php echo $this->form->renderField('body'); ?>
         <?php echo $this->form->renderField('variables'); ?>
-    </div>
-    <?php echo HTMLHelper::_('uitab.endTab'); ?>
-
-    <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'publishing', Text::_('JGLOBAL_FIELDSET_PUBLISHING')); ?>
-    <div class="row">
-        <div class="col-12">
-            <fieldset id="fieldset-publishingdata" class="options-form">
-                <legend><?php echo Text::_('JGLOBAL_FIELDSET_PUBLISHING'); ?></legend>
-                <div>
-                    <?php echo $this->form->renderField('publish_up'); ?>
-                    <?php echo $this->form->renderField('publish_down'); ?>
-                    <?php echo $this->form->renderField('created_by'); ?>
-                    <?php echo $this->form->renderField('modified_by'); ?>
-                    <?php echo $this->form->renderField('modified'); ?>
-                    <?php echo $this->form->renderField('id'); ?>
-                </div>
-            </fieldset>
-        </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 

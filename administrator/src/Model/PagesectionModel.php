@@ -16,9 +16,9 @@ use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTemplateCheck;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
@@ -125,8 +125,9 @@ class PagesectionModel extends AlfaAdminModel
         $item = parent::getItem($pk);
 
         if ($item && !empty($item->id)) {
-            $item->categories = array_map('intval', AlfaHelper::getAssocsFromDb((int) $item->id, PageSectionRecords::CATEGORIES, 'page_section_id', 'category_id'));
-            $item->excluded_categories = array_map('intval', AlfaHelper::getAssocsFromDb((int) $item->id, PageSectionRecords::EXCLUDED, 'page_section_id', 'category_id'));
+            foreach (CategoryScope::sections()->formValue(id: (int) $item->id) as $field => $categories) {
+                $item->{$field} = $categories;
+            }
         }
 
         return $item;
@@ -188,17 +189,10 @@ class PagesectionModel extends AlfaAdminModel
 
         // A NEW category, of either list, must be available (not archived or trashed, not inside an archived or trashed
         // category); one the section already names is kept. Refused before anything is written.
-        foreach (['categories' => PageSectionRecords::CATEGORIES, 'excluded_categories' => PageSectionRecords::EXCLUDED] as $field => $table) {
-            $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
-                recordId:     $isNew ? 0 : $pk,
-                posted:       (array) ($data[$field] ?? []),
-                table:        $table,
-                recordColumn: 'page_section_id',
-            );
+        $categoryRefusal = CategoryScope::sections()->refusalForSave(id: $isNew ? 0 : $pk, data: $data);
 
-            if ($categoryRefusal !== null) {
-                return $this->refuseField(pointer: '/' . $field, sentence: $categoryRefusal);
-            }
+        if ($categoryRefusal !== null) {
+            return $this->refuseField(pointer: '/' . $categoryRefusal[0], sentence: $categoryRefusal[1]);
         }
 
         // Alfa's before-save is asked before the transaction: no plugin code runs under it.
@@ -238,10 +232,8 @@ class PagesectionModel extends AlfaAdminModel
             );
 
             // The categories it applies to (no row is every product, so an empty choice writes none) and those it is not
-            // shown in. A form that chose none posts none; a REST PATCH that leaves a list out is given the stored one.
-            foreach (['categories' => PageSectionRecords::CATEGORIES, 'excluded_categories' => PageSectionRecords::EXCLUDED] as $field => $table) {
-                AlfaHelper::setAssocsToDb($currentId, $data[$field] ?? [], $table, 'page_section_id', 'category_id', false);
-            }
+            // shown in.
+            CategoryScope::sections()->write(id: $currentId, data: $data);
 
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
@@ -309,13 +301,7 @@ class PagesectionModel extends AlfaAdminModel
                 return false;
             }
 
-            foreach ([PageSectionRecords::CATEGORIES, PageSectionRecords::EXCLUDED] as $table) {
-                $db->setQuery(
-                    $db->getQuery(true)
-                        ->delete($db->quoteName($table))
-                        ->whereIn($db->quoteName('page_section_id'), $pks),
-                )->execute();
-            }
+            CategoryScope::sections()->drop(db: $db, ids: $pks);
 
             // MULTILINGUAL: the per-language rows of the deleted sections, with them.
             MultilingualHelper::deleteMultilingualData(

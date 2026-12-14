@@ -110,6 +110,7 @@ namespace {
         'TextTokens' => ['administrator/src/Service/Catalog/TextTokens.php', 'administrator/components/com_alfa/src/Service/Catalog/TextTokens.php'],
         'PageSectionRecords' => ['administrator/src/Service/Catalog/PageSectionRecords.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionRecords.php'],
         'ItemSections' => ['administrator/src/Service/Catalog/ItemSections.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemSections.php'],
+        'CategoryScope' => ['administrator/src/Service/Catalog/CategoryScope.php', 'administrator/components/com_alfa/src/Service/Catalog/CategoryScope.php'],
         'ProductMethods' => ['site/src/Service/Catalog/ProductMethods.php', 'components/com_alfa/src/Service/Catalog/ProductMethods.php'],
         'ContentPrepare' => ['site/src/Helper/ContentPrepare.php', 'components/com_alfa/src/Helper/ContentPrepare.php'],
         'PageSections' => ['site/src/Helper/PageSections.php', 'components/com_alfa/src/Helper/PageSections.php'],
@@ -138,6 +139,7 @@ namespace {
 
     use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
     use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
+    use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
     use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -234,7 +236,7 @@ namespace {
     $byKey = static fn (array $sections): array => array_column($sections, null, 'key');
 
     // The categories' tree the reach reads: Clothes 3 > Knitwear 7 > Chunky 8; Gift cards 20 > Digital 21; Furniture 30.
-    (new \ReflectionProperty(PageSectionRecords::class, 'parents'))->setValue(null, [3 => 0, 7 => 3, 8 => 7, 20 => 0, 21 => 20, 30 => 0, 40 => 41, 41 => 40]);
+    (new \ReflectionProperty(CategoryScope::class, 'parents'))->setValue(null, [3 => 0, 7 => 3, 8 => 7, 20 => 0, 21 => 20, 30 => 0, 40 => 41, 41 => 40]);
 
     // [PS1] The order.
     fresh_request();
@@ -470,7 +472,7 @@ namespace {
     ], [null, '2026-12-01 10:05:00', null]);
 
     // [PS10] The reach.
-    $reaches = static fn (array $section, array $categories): bool => PageSectionRecords::reaches(section: $section, categoryIds: $categories);
+    $reaches = static fn (array $section, array $categories): bool => CategoryScope::sections()->reaches(record: $section, categoryIds: $categories);
     $clothes = page_section(101, 'Sizes', '<p>S.</p>', categories: [3]);
     $clothesOnly = page_section(102, 'Sizes', '<p>S.</p>', categories: [3], withSubcategories: false);
     is_same('[PS10] ★ Clothes with the subcategories reaches a jumper only in Clothes > Knitwear, and Clothes > Knitwear > Chunky; without them only the products of Clothes itself', [
@@ -488,8 +490,8 @@ namespace {
         $reaches(page_section(107, 'X', '<p>X.</p>', categories: [41]), [40]),
     ], [false, false, true]);
     is_same('[PS10] the categories a section meets: its own, those above them, and with the subcategories those below them', [
-        PageSectionRecords::lineage(categoryIds: [7], withSubcategories: false),
-        PageSectionRecords::lineage(categoryIds: [7], withSubcategories: true),
+        CategoryScope::lineage(categoryIds: [7], withSubcategories: false),
+        CategoryScope::lineage(categoryIds: [7], withSubcategories: true),
     ], [[7, 3], [7, 3, 8]]);
 
     // [PS11] A product's own section's variables (the owner's 9 Dec: the Variables panel under each row's editor puts

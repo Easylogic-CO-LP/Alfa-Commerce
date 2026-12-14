@@ -48,28 +48,27 @@ $wa->useScript('keepalive')
                 <?php echo $this->form->renderField('corner'); ?>
                 <?php echo $this->form->renderField('record_note'); ?>
             </fieldset>
+
+            <?php // The products that show it by themselves, by their categories, besides those given it one by one; the
+                  // toolbar's Reach lists them all. ?>
+            <fieldset class="adminform">
+                <legend><?php echo Text::_('COM_ALFA_LABEL_FS_PRODUCTS'); ?></legend>
+                <?php echo $this->form->renderField('categories'); ?>
+                <?php echo $this->form->renderField('with_subcategories'); ?>
+                <?php echo $this->form->renderField('excluded_categories'); ?>
+            </fieldset>
         </div>
         <div class="col-lg-3">
+            <?php // Everything about publishing beside the look, as a module's edit screen has it: whether it is
+                  // published and filterable, its dates, then the record's facts. ?>
             <?php echo $this->form->renderField('state'); ?>
             <?php echo $this->form->renderField('filterable'); ?>
             <?php echo $this->form->renderField('publish_up'); ?>
             <?php echo $this->form->renderField('publish_down'); ?>
-        </div>
-    </div>
-    <?php echo HTMLHelper::_('uitab.endTab'); ?>
-
-    <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'publishing', Text::_('JGLOBAL_FIELDSET_PUBLISHING')); ?>
-    <div class="row">
-        <div class="col-12">
-            <fieldset id="fieldset-publishingdata" class="options-form">
-                <legend><?php echo Text::_('JGLOBAL_FIELDSET_PUBLISHING'); ?></legend>
-                <div>
-                    <?php echo $this->form->renderField('created_by'); ?>
-                    <?php echo $this->form->renderField('modified_by'); ?>
-                    <?php echo $this->form->renderField('modified'); ?>
-                    <?php echo $this->form->renderField('id'); ?>
-                </div>
-            </fieldset>
+            <?php echo $this->form->renderField('created_by'); ?>
+            <?php echo $this->form->renderField('modified_by'); ?>
+            <?php echo $this->form->renderField('modified'); ?>
+            <?php echo $this->form->renderField('id'); ?>
         </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>

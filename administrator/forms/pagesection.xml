@@ -67,10 +67,6 @@
         <field name="excluded_categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_EXCLUDED_CATEGORIES" description="COM_ALFA_FORM_DESC_PAGESECTION_EXCLUDED_CATEGORIES"/>
 
-        <!-- How many published products the categories above reach, counted again as they change, with a link to them in
-             the products list once saved (SectionreachField). -->
-        <field name="reach" type="sectionreach" filter="unset" label="COM_ALFA_FORM_LBL_PAGESECTION_REACH"/>
-
         <!-- Try on a product: the button above the editor (SectiontrialField) opens a popup (the layout pagesection.try,
              drawn by edit.php after the form) with a product, a visitor and a language, and asks whether the product's
              page shows them the section as the form holds it (the task pagesection.trial). The language starts on the

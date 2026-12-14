@@ -22,8 +22,9 @@ use SimpleXMLElement;
 /**
  * Where a label sits: the slots a badge may take on a catalogue card (context="list") or on the product page
  * (context="item"), the same list wherever a label or a discount's sale tag is set up ({@see LabelSlots}). With
- * none="LANGUAGE_KEY" an empty choice leads, Not shown automatically: the label is drawn nowhere by itself in that
- * context and stays in the product's labels for a template override (Labels::carried()). That choice is kept as it was
+ * none="LANGUAGE_KEY" an empty choice comes last, after the real places, as a section's placement list has it: Not
+ * shown automatically, the label drawn nowhere by itself in that context, kept in the product's labels for a template
+ * override (Labels::carried()). That choice is kept as it was
  * posted and as it is stored, though the field's default names a slot: Joomla's form reads an empty value as a value
  * not given and hands a field its default in its place, which would turn Not shown automatically into the default slot.
  *
@@ -43,8 +44,8 @@ class LabelslotField extends ListField
     protected $type = 'Labelslot';
 
     /**
-     * The options: the empty choice when asked for, then the context's slots that have a place for a badge, the image
-     * first.
+     * The options: the context's slots that have a place for a badge, the image first, then the empty choice when asked
+     * for, last, as a section's placement list ends with Not shown automatically.
      *
      * @return object[]
      *
@@ -53,14 +54,15 @@ class LabelslotField extends ListField
     protected function getOptions()
     {
         $options = parent::getOptions();
+
+        foreach (LabelSlots::of(isListing: (string) ($this->element['context'] ?? '') !== 'item') as $slot => $text) {
+            $options[] = HTMLHelper::_('select.option', $slot, Text::_($text));
+        }
+
         $none = trim((string) ($this->element['none'] ?? ''));
 
         if ($none !== '') {
             $options[] = HTMLHelper::_('select.option', '', Text::_($none));
-        }
-
-        foreach (LabelSlots::of(isListing: (string) ($this->element['context'] ?? '') !== 'item') as $slot => $text) {
-            $options[] = HTMLHelper::_('select.option', $slot, Text::_($text));
         }
 
         return $options;
