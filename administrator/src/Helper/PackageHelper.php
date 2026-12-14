@@ -332,8 +332,9 @@ class PackageHelper
      * Fingerprint every shipped file with {@see self::HASH_METHOD}, keyed by the file's
      * live root-relative path. Built on {@see self::enumerateShippedFiles()} and the
      * bundled libraries' files ({@see self::enumerateLibraryFiles()}) so it covers
-     * exactly the package's file set. The standalone signing CLI hashes the package
-     * itself with {@see self::hashInstallable()}, which needs native PHP only.
+     * exactly the package's file set. A release's signed checksums are made from its
+     * installable zip by build/integrity/sign.php with {@see self::hashInstallable()},
+     * which needs native PHP only.
      * Unreadable files are skipped.
      *
      * @param string $installRoot Absolute path to the Joomla installation root.

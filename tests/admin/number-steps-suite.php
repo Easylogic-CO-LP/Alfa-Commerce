@@ -10,10 +10,10 @@
  * saved. The payment method's fee (step="any") refused 2.50, the product's measures (min="0") 0.5 kg. These fields are
  * now the component's decimal field, which keeps step="any".
  *
- *   [NS1] ★ the standard shipping method's price rows (cost, amount from and to, the weight and size limits), drawn by
- *         Joomla from the plugin's params.xml as the method's edit screen draws them, checked in Chrome by the shop's
- *         validate engine as a save checks them: 0, 5, 50 and 5.25 pass and -1 is refused in each; a row of cost 0
- *         from 50, the rest 0, is saved.
+ *   [NS1] ★ the standard shipping method's price rows (cost, amount from and to, the weight and size limits),
+ *         drawn by Joomla from the plugin's params.xml as the method's edit screen draws them, checked in Chrome by
+ *         the shop's validate engine as a save checks them: 0, 5, 50 and 5.25 pass and -1 is refused in each; a row
+ *         of cost 0 from 50, the rest 0, is saved.
  *   [NS2] ★ the same for the payment method's fee (an amount, a percent up to 100) and the product's width, height,
  *         depth and weight: decimals pass, a negative is refused, a percent over 100 too.
  *   [NS3] ★ why: Joomla's number field draws step="any" as no step, and from min 0 the engine refuses 5.25 there; the
