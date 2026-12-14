@@ -1,0 +1,96 @@
+{
+    "uid": "com_alfa.labels",
+    "version": 1,
+    "title": "COM_ALFA_GUIDEDTOUR_LABELS_TITLE",
+    "description": "COM_ALFA_GUIDEDTOUR_LABELS_DESC",
+    "extensions": [
+        "com_alfa"
+    ],
+    "url": "administrator/index.php?option=com_alfa&view=labels",
+    "autostart": false,
+    "steps": [
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_1_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_1_DESC",
+            "position": "bottom",
+            "target": "",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=labels"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_2_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_2_DESC",
+            "position": "right",
+            "target": "#sidebarmenu a[href*=\"option=com_alfa\"][href*=\"view=labels\"]",
+            "type": 0,
+            "interactive_type": 1,
+            "url": "administrator/index.php?option=com_alfa&view=labels"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_3_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_3_DESC",
+            "position": "bottom",
+            "target": ".button-new",
+            "type": 2,
+            "interactive_type": 1,
+            "url": "administrator/index.php?option=com_alfa&view=labels"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_4_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_4_DESC",
+            "position": "bottom",
+            "target": ".control-group:not(.hidden):has([id^=\"jform_name_\"])",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=label&layout=edit"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_5_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_5_DESC",
+            "position": "bottom",
+            "target": ".control-group:not(.hidden):has(#jform_bg), #jform_bg",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=label&layout=edit"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_6_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_6_DESC",
+            "position": "bottom",
+            "target": ".control-group:not(.hidden):has(#jform_list_slot), #jform_list_slot",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=label&layout=edit"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_7_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_7_DESC",
+            "position": "top",
+            "target": ".control-group:not(.hidden):has(#jform_categories), #jform_categories",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=label&layout=edit"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_8_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_8_DESC",
+            "position": "left",
+            "target": ".control-group:not(.hidden):has(#jform_filterable), #jform_filterable",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=label&layout=edit"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_9_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_STEP_9_DESC",
+            "position": "left",
+            "target": ".control-group:not(.hidden):has(#jform_state), #jform_state",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=label&layout=edit"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_LABELS_END_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_LABELS_END_DESC",
+            "position": "bottom",
+            "target": "#toolbar",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=label&layout=edit"
+        }
+    ],
+    "ordering": 55
+}
