@@ -50,26 +50,16 @@ $wa->useScript('keepalive')
             </fieldset>
         </div>
         <div class="col-lg-3">
+            <?php // Everything about publishing beside the look, as a module's edit screen has it: whether it is
+                  // published and filterable, its dates, then the record's facts. ?>
             <?php echo $this->form->renderField('state'); ?>
             <?php echo $this->form->renderField('filterable'); ?>
             <?php echo $this->form->renderField('publish_up'); ?>
             <?php echo $this->form->renderField('publish_down'); ?>
-        </div>
-    </div>
-    <?php echo HTMLHelper::_('uitab.endTab'); ?>
-
-    <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'publishing', Text::_('JGLOBAL_FIELDSET_PUBLISHING')); ?>
-    <div class="row">
-        <div class="col-12">
-            <fieldset id="fieldset-publishingdata" class="options-form">
-                <legend><?php echo Text::_('JGLOBAL_FIELDSET_PUBLISHING'); ?></legend>
-                <div>
-                    <?php echo $this->form->renderField('created_by'); ?>
-                    <?php echo $this->form->renderField('modified_by'); ?>
-                    <?php echo $this->form->renderField('modified'); ?>
-                    <?php echo $this->form->renderField('id'); ?>
-                </div>
-            </fieldset>
+            <?php echo $this->form->renderField('created_by'); ?>
+            <?php echo $this->form->renderField('modified_by'); ?>
+            <?php echo $this->form->renderField('modified'); ?>
+            <?php echo $this->form->renderField('id'); ?>
         </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>

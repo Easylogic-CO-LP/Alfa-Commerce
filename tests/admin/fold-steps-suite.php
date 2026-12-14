@@ -512,7 +512,7 @@ if ($chrome === '') {
         . '<button type="button" class="afx-section-eye" aria-pressed="true"><span class="icon-eye" aria-hidden="true"></span><span class="visually-hidden">Show</span></button></li>';
     // Both orders of the two stylesheets: a page of the administrator may print the composer's before Atum's.
     $sheet = static fn (string $file): string => '<link rel="stylesheet" href="file://' . htmlspecialchars((string) realpath($file), ENT_QUOTES) . '">';
-    $composer = static fn (bool $composerFirst, string $scheme = 'light'): string => '<!DOCTYPE html><html data-color-scheme="' . $scheme . '"><head><meta charset="utf-8">'
+    $composer = static fn (bool $composerFirst, string $scheme = 'light'): string => '<!DOCTYPE html><html data-bs-theme="' . $scheme . '"><head><meta charset="utf-8">'
         . ($composerFirst ? $sheet($composerSheet) . $sheet($atum) : $sheet($atum) . $sheet($composerSheet)) . '</head><body>'
         . '<div class="afx-sections" data-afx-sections><ul class="afx-sections-list">'
         . $composerRow('field:7', 'Colour of the frame', 'Field', true) . $composerRow('categories', 'Categories', 'Built in', true)
