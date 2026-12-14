@@ -2633,18 +2633,19 @@ class ItemsModel extends UrlListModel
      * anyway, so it degrades to an empty string instead of fataling.
      *
      * @param string $url Internal non-SEF URL.
-     * @param bool $xhtml Escape ampersands (Route::_'s second argument).
      *
+     * @return string The address itself, its ampersands plain: a template escapes it where it prints it, and a script
+     *                or a JSON answer reads it as it is.
      *
      * @since  2.0.0
      */
-    protected function buildRoute(string $url, bool $xhtml = true): string
+    protected function buildRoute(string $url): string
     {
         if (Factory::getApplication()->isClient('api')) {
             return '';
         }
 
-        return Route::_($url, $xhtml);
+        return Route::_($url, false);
     }
 
     /**
@@ -2682,7 +2683,6 @@ class ItemsModel extends UrlListModel
         $item->reloadUrl = $this->buildRoute(
             'index.php?option=com_alfa&view=items&layout=item&tmpl=component&id=' . (int) $item->id
             . '&category_id=' . (int) $urlCategoryId . $context,
-            false,
         );
     }
 
@@ -2785,8 +2785,7 @@ class ItemsModel extends UrlListModel
      * for every dimension of the combination the card DISPLAYS (the picks plus the
      * hidden dimensions' values the card resolved them to) so the page opens on
      * that same combination, complete and buyable, instead of asking for the rest.
-     * Never opt[] or conf[]. The link is routed with escaped ampersands, so it is
-     * unescaped before the query is set: a plain URL, escaped where it is printed.
+     * Never opt[] or conf[]. A plain URL, escaped where it is printed.
      *
      * @param object $item The resolved card (->link, ->listingFieldIds, ->variant).
      * @param array $selection fieldId => valueId from the request ([] on first paint).
@@ -2808,7 +2807,7 @@ class ItemsModel extends UrlListModel
             return $this->preselectedAddress(item: $item, link: $link);
         }
 
-        $uri = new Uri(htmlspecialchars_decode($link, ENT_COMPAT));
+        $uri = new Uri($link);
         $shown = array_flip($item->listingFieldIds);
         $dimensions = $item->variant->variantFieldIds ?? [];
         $picked = false;
@@ -2857,7 +2856,7 @@ class ItemsModel extends UrlListModel
             return '';
         }
 
-        $uri = new Uri(htmlspecialchars_decode($link, ENT_COMPAT));
+        $uri = new Uri($link);
         $query = $uri->getQuery(true);
 
         foreach ($item->variant->variantFieldIds ?? [] as $fieldId) {

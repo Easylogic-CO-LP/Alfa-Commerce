@@ -64,7 +64,7 @@ $this->getDocument()->getWebAssetManager()
           // alone, Continue shopping is the page's one way on. ?>
     <div class="order-completed-actions">
         <?php if ($this->loginUrl !== '') : ?>
-        <a class="action primary" href="<?php echo $this->loginUrl; ?>"><?php echo Text::_('JLOGIN'); ?></a>
+        <a class="action primary" href="<?php echo $this->escape($this->loginUrl); ?>"><?php echo Text::_('JLOGIN'); ?></a>
         <?php endif; ?>
         <a class="action <?php echo $this->loginUrl !== '' ? 'secondary' : 'primary'; ?>" href="<?php echo Uri::root(); ?>"><?php echo Text::_('COM_ALFA_CART_EMPTY_CONTINUE'); ?></a>
     </div>
@@ -77,7 +77,7 @@ $this->getDocument()->getWebAssetManager()
         <?php echo Text::sprintf('COM_ALFA_ORDER_COMPLETED_NUMBER', $this->escape($order->number)); ?>
         <?php // The order's customer, logged in: the order's page in their account. ?>
         <?php if ($this->accountOrderUrl !== '') : ?>
-        <a class="order-account-link" href="<?php echo $this->accountOrderUrl; ?>"><?php echo Text::_('COM_ALFA_ORDER_COMPLETED_IN_ACCOUNT'); ?></a>
+        <a class="order-account-link" href="<?php echo $this->escape($this->accountOrderUrl); ?>"><?php echo Text::_('COM_ALFA_ORDER_COMPLETED_IN_ACCOUNT'); ?></a>
         <?php endif; ?>
     </p>
 

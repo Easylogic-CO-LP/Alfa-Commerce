@@ -112,7 +112,7 @@ class CategoryModel extends BaseItemModel
             $data->list_options = json_decode($data->list_options ?: '{}', true) ?: [];
 
             // Add links
-            $data->link = Route::_('index.php?option=com_alfa&view=items&category_id=' . (int) $data->id);
+            $data->link = Route::_('index.php?option=com_alfa&view=items&category_id=' . (int) $data->id, false);
 
             // Get category media
             $data->medias = MediaHelper::getMediaData(

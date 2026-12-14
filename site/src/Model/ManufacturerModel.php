@@ -102,8 +102,8 @@ class ManufacturerModel extends BaseItemModel
             }
 
             // Add links
-            $data->details_link = Route::_('index.php?option=com_alfa&view=manufacturer&id=' . (int) $data->id);
-            $data->link = Route::_('index.php?option=com_alfa&view=items&filter[manufacturer]=' . (int) $data->id);
+            $data->details_link = Route::_('index.php?option=com_alfa&view=manufacturer&id=' . (int) $data->id, false);
+            $data->link = Route::_('index.php?option=com_alfa&view=items&filter[manufacturer]=' . (int) $data->id, false);
 
             // Get manufacturer media
             $data->medias = MediaHelper::getMediaData(

@@ -17,7 +17,6 @@ use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\View\JsonView as BaseJsonView;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Router\Route;
 
 /**
  * JSON View class for a list of Alfa items.
@@ -184,25 +183,27 @@ class JsonView extends BaseJsonView
     {
         $links = [];
         $paginationDataObj = $this->pagination->getData();
+        // Joomla's pagination gives its links as a page prints them; this answer gives the address itself.
+        $address = static fn (mixed $link): string => htmlspecialchars_decode((string) $link, ENT_COMPAT);
 
         // Previous page link
         if ($this->pagination->pagesCurrent > 1 && !empty($paginationDataObj->previous->link)) {
-            $links['previous'] = Route::_($paginationDataObj->previous->link);
+            $links['previous'] = $address($paginationDataObj->previous->link);
         }
 
         // Next page link
         if ($this->pagination->pagesCurrent < $this->pagination->pagesTotal && !empty($paginationDataObj->next->link)) {
-            $links['next'] = Route::_($paginationDataObj->next->link);
+            $links['next'] = $address($paginationDataObj->next->link);
         }
 
         // First page link
         if (!empty($paginationDataObj->start->link)) {
-            $links['first'] = Route::_($paginationDataObj->start->link);
+            $links['first'] = $address($paginationDataObj->start->link);
         }
 
         // Last page link
         if (!empty($paginationDataObj->end->link)) {
-            $links['end'] = Route::_($paginationDataObj->end->link);
+            $links['end'] = $address($paginationDataObj->end->link);
         }
 
         // Individual page links
@@ -212,7 +213,7 @@ class JsonView extends BaseJsonView
             foreach ($paginationDataObj->pages as $page) {
                 $links['pages'][] = [
                     'number' => (int) $page->text,
-                    'link' => !empty($page->link) ? Route::_($page->link) : null,
+                    'link' => !empty($page->link) ? $address($page->link) : null,
                     'active' => (bool) ($page->active ?? false),
                 ];
             }

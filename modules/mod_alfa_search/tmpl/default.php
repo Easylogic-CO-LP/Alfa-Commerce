@@ -31,9 +31,9 @@ $loadingImageInline = $params->get('loadingImageInline', '');
 <div class="alfa-app alfasearch-wrapper alfasearch-wrapper-<?php echo (int) $module->id; ?>">
     <form
             method="get"
-            action="<?php echo $formAction; ?>"
+            action="<?php echo htmlspecialchars($formAction, ENT_QUOTES, 'UTF-8'); ?>"
             data-minchars="<?php echo $min_characters ?>"
-            data-action="<?php echo $ajaxAction; ?>"
+            data-action="<?php echo htmlspecialchars($ajaxAction, ENT_QUOTES, 'UTF-8'); ?>"
             data-error="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_GENERAL'), ENT_QUOTES, 'UTF-8'); ?>"
             data-too-long="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_TOO_LONG'), ENT_QUOTES, 'UTF-8'); ?>">
 

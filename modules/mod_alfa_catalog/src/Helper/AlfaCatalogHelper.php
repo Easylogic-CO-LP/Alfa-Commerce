@@ -275,11 +275,11 @@ final class AlfaCatalogHelper
     private static function viewAllUrl(string $kind, array $query): string
     {
         if ($kind === Providers::KIND_MANUFACTURERS) {
-            return Route::_('index.php?option=com_alfa&view=manufacturers');
+            return Route::_('index.php?option=com_alfa&view=manufacturers', false);
         }
 
         if ($kind === Providers::KIND_CATEGORIES) {
-            return (int) $query['parent'] > 0 ? Route::_('index.php?option=com_alfa&view=items&category_id=' . (int) $query['parent']) : '';
+            return (int) $query['parent'] > 0 ? Route::_('index.php?option=com_alfa&view=items&category_id=' . (int) $query['parent'], false) : '';
         }
 
         $single = (int) $query['context'];
@@ -291,7 +291,7 @@ final class AlfaCatalogHelper
         }
 
         if ($source === ProductsProvider::SOURCE_BEST_SELLERS || $source === ProductsProvider::SOURCE_RECENTLY_VIEWED) {
-            return $single > 0 ? Route::_($url) : '';
+            return $single > 0 ? Route::_($url, false) : '';
         }
 
         foreach (['scope' => 'category', 'manufacturers' => 'manufacturer', 'labels' => 'label'] as $key => $filter) {
@@ -316,7 +316,7 @@ final class AlfaCatalogHelper
             $url .= '&list[fullordering]=' . rawurlencode((string) $query['ordering']);
         }
 
-        return Route::_($url);
+        return Route::_($url, false);
     }
 
     // Groups

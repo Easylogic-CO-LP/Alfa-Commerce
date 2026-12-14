@@ -518,7 +518,7 @@ class ItemModel extends BaseItemModel
     {
         // The form's action, always: without it the buy form posts to the current page and a
         // shopper without JavaScript adds nothing at all.
-        $data->addToCartUrl = Route::_('index.php?option=com_alfa&task=cart.addToCart');
+        $data->addToCartUrl = Route::_('index.php?option=com_alfa&task=cart.addToCart', false);
 
         // Empty unless there is something to re-render: the template always prints it as the
         // buy form's data-action, and variant.js reads an empty one as nothing to reload.

@@ -218,8 +218,8 @@ class ManufacturersModel extends UrlListModel
                 $manufacturer->medias = $mediaByManufacturer[$manufacturer->id] ?? [];
 
                 // Generate links for manufacturers
-                $manufacturer->details_link = Route::_('index.php?option=com_alfa&view=manufacturer&id=' . (int) $manufacturer->id);
-                $manufacturer->link = Route::_('index.php?option=com_alfa&view=items&filter[manufacturer]=' . (int) $manufacturer->id);
+                $manufacturer->details_link = Route::_('index.php?option=com_alfa&view=manufacturer&id=' . (int) $manufacturer->id, false);
+                $manufacturer->link = Route::_('index.php?option=com_alfa&view=items&filter[manufacturer]=' . (int) $manufacturer->id, false);
             }
         }
 

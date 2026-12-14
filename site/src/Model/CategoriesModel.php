@@ -176,7 +176,7 @@ class CategoriesModel extends UrlListModel
                 $category->medias = $mediaByCategory[$category->id] ?? [];
 
                 // Generate links for categories
-                $category->link = Route::_('index.php?option=com_alfa&view=items&category_id=' . (int) $category->id);
+                $category->link = Route::_('index.php?option=com_alfa&view=items&category_id=' . (int) $category->id, false);
             }
         }
 

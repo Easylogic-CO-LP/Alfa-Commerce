@@ -359,7 +359,7 @@ class HtmlView extends BaseHtmlView
                 // Never a dead end: the number the customer quotes, and this same address, which asks
                 // the gateway again.
                 $this->orderNumber = EmailService::orderNumber(order: $orderData);
-                $this->retryUrl = Route::_('index.php?option=com_alfa&view=cart&layout=default_order_process');
+                $this->retryUrl = Route::_('index.php?option=com_alfa&view=cart&layout=default_order_process', false);
                 $this->_prepareDocument();
 
                 parent::display($tpl);
@@ -471,7 +471,7 @@ class HtmlView extends BaseHtmlView
             $viewerId = (int) $app->getIdentity()->id;
 
             if ($viewerId > 0 && $this->confirmation->accountId === $viewerId) {
-                $this->accountOrderUrl = Route::_('index.php?option=com_alfa&view=order&id=' . $this->confirmation->id);
+                $this->accountOrderUrl = Route::_('index.php?option=com_alfa&view=order&id=' . $this->confirmation->id, false);
                 $this->reorder = ShopMode::sellsOnline();
             }
         }
@@ -582,7 +582,7 @@ class HtmlView extends BaseHtmlView
         // A customer's order shows only to that customer logged in: a visitor not logged in is offered the login, back
         // to this address, as the keyed page sends one there itself.
         if ($this->app->getIdentity()->guest) {
-            $this->loginUrl = Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()));
+            $this->loginUrl = Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()), false);
         }
 
         $this->app->setHeader('status', '404', true);
