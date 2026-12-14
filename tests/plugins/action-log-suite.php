@@ -6,8 +6,8 @@
  *
  *   [AL1] ★ the records' own models: a currency added, saved, unpublished, published and deleted, a tax unpublished
  *         and deleted, each leaves its entry, in order, with the record's name, read before a delete takes it.
- *   [AL2] ★ every kind of record followed: saved, published, unpublished, trashed and archived, each named in the
- *         site's default language and linked to its form, its kind and the act in words.
+ *   [AL2] ★ every kind of record followed: saved, published, unpublished, trashed and archived, each by its name and
+ *         linked to its form, its kind and the act in words.
  *   [AL3] ★ a product: a save that changed a price row of its own or of a variant says so, one that did not does not;
  *         a variant saved on its own is the product saved; one entry a request however many writes; the quick edit, the
  *         batch, the star and the units batch tell it, after the commit, and nothing of a write rolled back.
@@ -25,6 +25,9 @@
  *
  *   [AL9] ★ the payments, refunds and parcels of an order: each one a person wrote, by its number, its method and its
  *         order, once a request; none a payment or shipping plugin wrote, whose own words say it.
+ *   [AL11] ★ in the language the person works in: with the administrator in Greek the records, the statuses of an order
+ *         and the methods of its payments and parcels by their Greek names, and by the site's default one where they
+ *         have none; a method's name the order alone still has stays as the order keeps it.
  *   [AL10] ★ the ledgers tell whose hand wrote: the payment and shipment forms, core's Refund and the Standard
  *         method's buttons are a person's; another plugin's builder, its refund, the payment's own flip to refunded
  *         and the row of an order being placed are not. A refund the provider reports that staff resolve without a new
@@ -106,6 +109,7 @@ require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\CombinationsChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
@@ -198,7 +202,7 @@ IsolatedRun::components([
     'com_actionlogs' => new ComponentRecord(['id' => 4, 'option' => 'com_actionlogs', 'enabled' => 1, 'params' => '{}']),
 ]);
 
-// The records' names in both languages: English is the site's default, and each record is named in it.
+// The records' names in both languages: English is the site's default and the administrator's, Greek the other.
 $records = (new ReflectionClassConstant(Alfa::class, 'RECORDS'))->getValue();
 $insert = static function (string $table, array $row) use ($db): void {
     $db->setQuery(
@@ -224,6 +228,9 @@ $insert('#__alfa_usergroups', ['id' => 7, 'usergroup_id' => 2, 'prices_display' 
 // The install SQL makes the statuses' English names table itself.
 $db->setQuery('DELETE FROM `#__alfa_orders_statuses_en_gb`')->execute();
 $db->setQuery("INSERT INTO `#__alfa_orders_statuses_en_gb` (`id_orderstatus`, `name`) VALUES (1, 'Pending'), (2, 'Shipped')")->execute();
+
+$db->setQuery('CREATE TABLE `#__alfa_orders_statuses_el_gr` (`id_orderstatus` INTEGER PRIMARY KEY, `name` VARCHAR(255))' . $own)->execute();
+$db->setQuery("INSERT INTO `#__alfa_orders_statuses_el_gr` VALUES (1, 'Σε αναμονή'), (2, 'Στάλθηκε')")->execute();
 
 $dispatcher = $app->getDispatcher();
 // The component's own models on any docroot, whatever copy of the component it holds or none.
@@ -319,7 +326,7 @@ foreach (array_keys($kinds) as $entity) {
     $save($entity, 7);
 }
 
-$check('[AL2] ★ each saved: its kind, its name in the site\'s default language, and the link to its form', [$said(), array_map(static fn (array $fact): array => [$fact['itemlink'], $fact['extension'], $fact['item'], $fact['by']], $facts())], [
+$check('[AL2] ★ each saved: its kind, its name, and the link to its form', [$said(), array_map(static fn (array $fact): array => [$fact['itemlink'], $fact['extension'], $fact['item'], $fact['by']], $facts())], [
     array_map(static fn (string $entity, string $kind): string => 'User staff saved the ' . $kind . ' ' . ($entity === 'usergroup' ? 'Wholesale' : ucfirst($entity)), array_keys($kinds), $kinds),
     array_map(static fn (string $entity): array => ['index.php?option=com_alfa&task=' . $entity . '.edit&id=7', 'com_alfa.' . $entity, 7, 42], array_keys($kinds)),
 ]);
@@ -485,8 +492,6 @@ $act('payment.edited', ['note' => ['from' => '', 'to' => 'x']], null, 75, true);
 $check('[AL9] two of one method are two; a row the order no longer has is named by its number', $said(), [
     'User staff added the payment #73 (Cash) to the order #900', 'User staff added the payment #74 (Cash) to the order #900', 'User staff changed the payment #75 (-) of the order #900',
 ]);
-$db->setQuery('DELETE FROM `#__alfa_order_payments`')->execute();
-$db->setQuery('DELETE FROM `#__alfa_order_shipments`')->execute();
 
 /** A payment method's plugin, as a site has one installed. */
 final class ActionLogPayments extends PaymentsPlugin
@@ -515,6 +520,57 @@ final class ActionLogPayments extends PaymentsPlugin
     {
     }
 }
+
+// ── AL11 ────────────────────────────────────────────────────────────────────
+echo "AL11 in the language the person works in\n";
+$english = $metadata->getValue($app->getLanguage());
+// The administrator in Greek; the sentences stay the run's English ones, the names are what is read.
+$metadata->setValue($app->getLanguage(), ['tag' => 'el-GR', 'name' => 'Greek', 'nativeName' => 'Ελληνικά'] + $english);
+
+try {
+    $request();
+
+    foreach (array_keys($kinds) as $entity) {
+        $save($entity, 7);
+    }
+
+    $named = $said();
+    $request();
+    // A manufacturer with no Greek name, a product renamed in this save, and one given a name in English alone.
+    $db->setQuery("UPDATE `#__alfa_manufacturers_el_gr` SET `name` = '' WHERE `id_manufacturer` = 7")->execute();
+    MultilingualHelper::forget(tableName: '#__alfa_manufacturers', id: 7);
+    $save('manufacturer', 7);
+    $save('item', 7, data: ['name_en_gb' => 'A new name', 'name_el_gr' => 'Νέο όνομα']);
+    $save('label', 7, data: ['name_en_gb' => 'New label', 'name_el_gr' => ' ']);
+    $act('order.status_changed', ['old_status' => 1, 'new_status' => 2, 'actor' => 'user:42']);
+    $one = $said();
+    $request();
+    // Payments and parcels: the order keeps its method's name in the language it was placed in, here English. The last
+    // ones: a method renamed since, and a payment deleted with its row gone.
+    $act('payment.added', ['payment_method' => 'Payment'], null, 71, true);
+    $act('shipment.added', ['shipment_method_name' => 'Shipment'], null, 72, true);
+    $act('payment.refunded', ['payment_method' => 'Bank transfer'], null, 71, true);
+    $act('payment.deleted', ['payment_method' => 'Payment', 'id_payment_method' => 7], null, 79, true);
+    $methods = $said();
+} finally {
+    $metadata->setValue($app->getLanguage(), $english);
+}
+
+$check('[AL11] ★ the administrator in Greek: each record by its Greek name, where it has names', $named, array_map(
+    static fn (string $entity, string $kind): string => 'User staff saved the ' . $kind . ' ' . (['usergroup' => 'Wholesale', 'currency' => 'Currency', 'location' => 'Location'][$entity] ?? 'ελληνικά ' . $entity),
+    array_keys($kinds),
+    $kinds,
+));
+$check('[AL11] ★ one with no Greek name by the site\'s default one; a save\'s new name in Greek, or the one it gives; an order\'s statuses in Greek', $one, [
+    'User staff saved the manufacturer Manufacturer', 'User staff saved the product Νέο όνομα', 'User staff saved the label New label',
+    'User staff changed the status of the order #900 from Σε αναμονή to Στάλθηκε',
+]);
+$check('[AL11] ★ the method of a payment and a parcel in Greek, of a deleted payment too; a name the method no longer has, as the order keeps it', $methods, [
+    'User staff added the payment #71 (ελληνικά payment) to the order #900', 'User staff added the shipment #72 (ελληνικά shipment) to the order #900',
+    'User staff recorded the refund #71 (Bank transfer) on the order #900', 'User staff deleted the payment #79 (ελληνικά payment) of the order #900',
+]);
+$db->setQuery('DELETE FROM `#__alfa_order_payments`')->execute();
+$db->setQuery('DELETE FROM `#__alfa_order_shipments`')->execute();
 
 // ── AL10 ────────────────────────────────────────────────────────────────────
 echo "AL10 whose hand, from the ledgers\n";

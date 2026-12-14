@@ -2873,6 +2873,7 @@ final class ShipmentLedger
                     [
                         'shipping_cost_tax_incl' => (float) ($shipment->shipping_cost_tax_incl ?? 0),
                         'shipment_method_name' => $methodName,
+                        'id_shipment_method' => (int) ($shipment->id_shipment_method ?? 0),
                         'tracking_number' => $shipment->tracking_number ?? '',
                     ],
                     $id,

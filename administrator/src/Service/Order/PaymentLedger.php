@@ -13627,6 +13627,7 @@ final class PaymentLedger
                     [
                         'amount' => (float) ($payment->amount ?? 0),
                         'payment_method' => $methodName,
+                        'id_payment_method' => (int) ($payment->id_payment_method ?? 0),
                         'transaction_status' => $payment->transaction_status ?? '',
                         'payment_type' => $payment->payment_type ?? '',
                     ],

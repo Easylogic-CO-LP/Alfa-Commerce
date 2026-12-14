@@ -96,25 +96,38 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
     ];
 
     /**
-     * The entries of an order's timeline about a payment or a parcel, by what they say, and where the method's name of
-     * one is: the table and its column, the name the entry's facts give it too.
+     * The entries of an order's timeline about a payment or a parcel, by what they say, and the kind of method each is
+     * of ({@see self::METHODS}).
+     *
+     * @var array<string, array{0: string, 1: string}>
+     *
+     * @since  2.3.0
+     */
+    private const ORDER_MONEY = [
+        'payment.added' => ['PAYMENT_ADDED', 'payment'],
+        'payment.edited' => ['PAYMENT_EDITED', 'payment'],
+        'payment.deleted' => ['PAYMENT_DELETED', 'payment'],
+        'payment.refunded' => ['PAYMENT_REFUNDED', 'payment'],
+        'payment.refund_reserved' => ['PAYMENT_REFUND_PENDING', 'payment'],
+        'payment.refund_reversed' => ['PAYMENT_REFUND_REVERSED', 'payment'],
+        'payment.refund_report_reconciled' => ['PAYMENT_REPORT_RECONCILED', 'payment'],
+        'payment.refund_report_dismissed' => ['PAYMENT_REPORT_DISMISSED', 'payment'],
+        'shipment.added' => ['SHIPMENT_ADDED', 'shipment'],
+        'shipment.edited' => ['SHIPMENT_EDITED', 'shipment'],
+        'shipment.deleted' => ['SHIPMENT_DELETED', 'shipment'],
+    ];
+
+    /**
+     * Where an order keeps the method of a payment or a parcel: its rows, the name they keep and the method's number,
+     * which an entry's facts give by the same names.
      *
      * @var array<string, array{0: string, 1: string, 2: string}>
      *
      * @since  2.3.0
      */
-    private const ORDER_MONEY = [
-        'payment.added' => ['PAYMENT_ADDED', '#__alfa_order_payments', 'payment_method'],
-        'payment.edited' => ['PAYMENT_EDITED', '#__alfa_order_payments', 'payment_method'],
-        'payment.deleted' => ['PAYMENT_DELETED', '#__alfa_order_payments', 'payment_method'],
-        'payment.refunded' => ['PAYMENT_REFUNDED', '#__alfa_order_payments', 'payment_method'],
-        'payment.refund_reserved' => ['PAYMENT_REFUND_PENDING', '#__alfa_order_payments', 'payment_method'],
-        'payment.refund_reversed' => ['PAYMENT_REFUND_REVERSED', '#__alfa_order_payments', 'payment_method'],
-        'payment.refund_report_reconciled' => ['PAYMENT_REPORT_RECONCILED', '#__alfa_order_payments', 'payment_method'],
-        'payment.refund_report_dismissed' => ['PAYMENT_REPORT_DISMISSED', '#__alfa_order_payments', 'payment_method'],
-        'shipment.added' => ['SHIPMENT_ADDED', '#__alfa_order_shipments', 'shipment_method_name'],
-        'shipment.edited' => ['SHIPMENT_EDITED', '#__alfa_order_shipments', 'shipment_method_name'],
-        'shipment.deleted' => ['SHIPMENT_DELETED', '#__alfa_order_shipments', 'shipment_method_name'],
+    private const METHODS = [
+        'payment' => ['#__alfa_order_payments', 'payment_method', 'id_payment_method'],
+        'shipment' => ['#__alfa_order_shipments', 'shipment_method_name', 'id_shipment_method'],
     ];
 
     /**
@@ -500,8 +513,19 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * The name a save gives a record, from what was saved: in the site's default language, where its table may not
-     * hold it yet.
+     * The language names are written in: the one the person who acts works in. An entry keeps its words as they were
+     * written, so it is read in the language of the screen the act was done on.
+     *
+     * @since  2.3.0
+     */
+    private function language(): string
+    {
+        return $this->getApplication()?->getLanguage()->getTag() ?? MultilingualHelper::getDefaultLanguageCode();
+    }
+
+    /**
+     * The name a save gives a record, from what was saved, where its table may not hold it yet: in the language of the
+     * person who acts, or the site's default one.
      *
      * @param string $entity The kind of record.
      * @param array $data The saved data.
@@ -513,13 +537,29 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
     private function nameIn(string $entity, array $data): string
     {
         [, $key, $column] = self::RECORDS[$entity];
-        $name = $column === '' ? null : ($data[$key === '' ? $column : $column . '_' . MultilingualHelper::getDefaultLanguageTag()] ?? null);
 
-        return \is_string($name) ? trim(strip_tags($name)) : '';
+        if ($column === '') {
+            return '';
+        }
+
+        $named = $key === '' ? [$column] : array_map(
+            static fn (string $tag): string => MultilingualHelper::buildLangFieldKey(field: $column, tag: $tag),
+            [$this->language(), MultilingualHelper::getDefaultLanguageTag()],
+        );
+
+        foreach ($named as $field) {
+            $name = \is_string($data[$field] ?? null) ? trim(strip_tags($data[$field])) : '';
+
+            if ($name !== '') {
+                return $name;
+            }
+        }
+
+        return '';
     }
 
     /**
-     * A record's name, in the site's default language or the first that has one; an order's number.
+     * A record's name, in the language of the person who acts or the site's default one; an order's number.
      *
      * @param string $entity The kind of record.
      * @param int $id The record.
@@ -542,8 +582,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             ->bind(':id', $id, ParameterType::INTEGER);
 
         $name = match (true) {
-            $key !== '' => MultilingualHelper::getTranslatedValue(id: $id, tableName: $table, primaryColumnName: $key, field: $column, langTag: MultilingualHelper::getDefaultLanguageTag())
-                ?: MultilingualHelper::getTranslatedValue(id: $id, tableName: $table, primaryColumnName: $key, field: $column),
+            $key !== '' => MultilingualHelper::getTranslatedValue(id: $id, tableName: $table, primaryColumnName: $key, field: $column, langTag: $this->language()),
             $entity === 'usergroup' => (string) $db->setQuery($query->select($db->quoteName('g.title'))
                 ->join('INNER', $db->quoteName('#__usergroups', 'g'), $db->quoteName('g.id') . ' = ' . $db->quoteName('a.usergroup_id')))->loadResult(),
             default => (string) $db->setQuery($query->select($db->quoteName('a.' . $column)))->loadResult(),
@@ -554,7 +593,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * An order status by name, in the site's default language; '#7' for one deleted.
+     * An order status by name, in the language of the person who acts or the site's default one; '#7' for one deleted.
      *
      * @param int $id The status.
      *
@@ -562,16 +601,17 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      */
     private function statusName(int $id): string
     {
-        $name = MultilingualHelper::getTranslatedValue(id: $id, tableName: '#__alfa_orders_statuses', primaryColumnName: 'id_orderstatus', field: 'name', langTag: MultilingualHelper::getDefaultLanguageTag());
+        $name = MultilingualHelper::getTranslatedValue(id: $id, tableName: '#__alfa_orders_statuses', primaryColumnName: 'id_orderstatus', field: 'name', langTag: $this->language());
 
         return $name !== '' ? $name : '#' . $id;
     }
 
     /**
-     * The method of the payment or the parcel an entry is about, by the name the order keeps: from the entry, or from
-     * the row where the entry holds only what changed.
+     * The method of the payment or the parcel an entry is about, by the name the order keeps, said in the language of
+     * the person who acts: an order placed in another language keeps the method's name in that one. A method renamed
+     * or deleted since keeps the order's name for it.
      *
-     * @param OrderActivityEvent $event The entry.
+     * @param OrderActivityEvent $event The entry: its facts, or the row where they hold only what changed.
      *
      * @return string The name, '-' where the order keeps none.
      *
@@ -579,22 +619,38 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      */
     private function methodOf(OrderActivityEvent $event): string
     {
-        [, $table, $column] = self::ORDER_MONEY[$event->activity()];
-        $name = $event->facts()[$column] ?? null;
+        $kind = self::ORDER_MONEY[$event->activity()][1];
+        [$rows, $nameColumn, $methodColumn] = self::METHODS[$kind];
+        $facts = $event->facts();
 
-        if (!\is_string($name)) {
+        if (!\is_string($facts[$nameColumn] ?? null) || !is_numeric($facts[$methodColumn] ?? null)) {
             $id = $event->entityId();
             $db = $this->getDatabase();
-            $name = (string) $db->setQuery(
+            $row = $db->setQuery(
                 $db->getQuery(true)
-                    ->select($db->quoteName($column))
-                    ->from($db->quoteName($table))
+                    ->select($db->quoteName([$nameColumn, $methodColumn]))
+                    ->from($db->quoteName($rows))
                     ->where($db->quoteName('id') . ' = :id')
                     ->bind(':id', $id, ParameterType::INTEGER),
-            )->loadResult();
+            )->loadAssoc() ?: [];
+            $facts = [
+                $nameColumn => \is_string($facts[$nameColumn] ?? null) ? $facts[$nameColumn] : (string) ($row[$nameColumn] ?? ''),
+                $methodColumn => $row[$methodColumn] ?? $facts[$methodColumn] ?? 0,
+            ];
         }
 
-        return trim(strip_tags($name)) ?: '-';
+        $plain = static fn (mixed $name): string => trim(strip_tags((string) $name));
+        $name = $plain($facts[$nameColumn]);
+        [$table, $key, $column] = self::RECORDS[$kind];
+        $names = is_numeric($facts[$methodColumn])
+            ? array_map($plain, array_column(MultilingualHelper::getFieldTranslations(id: (int) $facts[$methodColumn], tableName: $table, primaryColumnName: $key, field: $column), 'value', 'tag'))
+            : [];
+
+        if ($name !== '' && \in_array($name, $names, true)) {
+            $name = ($names[$this->language()] ?? '') ?: $name;
+        }
+
+        return $name ?: '-';
     }
 
     /**
