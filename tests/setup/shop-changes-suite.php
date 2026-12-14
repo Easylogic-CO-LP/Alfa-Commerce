@@ -26,7 +26,7 @@
  *   SC11 a change of a shop product's stock counts whoever it names, saying what and who: a real user's stock edit, a
  *        direct write to a product's stock column alone with no movement, a stock row alone, a reservation a real user
  *        added; a change of the product's other columns does not
- *   SC9  a task about an order the run made (subject_type and subject_id) names the run; one about another order, a
+ *   SC9  a task about an order or a product the run made (subject_type and subject_id) names the run; one about another order, a
  *        subject of another kind with the same id, or no subject, does not; the core names a task's subject by the
  *        kinds ShopChanges::SUBJECTS reads alone (its code read in the repository; SKIP in an installed copy)
  *
@@ -117,14 +117,16 @@ $check('[SC2] ★ a row added by user 0, as a command-line run writes, is the ru
 
 ShopChanges::actedAs(42);
 $check('[SC3] ★ a row added by a user the run acted as is the run\'s', $person([$movement(42, '2026-12-09 15:39:10')]), [true, null]);
-Factory::$application = new class () {
+// A stand-in of the application, set by reflection: it is asked only who it acts as.
+$application = new ReflectionProperty(Factory::class, 'application');
+$application->setValue(null, new class () {
     public function getIdentity(): object
     {
         return (object) ['id' => 812];
     }
-};
+});
 $check('[SC3] ★ a row added by the user the application acts as is the run\'s', $person([$movement(812, '2026-12-09 15:39:10')]), [true, null]);
-Factory::$application = null;
+$application->setValue(null, null);
 
 FixtureIds::record('alfa_items', 5551);
 $check('[SC4] ★ a row added on a product the run made is the run\'s, though a real user is named on it',
@@ -169,9 +171,12 @@ $task = static fn (string $kind, int $id): array => [
     'id' => 3301, 'type' => 'single', 'owner' => 'com_alfa', 'handler' => 'order.status_email', 'state' => 'pending', 'subject_type' => $kind,
     'subject_id' => $id, 'scope_key' => '', 'payload' => '{}', 'created_by' => 0, 'created_at' => '2026-12-09 15:39:10',
 ];
-$check('[SC9] ★ a task about an order the run made names the run; about another order, a subject of another kind with that id, or no subject, it does not', [
-    ShopChanges::namesRun($task('order', 7001)), ShopChanges::namesRun($task('order', 7002)), ShopChanges::namesRun($task('document', 7001)), ShopChanges::namesRun($task('', 0)),
-], ['subject_type and subject_id name alfa_orders 7001, a record the run made', null, null, null]);
+$check('[SC9] ★ a task about an order or a product the run made names the run; about another order, a subject of another kind with that id, or no subject, it does not', [
+    ShopChanges::namesRun($task('order', 7001)), ShopChanges::namesRun($task('item', 5551)), ShopChanges::namesRun($task('order', 7002)), ShopChanges::namesRun($task('document', 7001)), ShopChanges::namesRun($task('', 0)),
+], [
+    'subject_type and subject_id name alfa_orders 7001, a record the run made', 'subject_type and subject_id name alfa_items 5551, a record the run made',
+    null, null, null,
+]);
 
 $repository = \dirname(__DIR__, 2);
 
