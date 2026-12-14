@@ -183,7 +183,7 @@ class ProjectionManager
 
         if ($itemId > 0) {
             self::announcing(cause: $cause, causeId: $causeId, itemIds: [$itemId], work: function () use ($itemId): void {
-                if (!$this->pricesReady()) {
+                if (!$this->pricesReady(itemIds: [$itemId])) {
                     self::owe(itemIds: [$itemId]);
 
                     return;
@@ -200,12 +200,14 @@ class ProjectionManager
      * it the items are the caller's to owe, so their visitors keep the price they read until the context's job ran
      * ({@see PriceIndexSyncService::readyForNewTerms()}).
      *
+     * @param int[] $itemIds The items.
+     *
      * @since  3.0.0
      */
-    private function pricesReady(): bool
+    private function pricesReady(array $itemIds): bool
     {
         foreach ($this->projections as $projection) {
-            if ($projection instanceof PriceProjection && !$projection->ready(policy: $this->policy)) {
+            if ($projection instanceof PriceProjection && !$projection->ready(itemIds: $itemIds, policy: $this->policy)) {
                 return false;
             }
         }
@@ -278,7 +280,7 @@ class ProjectionManager
             return true;
         }
 
-        if ($this->judged && (!$this->policy->fits(itemIds: $itemIds) || !$this->pricesReady())) {
+        if ($this->judged && (!$this->policy->fits(itemIds: $itemIds) || !$this->pricesReady(itemIds: $itemIds))) {
             self::owe(itemIds: $itemIds);
 
             return false;

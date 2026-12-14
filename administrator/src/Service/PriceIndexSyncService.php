@@ -45,6 +45,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
 use Alfa\Component\Alfa\Site\Service\Pricing\PricingIntent;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
+use Closure;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Date\Date;
 use Joomla\CMS\Factory;
@@ -161,8 +162,9 @@ use Throwable;
  *   syncAll()                      - every published product
  *   deleteForItem(s)($itemIds)     - remove the products' rows (unpublished, trashed, removed)
  *   prepareContextChunk($id, $n)   - one chunk of a waiting context's preparation (the price.set.prepare job)
- *   readyForNewTerms($policy)      - the contexts of a currency, a place, a group or a customer new to the shop made
- *                                    ready before products are written (the projection manager)
+ *   readyForNewTerms($ids, $policy) - the contexts of a currency, a place, a group or a customer that the products'
+ *                                    prices are the first to name made ready before they are written (the projection
+ *                                    manager)
  *   alignContexts()                - the contexts brought in line (the job, at each claim)
  *   queueWaitingContexts()         - a job for every waiting context
  *   preparationState()             - the waiting contexts, each with its job, and the build (Tools)
@@ -234,6 +236,14 @@ class PriceIndexSyncService
      * @since  3.0.0
      */
     private const SWITCH_LOCK_SECONDS = 30;
+
+    /**
+     * How often a change starts the generations again because a switch came between ({@see self::startAgain()}): each
+     * round answers one switch, and what it started keeps the next from following at once.
+     *
+     * @since  3.0.0
+     */
+    private const RESTART_ROUNDS = 5;
 
     /** Products per page of a switch's announcement. */
     private const SWITCH_PAGE = 500;
@@ -966,6 +976,10 @@ class PriceIndexSyncService
      * The chunk's item locks are taken first, ascending; a product whose lock another writer kept for the whole wait is
      * passed over and owed to the catalogue job, which writes it once the checkpoint has passed it.
      *
+     * A change that reaches the whole catalogue meanwhile starts the context again from its first product. What this
+     * chunk was about to write belongs to the preparation before it, so it writes nothing, moves no checkpoint and
+     * marks nothing prepared: it answers that there is more to come, from the first product.
+     *
      * The state answered: chunk (more to come), prepared (the context is now read), gone (it no longer waits) or failed
      * (the chunk was rolled back; failure is what stopped it).
      *
@@ -993,17 +1007,18 @@ class PriceIndexSyncService
      */
     private function prepareContextChunkAnnounced(int $contextId, int $limit): array
     {
-        $through = $this->waitingThrough(contextId: $contextId);
+        $run = $this->waitingRun(contextId: $contextId);
 
-        if ($through === null) {
+        if ($run === null) {
             return ['state' => 'gone', 'written' => 0, 'products' => 0, 'through' => 0];
         }
 
+        $through = $run['through'];
         $limit = max(1, $limit);
         $chunk = $this->publishedItemIdsAfter(after: $through, limit: $limit);
 
         if ($chunk === []) {
-            return ['state' => $this->markPrepared(contextId: $contextId) === 1 ? $this->afterPrepared() : 'gone', 'written' => 0, 'products' => 0, 'through' => $through];
+            return $this->completed(contextId: $contextId, run: $run, written: 0, products: 0);
         }
 
         $this->chunkFailure = null;
@@ -1024,6 +1039,7 @@ class PriceIndexSyncService
             $leftOut = [];
             $written = $this->prepareChunk(
                 contextId: $contextId,
+                run: $run,
                 chunk: array_values(array_diff($chunk, $busy)),
                 through: (int) max($chunk),
                 contexts: [$context],
@@ -1038,35 +1054,84 @@ class PriceIndexSyncService
         }
 
         if ($written === null) {
-            return ['state' => $this->waitingThrough(contextId: $contextId) !== null ? 'failed' : 'gone', 'written' => 0, 'products' => 0, 'through' => $through, 'failure' => $this->chunkFailure];
+            $now = $this->waitingRun(contextId: $contextId);
+            $state = match (true) {
+                $now === null => 'gone',
+                // Another preparation than the one read above: nothing was written, its products follow.
+                $now !== $run => 'chunk',
+                default => 'failed',
+            };
+
+            return ['state' => $state, 'written' => 0, 'products' => 0, 'through' => $now['through'] ?? $through, 'failure' => $this->chunkFailure];
         }
 
         if (\count($chunk) < $limit) {
-            $state = $this->markPrepared(contextId: $contextId) === 1 ? $this->afterPrepared() : 'prepared';
-
-            return ['state' => $state, 'written' => $written, 'products' => \count($chunk), 'through' => (int) max($chunk)];
+            return $this->completed(contextId: $contextId, run: ['through' => (int) max($chunk)] + $run, written: $written, products: \count($chunk));
         }
 
         return ['state' => 'chunk', 'written' => $written, 'products' => \count($chunk), 'through' => (int) max($chunk)];
     }
 
     /**
-     * A context's checkpoint while it waits.
+     * The end of a preparation, every product walked: the context is marked prepared, or, started again meanwhile,
+     * has its products to walk once more.
      *
      * @param int $contextId The context.
+     * @param array{generation: int, through: int} $run The preparation, as the caller's chunk left it.
+     * @param int $written The rows the chunk wrote.
+     * @param int $products The products it walked.
      *
-     * @return int|null Null when the context is prepared or gone.
+     * @return array{state: string, written: int, products: int, through: int}
      *
      * @since  3.0.0
      */
-    private function waitingThrough(int $contextId): ?int
+    private function completed(int $contextId, array $run, int $written, int $products): array
     {
-        $through = $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('prepared_through') . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
-            . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $contextId . ' AND ' . $this->db->quoteName('prepared_at') . ' IS NULL',
-        )->loadResult();
+        $answer = ['written' => $written, 'products' => $products, 'through' => $run['through']];
 
-        return $through === null ? null : (int) $through;
+        if ($this->markPrepared(contextId: $contextId, run: $run) === 1) {
+            return ['state' => $this->afterPrepared()] + $answer;
+        }
+
+        $now = $this->waitingRun(contextId: $contextId);
+
+        return $now === null ? ['state' => 'gone'] + $answer : ['state' => 'chunk', 'through' => $now['through']] + $answer;
+    }
+
+    /**
+     * Which preparation of a waiting context is under way, and how far it is: its generation, one more each time it is
+     * started again ({@see self::regenerate()}, {@see self::restartPreparing()}), and its checkpoint. Whoever writes
+     * for it compares the two with the context's row as they write, so the work of a preparation that was started
+     * again, priced before the change that started it, is never counted to the new one.
+     *
+     * @param int $contextId The context.
+     *
+     * @return array{generation: int, through: int}|null Null when the context is prepared or gone.
+     *
+     * @since  3.0.0
+     */
+    private function waitingRun(int $contextId): ?array
+    {
+        $row = $this->db->setQuery(
+            'SELECT ' . implode(', ', $this->db->quoteName(['generation', 'prepared_through'])) . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
+            . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $contextId . ' AND ' . $this->db->quoteName('prepared_at') . ' IS NULL',
+        )->loadObject();
+
+        return $row === null ? null : ['generation' => (int) $row->generation, 'through' => (int) $row->prepared_through];
+    }
+
+    /**
+     * The context's row where it still waits with a preparation as it was read, as a condition.
+     *
+     * @param int $contextId The context.
+     * @param array{generation: int, through: int} $run The preparation.
+     *
+     * @since  3.0.0
+     */
+    private function runWhere(int $contextId, array $run): string
+    {
+        return $this->db->quoteName('id') . ' = ' . $contextId . ' AND ' . $this->db->quoteName('prepared_at') . ' IS NULL'
+            . ' AND ' . $this->db->quoteName('generation') . ' = ' . $run['generation'] . ' AND ' . $this->db->quoteName('prepared_through') . ' = ' . $run['through'];
     }
 
     /**
@@ -1111,7 +1176,7 @@ class PriceIndexSyncService
      */
     public function contextWaits(int $contextId): bool
     {
-        return $contextId > 0 && $this->waitingThrough(contextId: $contextId) !== null;
+        return $contextId > 0 && $this->waitingRun(contextId: $contextId) !== null;
     }
 
     /**
@@ -1122,15 +1187,19 @@ class PriceIndexSyncService
      * rule's change of the whole catalogue is; otherwise by their jobs. While one waits the caller owes its products to
      * the catalogue job, which the runner takes after the contexts' ones, and their visitors keep the price they read.
      *
+     * A context that waits for another product's price holds nothing up: these products are written to the contexts
+     * that are read, and its preparation takes them with the others.
+     *
      * Inside a transaction nothing is prepared, the switch being a transaction of its own: the write goes on.
      *
+     * @param int[] $itemIds The products.
      * @param PriceIndexWorkPolicy $policy What the request prepares now.
      *
      * @return bool Whether the products may be written now.
      *
      * @since  3.0.0
      */
-    public function readyForNewTerms(PriceIndexWorkPolicy $policy): bool
+    public function readyForNewTerms(array $itemIds, PriceIndexWorkPolicy $policy): bool
     {
         $this->readied = null;
 
@@ -1140,12 +1209,12 @@ class PriceIndexSyncService
 
         try {
             $contexts = $this->alignContexts();
-            $waiting = self::ofNewTerms(contexts: $contexts);
+            $waiting = $this->ofNewTerms(contexts: $contexts, itemIds: $itemIds);
 
             if ($waiting !== [] && $policy->fitsCatalogue(generations: \count($waiting))) {
                 self::announcing(cause: PricesChangedEvent::CAUSE_SET, causeId: 0, work: fn (): int => $this->prepareNow(ids: $waiting, seconds: $policy->seconds));
                 $contexts = array_values($this->contextRows(ids: null, waitingOnly: false));
-                $waiting = self::ofNewTerms(contexts: $contexts);
+                $waiting = $this->ofNewTerms(contexts: $contexts, itemIds: $itemIds);
             }
         } catch (Throwable $e) {
             $this->logWarning(message: 'the contexts a price names for the first time could not be prepared before the products were written: ' . ErrorText::of($e));
@@ -1164,15 +1233,17 @@ class PriceIndexSyncService
     }
 
     /**
-     * The contexts not live that hold a currency, a place with price rows, a group or a customer no live one holds.
+     * The contexts not live that hold a currency, a place with price rows, a group or a customer no live one holds and
+     * a price of the products names.
      *
      * @param array $contexts From alignContexts().
+     * @param int[] $itemIds The products.
      *
      * @return int[]
      *
      * @since  3.0.0
      */
-    private static function ofNewTerms(array $contexts): array
+    private function ofNewTerms(array $contexts, array $itemIds): array
     {
         $termsOf = static fn (array $context): array => array_merge(
             ['currency ' . $context['currency_id'], 'place ' . $context['price_place_id'], 'customer ' . $context['user_id']],
@@ -1180,10 +1251,36 @@ class PriceIndexSyncService
         );
         $known = array_merge([], ...array_map($termsOf, array_values(array_filter($contexts, static fn (array $context): bool => $context['live']))));
 
-        return array_values(array_column(
-            array_filter($contexts, static fn (array $context): bool => !$context['live'] && array_diff($termsOf($context), $known) !== []),
-            'id',
-        ));
+        $new = [];
+
+        foreach ($contexts as $context) {
+            $terms = $context['live'] ? [] : array_diff($termsOf($context), $known);
+
+            if ($terms !== []) {
+                $new[$context['id']] = $terms;
+            }
+        }
+
+        $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $itemId): bool => $itemId > 0)));
+
+        if ($new === [] || $itemIds === []) {
+            return [];
+        }
+
+        // The terms the products' own prices name, their variants' with them.
+        $named = [];
+
+        foreach ($this->db->setQuery(
+            $this->db->getQuery(true)
+                ->select('DISTINCT ' . implode(', ', $this->db->quoteName(['currency_id', 'country_id', 'usergroup_id', 'user_id'])))
+                ->from($this->db->quoteName('#__alfa_items_prices'))
+                ->where($this->db->quoteName('state') . ' = 1')
+                ->whereIn($this->db->quoteName('item_id'), $itemIds),
+        )->loadObjectList() ?: [] as $row) {
+            array_push($named, 'currency ' . (int) $row->currency_id, 'place ' . (int) $row->country_id, 'group ' . (int) $row->usergroup_id, 'customer ' . (int) $row->user_id);
+        }
+
+        return array_keys(array_filter($new, static fn (array $terms): bool => array_intersect($terms, $named) !== []));
     }
 
     /**
@@ -2284,38 +2381,39 @@ class PriceIndexSyncService
 
         PlaceTree::forget();
         $this->alignContexts();
-        $placed = [];
-        $preparing = [];
 
         // The live contexts and the generations not live yet, priced at or below the places.
-        $contexts = $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ', ' . $this->db->quoteName('priced_at_place_id') . ', ' . $this->db->quoteName('is_live')
-            . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
-            . ' WHERE ' . $this->db->quoteName('priced_at_place_id') . ' > 0 AND ' . $this->db->quoteName('retired_at') . ' IS NULL',
-        )->loadObjectList() ?: [];
-        PlaceTree::prime(placeIds: array_map(static fn (object $row): int => (int) $row->priced_at_place_id, $contexts));
+        $ids = $this->startAgain(reached: function () use ($placeIds): array {
+            $placed = [];
+            $preparing = [];
+            $contexts = $this->db->setQuery(
+                'SELECT ' . $this->db->quoteName('id') . ', ' . $this->db->quoteName('priced_at_place_id') . ', ' . $this->db->quoteName('is_live')
+                . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
+                . ' WHERE ' . $this->db->quoteName('priced_at_place_id') . ' > 0 AND ' . $this->db->quoteName('retired_at') . ' IS NULL'
+                . ' ORDER BY ' . $this->db->quoteName('id'),
+            )->loadObjectList() ?: [];
+            PlaceTree::prime(placeIds: array_map(static fn (object $row): int => (int) $row->priced_at_place_id, $contexts));
 
-        foreach ($contexts as $row) {
-            $place = (int) $row->priced_at_place_id;
+            foreach ($contexts as $row) {
+                $place = (int) $row->priced_at_place_id;
 
-            if (array_intersect(PlaceTree::placesFor(placeId: $place), $placeIds) !== [] || \in_array($place, $placeIds, true)) {
-                if ((int) $row->is_live === 1) {
-                    $placed[] = (int) $row->id;
-                } else {
-                    $preparing[] = (int) $row->id;
+                if (array_intersect(PlaceTree::placesFor(placeId: $place), $placeIds) !== [] || \in_array($place, $placeIds, true)) {
+                    if ((int) $row->is_live === 1) {
+                        $placed[] = (int) $row->id;
+                    } else {
+                        $preparing[] = (int) $row->id;
+                    }
                 }
             }
-        }
 
-        if ($placed === [] && $preparing === []) {
-            return false;
-        }
+            return [$placed, $preparing];
+        });
 
-        foreach (array_values(array_unique(array_merge($this->regenerate(liveIds: $placed), $this->restartPreparing(ids: $preparing)))) as $id) {
+        foreach ($ids as $id) {
             PriceSetPrepareJob::enqueueFor(contextId: $id);
         }
 
-        return true;
+        return $ids !== [];
     }
 
     /**
@@ -3870,9 +3968,11 @@ class PriceIndexSyncService
     /**
      * Write one chunk of a context's preparation, and move its checkpoint past it, in one transaction. A product whose
      * pricing throws takes its batch with it, so then the chunk is priced again a product at a time: one that throws
-     * again is left out of the context (logged and recorded on it), and the chunk commits without it.
+     * again is left out of the context (logged and recorded on it), and the chunk commits without it. The context's row
+     * is held first, and only while it is at the preparation and the checkpoint the chunk was chosen from.
      *
      * @param int $contextId The context being prepared.
+     * @param array{generation: int, through: int} $run The preparation the chunk was chosen from.
      * @param int[] $chunk The products to write, ascending.
      * @param int $through The checkpoint the chunk moves the context to.
      * @param array $contexts The context alone, as contextRows() gives it.
@@ -3882,12 +3982,11 @@ class PriceIndexSyncService
      *
      * @since  2.0.0
      */
-    private function prepareChunk(int $contextId, array $chunk, int $through, array $contexts, array &$leftOut): ?int
+    private function prepareChunk(int $contextId, array $run, array $chunk, int $through, array $contexts, array &$leftOut): ?int
     {
         $table = $this->db->quoteName(self::CONTEXTS_TABLE);
         $hold = fn (): bool => $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $table . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $contextId
-            . ' AND ' . $this->db->quoteName('prepared_at') . ' IS NULL FOR UPDATE',
+            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $table . ' WHERE ' . $this->runWhere(contextId: $contextId, run: $run) . ' FOR UPDATE',
         )->loadResult() !== null;
         $nested = TransactionState::isOpen(db: $this->db);
         $this->customerProducts = [];
@@ -3972,12 +4071,13 @@ class PriceIndexSyncService
      * then its prepared_at is set, and it waits for its switch ({@see self::switchReady()}), which is asked at once.
      *
      * @param int $contextId The generation, all of whose chunks are written.
+     * @param array{generation: int, through: int} $run The preparation that wrote them.
      *
-     * @return int 1 when it was marked complete; 0 when it was gone or already complete.
+     * @return int 1 when it was marked complete; 0 when it was gone, already complete or started again.
      *
      * @since  3.0.0
      */
-    private function markPrepared(int $contextId): int
+    private function markPrepared(int $contextId, array $run): int
     {
         $context = $this->contextRows(ids: [$contextId], waitingOnly: true)[$contextId] ?? null;
 
@@ -4007,7 +4107,7 @@ class PriceIndexSyncService
             $marked = $db->setQuery(
                 'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE)
                 . ' SET ' . $db->quoteName('prepared_at') . ' = UTC_TIMESTAMP(), ' . $db->quoteName('requested_at') . ' = NULL, ' . $db->quoteName('prepared_through') . ' = 0'
-                . ' WHERE ' . $db->quoteName('id') . ' = ' . $contextId . ' AND ' . $db->quoteName('prepared_at') . ' IS NULL',
+                . ' WHERE ' . $this->runWhere(contextId: $contextId, run: $run),
             )->execute() && $db->getAffectedRows() > 0;
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
@@ -4216,7 +4316,7 @@ class PriceIndexSyncService
     /**
      * Start the next generation of some live contexts: beside each, a generation not yet live from its first product
      * (its checkpoint 0), or the one already being prepared, or complete and waiting for its switch, started again from
-     * its first product. Readers keep reading
+     * its first product, its generation's number one more ({@see self::waitingRun()}). Readers keep reading
      * the live generation until the new one switches whole ({@see self::markPrepared()}); every write meanwhile goes to
      * the live generation and, for the products it has passed, to the new one.
      *
@@ -4249,8 +4349,8 @@ class PriceIndexSyncService
 
             if ($existing > 0) {
                 $db->setQuery(
-                    'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE) . ' SET ' . $db->quoteName('prepared_through') . ' = 0, ' . $db->quoteName('left_out') . ' = NULL, '
-                    . $db->quoteName('prepared_at') . ' = NULL, ' . $db->quoteName('requested_at') . ' = UTC_TIMESTAMP() WHERE ' . $db->quoteName('id') . ' = ' . $existing,
+                    'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE) . ' SET ' . $this->restartSet() . ', ' . $db->quoteName('requested_at') . ' = UTC_TIMESTAMP()'
+                    . ' WHERE ' . $db->quoteName('id') . ' = ' . $existing . ' AND ' . $db->quoteName('is_live') . ' IS NULL AND ' . $db->quoteName('retired_at') . ' IS NULL',
                 )->execute();
                 $building[] = $existing;
 
@@ -4316,6 +4416,38 @@ class PriceIndexSyncService
     }
 
     /**
+     * Give the contexts a change reaches their next generation, and start again those not live yet. A generation that
+     * was complete may switch live while this reads and starts them: its products were priced before the change, and
+     * nothing here would reach it. So the live contexts are read again after, and where a switch changed them, the
+     * change starts again from the ones live now.
+     *
+     * @param Closure $reached The live contexts the change reaches, ascending, and the others not live (null for every
+     *                         one not live), as they are when it is asked: fn(): array{0: int[], 1: int[]|null}.
+     *
+     * @return int[] The generations being prepared.
+     *
+     * @since  3.0.0
+     */
+    private function startAgain(Closure $reached): array
+    {
+        $ids = [];
+        $started = null;
+
+        for ($round = 0; $round < self::RESTART_ROUNDS; $round++) {
+            [$live, $preparing] = $reached();
+
+            if ($live === $started) {
+                break;
+            }
+
+            $ids = array_values(array_unique(array_merge($this->regenerate(liveIds: $live), $this->restartPreparing(ids: $preparing))));
+            $started = $live;
+        }
+
+        return $ids;
+    }
+
+    /**
      * Rewrite a context-wide scope as generations: a rule or a tax whose scope is more than one chunk and at
      * least half the published products, so its rows switch whole in each context instead of a chunk at a time. Every
      * live context gets its next generation. They are prepared now only when every published unit in all of them is
@@ -4328,14 +4460,12 @@ class PriceIndexSyncService
      */
     private function rewriteAsGenerations(): int
     {
-        $live = array_map('intval', $this->db->setQuery(
+        // With the live ones, every first generation still being prepared (a set, a class or a customer new to the
+        // data): it is started again, so the products its preparation passed are priced with the change too.
+        $ids = $this->startAgain(reached: fn (): array => [array_map('intval', $this->db->setQuery(
             'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE) . ' WHERE ' . $this->db->quoteName('is_live') . ' = 1'
             . ' ORDER BY ' . $this->db->quoteName('id'),
-        )->loadColumn() ?: []);
-
-        // With them, every first generation still being prepared (a set, a class or a customer new to the data): it is
-        // started again, so the products its preparation passed are priced with the change too.
-        $ids = array_values(array_unique(array_merge($this->regenerate(liveIds: $live), $this->restartPreparing(ids: null))));
+        )->loadColumn() ?: []), null]);
 
         if (!$this->policy->fitsCatalogue(generations: \count($ids))) {
             foreach ($ids as $id) {
@@ -4390,8 +4520,8 @@ class PriceIndexSyncService
 
     /**
      * Start again from their first product the generations not live, being prepared or complete and waiting for their
-     * switch (their checkpoint 0, their left-out list cleared): a change that reaches them before they are live is
-     * then written into every product they hold.
+     * switch (their checkpoint 0, their left-out list cleared, their number one more, {@see self::waitingRun()}): a
+     * change that reaches them before they are live is then written into every product they hold.
      *
      * @param int[]|null $ids These generations only; null for every one not live.
      *
@@ -4414,13 +4544,27 @@ class PriceIndexSyncService
 
         if ($restarted !== []) {
             $db->setQuery(
-                'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE) . ' SET ' . $db->quoteName('prepared_through') . ' = 0, ' . $db->quoteName('left_out') . ' = NULL, '
-                . $db->quoteName('prepared_at') . ' = NULL'
+                'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE) . ' SET ' . $this->restartSet()
                 . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', $restarted) . ') AND ' . $db->quoteName('is_live') . ' IS NULL',
             )->execute();
         }
 
         return $restarted;
+    }
+
+    /**
+     * What a preparation started again sets on its context, as a statement's SET: from its first product, nothing left
+     * out, waiting, and the next generation's number. The number is free: of a context's generations the one not yet
+     * live is the newest.
+     *
+     * @since  3.0.0
+     */
+    private function restartSet(): string
+    {
+        $db = $this->db;
+
+        return $db->quoteName('prepared_through') . ' = 0, ' . $db->quoteName('left_out') . ' = NULL, ' . $db->quoteName('prepared_at') . ' = NULL, '
+            . $db->quoteName('generation') . ' = ' . $db->quoteName('generation') . ' + 1';
     }
 
     /**

@@ -47,13 +47,14 @@ class PriceProjection implements ProjectionInterface
      * Whether a request may write its products' prices now: the contexts their prices name for the first time are
      * prepared first ({@see PriceIndexSyncService::readyForNewTerms()}).
      *
+     * @param int[] $itemIds The items.
      * @param PriceIndexWorkPolicy $policy What the request prepares now.
      *
      * @since  3.0.0
      */
-    public function ready(PriceIndexWorkPolicy $policy): bool
+    public function ready(array $itemIds, PriceIndexWorkPolicy $policy): bool
     {
-        return $this->service->readyForNewTerms(policy: $policy);
+        return $this->service->readyForNewTerms(itemIds: $itemIds, policy: $policy);
     }
 
     /**
