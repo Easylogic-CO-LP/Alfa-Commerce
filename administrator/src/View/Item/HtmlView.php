@@ -628,8 +628,8 @@ class HtmlView extends FormView
 
     /**
      * The stock window's toolbar, as the price window's: Save writes the stock through the item save (item.applyStock)
-     * and keeps the window open, Save & Close (item.saveStock) closes it once it is saved; Open in the product leaves the
-     * list for the product form, on the tab of its variants or of its own stock; Close closes the window
+     * and keeps the window open, Save & Close (item.saveStock) closes it once it is saved; Open in the product leaves
+     * the list for the product form, on the tab of its variants or of its own stock; Close closes the window
      * (item-window.js). A window shown read only (another user holds the product) has neither Save.
      *
      * @since  3.0.0

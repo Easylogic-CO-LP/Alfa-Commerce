@@ -17,8 +17,8 @@
  * now, starting no chunk past its seconds; past it the products are marked owed (by the reach's own condition when they
  * are too many to read) and the catalogue rebuild job is enqueued.
  *
- * The arms run with policies of their own (a budget the run's three products fit, and one they do not), so the run needs
- * no large catalogue to cross a budget. Nothing of the shop's decides an arm: in the copies the run works on, the
+ * The arms run with policies of their own (a budget the run's three products fit, and one they do not), so the run
+ * needs no large catalogue to cross a budget. Nothing of the shop's decides an arm: in the copies the run works on, the
  * catalogue is its own products alone, the shop's taxes and discounts are off, and no price row of the shop's names a
  * currency, a place, a group or a customer, so there is one context until an arm asks for another. [WP0] says so (build
  * 103: on the demo, 2,500 products with a tax and a discount for everything, the saves of [WP8] went past the standard
@@ -27,13 +27,13 @@
  * Fixtures: 51 products of this run's own in one published category of the run's own (harness OwnCatalogue), one more
  * than the writer's chunk of 50, one with a variant that has a price row of its own, and a discount naming the first
  * three, written through the item and discount models into this process's copies of the catalogue, of what the shop
- * derives from its prices (harness HeldCatalogue) and of the discount and tax rules (harness HeldRules). The work is sealed
- * (ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing is rolled
- * back.
+ * derives from its prices (harness HeldCatalogue) and of the discount and tax rules (harness HeldRules). The work is
+ * sealed (ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing is
+ * rolled back.
  *
- *   [WP0]  the run's ground: its products are the whole catalogue, in one context, with no rule of the shop's; a save of
- *          the item screen works under the standard budget, 2,000 rows, which the whole of it fits, and an arm that says
- *          past the budget states one the product fits and the catalogue does not.
+ *   [WP0]  the run's ground: its products are the whole catalogue, in one context, with no rule of the shop's; a save
+ *          of the item screen works under the standard budget, 2,000 rows, which the whole of it fits, and an arm that
+ *          says past the budget states one the product fits and the catalogue does not.
  *   [WP1]  the standard numbers are named in one place: 2,000 index rows and one second; the units a request may write
  *          in every context are the rows over the contexts of the sets not retired, at least one.
  *   [WP2]  ★ the reach of a condition is read whole when it is within the units, and answered as too large, reading no
@@ -281,7 +281,8 @@ try {
         'published' => (new PriceIndexSyncService())->publishedItemCount(),
         'contexts' => $standard->contexts(),
         'rules' => (int) $db->setQuery("SELECT (SELECT COUNT(*) FROM `{$p}alfa_taxes` WHERE state = 1) + (SELECT COUNT(*) FROM `{$p}alfa_discounts` WHERE state = 1)")->loadResult(),
-        // [WP8]'s saves ask for the contexts of two currencies and of a place in each: the standard budget holds them all.
+        // [WP8]'s saves ask for the contexts of two currencies and of a place in each: the standard budget holds them
+        // all.
         'within' => $standard->fitsCatalogue(generations: 6),
         // Four units a context: a product fits, the catalogue does not.
         'past' => [$policyOf(4)->fits(itemIds: [$runIds[11]]), $policyOf(4)->fitsCatalogue(generations: 1)],

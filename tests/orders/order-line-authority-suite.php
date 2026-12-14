@@ -149,7 +149,8 @@ try {
         $k->check('[LA3] ★ its quantity changed over REST: 200, rescaled from its own money', [$byRest($orderA, $lineA, 4), $money($row($lineA))], [[200, ''], $expected($afterModel, 4)]);
     }
 
-    // [LA8] The order read over REST: every field of a line is read from a column of its row, but the customer's choices.
+    // [LA8] The order read over REST: every field of a line is read from a column of its row, but the customer's
+    // choices.
     if ($lineA > 0) {
         $read = $api->request('GET', "v1/alfa/orders/{$orderA}", null, raw: true);
         $lines = (array) ($read['json']['data']['attributes']['lines'] ?? []);

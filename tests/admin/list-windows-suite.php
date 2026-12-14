@@ -6,7 +6,8 @@
  * The price window and the stock window open over the items list in the shared action frame (actions.js). After a save
  * the window's page carries the list's cells of the product, which its script (item-window.js) sends to the list; back
  * from Save & Close it carries the mark that closes it as well. Both buttons read "Save & Close" once and kept the
- * window open. What each button asks of the server: pricing/list-price-suite.php [LW12], inventory/stock-window-suite.php
+ * window open. What each button asks of the server: pricing/list-price-suite.php [LW12],
+ * inventory/stock-window-suite.php
  * [SW14].
  *
  *   [IW1] ★ back from Save: the list shows the new cells and the window stays open.

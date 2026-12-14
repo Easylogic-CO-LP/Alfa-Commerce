@@ -368,7 +368,8 @@ try {
         [$refused['saved'], $refused['message'], $movesAfter($item, $mark), $physical($item, $vA)],
         [false, Text::_('COM_ALFA_INLINE_LOCKED'), [], 9.0]);
 
-    // [SW14] the buttons: the window as another user's hold leaves it, then free again; a Save of A's figure as it stands.
+    // [SW14] the buttons: the window as another user's hold leaves it, then free again; a Save of A's figure as it
+    // stands.
     $heldButtons = $saveButtons($held, 'stockWindow', 'addStockWindowToolbar');
     $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = NULL, checked_out_time = NULL WHERE id = {$item}")->execute();
     $free = StockWindow::open(itemId: $item, userId: $super);

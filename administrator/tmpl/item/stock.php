@@ -20,8 +20,8 @@ use Joomla\CMS\Router\Route;
  * list opens it in (actions.js). On top the product's own stock in the item form's own stock field (its figure at each
  * location on a shop with several; for a product with variants, the total of theirs), below it its variants
  * (stock_variants.php). Save posts to item.applyStock and Save & Close to item.saveStock, which write through the item
- * save and the stock ledger and come back here; the list's Stock and Available cells of the product are then sent to the
- * list behind the window, which closes after it when Save & Close asked it (item-window.js).
+ * save and the stock ledger and come back here; the list's Stock and Available cells of the product are then sent to
+ * the list behind the window, which closes after it when Save & Close asked it (item-window.js).
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Item\HtmlView $this
  */

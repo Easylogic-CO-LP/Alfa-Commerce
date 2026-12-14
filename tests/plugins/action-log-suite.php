@@ -684,7 +684,8 @@ try {
         [false, []], [false, []],
     ]);
     $history = array_map(static fn (object $entry): array => [$entry->event, OrderHistoryHelper::line(entry: $entry, order: (object) ['currency' => $currency, 'items' => []])], $db->setQuery(
-        // How they were resolved: the provider's reports have a line of their own each, written when they are first listed.
+        // How they were resolved: the provider's reports have a line of their own each, written when they are first
+        // listed.
         "SELECT * FROM `#__alfa_order_activity_log` WHERE `event` <> '" . PaymentLedger::EVENT_REFUND_UNBOOKED_REPORTED . "' ORDER BY `id`",
     )->loadObjectList() ?: []);
     $check('[AL10] ★ each one line of the order\'s timeline: which refund, how and why', $history, [

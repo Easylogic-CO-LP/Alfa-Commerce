@@ -1695,14 +1695,14 @@ class ItemController extends FormController
     }
 
     /**
-     * The save of the items list's price window: the product's own price rows, its variants' price cells and the SKUs changed
-     * in their boxes, written by the item save (ItemWriteService, the product form's model path: the price rows'
-     * refusals, the grid's refusals for the cells, the SKU registry's refusal of a SKU another product or variant holds,
-     * the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
-     * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product another
-     * user holds checked out is refused. A save made on prices changed elsewhere since the window read them is refused
-     * (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row removes
-     * them, as on the product form (postedPriceRows()).
+     * The save of the items list's price window: the product's own price rows, its variants' price cells and the SKUs
+     * changed in their boxes, written by the item save (ItemWriteService, the product form's model path: the price
+     * rows' refusals, the grid's refusals for the cells, the SKU registry's refusal of a SKU another product or variant
+     * holds, the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
+     * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product
+     * another user holds checked out is refused. A save made on prices changed elsewhere since the window read them is
+     * refused (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row
+     * removes them, as on the product form (postedPriceRows()).
      *
      * @param bool $close Whether the window closes once the prices are saved ({@see self::windowSaved()}).
      *
@@ -1793,17 +1793,18 @@ class ItemController extends FormController
     }
 
     /**
-     * The save of the items list's stock window: the product's own stock as the product form's stock field posts it (the
-     * plain figure, or the figure of each location, with the figures they were drawn with), its variants' stock, a
+     * The save of the items list's stock window: the product's own stock as the product form's stock field posts it
+     * (the plain figure, or the figure of each location, with the figures they were drawn with), its variants' stock, a
      * cell each on a shop with one enabled location, a figure at each location on a shop with several, and the SKUs
-     * changed in the variants' boxes (refused by the SKU registry when another product or variant holds one), written by the
-     * item save (ItemWriteService, the product form's model path: the stock adapter for the product's own stock, the
-     * grid's writer for the cells, the variant's Edit window's writer for the figures by location, one transaction). Every change is a stock instruction to the
-     * stock ledger (an adjustment converged to the figure typed), never a write of a stock column; a figure posted back
-     * as it was drawn moves nothing. The checks are the product form's and the grid's. The window holds no check-out of
-     * its own, as the list's other quick edits: a product another user holds checked out is refused. A save made on
-     * stock that moved since the window read it is refused whole (stock_state). Then back to the window, which sends the
-     * list the product's Stock and Available cells.
+     * changed in the variants' boxes (refused by the SKU registry when another product or variant holds one), written
+     * by the item save (ItemWriteService, the product form's model path: the stock adapter for the product's own stock,
+     * the grid's writer for the cells, the variant's Edit window's writer for the figures by location, one
+     * transaction). Every change is a stock instruction to the stock ledger (an adjustment converged to the figure
+     * typed), never a write of a stock column; a figure posted back as it was drawn moves nothing. The checks are the
+     * product form's and the grid's. The window holds no check-out of its own, as the list's other quick edits: a
+     * product another user holds checked out is refused. A save made on stock that moved since the window read it is
+     * refused whole (stock_state). Then back to the window, which sends the list the product's Stock and Available
+     * cells.
      *
      * @param bool $close Whether the window closes once the stock is saved ({@see self::windowSaved()}).
      *

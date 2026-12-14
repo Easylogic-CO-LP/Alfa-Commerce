@@ -56,7 +56,7 @@
     "media/js/admin/field-new-value.js": ["4eb8be302e253352ad717a5010b84e243bb7d50111143d648addbc51edf01df7", "96de7724bf319263fd48b2b46d046bb0b732b93419b4ba9a4b9053b8650738d5"],
     "media/js/admin/inline-edit.js": ["90e72e2fd4f7a0dac2862f6fe16a548ee3ebd3d1ca5df2ed1d59d2946caf036d", "f4f3ae8d4178ff1be381f8055fd733856fbee9ccdf9a2784c56d447c97ba85ae"],
     "media/js/admin/integrity-check.js": ["6b41b8799cca4de45031c1b027fd55a8bc3c6143b8f82411f9a347fa1d6dcbd5", "df46afbf6c883bffb69de30f908c739f3c5f20b90fae31095e0c3e917f9a446c"],
-    "media/js/admin/item-window.js": ["34b82bfcd46797749ad3603831a8df68f2008dbb177498a5716f75de0e88773b", "971a78e325a1d883208feb4f9e5ee0961cf37bc011563f5dc10ac7ec548f592e"],
+    "media/js/admin/item-window.js": ["63ce0cf3646af1360e069cbd81e59f1240da69ac014626ca2134e1fe5b21d24d", "971a78e325a1d883208feb4f9e5ee0961cf37bc011563f5dc10ac7ec548f592e"],
     "media/js/admin/ledger-fact-form.js": ["5fee1565efe9d0172f6f795f4922dbf54fcc8cd903a6179c61e170e6d0c25024", "c47854fca780903ddce5537ac8cee267ce81f3f98604790deb197b1fff10eca7"],
     "media/js/admin/mediazone.js": ["ac5c853322013f5a97bdbce9e2d5afbc4acf965d0180016499d54a63532d5d70", "73e42f91aae68a1dfd0e81bc1442b59c2128546c3ce9044a4818fc647e7c8eb7"],
     "media/js/admin/menu-presets.js": ["026dc60b1e0884a1caa6d2f607983319e065cde07298923f163169e97cbc779f", "b9c775eab4b71031e2772aa28c4403a09f2559350cc9e25d88a505f5c6443f6a"],

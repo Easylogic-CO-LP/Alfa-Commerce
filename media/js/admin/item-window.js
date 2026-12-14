@@ -5,9 +5,9 @@
  * frame (actions.js, data-action-frame-link). This file runs on both sides:
  *
  *   the window   after a save it sends the list the product's cells, as the list's own layouts drew them on the server
- *                (template[data-item-window-cell], each named by the cell it replaces), and closes when its Save & Close
- *                was the one ([data-item-window-done]); its Close button closes the frame, or goes back to the products
- *                when the window was opened on its own page;
+ *                (template[data-item-window-cell], each named by the cell it replaces), and closes when its Save &
+ *                Close was the one ([data-item-window-done]); its Close button closes the frame, or goes back to the
+ *                products when the window was opened on its own page;
  *   the list     the cells sent by the window it opened replace the product's cells ([data-inline-cell][data-id]), as
  *                the list's other refreshed cells are replaced.
  *
