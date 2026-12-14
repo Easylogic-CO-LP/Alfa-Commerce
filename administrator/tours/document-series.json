@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.document-series",
-    "version": 6,
+    "version": 7,
     "title": "COM_ALFA_GUIDEDTOUR_DOCUMENT_SERIES_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_DOCUMENT_SERIES_DESC",
     "extensions": [
@@ -67,7 +67,7 @@
             "title": "COM_ALFA_GUIDEDTOUR_DOCUMENT_SERIES_STEP_7_TITLE",
             "description": "COM_ALFA_GUIDEDTOUR_DOCUMENT_SERIES_STEP_7_DESC",
             "position": "bottom",
-            "target": ".control-group:not(.hidden):has(#jform_seller_name), #jform_seller_name",
+            "target": "joomla-tab#com_alfa-series button[aria-controls=\"seller\"]",
             "type": 2,
             "interactive_type": 3,
             "url": "administrator/index.php?option=com_alfa&view=series&layout=edit"

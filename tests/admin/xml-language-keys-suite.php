@@ -19,6 +19,11 @@
  *         (the en-GB files of the site's language folder, the package's own copies there aside, so an older copy of
  *         ours never stands in). A key the storefront's file alone defines shows as itself on an administrator's
  *         screen.
+ *   [XK3] ★ no XML of the package holds text beside its elements: an element that holds elements holds only them and
+ *         white space between them, so a stray letter typed into a form (the gi after a field of usergroup.xml)
+ *         fails here; an element of text alone (a choice, a message, a description) holds what it holds. Every XML
+ *         file of the component's administrator and storefront folders, its REST folder and every module's and
+ *         plugin's folder, the manifests among them, and in the repository the changelog.
  *
  * Reads files only: nothing is written.
  *
@@ -196,6 +201,57 @@ foreach ($named as $key => $files) {
 
 ksort($undefined);
 $check('[XK2] ★ every key the package\'s XML names (' . \count($named) . ') is defined in the words the screen that reads it holds: the package\'s en-GB files of that side or Joomla\'s own', $undefined, []);
+
+// XK3 no text beside elements.
+echo "XK3 no text beside elements\n";
+$everyXml = static function (string $folder): array {
+    if (!is_dir($folder)) {
+        return [];
+    }
+
+    $found = [];
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+        if ($file->isFile() && strtolower($file->getExtension()) === 'xml' && !str_contains($file->getPathname(), '/tests/')) {
+            $found[] = $file->getPathname();
+        }
+    }
+
+    return $found;
+};
+$api = $inRepository ? $repository . '/api' : $docroot . '/api/components/com_alfa';
+$scanned = array_merge(
+    $xmlFiles,
+    $everyXml($admin),
+    $everyXml($site),
+    $everyXml($api),
+    ...array_map(static fn (array $extension): array => $everyXml((string) $extension['folder']), $own),
+);
+
+if ($inRepository) {
+    $scanned[] = $repository . '/changelog.xml';
+}
+
+$scanned = array_values(array_unique(array_filter($scanned, 'is_file')));
+sort($scanned);
+$stray = [];
+$unread = [];
+
+foreach ($scanned as $path) {
+    $document = new DOMDocument();
+
+    if (!@$document->load($path, LIBXML_NONET)) {
+        $unread[] = substr($path, \strlen($root) + 1);
+
+        continue;
+    }
+
+    foreach ((new DOMXPath($document))->query('//*[*]/text()[normalize-space()]') ?: [] as $text) {
+        $stray[] = substr($path, \strlen($root) + 1) . ':' . $text->getLineNo() . ' "' . trim((string) $text->nodeValue) . '" in <' . $text->parentNode?->nodeName . '>';
+    }
+}
+
+$check('[XK3] ★ no XML of the package (' . \count($scanned) . ' files) holds text beside its elements, and every one reads', ['stray' => $stray, 'unread' => $unread], ['stray' => [], 'unread' => []]);
 
 echo "\nXML language keys: {$pass} passed, {$fail} failed\n";
 

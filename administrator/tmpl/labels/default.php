@@ -35,7 +35,7 @@ if ($saveOrder && !empty($this->items)) {
 }
 
 // Plugin-declared columns (onAlfaAdminListColumns), folded after the last core column.
-$columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['item_count']);
+$columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['categories', 'item_count']);
 $canEdit = AlfaHelper::can(section: 'labels', action: 'edit', user: $user);
 $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $user);
 ?>
@@ -72,6 +72,10 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                         <th scope="col" class="d-none d-md-table-cell">
                             <?php echo Text::_('COM_ALFA_LABELS_SHOWN_ON'); ?>
                         </th>
+                        <th scope="col" class="d-none d-md-table-cell">
+                            <?php echo Text::_('COM_ALFA_FORM_LBL_LABEL_CATEGORIES'); ?>
+                        </th>
+                        <?php echo Columns::heads($columnsByAnchor, 'categories'); ?>
                         <th scope="col" class="w-5 text-center d-none d-md-table-cell">
                             <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_LABELS_FILTERABLE', 'a.filterable', $listDirn, $listOrder); ?>
                         </th>
@@ -136,6 +140,15 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                             <td class="d-none d-md-table-cell">
                                 <?php echo $places !== [] ? $this->escape(implode(', ', $places)) : '<span class="text-muted">' . Text::_('COM_ALFA_LABELS_NOWHERE') . '</span>'; ?>
                             </td>
+                            <td class="d-none d-md-table-cell">
+                                <?php echo LayoutHelper::render('list.categories', [
+                                    'categories' => (array) ($item->categories ?? []),
+                                    'with_subcategories' => (int) ($item->with_subcategories ?? 1),
+                                    'excluded' => (array) ($item->excluded_categories ?? []),
+                                    'none' => Text::_('COM_ALFA_LABELS_GIVEN_ONLY'),
+                                ]); ?>
+                            </td>
+                            <?php echo Columns::cells($columnsByAnchor, 'categories', $item); ?>
                             <td class="text-center d-none d-md-table-cell">
                                 <?php if ((int) $item->filterable === 1) : ?>
                                     <span class="icon-check" aria-hidden="true"></span><span class="visually-hidden"><?php echo Text::_('JYES'); ?></span>

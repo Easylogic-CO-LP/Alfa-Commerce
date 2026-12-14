@@ -8,20 +8,19 @@
 
 namespace Alfa\Module\AlfaFilters\Site\Field;
 
-use Joomla\CMS\Component\ComponentHelper;
+use Alfa\Component\Alfa\Administrator\Field\InheritsGlobalParam;
 use Joomla\CMS\Form\Field\ListField;
-use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
 
 /**
  * A module setting that follows one of the shop's Options until the module chooses its own: Joomla's Use Global
- * pattern, its first choice "Use Global (Show)" naming what the Options hold now, then the field's own choices. Empty
- * (Use Global) is the default. Joomla's own useglobal reads the settings of the screen's component, Modules, so it
- * cannot name the shop's; this field reads com_alfa's setting named by shopoption, shopdefault where the Options were
- * never saved.
+ * pattern on the component's one base for it (InheritsGlobalParam, the shop's listing settings' too), its first choice
+ * "Use Global (Show)" naming what the Options hold now, the Options form's default where they were never saved, then
+ * the field's own choices. Empty (Use Global) is the default. Joomla's own useglobal reads the settings of the screen's
+ * component, Modules, so it cannot name the shop's; globalparam names the shop's setting.
  *
- *   <field name="show_discount" type="ShopOption" shopoption="discount_filter" shopdefault="1" default="">
+ *   <field name="show_discount" type="ShopOption" globalparam="discount_filter" default="">
  *       <option value="1">JSHOW</option>
  *       <option value="0">JHIDE</option>
  *   </field>
@@ -30,6 +29,8 @@ defined('_JEXEC') or die;
  */
 class ShopOptionField extends ListField
 {
+    use InheritsGlobalParam;
+
     /**
      * Field type id: must match the filename and the XML `type` attribute.
      *
@@ -48,18 +49,7 @@ class ShopOptionField extends ListField
     protected function getOptions(): array
     {
         $options = parent::getOptions();
-        $held = (string) ComponentHelper::getParams('com_alfa')->get((string) $this->element['shopoption'], (string) $this->element['shopdefault']);
-        $global = (object) ['value' => '', 'text' => Text::_('JGLOBAL_USE_GLOBAL')];
-
-        foreach ($options as $option) {
-            if ($held !== '' && (string) $option->value === $held) {
-                $global->text = Text::sprintf('JGLOBAL_USE_GLOBAL_VALUE', $option->text);
-
-                break;
-            }
-        }
-
-        array_unshift($options, $global);
+        array_unshift($options, $this->inheritOption($options));
 
         return $options;
     }

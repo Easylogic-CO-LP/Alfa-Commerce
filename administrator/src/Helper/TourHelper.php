@@ -50,6 +50,8 @@ final class TourHelper
         'formfields' => 'com_alfa.form-fields',
         'formfieldgroups' => 'com_alfa.form-field-groups',
         'manufacturers' => 'com_alfa.manufacturers',
+        'labels' => 'com_alfa.labels',
+        'pagesections' => 'com_alfa.pagesections',
         'taxes' => 'com_alfa.taxes',
         'discounts' => 'com_alfa.discounts',
         'cartrules' => 'com_alfa.cart-rules',

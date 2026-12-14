@@ -2986,11 +2986,13 @@ class ItemsModel extends UrlListModel
         // restricted product could be rendered in full simply by guessing an id.
         (new CatalogAccessPolicy())->applyToItems($query, 'a');
 
-        // Its categories, for the category its link goes through (linkCategoryOf()), as the listing's row carries
-        // them: on the same query.
+        // Its categories as the listing's row carries them, on the same query: those the visitor sees, for the
+        // category its link goes through (linkCategoryOf()) and for the labels its categories give it
+        // (Labels::carried()), so the card redrawn after a variant change shows what the listed card showed.
         $query->select(
             '(SELECT GROUP_CONCAT(' . $db->quoteName('lc.category_id') . ' ORDER BY ' . $db->quoteName('lc.category_id') . ' ASC)'
-            . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'lc') . ' WHERE ' . $db->quoteName('lc.item_id') . ' = ' . $db->quoteName('a.id') . ')'
+            . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'lc') . ' WHERE ' . $db->quoteName('lc.item_id') . ' = ' . $db->quoteName('a.id')
+            . ' AND ' . $db->quoteName('lc.category_id') . ' IN (' . $this->visibleCategories() . '))'
             . ' AS ' . $db->quoteName('category_ids'),
         );
 

@@ -307,8 +307,7 @@
                 <field
                         name="show_discount"
                         type="ShopOption"
-                        shopoption="discount_filter"
-                        shopdefault="1"
+                        globalparam="discount_filter"
                         label="MOD_ALFAFILTERS_SHOW_DISCOUNT_LABEL"
                         description="MOD_ALFAFILTERS_SHOW_DISCOUNT_DESC"
                         default=""
