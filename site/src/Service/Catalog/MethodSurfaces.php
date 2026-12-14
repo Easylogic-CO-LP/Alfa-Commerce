@@ -26,7 +26,7 @@ use Closure;
  * event, the same places.
  *
  * Core always draws the row, so the method's image, title and description show wherever the block shows, also when
- * its plugin draws nothing or is switched off; a plugin adds to it, never in place of it.
+ * its plugin draws nothing; a plugin adds to it, never in place of it.
  *
  * @since  2.3.0
  */
