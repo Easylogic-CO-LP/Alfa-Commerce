@@ -641,7 +641,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_fields` (
 -- `address`, `city` and `postcode` are default rows too: what a courier
 -- and a sales document need, required in the delivery section, optional at
 -- registration and in the invoice section. Their #__alfa_user_info columns are
--- part of that table's CREATE below. The update from a version below 2.3.0 adds
+-- part of that table's CREATE below. The update from 2.2.1 or earlier adds
 -- each one a shop lacks, once, as these rows and that CREATE make it
 -- (Service\Setup\AddressFieldsUpdate, held to them by
 -- tests/setup/address-fields-update-suite.php).

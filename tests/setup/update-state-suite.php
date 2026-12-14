@@ -14,7 +14,7 @@
  *   [U2] ★ (changelog: the Address, City or Postcode field a checkout lacks) Address, City and Postcode are each at
  *        most one checkout field (the field of that role, or a field of the shop's own with that name), and one that is
  *        there has its #__alfa_user_info column, on every shop. Whether each is there is the shop's history, not the
- *        code's: the update adds a field once, on the update from a version below 2.3.0 to a shop that has none, and
+ *        code's: the update adds a field once, on the update from 2.2.1 or earlier to a shop that has none, and
  *        staff may delete it afterwards. A shop without one is said, not judged; only a clean install or update proves
  *        the fields are there (the final gate's lanes cf220, cf221, cf220own and cffresh), and
  *        setup/address-fields-update-suite.php proves they are a new shop's fields.
@@ -35,6 +35,9 @@
  *        7.0.0, PHP 8.2.29 and an update from Alfa Commerce 2.1.4 (told to update to 2.2.1 first), each before anything
  *        changes, and lets Joomla 6.2.0 or a later Joomla 6, PHP 8.3 and an update from 2.2.0 or 2.2.1 through; the
  *        site holds no update file of a release before 2.2.0.
+ *        The steps a shop takes once on coming to this line (the thumbnail box raised, the address fields added, the
+ *        products of an unpublished category counted) run on the update from 2.2.0 or 2.2.1, and not on one from a
+ *        build of this line, nor on an installation: what staff changed since is never made again.
  *   [U8] ★ (changelog: the exact price of one piece on an order line) the order lines hold the exact figures of a
  *        piece, exact_base_unit_tax_incl, exact_reference_unit_tax_incl and exact_final_unit_tax_incl, as DECIMAL(24,8)
  *        that may be NULL, in that order after stated_unit_tax_incl; every line with whole-line money and a quantity
@@ -205,9 +208,9 @@ try {
         $check("[U2] ★ {$role}: at most one checkout field is it, by its role or its name", \count($rows) <= 1, true);
 
         if ($rows === []) {
-            // The shop's history: the update adds the field once, from a version below 2.3.0, and staff may delete it.
-            echo "  note {$role}: this shop has no checkout field of it. The update adds one once, on the update from a version"
-                . " below 2.3.0 to a shop that has none, and staff may delete it afterwards, so this is the shop's history:"
+            // The shop's history: the update adds the field once, from 2.2.1 or earlier, and staff may delete it.
+            echo "  note {$role}: this shop has no checkout field of it. The update adds one once, on the update from 2.2.1"
+                . " or earlier to a shop that has none, and staff may delete it afterwards, so this is the shop's history:"
                 . " only a clean install or update proves the field is there (the final gate's lanes cf220, cf221, cf220own"
                 . " and cffresh)\n";
 
@@ -415,6 +418,17 @@ try {
 
     $check('[U7] ★ the update floor refuses 2.1.4 and lets 2.2.0, 2.2.1 and 2.3.0 through (AlfaVersion, as preflight asks it)',
         $floorSays, ['2.1.4' => false, '2.2.0' => true, '2.2.1' => true, '2.3.0' => true]);
+
+    $onceFrom = [];
+
+    foreach ([['update', '2.2.0'], ['update', '2.2.1'], ['update', '2.3.0'], ['update', (string) $script->getConstant('SCHEMA_VERSION')], ['update', null], ['install', null]] as [$type, $before]) {
+        $installer = $script->newInstanceWithoutConstructor();
+        (new ReflectionProperty($installer, 'versionBefore'))->setValue($installer, $before);
+        $onceFrom[] = (new ReflectionMethod($installer, 'comesFromLineBefore'))->invoke($installer, $type);
+    }
+
+    $check('[U7] ★ the steps a shop takes once on coming to this line run on the update from 2.2.0 or 2.2.1, not from a build of this line, nor on an installation',
+        $onceFrom, [true, true, false, false, false, false]);
 
     /** What the installer has written that a preflight could write: the job runner's pause and Joomla's schema record. */
     $written = static fn (): array => [
