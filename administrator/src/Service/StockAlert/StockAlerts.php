@@ -33,8 +33,8 @@ use Throwable;
  * applies to the visitor, the shop selling online: the item's cart state, showNotify), with the visitor's consent and a
  * well-formed address, within the limits that keep the form from being used to mail strangers: requests from one
  * network address in an hour, new requests for one e-mail address in an hour, and waiting requests one address holds.
- * One address waits once for a unit: asking again answers as the first time and writes nothing, so the answer never
- * says whether an address had asked. No address is ever written to a log, by this class or its callers: a request is
+ * One address waits once for a unit: asking again answers as the first time, so the answer never says whether an
+ * address had asked, and the request keeps the newer asking ({@see self::askedAnew()}). No address is ever written to a log, by this class or its callers: a request is
  * named by its id.
  *
  * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail
@@ -241,8 +241,10 @@ final class StockAlerts
             return self::BAD_EMAIL;
         }
 
-        // Asked again: the same answer, nothing written, nothing counted.
+        // Asked again: the same answer, nothing counted; the request that waits keeps the newer asking.
         if ($this->waits(itemId: $itemId, combinationId: $combinationId, email: $email)) {
+            $this->askedAnew(itemId: $itemId, combinationId: $combinationId, email: $email, userId: max(0, $userId), placeId: max(0, $placeId), language: substr($language, 0, 20));
+
             return self::ASKED;
         }
 
@@ -271,6 +273,8 @@ final class StockAlerts
         } catch (ExecutionFailureException $e) {
             // The same request made at the same moment: the unique key kept one, and it waits.
             if ($this->waits(itemId: $itemId, combinationId: $combinationId, email: $email)) {
+                $this->askedAnew(itemId: $itemId, combinationId: $combinationId, email: $email, userId: $row->id_user, placeId: $row->id_place, language: $row->language);
+
                 return self::ASKED;
             }
 
@@ -278,6 +282,42 @@ final class StockAlerts
         }
 
         return self::ASKED;
+    }
+
+    /**
+     * An address that waits for a unit asks for it again: its request takes the account, the place and the language of
+     * the newer asking, as a customer who asked as a guest and now signs in may be one the product is sold to only so.
+     * A request an account made is never taken by a guest or by another account, who may have typed its address.
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The variant, 0 for none.
+     * @param string $email The address, normal ({@see self::normalEmail()}).
+     * @param int $userId The visitor's account, 0 for a guest.
+     * @param int $placeId The place the product page was priced for, 0 when none was known.
+     * @param string $language The language the request is made in.
+     *
+     * @since  2.3.0
+     */
+    private function askedAnew(int $itemId, int $combinationId, string $email, int $userId, int $placeId, string $language): void
+    {
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('id_user') . ' = :asks')
+            ->set($this->db->quoteName('id_place') . ' = :place')
+            ->set($this->db->quoteName('language') . ' = :language')
+            ->where($this->db->quoteName('id_item') . ' = :item')
+            ->where($this->db->quoteName('id_combination') . ' = :combination')
+            ->where($this->db->quoteName('email') . ' = :email')
+            ->where($this->db->quoteName('waiting') . ' = 1')
+            ->whereIn($this->db->quoteName('id_user'), [0, $userId])
+            ->bind(':asks', $userId, ParameterType::INTEGER)
+            ->bind(':place', $placeId, ParameterType::INTEGER)
+            ->bind(':language', $language)
+            ->bind(':item', $itemId, ParameterType::INTEGER)
+            ->bind(':combination', $combinationId, ParameterType::INTEGER)
+            ->bind(':email', $email);
+
+        $this->db->setQuery($query)->execute();
     }
 
     /**

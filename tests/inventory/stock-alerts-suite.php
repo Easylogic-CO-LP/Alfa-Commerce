@@ -439,6 +439,17 @@ namespace {
         array_map(static fn (array $row): array => [$row['id_item'], $row['id_combination'], $row['id_user']], $rows()),
     ]), [StockAlerts::ASKED, 1, StockAlerts::ASKED, [['7', '0', '0'], ['9', '41', '42']]]);
     $lite->setQuery('DELETE FROM x_alfa_stock_alerts')->execute();
+    $check('[SA4] ★ asked as a guest, then signed in: the one request takes the account, the place and the language of the newer asking; a guest, or another account, who types the address changes nothing of it', $try(static function () use ($ask, $rows): array {
+        $holds = static fn (): array => array_map(static fn (array $row): array => [$row['id_user'], $row['id_place'], $row['language']], $rows());
+        $answers = [$ask(), $ask(['userId' => 42, 'placeId' => 86, 'language' => 'en-GB'])];
+        $signedIn = $holds();
+        array_push($answers, $ask(['placeId' => 87]), $ask(['userId' => 43, 'placeId' => 88]));
+        $others = $holds();
+        $answers[] = $ask(['userId' => 42, 'placeId' => 0]);
+
+        return [array_unique($answers), $signedIn, $others, $holds()];
+    }), [[StockAlerts::ASKED], [['42', '86', 'en-GB']], [['42', '86', 'en-GB']], [['42', '0', 'el-GR']]]);
+    $lite->setQuery('DELETE FROM x_alfa_stock_alerts')->execute();
     $check('[SA4] ★ one network address: ' . StockAlerts::PER_ADDRESS_HOUR . ' requests in an hour, the next refused; an hour later taken again', $try(static function () use ($ask, $rows): array {
         $answers = [];
 
