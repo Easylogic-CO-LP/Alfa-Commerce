@@ -364,7 +364,7 @@ final class ItemGraphWrite
         $refusals = [];
 
         foreach ($this->model->getErrors() as $error) {
-            if ($error instanceof SkuInUseException || $error instanceof ItemSaveBusyException || $error instanceof RefusedException) {
+            if ($error instanceof ItemSaveBusyException || $error instanceof RefusedException) {
                 $refusals[] = $error->refusal;
             }
         }

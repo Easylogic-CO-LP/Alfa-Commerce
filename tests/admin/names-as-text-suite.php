@@ -30,10 +30,14 @@
  *   [NT9] the bulk Set stock's count of one variant says the locations, not the count again.
  *   [NT10] ★ the messages a script shows in the administrator's toast, which prints text, are handed to it as text: the
  *         inline edits' and the orders list's answers, whose scripts give them to no other place.
+ *   [NT11] ★ a variant an open order line relies on, deleted: the page reads the order as a link to it, the REST API
+ *         reads the words alone; the names in both whole, a refusal's link kept wherever the refusal is copied.
+ *   [NT12] ★ who shows a failure as text reads its words: a model's error of every kind, a SKU in use thrown to the
+ *         list's quick edit, and the field a form disables, whose sentence the REST API matches with Joomla's.
  *   [T1]  every table holds exactly the rows it held, read on a second connection; no row of the shop's changed.
  *
- * Fixtures: products, a variant field with its value, a category and two stock locations of the run's own, in this
- * process's copies (harness HeldCatalogue), the work sealed. Their names are written straight to the rows, as an
+ * Fixtures: products, a variant field with its value, a category, two stock locations and an order of the run's own, in
+ * this process's copies (harness HeldOrders), the work sealed. Their names are written straight to the rows, as an
  * importer would, since no form lets them in.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/names-as-text-suite.php
@@ -61,12 +65,16 @@ use Alfa\Component\Alfa\Administrator\Helper\QueuedMessages;
 use Alfa\Component\Alfa\Administrator\Model\CurrencyModel;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
+use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryCommands;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -77,7 +85,7 @@ $component = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $harness = $component . '/tests/harness/';
 require_once $harness . 'BackgroundTables.php';
 require_once $harness . 'MailOff.php';
-require_once $harness . 'HeldCatalogue.php';
+require_once $harness . 'HeldOrders.php';
 require_once $harness . 'OwnCatalogue.php';
 require_once $harness . 'OwnShop.php';
 require_once $harness . 'HeadlessChrome.php';
@@ -94,6 +102,7 @@ $app->loadLanguage();
 $english = Language::getInstance('en-GB');
 Factory::$language = $english;
 $app->loadLanguage($english);
+$english->load('lib_joomla', JPATH_ADMINISTRATOR);
 $english->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 MailOff::engage();
@@ -146,7 +155,7 @@ $result = [];
 // Every sentence made for a page, for [NT7].
 $printed = [];
 
-HeldCatalogue::engage($db);
+HeldOrders::engage($db);
 ProcessSeam::engage($db, 'alfa_currencies');
 // Two enabled stock locations, the run's own, in this process's copy.
 $db->setQuery("UPDATE `{$p}alfa_inventory_locations` SET state = 0, is_default = 0")->execute();
@@ -286,6 +295,24 @@ try {
         $result['wantVariants'][$what] = [$whole(\count($names)), $whole(\count($names))];
     }
 
+    // [NT11] An open order line of the red scarf, placed as stock, as an order's placement records one.
+    $order = ProcessSeam::insert('alfa_orders', ['reference' => substr('NT' . $run, 0, 20), 'customer_name' => 'NT', 'customer_email' => 'nt@example.com', 'customer_is_guest' => 1,
+        'source' => 'admin', 'state' => 1, 'id_currency' => 47, 'id_payment_currency' => 47, 'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s')]);
+    $line = ProcessSeam::insert('alfa_order_items', ['id_item' => $scarf, 'id_order' => $order, 'id_combination' => $red, 'id_shipment_method' => 0, 'name' => '{}', 'sku' => '', 'quantity' => 2]);
+    ProcessSeam::insert('alfa_inventory_line_provenance', ['order_item_id' => $line, 'order_id' => $order, 'item_id' => $scarf, 'combination_id' => $red, 'tracked' => 1, 'created' => gmdate('Y-m-d H:i:s')]);
+    $model = $factory->createModel('Item', 'Administrator', ['ignore_request' => true]);
+    $write = ItemWriteService::change($scarf)->with(['combinations' => [], 'deleted_combination_ids' => (string) $red]);
+    (new ReflectionMethod($write, 'prepare'))->invoke($write, $model);
+    $deleted = $write->save(model: $model);
+    $error = $model->getError(null, false);
+    $removed = CombinationService::remove(itemId: $scarf, combinationIds: [$red]);
+    $result['held'] = [
+        'the form' => [$deleted->saved, implode(' ', $deleted->refusals), $error instanceof RefusedException ? $error->refusal->sentence : 'no refusal'],
+        'the variant' => [$removed->saved, $markups($removed->refusals), $sentences($removed->refusals)],
+        'the variant, at another place' => [$removed->saved, $markups(array_map(static fn (Refusal $refusal): Refusal => $refusal->at(pointer: '/combinations/0'), $removed->refusals)), $sentences($removed->refusals)],
+    ];
+    $result['link'] = '<a href="index.php?option=com_alfa&amp;task=order.edit&amp;id=' . $order . '" target="_blank" rel="noopener">';
+
     // [NT6]
     $copied = [];
 
@@ -334,6 +361,40 @@ $check('[NT4] ★ a field refused by a model: the sentence plain for the REST AP
 $check('[NT5] ★ a variant refused for its values, its SKU, its stock or its price: plain for the REST API, text on the page', $result['variants'] ?? null, $result['wantVariants'] ?? []);
 $check('[NT6] ★ a copy that leaves its SKU empty names the SKU and the product that holds it', $result['copy'] ?? null, $whole(2));
 $check('[NT6] ★ a currency that cannot leave service is named as typed', $result['currencies'] ?? null, $whole(1));
+
+$check('[NT1] ★ a sentence made for a page keeps a link to a screen of the component and the end of a line; any other markup in it is words', [
+    Refusal::fromMarkup(code: 'x', markup: 'A &amp; B<br><a href="index.php?option=com_alfa&amp;view=orders">5 &lt; 6</a>')->sentence,
+    Refusal::fromMarkup(code: 'x', markup: 'A &amp; B<br><a href="index.php?option=com_alfa&amp;view=orders">5 &lt; 6</a>')->markup(),
+    Refusal::fromMarkup(code: 'x', markup: $name)->sentence, Refusal::fromMarkup(code: 'x', markup: $name)->markup() === $refusal->markup(),
+    Refusal::fromMarkup(code: 'x', markup: '<a href="javascript:hit()">A<a href="index.php?option=com_users">B')->markup(),
+], ['A & B 5 < 6', 'A &amp; B<br><a href="index.php?option=com_alfa&amp;view=orders">5 &lt; 6</a>', $name, true, '&lt;a href=&quot;javascript:hit()&quot;&gt;A&lt;a href=&quot;index.php?option=com_users&quot;&gt;B']);
+
+// [NT12]
+$check('[NT12] ★ a model\'s error as text: a refusal, a refused delete, another failure, a sentence, none', array_map(RefusedException::textOf(...), [
+    RefusedException::ofModel(refusal: $refusal), new DeleteRefusedException($refusal->markup(), $name), new RuntimeException($refusal->markup()), $refusal->markup(), false,
+]), [$name, $name, $name, $name, '']);
+$check('[NT12] ★ a SKU in use, thrown to the list\'s quick edit, which shows text', (new SkuInUseException(refusal: $refusal))->getMessage(), $name);
+$form = new Form('names-as-text');
+$form->load('<form><field name="size" type="text" disabled="true" translateLabel="false" label="' . htmlspecialchars('A & B "Q" \'s', ENT_QUOTES | ENT_XML1, 'UTF-8') . '" /></form>');
+
+try {
+    $form->validate(['size' => '1']);
+    $thrown = 'nothing';
+} catch (RuntimeException $e) {
+    $thrown = $e->getMessage();
+}
+
+$check('[NT12] ★ a field the form disables: Joomla\'s sentence and the refusal\'s are one, its label with an ampersand and quotation marks, at the field', [
+    array_map(static fn (Refusal $one): array => [$one->sentence === $thrown, $one->pointer], FormRefusals::of(form: $form, data: ['size' => '1'])), str_contains($thrown, 'A & B "Q" \'s'),
+], [[[true, '/size']], true]);
+
+$link = $result['link'] ?? 'no order';
+
+foreach ($result['held'] ?? ['a variant an order relies on' => [true, '', '']] as $what => [$saved, $page, $words]) {
+    $text = strip_tags($page);
+    $check("[NT11] ★ {$what}: refused, the order a link on the page, its names whole", [$saved, substr_count($page, $link), substr_count($page, '<'), $holds(html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $named('Red'))], [false, 1, 2, $whole(1)]);
+    $check("[NT11] ★ {$what}: the sentence of the REST API is the words alone, the same the page reads", [$words, str_contains($words, '<a '), $holds($words, $named('Red'))], [html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'), false, $whole(1)]);
+}
 
 // [NT7] Printed as the two places print them: the dialog's paragraph, and Joomla's message layout, whose copy for a
 // page without scripts stands in <noscript>.

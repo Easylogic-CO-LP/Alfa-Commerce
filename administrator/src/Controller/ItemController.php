@@ -35,7 +35,6 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
@@ -881,11 +880,6 @@ class ItemController extends FormController
             ItemFieldsAdminHelper::writeSkus(itemId: $itemId, skus: $skus);
             SkuIndex::keep(itemId: $itemId, before: $skusBefore);
             TransactionState::commitLevel(db: $db);
-        } catch (SkuInUseException $e) {
-            TransactionState::rollBackLevel(db: $db, failure: $e);
-
-            // The refusal's sentence is plain text, as the list shows it.
-            throw new RuntimeException($e->refusal->sentence, 0, $e);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 

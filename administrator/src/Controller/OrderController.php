@@ -348,8 +348,9 @@ class OrderController extends FormController
             // activity logging, validation warnings, etc.
             // We capture all of them via getMessageQueue() below.
             if (!$model->save($fullData)) {
+                // The list shows the answer as text.
                 throw new Exception(
-                    $model->getError() ?: Text::_('COM_ALFA_ERROR_ORDER_UPDATE_FAILED'),
+                    RefusedException::textOf($model->getError(null, false)) ?: Text::_('COM_ALFA_ERROR_ORDER_UPDATE_FAILED'),
                 );
             }
 

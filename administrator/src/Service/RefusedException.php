@@ -11,7 +11,10 @@ namespace Alfa\Component\Alfa\Administrator\Service;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use RuntimeException;
+use Throwable;
 
 /**
  * A service's refusal, thrown to the screen or the REST route that asked: the message is its sentence, plain text, and
@@ -45,6 +48,28 @@ final class RefusedException extends RuntimeException
     public static function ofModel(Refusal $refusal): self
     {
         return new self(refusal: $refusal, markup: $refusal->markup());
+    }
+
+    /**
+     * What a model's error says, as text, for an answer that shows text: a script's toast, the REST API, a log. A
+     * model's error is written for a page (Joomla's controllers print it as markup): a refusal is read at its own
+     * sentence, any other message at its words.
+     *
+     * @param mixed $error The model's error, as getError(null, false) or getErrors() gives it: a sentence, a failure or
+     *                     false for none.
+     *
+     * @return string The text; empty when the model gave none.
+     *
+     * @since  3.0.0
+     */
+    public static function textOf(mixed $error): string
+    {
+        return match (true) {
+            $error instanceof self => $error->refusal->sentence,
+            $error instanceof DeleteRefusedException => $error->plain,
+            $error instanceof Throwable => Refusal::fromMarkup(code: 'refused', markup: ErrorText::of($error))->sentence,
+            default => Refusal::fromMarkup(code: 'refused', markup: \is_scalar($error) ? (string) $error : '')->sentence,
+        };
     }
 
     /**

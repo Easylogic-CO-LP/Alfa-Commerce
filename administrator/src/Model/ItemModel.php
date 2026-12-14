@@ -81,6 +81,7 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
@@ -2574,7 +2575,7 @@ class ItemModel extends AlfaAdminModel
 
             // A SKU in use is the merchant's to change: the refusal is said as it is, never as a failed save.
             if ($e instanceof SkuInUseException) {
-                $this->setError($e);
+                $this->setError(RefusedException::ofModel(refusal: $e->refusal));
 
                 return false;
             }

@@ -793,8 +793,13 @@ trait HasApiGuards
                 throw new Save($refusal->plain, 409);
             }
 
-            if ($model->getError() !== false) {
-                throw new RuntimeException($model->getError(), 500);
+            // A refusal of any other kind says its own status.
+            if ($refusal instanceof RefusedException) {
+                throw new RefusedException(refusal: $refusal->refusal);
+            }
+
+            if ($refusal !== false) {
+                throw new RuntimeException(RefusedException::textOf($refusal), 500);
             }
 
             // A refusal the model told only as its list shows one, a queued error message.

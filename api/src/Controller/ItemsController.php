@@ -24,7 +24,6 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedException;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\UnitBatch;
 use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
@@ -323,16 +322,14 @@ class ItemsController extends ApiController
                 throw new RefusalsException(refusals: $refusals);
             }
 
-            $errors = array_map(static fn (mixed $error): string => $error instanceof Throwable ? ErrorText::of($error) : (string) $error, \array_slice($writer->getErrors(), 0, 3));
+            $errors = array_map(RefusedException::textOf(...), \array_slice($writer->getErrors(), 0, 3));
 
             throw new Save(implode("\n", $errors) . ' Nothing was saved.', 422);
         }
 
         if (!$writer->save($valid)) {
-            $error = $writer->getError();
-
             throw $this->refusalOf(model: $writer)
-                ?? new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', $error instanceof Throwable ? ErrorText::of($error) : (string) $error), 409);
+                ?? new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', RefusedException::textOf($writer->getError(null, false))), 409);
         }
 
         $copyId = (int) $writer->getState($writer->getName() . '.id');
@@ -434,9 +431,9 @@ class ItemsController extends ApiController
     }
 
     /**
-     * The refusal a product's save was refused with, as the API answers it: a SKU another product or variant holds 422
-     * at /sku (the refusal itself, which execute() answers at its pointer), related links the product cannot take 422
-     * led by their row, another write holding its rows 409 with Retry-After; null for any other.
+     * The refusal a product's save was refused with, as the API answers it: one at a field, a SKU another product or
+     * variant holds among them, the refusal itself, which execute() answers at its pointer; related links the product
+     * cannot take 422 led by their row; another write holding its rows 409 with Retry-After; null for any other.
      *
      * @param AdminItemModel $model The model that saved.
      * @param Throwable|null $previous The failure that led here.
@@ -446,7 +443,7 @@ class ItemsController extends ApiController
     private function refusalOf(AdminItemModel $model, ?Throwable $previous = null): Save|RefusedException|null
     {
         foreach ($model->getErrors() as $error) {
-            if ($error instanceof SkuInUseException) {
+            if ($error instanceof RefusedException) {
                 return new RefusedException(refusal: $error->refusal);
             }
 

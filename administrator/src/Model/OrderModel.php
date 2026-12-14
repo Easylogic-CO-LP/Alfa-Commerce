@@ -70,6 +70,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
@@ -5201,7 +5202,7 @@ class OrderModel extends AlfaAdminModel
                 // logged where it is useful and replaced with a sentence the
                 // operator can act on.
                 Log::add(
-                    'Order #' . $orderId . ': the order row was refused: ' . (string) $this->getError(),
+                    'Order #' . $orderId . ': the order row was refused: ' . RefusedException::textOf($this->getError(null, false)),
                     Log::ERROR,
                     'com_alfa.orders',
                 );

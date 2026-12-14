@@ -60,7 +60,6 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\ParameterType;
 use RuntimeException;
-use Throwable;
 
 /**
  * Operations on a placed order: lines, payments, shipments, card disputes and coupons.
@@ -2586,9 +2585,8 @@ class OrderopsController extends OrdersController
     private function modelError($model, string $fallback): string
     {
         $errors = method_exists($model, 'getErrors') ? $model->getErrors() : [];
-        $first = $errors[0] ?? ($model->getError() ?? '');
 
-        return $first instanceof Throwable ? ErrorText::of($first) : ((string) $first ?: $fallback);
+        return RefusedException::textOf($errors[0] ?? ($model->getError() ?? '')) ?: $fallback;
     }
 
     /**
