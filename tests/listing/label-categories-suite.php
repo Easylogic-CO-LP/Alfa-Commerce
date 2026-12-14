@@ -203,10 +203,12 @@ namespace {
     use Joomla\CMS\Factory;
     use Joomla\Database\DatabaseInterface;
     use Joomla\Database\Monitor\DebugMonitor;
+    use Joomla\Database\StatementInterface;
 
     /**
-     * SQLite in memory, reading MySQL's INSERT IGNORE, which the labels' batch writes, as INSERT OR IGNORE. While a card
-     * is held, the row a read of one object answers is kept and none is handed back: the single card's own statement
+     * SQLite in memory, reading MySQL's INSERT IGNORE, which the labels' batch writes, as INSERT OR IGNORE, and MySQL's
+     * GROUP_CONCAT(x ORDER BY x ASC), the single card's ids, as an aggregate of its own: SQLite reads an ORDER BY there
+     * from 3.44 on, and a server may hold an older one (build 102: "near ORDER: syntax error"). While a card is held, the row a read of one object answers is kept and none is handed back: the single card's own statement
      * runs, and its model stops there.
      */
     final class LabelCategoriesDatabase extends \Joomla\Database\Sqlite\SqliteDriver
@@ -214,6 +216,31 @@ namespace {
         public bool $holdCard = false;
 
         public ?object $card = null;
+
+        public function connect()
+        {
+            $new = !$this->connection;
+            parent::connect();
+
+            if ($new && $this->connection instanceof \PDO) {
+                $this->connection->sqliteCreateAggregate(
+                    'ORDERED_IDS',
+                    static fn (mixed $ids, int $row, mixed $id): array => $id === null ? (array) $ids : [...(array) $ids, (int) $id],
+                    static function (mixed $ids, int $rows): ?string {
+                        $ids = (array) $ids;
+                        sort($ids);
+
+                        return $ids === [] ? null : implode(',', $ids);
+                    },
+                    1,
+                );
+            }
+        }
+
+        protected function prepareStatement(string $query): StatementInterface
+        {
+            return parent::prepareStatement((string) preg_replace('/GROUP_CONCAT\(\s*([`\w.]+)\s+ORDER BY\s+\1\s+ASC\s*\)/i', 'ORDERED_IDS($1)', $query));
+        }
 
         /** The row the held read answered, null for none. */
         public function heldCard(): ?object
