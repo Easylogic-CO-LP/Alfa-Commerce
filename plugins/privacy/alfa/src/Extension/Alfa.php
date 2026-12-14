@@ -119,8 +119,8 @@ final class Alfa extends PrivacyPlugin implements SubscriberInterface
 
     /**
      * Delete what the shop keeps about the person of a removal request and keep what the books need: as a deleted
-     * account's, whose name and address the orders and the store credit keep. With no account, what a guest left under
-     * the address: the back-in-stock requests.
+     * account's, whose name and address the orders and the store credit keep. With no account, what the address left as
+     * a guest: the back-in-stock requests, and the cart and the details of a checkout not finished.
      *
      * A failure is not caught: Joomla then reports it and the request stays open, nothing half done
      * ({@see AccountDeletion::forget()} is one transaction).
@@ -135,14 +135,12 @@ final class Alfa extends PrivacyPlugin implements SubscriberInterface
     {
         self::refuseInMaintenance();
         $user = $event->getUser();
-
-        if ($user !== null && (int) $user->id > 0) {
-            AccountDeletion::forget(userId: (int) $user->id, name: (string) $user->name, email: (string) $user->email, db: $this->getDatabase());
-
-            return;
-        }
-
-        (new StockAlerts($this->getDatabase()))->forgetCustomer(userId: 0, email: (string) $event->getRequest()->email);
+        AccountDeletion::forget(
+            userId: (int) ($user->id ?? 0),
+            name: (string) ($user->name ?? ''),
+            email: (string) $event->getRequest()->email,
+            db: $this->getDatabase(),
+        );
     }
 
     /**

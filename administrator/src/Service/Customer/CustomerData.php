@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Customer;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
@@ -28,14 +29,16 @@ use Joomla\Database\ParameterType;
  * account is deleted, is {@see AccountDeletion}.
  *
  * The customer is an account, and an e-mail address the caller has proven to be theirs: the account's own records by
- * the account, and the orders and back-in-stock requests made as a guest, or by an account since deleted, by the
- * address, compared letter by letter (the database's own comparison takes an accented letter for its plain one, which
- * is another person's address). An order or a request of another account is never read by the address.
+ * the account, and the orders and back-in-stock requests made as a guest, or by an account since deleted, and the cart
+ * left at a guest's checkout ({@see GuestDetails}) by the address, compared letter by letter (the database's own
+ * comparison takes an accented letter for its plain one, which is another person's address). An order or a request of
+ * another account is never read by the address.
  *
  * Every column is named here, so nothing reaches the export by being added to a table. Left out: the staff's notes and
  * reasons, who of the staff did what, secrets, tokens and hashes, and what a payment or shipping plugin keeps for
  * itself (the provider's references and answers). What an extension keeps on an order line in its own form is named by
- * its field, its content left for the extension to give. Dates are in UTC. Amounts are in the currency beside them.
+ * its field, as the customer's order page names it, its content left for the extension to give. Dates are in UTC.
+ * Amounts are in the currency beside them.
  *
  * @since  2.3.0
  */
@@ -63,13 +66,18 @@ final class CustomerData
      */
     public function of(int $userId, string $email): array
     {
+        $guest = new GuestDetails(db: $this->db, email: $email);
         $orders = $this->orders(userId: $userId, email: $email);
         $orderIds = array_map('intval', array_column($orders, 'id'));
-        $carts = $this->rowsOf(table: '#__alfa_cart', columns: ['id', 'added', 'updated', 'source'], column: 'id_customer', userId: $userId);
+        $cart = ['id', 'added', 'updated', 'source'];
+        $carts = array_merge(
+            $this->rowsOf(table: '#__alfa_cart', columns: $cart, column: 'id_customer', userId: $userId),
+            $this->in(table: '#__alfa_cart', columns: $cart, column: 'id', ids: $guest->cartIds),
+        );
 
         return [
             'customer' => $this->customer(userId: $userId),
-            'addresses' => $this->addresses(userId: $userId),
+            'addresses' => $this->addresses(rows: [...$this->rowsOf(table: AddressPlaces::TABLE, columns: ['*'], column: 'id_user', userId: $userId), ...$guest->records]),
             'orders' => $orders,
             'order_lines' => $this->orderLines(orderIds: $orderIds),
             'order_payments' => $this->ofOrders(
@@ -129,20 +137,18 @@ final class CustomerData
     }
 
     /**
-     * The customer's saved addresses, with every checkout field the shop asks for.
+     * The customer's addresses, with every checkout field the shop asks for: the saved ones, and those typed at the
+     * checkout of a cart without an account.
      *
-     * @param int $userId The account.
+     * @param list<array<string, mixed>> $rows The records of the customers' details.
      *
      * @return list<array<string, int|string|null>>
      *
      * @since  2.3.0
      */
-    private function addresses(int $userId): array
+    private function addresses(array $rows): array
     {
-        return array_map(
-            fn (array $row): array => ['id' => (int) $row['id']] + $this->details(row: $row),
-            $this->rowsOf(table: AddressPlaces::TABLE, columns: ['*'], column: 'id_user', userId: $userId),
-        );
+        return array_map(fn (array $row): array => ['id' => (int) $row['id']] + $this->details(row: $row), $rows);
     }
 
     /**
@@ -215,46 +221,21 @@ final class CustomerData
             orderIds: $orderIds,
             money: ['unit_price_tax_incl', 'total_price_tax_excl', 'total_price_tax_incl'],
         );
-        $choices = $this->lineChoices(orderIds: $orderIds);
+        // The choices as the customer's own order page reads them, and what each part of one added to the price is for.
+        $read = array_map(static fn (array $line): object => (object) ['id' => (int) $line['id'], 'fields' => []], $lines);
+        OrderHelper::attachOrderItemFields($read);
 
-        foreach ($lines as &$line) {
+        foreach ($lines as $at => &$line) {
             $line['name'] = MultilingualHelper::resolveLangMap($line['name']);
             $line['tax_rate'] = PublishedDecimal::decimal((string) $line['tax_rate']);
-            $line['choices'] = implode(', ', $choices[(int) $line['id']] ?? []);
+            $line['choices'] = implode(', ', array_map(static function (object $field): string {
+                $words = $field->value !== '' ? [$field->value] : array_filter(array_map(static fn (object $part): string => $part->label, $field->breakdown));
+
+                return $words === [] ? $field->label : $field->label . ': ' . implode(', ', $words);
+            }, $read[$at]->fields));
         }
 
         return $lines;
-    }
-
-    /**
-     * The choices made on order lines, in words: each field and what was chosen, or, for a field of an extension, what
-     * its price lines say.
-     *
-     * @param list<int> $orderIds The orders.
-     *
-     * @return array<int, list<string>> By the line.
-     *
-     * @since  2.3.0
-     */
-    private function lineChoices(array $orderIds): array
-    {
-        $choices = [];
-
-        foreach ($this->in(table: '#__alfa_order_item_fields', columns: ['id', 'id_order_item', 'field_label', 'value_text', 'breakdown'], column: 'id_order', ids: $orderIds) as $row) {
-            $label = MultilingualHelper::resolveLangMap($row['field_label']);
-            $words = MultilingualHelper::resolveLangMap($row['value_text']);
-
-            if ($words === '') {
-                $words = implode(', ', array_filter(array_map(
-                    static fn (mixed $part): string => \is_array($part) && \is_string($part['label'] ?? null) ? $part['label'] : '',
-                    (array) json_decode((string) $row['breakdown'], true),
-                )));
-            }
-
-            $choices[(int) $row['id_order_item']][] = $words === '' ? $label : $label . ': ' . $words;
-        }
-
-        return $choices;
     }
 
     /**
@@ -468,7 +449,7 @@ final class CustomerData
      */
     private function byAddress(string $table, array $columns, string $column, string $email): array
     {
-        $address = mb_strtolower(trim($email));
+        $address = GuestDetails::plain(email: $email);
 
         if ($address === '') {
             return [];
@@ -484,7 +465,7 @@ final class CustomerData
 
         return array_values(array_filter(
             $this->db->setQuery($query)->loadAssocList() ?: [],
-            static fn (array $row): bool => mb_strtolower(trim((string) $row[$column])) === $address,
+            static fn (array $row): bool => GuestDetails::plain(email: (string) $row[$column]) === $address,
         ));
     }
 

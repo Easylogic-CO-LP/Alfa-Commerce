@@ -8,15 +8,20 @@
  *         total, lines with the choices made, payments, shipments, documents and downloads, carts with their lines, and
  *         back-in-stock requests with the place their page was priced for: those of the account, and the orders and
  *         requests made with the same address without an account.
+ *         A line's choices are read as the customer's own order page reads them: a field of an extension by its name
+ *         and what its price parts are for; the text typed in it is in the extension's keeping, and the page shows
+ *         none of it either. A cart left at a guest's checkout is given by the address typed in it: the cart, its
+ *         lines, the delivery and the invoice details.
  *   [PV2] ★ nothing of another's: not an order or a request of another account that carries the address, not those of
- *         a guest whose address the database takes for the same (an accented letter).
+ *         a guest whose address the database takes for the same (an accented letter), his cart and details too.
  *   [PV3] ★ never in the file: each column kept out holds a mark here (the staff's notes and reasons, keys, tokens and
  *         hashes, a provider's reference and answer, a plugin's own data), and no mark is in Joomla's file.
  *   [PV4] with no account, the address alone; with neither, nothing; a control character in a customer's note leaves
  *         the file whole.
  *   [PV5] ★ a removal runs the deleted account's one path before Joomla's own plugin empties the account: the record,
  *         the address no order names, the cart and the requests go, the order keeps the customer it recorded and loses
- *         its link; run again, it changes nothing; with no account, the address's requests go and no one else's.
+ *         its link; run again, it changes nothing; with no account, what the address left goes, its requests, its
+ *         cart and the details of its checkout, and no one else's.
  *   [PV6] ★ the capabilities Joomla shows administrators say what is kept, given, deleted and what stays, with the
  *         shop's own days; the plugin's words hold no dash and no ano teleia.
  *   [PV7] ★ Joomla exports and removes on a confirmed request alone, and confirms one by the token it mailed to the
@@ -97,6 +102,7 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Joomla\\Plugin\\Privacy\\User', $docroot . '/plugins/privacy/user/src');
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRetention;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Service\Cart\RecognizeKey;
@@ -175,6 +181,7 @@ $add('alfa_currencies', ['id' => 1, 'name' => 'Euro', 'code' => 'EUR', 'number' 
 $add('alfa_places', ['id' => 85, 'code2' => 'GR', 'code3' => 'GRC', 'state' => 1]);
 $db->setQuery("INSERT INTO `#__alfa_places_en_gb` VALUES (85, 'Greece')")->execute();
 $add('alfa_form_fields', ['id' => 1, 'field_name' => 'country', 'type' => 'country', 'created_by' => 0, 'state' => 1]);
+$add('alfa_form_fields', ['id' => 2, 'field_name' => 'email', 'type' => 'text', 'role' => 'email', 'created_by' => 0, 'state' => 1]);
 $add('alfa_orders_statuses', ['id' => 3, 'modified' => '2026-01-01 00:00:00']);
 $db->setQuery("INSERT INTO `#__alfa_orders_statuses_en_gb` VALUES (3, 'Shipped')")->execute();
 
@@ -207,6 +214,17 @@ $add('alfa_order_downloads', ['id' => 501, 'id_order' => 101, 'id_order_item' =>
 $add('alfa_documents', ['id' => 601, 'doc_type' => 'invoice', 'status' => 1, 'id_order' => 101, 'id_currency' => 1, 'number_formatted' => 'INV-1', 'issue_date' => '2026-05-02 10:00:00', 'total_tax_excl' => '20.00', 'total_tax' => '4.80', 'total_tax_incl' => '24.80', 'void_reason' => MARK, 'note' => MARK, 'provider_signature' => MARK, 'authority_authcode' => MARK, 'seller_extra' => MARK]);
 $cart = $add('alfa_cart', ['id' => 701, 'id_user_info_delivery' => $home, 'id_user_info_invoice' => $home, 'id_currency' => 1, 'id_customer' => 42, 'added' => '2026-06-01 10:00:00', 'updated' => '2026-06-01 10:00:00', 'recognize_key' => MARK]);
 $add('alfa_cart_items', ['id' => 711, 'id_cart' => $cart, 'id_item' => 8, 'quantity' => 3]);
+// Carts left at a guest's checkout: hers, with other invoice details, and one of the address that differs by an accent.
+$left = [
+    'delivery' => $add('alfa_user_info', ['id' => 14, 'id_user' => 0, 'name' => 'Eleni at a checkout', 'email' => $email, 'country' => 85, 'address' => 'Checkout street 4']),
+    'invoice' => $add('alfa_user_info', ['id' => 15, 'id_user' => 0, 'name' => 'Eleni Ltd', 'address' => 'Invoice street 5']),
+    'other' => $add('alfa_user_info', ['id' => 16, 'id_user' => 0, 'name' => 'Someone at a checkout', 'email' => 'test+élèni@easylogic.gr']),
+];
+$guestCart = static fn (int $id, int $delivery, int $invoice): int => $add('alfa_cart', ['id' => $id, 'id_user_info_delivery' => $delivery, 'id_user_info_invoice' => $invoice, 'id_currency' => 1, 'id_customer' => 0, 'added' => '2026-06-02 10:00:00', 'updated' => '2026-06-02 10:00:00', 'recognize_key' => MARK]);
+$guestCart(702, $left['delivery'], $left['invoice']);
+$guestCart(703, $left['other'], $left['other']);
+$add('alfa_cart_items', ['id' => 712, 'id_cart' => 702, 'id_item' => 7, 'quantity' => 1]);
+$add('alfa_cart_items', ['id' => 713, 'id_cart' => 703, 'id_item' => 7, 'quantity' => 9]);
 $db->setQuery("INSERT INTO `#__alfa_action_once` (`id_user`, `key_hash`, `claimed`) VALUES (42, '" . MARK . "', '2026-06-01 10:00:00')")->execute();
 $alert = static fn (int $id, int $userId, string $address): int => $add('alfa_stock_alerts', ['id' => $id, 'id_item' => 8, 'id_combination' => 0, 'email' => $address, 'id_user' => $userId, 'id_place' => 85, 'language' => 'en-GB', 'ip_hash' => MARK, 'token' => MARK . $id, 'created' => '2026-07-01 10:00:00']);
 $alert(801, 42, 'test+work@easylogic.gr');
@@ -215,7 +233,25 @@ $alert(803, 43, 'test+nikos@easylogic.gr');
 
 $privacy = new Alfa(['name' => 'alfa', 'type' => 'privacy', 'params' => '{}']);
 $privacy->setApplication($app);
-$privacy->setDatabase($db);
+// In memory the plugin works on the run's SQLite said once more in SQLite's words for what a removal writes: the
+// moment, and a cart's choices, deleted through their lines in one statement of MySQL's.
+$shop = $db;
+
+if (!$run->onSite) {
+    $shop = new class (['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => $db->getPrefix()]) extends \Joomla\Database\Sqlite\SqliteDriver {
+        public function replacePrefix($sql, $prefix = '#__')
+        {
+            return (string) preg_replace(
+                ['/^DELETE f FROM (\S+) AS `f` INNER JOIN (\S+) AS `ci` ON `ci`.`id` = `f`.`id_cart_item` WHERE `ci`.`id_cart` = (\d+)$/', '/\bUTC_TIMESTAMP\b\(\)/'],
+                ['DELETE FROM $1 WHERE `id_cart_item` IN (SELECT `id` FROM $2 WHERE `id_cart` = $3)', "datetime('now')"],
+                trim((string) parent::replacePrefix($sql, $prefix)),
+            );
+        }
+    };
+    (new ReflectionProperty(\Joomla\Database\DatabaseDriver::class, 'connection'))->setValue($shop, $db->getConnection());
+}
+
+$privacy->setDatabase($shop);
 // A confirmed request of an address, as Joomla hands it to the plugins, with the account of that address or none.
 $asked = static function (string $address): RequestTable {
     $request = (new ReflectionClass(RequestTable::class))->newInstanceWithoutConstructor();
@@ -264,7 +300,10 @@ $check('[PV1] ★ the record and its store credit, the saved addresses with the 
     array_map(static fn (array $row): array => $only($row, 'name', 'phone', 'country', 'address', 'city', 'postcode'), $given['alfa_addresses']),
 ], [
     ['id' => '5', 'store_credit' => '20.00', 'currency' => 'EUR'], ['credit', '20.00', 'EUR'],
-    [['Eleni Home', '2100000001', 'Greece', 'Home street 1', 'Larisa', '41000'], ['Eleni Delivered', '', 'Greece', 'Delivery street 2', '', '']],
+    [
+        ['Eleni Home', '2100000001', 'Greece', 'Home street 1', 'Larisa', '41000'], ['Eleni Delivered', '', 'Greece', 'Delivery street 2', '', ''],
+        ['Eleni at a checkout', '', 'Greece', 'Checkout street 4', '', ''], ['Eleni Ltd', '', '', 'Invoice street 5', '', ''],
+    ],
 ]);
 $check('[PV1] ★ her orders, the account\'s and the one she placed as a guest: status, total, methods, note, network address, delivery details', array_map(
     static fn (array $row): array => $only($row, 'id', 'reference', 'status', 'total_tax_incl', 'currency', 'customer_name', 'payment_method', 'customer_note', 'ip_address', 'delivery_name', 'delivery_country'),
@@ -284,18 +323,24 @@ $check('[PV1] ★ the order\'s line with its choices, payment, shipment, documen
     ['101', 'payment', 'completed', 'Card', '24.80', 'EUR'], ['Courier', 'shipped', 'Fast', 'TR-1'],
     ['invoice', 'INV-1', '24.80', 'EUR'], ['guide.pdf', '203.0.113.8', 'Browser'],
 ]);
-$check('[PV1] ★ her cart and its line, her back-in-stock requests, the account\'s and the address\'s, with the place', [
-    \count($given['alfa_carts']), $only($given['alfa_cart_lines'][0], 'id_cart', 'product', 'quantity'),
+$page = [(object) ['id' => $line]];
+OrderHelper::attachOrderItemFields($page);
+$check('[PV1] ★ the choices are the order page\'s own: it names the extension\'s field and shows no text of it', array_map(
+    static fn (object $field): array => [$field->label, $field->value],
+    $page[0]->fields,
+), [['Size', 'M'], ['Engraving', '']]);
+$check('[PV1] ★ her carts and their lines, the account\'s and the one left at a guest\'s checkout, her back-in-stock requests, the account\'s and the address\'s, with the place', [
+    array_column($given['alfa_carts'], 'id'), array_map(static fn (array $row): array => $only($row, 'id_cart', 'product', 'quantity'), $given['alfa_cart_lines']),
     array_map(static fn (array $row): array => $only($row, 'id', 'product', 'email', 'place', 'sent'), $given['alfa_stock_alerts']),
-], [1, ['701', 'Boot', '3'], [['801', 'Boot', 'test+work@easylogic.gr', 'Greece', ''], ['802', 'Boot', $email, 'Greece', '']]]);
+], [['701', '702'], [['701', 'Boot', '3'], ['702', 'Coat', '1']], [['801', 'Boot', 'test+work@easylogic.gr', 'Greece', ''], ['802', 'Boot', $email, 'Greece', '']]]);
 
 // ── PV2, PV3 ────────────────────────────────────────────────────────────────
 echo "PV2 nothing of another's; PV3 nothing kept out\n";
 $file = PrivacyHelper::renderDataAsXml($domains);
 $check('[PV2] ★ not another account\'s order or request that carries the address, not a guest\'s whose address differs by an accent', [
     array_column($given['alfa_orders'], 'id'), array_column($given['alfa_stock_alerts'], 'id'),
-    str_contains($file, 'Nikos'), str_contains($file, 'Another street'), str_contains($file, 'Someone else'),
-], [['101', '102'], ['801', '802'], false, false, false]);
+    str_contains($file, 'Nikos'), str_contains($file, 'Another street'), str_contains($file, 'Someone else'), str_contains($file, 'Someone at a checkout'),
+], [['101', '102'], ['801', '802'], false, false, false, false]);
 $check('[PV3] ★ no note of the staff, key, token, hash, provider\'s reference or plugin\'s own data in Joomla\'s file, which is whole', [
     substr_count($file, 'MARK'), str_contains($file, 'Coat of the order'), simplexml_load_string($file) !== false,
 ], [0, true, true]);
@@ -303,9 +348,10 @@ $check('[PV3] ★ no note of the staff, key, token, hash, provider\'s reference 
 // ── PV4 ─────────────────────────────────────────────────────────────────────
 echo "PV4 with no account\n";
 $guest = $records($export(null, strtoupper($email)));
-$check('[PV4] with no account: the orders and requests of the address, in whatever case it was written, and nothing of an account', [
+$check('[PV4] ★ with no account: the orders, the requests, the cart and the details of the address, in whatever case it was written, and nothing of an account', [
     array_keys($guest), array_column($guest['alfa_orders'], 'id'), array_column($guest['alfa_stock_alerts'], 'id'),
-], [['alfa_orders', 'alfa_stock_alerts'], ['102'], ['802']]);
+    array_column($guest['alfa_addresses'], 'id'), array_column($guest['alfa_carts'], 'id'),
+], [['alfa_addresses', 'alfa_orders', 'alfa_carts', 'alfa_cart_lines', 'alfa_stock_alerts'], ['102'], ['802'], ['14', '15'], ['702']]);
 $check('[PV4] an address the shop has not seen: nothing', $export(null, 'test+nobody@easylogic.gr'), []);
 
 // ── PV5 ─────────────────────────────────────────────────────────────────────
@@ -315,22 +361,15 @@ $remove = static function (?User $user, string $address) use ($privacy, $asked):
 };
 $kept = static fn (): array => [
     $count('alfa_users', 'id_user = 42'), $count('alfa_user_info', "id = {$home}"), $count('alfa_user_info', "id = {$delivered} AND id_user = 0"),
-    $count('alfa_cart', 'id_customer = 42') + $count('alfa_cart_items', "id_cart = {$cart}"), $count('alfa_action_once', 'id_user = 42'),
+    array_map('intval', $db->setQuery('SELECT id FROM `#__alfa_cart` ORDER BY id')->loadColumn()), array_map('intval', $db->setQuery('SELECT id FROM `#__alfa_cart_items` ORDER BY id')->loadColumn()),
+    array_map('intval', $db->setQuery('SELECT id FROM `#__alfa_user_info` WHERE id > 13 ORDER BY id')->loadColumn()), $count('alfa_action_once', 'id_user = 42'),
     array_map('intval', $db->setQuery('SELECT id FROM `#__alfa_stock_alerts` ORDER BY id')->loadColumn()),
     (array) $db->setQuery('SELECT id_user, customer_name, customer_email FROM `#__alfa_orders` WHERE id = 101')->loadAssoc(),
     (array) $db->setQuery('SELECT customer_name, customer_email FROM `#__alfa_customer_credit_accounts` WHERE id_user = 42 AND holder_deleted IS NOT NULL')->loadAssoc(),
     $count('alfa_customer_credit_transactions', 'id_user = 42'),
 ];
 
-if (!$run->onSite) {
-    // A cart's rows go in a statement of MySQL's over two tables, which SQLite has no words for: on a site it goes with
-    // the rest, in memory it is taken out first.
-    $db->setQuery('DELETE FROM `#__alfa_cart`')->execute();
-    $db->setQuery('DELETE FROM `#__alfa_cart_items`')->execute();
-    echo "  SKIP  [PV5] the cart's delete on MySQL needs a site: run the installed copy\n";
-}
-
-$after = [0, 0, 1, 0, 0, [803], ['id_user' => null, 'customer_name' => 'Eleni', 'customer_email' => $email], ['customer_name' => 'Eleni', 'customer_email' => $email], 1];
+$after = [0, 0, 1, [703], [713], [16], 0, [803], ['id_user' => null, 'customer_name' => 'Eleni', 'customer_email' => $email], ['customer_name' => 'Eleni', 'customer_email' => $email], 1];
 $remove($customer(), $email);
 $first = $kept();
 // As Joomla's plugin leaves the account, removed a second time.
@@ -338,11 +377,17 @@ $emptied = $customer();
 $emptied->name = 'User ID 42';
 $emptied->email = 'UserID42removed@email.invalid';
 $remove($emptied, $email);
-$check('[PV5] ★ the record, the address no order names, the cart, the key and the requests go; the order and the store credit keep who she was, unlinked; again, nothing changes', [$first, $kept()], [$after, $after]);
+$check('[PV5] ★ the record, the address no order names, the carts, the checkout\'s details, the key and the requests go, no one else\'s; the order and the store credit keep who she was, unlinked; again, nothing changes', [$first, $kept()], [$after, $after]);
 $alert(804, 0, $email);
 $alert(805, 0, 'test+other@easylogic.gr');
+$add('alfa_user_info', ['id' => 17, 'id_user' => 0, 'name' => 'Eleni again', 'email' => $email]);
+$guestCart(704, 17, 17);
+$add('alfa_cart_items', ['id' => 714, 'id_cart' => 704, 'id_item' => 7, 'quantity' => 1]);
 $remove(null, $email);
-$check('[PV5] ★ with no account: the requests of the address go, no one else\'s', array_map('intval', $db->setQuery('SELECT id FROM `#__alfa_stock_alerts` ORDER BY id')->loadColumn()), [803, 805]);
+$now = $kept();
+$check('[PV5] ★ with no account: the requests, the cart and the checkout\'s details of the address go, no one else\'s; the books are as they were', [
+    $now[3], $now[4], $now[5], $now[7], $now[8], $now[9], $now[10],
+], [[703], [713], [16], [803, 805], $after[8], $after[9], 1]);
 $priority = static fn (array $events): int => \is_array($events['onPrivacyRemoveData']) ? (int) $events['onPrivacyRemoveData'][1] : 0;
 $check('[PV5] ★ it runs before Joomla\'s own plugin, which replaces the account\'s name and address', $priority(Alfa::getSubscribedEvents()) > $priority(UserPlugin::getSubscribedEvents()), true);
 
