@@ -2681,8 +2681,7 @@ class OrderPlacement
      */
     protected function checkUniqueFieldViolations(array $data, array $uniqueFields): array
     {
-        Log::add('checkUniqueFieldViolations - data values: ' . json_encode($data), Log::DEBUG, 'com_alfa.orders');
-
+        // Nothing of what the customer typed goes to a log: the values are the customer's data.
         if ($this->user->id === 0) {
             return [];
         }
@@ -2711,8 +2710,6 @@ class OrderPlacement
         }
 
         $unionQuery = implode(' UNION ALL ', $selects);
-
-        Log::add('checkUniqueFieldViolations - query: ' . $unionQuery, Log::DEBUG, 'com_alfa.orders');
 
         try {
             $this->db->setQuery($unionQuery);

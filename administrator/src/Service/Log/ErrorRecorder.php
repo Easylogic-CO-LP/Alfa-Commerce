@@ -205,7 +205,7 @@ final class ErrorRecorder
     public static function record(Throwable $error, CMSApplicationInterface $app, string $reference): bool
     {
         try {
-            Log::addLogger(['text_file' => self::FILE], Log::ALL, [self::CATEGORY]);
+            Log::addLogger(['text_file' => self::FILE], AlfaLog::priorities(), [self::CATEGORY]);
             Log::add(self::line(error: $error, app: $app, reference: $reference), Log::ERROR, self::CATEGORY);
 
             return true;
