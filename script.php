@@ -256,6 +256,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_page_section_categories',
         '#__alfa_page_section_excluded_categories',
         '#__alfa_places_tree',
+        '#__alfa_stock_alerts',
     ];
 
     /**

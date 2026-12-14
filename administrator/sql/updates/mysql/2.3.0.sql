@@ -858,3 +858,29 @@ ALTER TABLE `#__alfa_order_items` ADD COLUMN `exact_final_unit_tax_incl` decimal
 -- A variant's weight and sizes inherit the product's: script.php makes it (inheritVariantSizes()), on a shop already
 -- at 2.3.0 too, which never runs this file again, and only where the columns still hold the default of 0 of a shop made
 -- before 2.0.0.
+
+-- Back-in-stock alerts
+
+-- A visitor asks to be told by e-mail when a product, or a variant of it, can be bought again. The table is new and
+-- empty; the install SQL creates the same table, and this runs again harmlessly over it.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id_item` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `id_combination` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The variant (#__alfa_item_combinations); 0 for a product without variants',
+  `email` varchar(254) NOT NULL COMMENT 'The address to tell, in lower case',
+  `id_user` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The customer''s Joomla account when the request was made signed in; 0 for a guest',
+  `language` varchar(20) NOT NULL DEFAULT '' COMMENT 'The language the request was made in (el-GR): the e-mail is written in it',
+  `ip_hash` char(64) NOT NULL DEFAULT '' COMMENT 'A keyed hash of the address the request came from, for the limit per address; never the address itself',
+  `created` datetime NOT NULL COMMENT 'When it was asked (UTC)',
+  `notified` datetime DEFAULT NULL COMMENT 'When the e-mail was sent (UTC); NULL while it waits',
+  `waiting` tinyint(1) UNSIGNED DEFAULT 1 COMMENT '1 while it waits, NULL once sent: one waiting request per address and product or variant',
+  `token` char(64) DEFAULT NULL COMMENT 'The SHA-256 of the secret in the e-mail''s unsubscribe link, written with the e-mail; NULL before',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`),
+  UNIQUE KEY `idx_token` (`token`),
+  KEY `idx_email_created` (`email`, `created`),
+  KEY `idx_ip_created` (`ip_hash`, `created`),
+  KEY `idx_notified` (`notified`),
+  KEY `idx_user` (`id_user`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Back-in-stock alerts: a request to be told by e-mail when a product, or a variant of it, can be bought again';
