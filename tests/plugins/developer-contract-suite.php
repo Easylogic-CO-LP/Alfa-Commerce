@@ -416,10 +416,10 @@ namespace {
     $service = (new ReflectionClass($cartService))->newInstanceWithoutConstructor();
     $guards = [];
     $readings = [];
-    foreach ((new ReflectionClass($cartService))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-        foreach ($method->getParameters() as $parameter) {
-            if ((string) $parameter->getType() === ltrim($resolution, '\\') && (string) $method->getReturnType() === $site . 'Service\\Cart\\CartSnapshot') {
-                $readings[] = $method->getName();
+    foreach ((new ReflectionClass($cartService))->getMethods(ReflectionMethod::IS_PUBLIC) as $reading) {
+        foreach ($reading->getParameters() as $parameter) {
+            if ((string) $parameter->getType() === ltrim($resolution, '\\') && (string) $reading->getReturnType() === $site . 'Service\\Cart\\CartSnapshot') {
+                $readings[] = $reading->getName();
             }
         }
     }
@@ -487,7 +487,7 @@ namespace {
     // == [DC13] events to one plugin, the transaction driver, the sync plugin ================================
     $targeted = [];
     $bundledSources = [$adminSrc, $siteSrc];
-    foreach (['plugins/alfa-form-fields', 'plugins/alfa-item-fields', 'plugins/alfa-payments', 'plugins/alfa-shipments', 'plugins/system/alfasync', 'plugins/webservices/alfa', 'plugins/console/alfa'] as $relative) {
+    foreach (['plugins/alfa-form-fields', 'plugins/alfa-item-fields', 'plugins/alfa-payments', 'plugins/alfa-shipments', 'plugins/system/alfasync', 'plugins/webservices/alfa', 'plugins/console/alfa', 'plugins/privacy/alfa'] as $relative) {
         $bundledSources[] = $extensionRoot($relative);
     }
     foreach ($bundledSources as $folder) {
