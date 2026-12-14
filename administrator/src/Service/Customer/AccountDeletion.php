@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Customer;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -24,7 +25,8 @@ use Throwable;
  * onUserAfterDelete (plg_system_alfasync), whoever deletes the account (Users, the REST API, a privacy request).
  *
  * The customer's own data goes: the customer profile, the saved addresses, the carts with their lines, the one-time
- * action keys and the order statuses' staff recipient memberships. What the books keep stays:
+ * action keys, the order statuses' staff recipient memberships and the back-in-stock requests, those made with the
+ * account's address included. What the books keep stays:
  *
  * - the orders keep their customer as they recorded it (name and e-mail address), their account link cleared, so they
  *   read as a deleted account's ({@see \Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity});
@@ -49,7 +51,7 @@ final class AccountDeletion
      * @param DatabaseInterface|null $db The connection; the container's when null.
      *
      * @return array<string, int> Per kind of row, how many went or changed: carts, addresses, addresses_kept,
-     *                            profiles, recipients, keys, orders, credit_accounts.
+     *                            profiles, recipients, keys, stock_alerts, orders, credit_accounts.
      *
      * @throws Throwable When a statement fails: nothing is changed then.
      *
@@ -57,7 +59,7 @@ final class AccountDeletion
      */
     public static function forget(int $userId, string $name, string $email, ?DatabaseInterface $db = null): array
     {
-        $done = ['carts' => 0, 'addresses' => 0, 'addresses_kept' => 0, 'profiles' => 0, 'recipients' => 0, 'keys' => 0, 'orders' => 0, 'credit_accounts' => 0];
+        $done = ['carts' => 0, 'addresses' => 0, 'addresses_kept' => 0, 'profiles' => 0, 'recipients' => 0, 'keys' => 0, 'stock_alerts' => 0, 'orders' => 0, 'credit_accounts' => 0];
 
         if ($userId <= 0) {
             return $done;
@@ -94,6 +96,8 @@ final class AccountDeletion
                 $db->setQuery('DELETE ' . $byUser($table, $column))->execute();
                 $done[$kind] = $db->getAffectedRows();
             }
+
+            $done['stock_alerts'] = (new StockAlerts($db))->forgetCustomer(userId: $userId, email: $email);
 
             // The orders keep the customer they recorded; the cleared link is what tells every reader the account was
             // deleted, and it can never point at another account.

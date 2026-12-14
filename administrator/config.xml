@@ -327,6 +327,18 @@
                 <option value="members">COM_ALFA_CONFIG_STOCK_ALERT_WHO_MEMBERS</option>
             </field>
 
+            <!-- How long a sent request, with its address, is kept. -->
+            <field
+                    name="stock_alert_keep_days"
+                    type="number"
+                    default="30"
+                    min="1"
+                    max="365"
+                    filter="integer"
+                    label="COM_ALFA_CONFIG_STOCK_ALERT_KEEP_DAYS_LABEL"
+                    description="COM_ALFA_CONFIG_STOCK_ALERT_KEEP_DAYS_DESC"
+            />
+
             <field
                     name="stock_low"
                     type="number"

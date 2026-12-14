@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsJob;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Mail\MailHelper;
 use Joomla\Database\DatabaseDriver;
@@ -70,6 +71,13 @@ final class StockAlerts
      * @since  2.3.0
      */
     public const WAITING_PER_EMAIL = 20;
+
+    /**
+     * How many days a sent request is kept when Options say nothing.
+     *
+     * @since  2.3.0
+     */
+    public const KEEP_DAYS = 30;
 
     /**
      * Taken: written, or the address already waits for the unit (the same answer).
@@ -591,5 +599,141 @@ final class StockAlerts
         $this->db->setQuery($query)->execute();
 
         return $this->db->getAffectedRows();
+    }
+
+    /**
+     * Delete the request an e-mail's unsubscribe link names: the address and everything kept with it go.
+     *
+     * @param string $secret The link's secret ({@see self::unsubscribeSecret()}).
+     *
+     * @return bool True when there was one; false when the link names none (deleted already, or never made).
+     *
+     * @since  2.3.0
+     */
+    public function forget(string $secret): bool
+    {
+        if ($secret === '') {
+            return false;
+        }
+
+        $token = self::tokenOf($secret);
+        $query = $this->db->getQuery(true)
+            ->delete($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('token') . ' = :token')
+            ->bind(':token', $token);
+
+        $this->db->setQuery($query)->execute();
+
+        return $this->db->getAffectedRows() > 0;
+    }
+
+    /**
+     * Delete a customer's requests, waiting or sent: those made signed in to the account, and those made with its
+     * address.
+     *
+     * @param int $userId The Joomla account.
+     * @param string $email Its e-mail address; '' for none.
+     *
+     * @return int How many were deleted.
+     *
+     * @since  2.3.0
+     */
+    public function forgetCustomer(int $userId, string $email): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+
+        $email = self::normalEmail($email);
+        $query = $this->db->getQuery(true)
+            ->delete($this->db->quoteName(self::TABLE))
+            ->where('(' . $this->db->quoteName('id_user') . ' = :user'
+                . ($email !== '' ? ' OR ' . $this->db->quoteName('email') . ' = :email' : '') . ')')
+            ->bind(':user', $userId, ParameterType::INTEGER);
+
+        if ($email !== '') {
+            $query->bind(':email', $email);
+        }
+
+        $this->db->setQuery($query)->execute();
+
+        return $this->db->getAffectedRows();
+    }
+
+    /**
+     * Delete the requests of a product's variants that are no more, waiting or sent.
+     *
+     * @param int $itemId The product.
+     * @param list<int> $combinationIds The variants.
+     *
+     * @since  2.3.0
+     */
+    public function forgetCombinations(int $itemId, array $combinationIds): void
+    {
+        // 0 is no variant: it is what a product without variants keeps in the column.
+        $combinationIds = array_values(array_filter(array_map('intval', $combinationIds), static fn (int $id): bool => $id > 0));
+
+        if ($combinationIds === []) {
+            return;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->delete($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('id_item') . ' = :item')
+            ->whereIn($this->db->quoteName('id_combination'), $combinationIds)
+            ->bind(':item', $itemId, ParameterType::INTEGER);
+
+        $this->db->setQuery($query)->execute();
+    }
+
+    /**
+     * How many days a sent request is kept (Options, Stock: Keep sent requests for).
+     *
+     * @since  2.3.0
+     */
+    public static function keepDays(): int
+    {
+        return max(1, (int) ComponentHelper::getParams('com_alfa')->get('stock_alert_keep_days', self::KEEP_DAYS));
+    }
+
+    /**
+     * The requests sent before a moment: what the daily cleanup has to delete.
+     *
+     * @param string $before The moment, UTC (Y-m-d H:i:s).
+     *
+     * @since  2.3.0
+     */
+    public function countSentBefore(string $before): int
+    {
+        $query = $this->db->getQuery(true)
+            ->select('COUNT(*)')
+            ->from($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('notified') . ' < :before')
+            ->bind(':before', $before);
+
+        return (int) $this->db->setQuery($query)->loadResult();
+    }
+
+    /**
+     * Delete the requests sent before a moment, the oldest first, at most a bite of them. One that waits is never
+     * among them.
+     *
+     * @param string $before The moment, UTC (Y-m-d H:i:s).
+     * @param int $limit The bite.
+     *
+     * @return int How many were deleted.
+     *
+     * @since  2.3.0
+     */
+    public function deleteSentBefore(string $before, int $limit): int
+    {
+        $query = $this->db->getQuery(true)
+            ->select($this->db->quoteName('id'))
+            ->from($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('notified') . ' < :before')
+            ->order($this->db->quoteName('notified') . ' ASC')
+            ->bind(':before', $before);
+
+        return $this->delete(ids: array_map('intval', $this->db->setQuery($query, 0, max(1, $limit))->loadColumn() ?: []));
     }
 }

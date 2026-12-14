@@ -24,6 +24,11 @@
  *         was sent. A request already sent, or deleted, is owed nothing: nothing handed over.
  *   [SN5] ★ no address in any log line of the run, nor in the background work's records (the tasks' history, errors
  *         and data).
+ *   [SN6] ★ how a request ends: the e-mail's link deletes the request it was made for and no other, and says so; opened
+ *         again, or with a secret nobody was sent, it deletes nothing and says the request is deleted already. The
+ *         daily cleanup deletes the requests sent longer ago than Options keep them (30 days with nothing saved),
+ *         never one that waits, however old. A deleted account's requests go, those made with its address too; a
+ *         removed variant's go, the product's others stay; a deleted product's go with its other records.
  *
  * The run is on tables of its own (harness IsolatedRun): SQLite in memory in the repository, the site's MySQL under a
  * prefix of its own on an installed copy; the component's tables from its install SQL, the run's log lines in a folder
@@ -102,13 +107,19 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\Task\StockAlertEmail;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsTidyJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
+use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskFailure;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Site\Controller\StockalertController;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
+use Joomla\CMS\MVC\Controller\BaseController;
+use Joomla\Input\Input;
 
 $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zstockalert', settings: $settings);
 // The component's tables the arms reach: the requests, the products, the background work and what it reads (the
@@ -362,6 +373,79 @@ $check('[SN5] ★ the run\'s log lines, its background work\'s records and what 
     str_contains(strtolower($records), 'easylogic.gr'),
     str_contains(strtolower(implode("\n", MailOff::refused())), 'easylogic.gr'),
 ], [false, false, false]);
+
+// ── SN6 ─────────────────────────────────────────────────────────────────────
+echo "SN6 how a request ends\n";
+$db->setQuery('DELETE FROM `#__alfa_stock_alerts`')->execute();
+$service = new StockAlerts($db);
+$ids = static fn (): array => array_map('intval', $db->setQuery('SELECT id FROM `#__alfa_stock_alerts` ORDER BY id')->loadColumn());
+$days = static fn (int $days): string => gmdate('Y-m-d H:i:s', time() - $days * 86400);
+// The link opened: the site's controller on this process's application, its answer as it would be shown.
+$open = static function (string $secret) use ($app): array {
+    $input = new Input(['option' => 'com_alfa', 'task' => 'stockalert.unsubscribe', 'token' => $secret]);
+    $controller = new StockalertController([], null, $app, $input);
+    $controller->execute('unsubscribe');
+
+    return [(new ReflectionProperty(BaseController::class, 'message'))->getValue($controller), (new ReflectionProperty(BaseController::class, 'redirect'))->getValue($controller) !== null];
+};
+$mailed = $alert(7, 'test@easylogic.gr');
+$kept = $alert(8, 'test@easylogic.gr');
+
+foreach ([$mailed, $kept] as $id) {
+    $service->keepToken(id: $id, secret: StockAlerts::unsubscribeSecret(id: $id, secret: 'stock-alerts-sending-suite'));
+}
+
+$link = StockAlerts::unsubscribeSecret(id: $mailed, secret: 'stock-alerts-sending-suite');
+$check('[SN6] ★ the e-mail\'s link: a secret nobody was sent, and none, delete nothing; the right one deletes its request alone; opened again, deleted already', [
+    $open(str_repeat('a', 64)), $open(''), $ids(), $open($link), $ids(), $open($link), $ids(),
+], [
+    ['COM_ALFA_STOCK_ALERT_DELETED_BEFORE', true], ['COM_ALFA_STOCK_ALERT_DELETED_BEFORE', true], [$mailed, $kept],
+    ['COM_ALFA_STOCK_ALERT_DELETED', true], [$kept], ['COM_ALFA_STOCK_ALERT_DELETED_BEFORE', true], [$kept],
+]);
+
+// Sent 31 and 29 days ago, and one that waits since a year.
+$old = $alert(7, 'test+old@easylogic.gr');
+$recent = $alert(7, 'test+recent@easylogic.gr');
+$db->setQuery('UPDATE `#__alfa_stock_alerts` SET `created` = ' . $db->quote($days(365)) . ' WHERE `id` = ' . $kept)->execute();
+$service->markSent(id: $old, now: $days(31));
+$service->markSent(id: $recent, now: $days(29));
+$tidy = new StockAlertsTidyJob();
+$bite = static fn (): JobRun => new JobRun(id: 0, handler: StockAlertsTidyJob::NAME, scopeKey: '', payload: [], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite');
+$first = [$tidy->total($bite()), StockAlerts::keepDays()];
+$chunk = $tidy->chunk($bite(), 1);
+$again = $tidy->chunk($bite(), 1);
+$check('[SN6] ★ the cleanup, with nothing saved in Options: the one sent 31 days ago goes, the one sent 29 days ago and the one that waits for a year stay; a full bite asks for another', [
+    $first, [$chunk->units, $chunk->finished], [$again->units, $again->finished], $ids(), $tidy->policy()->everyMinutes,
+], [[1, 30], [1, false], [0, true], [$kept, $recent], 1440]);
+ComponentHelper::getParams('com_alfa')->set('stock_alert_keep_days', 10);
+$check('[SN6] ★ kept the days Options say: with 10, the one sent 29 days ago goes', [StockAlerts::keepDays(), $tidy->chunk($bite(), 50)->units, $ids()], [10, 1, [$kept]]);
+
+// An account's requests: one made signed in with another address, one made signed out with the account's, in capitals
+// as the account holds it; another customer's stays. A variant's: its own go, the product's own request stays.
+$db->setQuery('DELETE FROM `#__alfa_stock_alerts`')->execute();
+$signedIn = $alert(7, 'test+other@easylogic.gr');
+$db->setQuery('UPDATE `#__alfa_stock_alerts` SET `id_user` = 42 WHERE `id` = ' . $signedIn)->execute();
+$signedOut = $alert(8, 'test+account@easylogic.gr');
+$stranger = $alert(8, 'test+stranger@easylogic.gr');
+$variant = $alert(9, 'test+variant@easylogic.gr');
+$db->setQuery('UPDATE `#__alfa_stock_alerts` SET `id_combination` = 91 WHERE `id` = ' . $variant)->execute();
+$whole = $alert(9, 'test+whole@easylogic.gr');
+$nobody = $service->forgetCustomer(userId: 0, email: 'test+stranger@easylogic.gr');
+$account = $service->forgetCustomer(userId: 42, email: 'Test+Account@easylogic.gr');
+$left = $ids();
+$service->forgetCombinations(itemId: 9, combinationIds: [0]);
+$none = $ids();
+$service->forgetCombinations(itemId: 9, combinationIds: [91, 92]);
+$check('[SN6] ★ a deleted account\'s requests go, those made with its address too, and no other; a removed variant\'s go, the product\'s own stays', [
+    $nobody, $account, $left, $none, $ids(),
+], [0, 2, [$stranger, $variant, $whole], [$stranger, $variant, $whole], [$stranger, $whole]]);
+$source = static fn (string $file): string => (string) file_get_contents($adminSrc . '/' . $file);
+$check('[SN6] the deletes ask for it: the account\'s, the product\'s with its other records, the variants\' with their settings; the runner owes the cleanup', [
+    str_contains($source('Service/Customer/AccountDeletion.php'), '->forgetCustomer(userId: $userId, email: $email)'),
+    str_contains($source('Model/ItemModel.php'), "StockAlerts::TABLE => 'id_item',"),
+    str_contains($source('Helper/ItemFieldsAdminHelper.php'), '->forgetCombinations(itemId: $itemId, combinationIds: $deletedIds)'),
+    ((new ReflectionMethod(Runner::class, 'coreHandlers'))->invoke(null)[StockAlertsTidyJob::NAME] ?? null) === StockAlertsTidyJob::class,
+], [true, true, true, true]);
 
 echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
