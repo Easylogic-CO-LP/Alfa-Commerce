@@ -15743,6 +15743,7 @@ final class PaymentLedger
                     'created' => Factory::getDate()->toSql(),
                 ];
                 $db->insertObject(self::REPORT_OUTCOMES, $outcome);
+                self::logReportResolved(payment: $payment, outcome: $outcome, reference: $reference);
 
                 // Resolved: its notification goes to the history (after the commit, as every notice raised inside
                 // a transaction).
@@ -15760,6 +15761,50 @@ final class PaymentLedger
         TransactionState::commitLevel($db);
 
         return $result + ['reference' => $reference];
+    }
+
+    /**
+     * The timeline entry of a provider's reported refund that staff resolve without booking one: already in the books,
+     * or a duplicate or invalid report. It commits with the resolution or not at all. A report that is booked has its
+     * refund's own entry.
+     *
+     * @param object $payment The payment the report is about.
+     * @param object $outcome The resolution, as it is kept.
+     * @param string $reference The report as staff know it.
+     *
+     * @since  2.3.0
+     */
+    private static function logReportResolved(object $payment, object $outcome, string $reference): void
+    {
+        $refundId = (int) ($outcome->id_refund_row ?? 0);
+        $known = trim($reference . ', ' . $outcome->provider_amount . ' ' . $outcome->provider_currency, ', ');
+
+        [$event, $summary] = match ((string) $outcome->outcome) {
+            self::REPORT_RECONCILED => ['payment.refund_report_reconciled', sprintf('Reported refund found in the books as refund #%d: %s', $refundId, $known)],
+            self::REPORT_DISMISSED => ['payment.refund_report_dismissed', sprintf('Reported refund resolved as a duplicate or invalid report: %s', $known)],
+            default => [null, ''],
+        };
+
+        if ($event === null) {
+            return;
+        }
+
+        OrderModel::logOrderActivityStrict(
+            orderId: (int) $outcome->id_order,
+            event: $event,
+            summary: $summary . ' - ' . $outcome->reason,
+            context: [
+                'id_payment' => (int) $outcome->id_payment,
+                'payment_method' => (string) ($payment->payment_method ?? ''),
+                'reference' => $reference,
+                'provider_amount' => (string) $outcome->provider_amount,
+                'provider_currency' => (string) $outcome->provider_currency,
+                'id_refund' => $refundId ?: null,
+                'reason' => (string) $outcome->reason,
+            ],
+            entityId: (int) $outcome->id_payment,
+            byHand: true,
+        );
     }
 
     /**

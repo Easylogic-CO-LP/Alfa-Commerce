@@ -27,7 +27,8 @@
  *         order, once a request; none a payment or shipping plugin wrote, whose own words say it.
  *   [AL10] ★ the ledgers tell whose hand wrote: the payment and shipment forms, core's Refund and the Standard
  *         method's buttons are a person's; another plugin's builder, its refund, the payment's own flip to refunded
- *         and the row of an order being placed are not.
+ *         and the row of an order being placed are not. A refund the provider reports that staff resolve without a new
+ *         one is a line of the timeline and of the log.
  *
  * The run is on tables of its own (harness IsolatedRun): SQLite in memory in the repository, the site's MySQL under a
  * prefix of its own on an installed copy; the component's tables from its install SQL, dropped at its end.
@@ -105,6 +106,7 @@ require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\CombinationsChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Model\CurrencyModel;
@@ -182,8 +184,11 @@ if ($metadata->getValue($app->getLanguage()) === null) {
 }
 
 $words = array_map(static fn (string $text): string => str_replace('\\"', '"', $text), parse_ini_file($pluginLanguage . '/plg_actionlog_alfa.ini', false, INI_SCANNER_RAW) ?: []);
+// The timeline's words are the component's own.
+$adminWords = $installed ? $docroot . '/administrator/language/en-GB' : $component . '/administrator/languages/en-GB';
+$history = array_filter(parse_ini_file($adminWords . '/com_alfa.ini', false, INI_SCANNER_RAW) ?: [], static fn (string $key): bool => str_starts_with($key, 'COM_ALFA_ORDER_HISTORY_'), ARRAY_FILTER_USE_KEY);
 $strings = new ReflectionProperty(Language::class, 'strings');
-$strings->setValue($app->getLanguage(), $words + $strings->getValue($app->getLanguage()));
+$strings->setValue($app->getLanguage(), $words + $history + $strings->getValue($app->getLanguage()));
 $app->loadDocument();
 SiteTemplate::pin($app);
 IsolatedRun::components([
@@ -452,6 +457,8 @@ $check('[AL9] ★ each a person wrote, once a request, with its number, its meth
     'User staff recorded the refund #71 (Bank transfer) on the order #900',
     'User staff recorded the refund #71 (Bank transfer), not completed yet, on the order #900',
     'User staff recorded a refund that did not reach the customer, #71 (Bank transfer), on the order #900',
+    'User staff resolved a refund the provider reports for the payment #71 (Bank transfer) as already in the books, on the order #900',
+    'User staff resolved a refund the provider reports for the payment #71 (Bank transfer) as a duplicate or invalid report, on the order #900',
     'User staff added the shipment #72 (Courier) to the order #900',
     'User staff changed the shipment #72 (Courier) of the order #900',
     'User staff deleted the shipment #72 (Courier) of the order #900',
@@ -585,6 +592,31 @@ try {
     $taken = $leaves(static fn (): string => PaymentLedger::recordReportedRefund(paymentId: $reported, reportId: 'report-1')['outcome']);
     ActionLogPayments::$reports = [];
     $check('[AL10] ★ Record this refund: staff take a refund the provider reports', $taken, ['refunded', ['recorded the refund #N (Cards) on the order #900']]);
+
+    // Resolved without a refund of its own: found in the books, and a duplicate or invalid report.
+    $report = static fn (string $id): array => ['reportId' => 'report-' . $id, 'id' => $id, 'amount' => Money::of('20.00', $currency), 'providerAmount' => '20.00', 'providerCurrency' => 'EUR', 'reportedOn' => '2026-12-14', 'status' => 'settled'];
+    $about = $paid('cards');
+    $booked = PaymentLedger::refundPayment($paid('cards'), null, ['plugin' => 'cards'])['refund_id'];
+    ActionLogPayments::$reports[$about] = [$report('re_20'), $report('re_21')];
+    $db->setQuery('DELETE FROM `#__alfa_order_activity_log`')->execute();
+    $resolved = [
+        $leaves(static fn (): string => PaymentLedger::reconcileReportedRefund(paymentId: $about, reportId: 'report-re_20', refundId: $booked, reason: 'The same refund')['outcome']),
+        $leaves(static fn (): string => PaymentLedger::dismissReportedRefund(paymentId: $about, reportId: 'report-re_21', reason: 'Sent twice')['outcome']),
+        // Asked again for one resolved, and with no reason: nothing is resolved.
+        $leaves(static fn (): bool => PaymentLedger::dismissReportedRefund(paymentId: $about, reportId: 'report-re_21', reason: 'Again')['outcome'] === PaymentLedger::OUTCOME_RECORDED),
+        $leaves(static fn (): bool => PaymentLedger::dismissReportedRefund(paymentId: $about, reportId: 'report-re_20', reason: ' ')['outcome'] === PaymentLedger::OUTCOME_RECORDED),
+    ];
+    ActionLogPayments::$reports = [];
+    $check('[AL10] ★ a refund the provider reports, resolved by staff as already in the books and as a duplicate or invalid report, once each; none for one refused', $resolved, [
+        ['recorded', ['resolved a refund the provider reports for the payment #N (Cards) as already in the books, on the order #900']],
+        ['recorded', ['resolved a refund the provider reports for the payment #N (Cards) as a duplicate or invalid report, on the order #900']],
+        [false, []], [false, []],
+    ]);
+    $history = array_map(static fn (object $entry): array => [$entry->event, OrderHistoryHelper::line(entry: $entry, order: (object) ['currency' => $currency, 'items' => []])], $db->setQuery('SELECT * FROM `#__alfa_order_activity_log` ORDER BY `id`')->loadObjectList() ?: []);
+    $check('[AL10] ★ each one line of the order\'s timeline: which refund, how and why', $history, [
+        ['payment.refund_report_reconciled', "Refund re_20 (20.00 EUR) reported by the payment provider, resolved as refund #{$booked}, already in the books: The same refund"],
+        ['payment.refund_report_dismissed', 'Refund re_21 (20.00 EUR) reported by the payment provider, resolved as a duplicate or invalid report: Sent twice'],
+    ]);
 
     $parcelOf = static function (string $type) use ($db, $insert): int {
         $insert('#__alfa_order_shipments', ['id_order' => 900, 'id_currency' => 7, 'id_shipment_method' => $type === 'standard' ? 7 : 8, 'shipment_method_name' => $type === 'standard' ? 'Shipment' : 'Carrier', 'shipment_method_type' => $type, 'added' => '2026-12-14 10:00:00']);

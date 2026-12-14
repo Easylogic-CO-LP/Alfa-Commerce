@@ -110,6 +110,8 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
         'payment.refunded' => ['PAYMENT_REFUNDED', '#__alfa_order_payments', 'payment_method'],
         'payment.refund_reserved' => ['PAYMENT_REFUND_PENDING', '#__alfa_order_payments', 'payment_method'],
         'payment.refund_reversed' => ['PAYMENT_REFUND_REVERSED', '#__alfa_order_payments', 'payment_method'],
+        'payment.refund_report_reconciled' => ['PAYMENT_REPORT_RECONCILED', '#__alfa_order_payments', 'payment_method'],
+        'payment.refund_report_dismissed' => ['PAYMENT_REPORT_DISMISSED', '#__alfa_order_payments', 'payment_method'],
         'shipment.added' => ['SHIPMENT_ADDED', '#__alfa_order_shipments', 'shipment_method_name'],
         'shipment.edited' => ['SHIPMENT_EDITED', '#__alfa_order_shipments', 'shipment_method_name'],
         'shipment.deleted' => ['SHIPMENT_DELETED', '#__alfa_order_shipments', 'shipment_method_name'],
