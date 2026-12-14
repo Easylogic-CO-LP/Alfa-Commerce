@@ -320,7 +320,7 @@ final class CategoriesProvider implements ProviderInterface
             $nodes[] = (object) [
                 'id' => $id,
                 'name' => (string) ($category->name ?? ''),
-                'link' => Route::_('index.php?option=com_alfa&view=items&category_id=' . $id),
+                'link' => Route::_('index.php?option=com_alfa&view=items&category_id=' . $id, false),
                 'image' => '',
                 'alt' => '',
                 'description' => '',

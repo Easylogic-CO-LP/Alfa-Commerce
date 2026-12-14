@@ -113,7 +113,7 @@ class DocumentsController extends BaseController
             $success = true;
             $app->setUserState($stateKey, null);
             $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_DOCUMENTS_VOIDED_OK', (string) $document->number_formatted),
+                Text::sprintf('COM_ALFA_DOCUMENTS_VOIDED_OK', htmlspecialchars((string) $document->number_formatted, ENT_QUOTES, 'UTF-8')),
                 'success',
             );
         } catch (Throwable $e) {

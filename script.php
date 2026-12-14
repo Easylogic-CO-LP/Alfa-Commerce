@@ -4166,6 +4166,12 @@ class com_alfaInstallerScript extends InstallerScript
                 '5e3b56d83a764c5dd6b78768265e1b9671205023dc50bb5ca5a17238b7b1640d',
                 '2c0def29801b5d6c789a27f760ee4e5c35785b9e8d3d13e956bfad3b168689a7',
             ],
+            // What a save lays back from the record, its dates alone: every value now (StoredValues). Both copies that
+            // builds of 3.0.0 installed, oldest first (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/src/Helper/StoredDates.php' => [
+                '79e11d08fe67fd2211b56ff072bdc272c188f162090ea6542367989ffb6d9623',
+                'f7cff2bffd676bdaf2ce1a35053f8a5859eb77a4829d32cae57fbbce3fbf6b58',
+            ],
         ],
     ];
 

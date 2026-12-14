@@ -16,7 +16,8 @@ use RuntimeException;
 
 /**
  * A write gave a product or a combination a SKU another unit holds ({@see SkuIndex::keep()}): the write's transaction
- * rolls back, and its caller says the refusal's sentence.
+ * rolls back, and its caller says the refusal: its message is the sentence as text, what the list's quick edit shows.
+ * The item model sets the refusal as its error (RefusedException::ofModel()), the sentence as a page prints it.
  *
  * @since  3.0.0
  */

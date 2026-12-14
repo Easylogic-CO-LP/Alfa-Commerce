@@ -11,7 +11,7 @@
 namespace Alfa\Component\Alfa\Administrator\Model\Traits;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\StoredDates;
+use Alfa\Component\Alfa\Administrator\Helper\StoredValues;
 use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 
@@ -80,8 +80,8 @@ trait HasDateRangeFilterTrait
         $req = (array) $app->getInput()->get('filter', [], 'array');
         $reqRange = \array_key_exists('date_range', $req) ? (string) $req['date_range'] : null;
         // A calendar posts in the date order of the operator's language; the bounds are kept, and compared, in one.
-        $reqStart = \array_key_exists('date_start', $req) ? StoredDates::ofCalendar(posted: (string) $req['date_start'], time: !$dateOnly) : null;
-        $reqEnd = \array_key_exists('date_end', $req) ? StoredDates::ofCalendar(posted: (string) $req['date_end'], time: !$dateOnly) : null;
+        $reqStart = \array_key_exists('date_start', $req) ? StoredValues::ofCalendar(posted: (string) $req['date_start'], time: !$dateOnly) : null;
+        $reqEnd = \array_key_exists('date_end', $req) ? StoredValues::ofCalendar(posted: (string) $req['date_end'], time: !$dateOnly) : null;
 
         $bounds = static function (string $range) use ($dateOnly): array {
             $window = AlfaHelper::buildDateRange($range);

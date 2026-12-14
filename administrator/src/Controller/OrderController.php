@@ -35,6 +35,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\QueuedMessages;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
@@ -347,8 +348,9 @@ class OrderController extends FormController
             // activity logging, validation warnings, etc.
             // We capture all of them via getMessageQueue() below.
             if (!$model->save($fullData)) {
+                // The list shows the answer as text.
                 throw new Exception(
-                    $model->getError() ?: Text::_('COM_ALFA_ERROR_ORDER_UPDATE_FAILED'),
+                    RefusedException::textOf($model->getError(null, false)) ?: Text::_('COM_ALFA_ERROR_ORDER_UPDATE_FAILED'),
                 );
             }
 
@@ -392,7 +394,8 @@ class OrderController extends FormController
         // Capture Joomla message queue
         // getMessageQueue(true) returns + clears all messages that
         // were enqueued during save(): stock info, warnings, etc.
-        $messages = WebApp::of($app)->getMessageQueue(true);
+        // The orders list shows them in the toast, as text.
+        $messages = QueuedMessages::asText(WebApp::of($app)->getMessageQueue(true));
 
         // Build response
         $response = [
@@ -1593,7 +1596,7 @@ class OrderController extends FormController
         try {
             $sent = OrderMailActions::sendPaymentLink(orderId: $orderId, actor: $app->getIdentity());
         } catch (RefusedException $e) {
-            $app->enqueueMessage($e->refusal->sentence, 'warning');
+            $app->enqueueMessage($e->refusal->markup(), 'warning');
 
             return;
         } catch (Throwable $e) {
@@ -1636,7 +1639,7 @@ class OrderController extends FormController
         try {
             $sent = OrderMailActions::resendStatusEmail(orderId: $orderId, posted: (array) $this->input->post->get('status_email', [], 'array'), actor: $app->getIdentity());
         } catch (RefusedException $e) {
-            $app->enqueueMessage(htmlspecialchars($e->refusal->sentence, ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage($e->refusal->markup(), 'error');
 
             return;
         } catch (Throwable $e) {
@@ -1762,7 +1765,7 @@ class OrderController extends FormController
                 }
             } else {
                 $app->enqueueMessage(
-                    Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', (string) $issued->document->number_formatted),
+                    Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', htmlspecialchars((string) $issued->document->number_formatted, ENT_QUOTES, 'UTF-8')),
                     'success',
                 );
             }
@@ -1805,7 +1808,7 @@ class OrderController extends FormController
         $app = Factory::getApplication();
         $issued = Text::sprintf(
             'COM_ALFA_DOCUMENTS_CREDIT_ISSUED_OK',
-            (string) $document->number_formatted,
+            htmlspecialchars((string) $document->number_formatted, ENT_QUOTES, 'UTF-8'),
             DocumentMoney::formatter($document)((float) $document->total_tax_incl),
         );
 
@@ -1888,7 +1891,7 @@ class OrderController extends FormController
         try {
             $document = OrderDocumentIssue::waitingCreditNote(orderId: $orderId, documentId: RequestScalar::int($this->input, 'id_document'));
         } catch (RefusedException $e) {
-            $app->enqueueMessage($e->refusal->sentence, 'warning');
+            $app->enqueueMessage($e->refusal->markup(), 'warning');
 
             return;
         }
@@ -2304,7 +2307,7 @@ class OrderController extends FormController
             $success = true;
 
             $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', (string) $result->issued->number_formatted),
+                Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', htmlspecialchars((string) $result->issued->number_formatted, ENT_QUOTES, 'UTF-8')),
                 'success',
             );
         } catch (Throwable $e) {
@@ -2414,7 +2417,7 @@ class OrderController extends FormController
             $app->setUserState($stateKey, null);
 
             $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_REPLACEMENT_ISSUED_OK', (string) $replacement->number_formatted),
+                Text::sprintf('COM_ALFA_REPLACEMENT_ISSUED_OK', htmlspecialchars((string) $replacement->number_formatted, ENT_QUOTES, 'UTF-8')),
                 'success',
             );
 

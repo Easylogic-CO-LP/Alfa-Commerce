@@ -16,8 +16,8 @@ use RuntimeException;
 
 /**
  * A product save refused for its related links ({@see RelatedItems::refusals()}), nothing saved: the model's error,
- * whose message is every refusal's sentence (what the item screen shows) and whose refusals point at their rows
- * (what the REST API answers, 422 with related[n]).
+ * whose message is every refusal's sentence as the item screen prints it, the names escaped, and whose refusals point at
+ * their rows (what the REST API answers, 422 with related[n]).
  *
  * @since  3.0.0
  */
@@ -30,7 +30,7 @@ final class RelatedLinksRefusedException extends RuntimeException
      */
     public function __construct(public readonly array $refusals)
     {
-        parent::__construct(implode(' ', array_map(static fn (Refusal $refusal): string => $refusal->sentence, $refusals)), Refusal::INVALID);
+        parent::__construct(implode(' ', array_map(static fn (Refusal $refusal): string => $refusal->markup(), $refusals)), Refusal::INVALID);
     }
 
     /**

@@ -41,7 +41,7 @@
                 </div>
 
                 <div class="manufacturer-products">
-                    <a href="<?php echo $this->item->link; ?>">
+                    <a href="<?php echo $this->escape($this->item->link); ?>">
                         <?php echo Text::_('COM_ALFA_MANUFACTURER_SHOW_ALL_PRODUCTS'); ?> </a>
                 </div>
             </div>

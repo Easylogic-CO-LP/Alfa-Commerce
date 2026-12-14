@@ -499,7 +499,7 @@ final class RelatedItems
             label: 'the related links removed with what they named',
             work: static function () use ($ownerIds, $count): void {
                 $names = implode(', ', array_map(static fn (int $id): string => ItemModel::nameForStaff(itemId: $id), $ownerIds));
-                Factory::getApplication()->enqueueMessage(Text::plural('COM_ALFA_ITEM_RELATED_LINKS_REMOVED', $count, $names), 'warning');
+                Factory::getApplication()->enqueueMessage(Text::plural('COM_ALFA_ITEM_RELATED_LINKS_REMOVED', $count, htmlspecialchars($names, ENT_QUOTES, 'UTF-8')), 'warning');
             },
         );
 

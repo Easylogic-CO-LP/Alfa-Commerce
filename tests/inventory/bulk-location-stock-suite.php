@@ -18,7 +18,8 @@
  *   [BS2] the same figures again: nothing moves, and the answer says no variant changed.
  *   [BS3] ★ a box left empty leaves its location as it is: only the other location moves.
  *   [BS4] no figure typed: nothing moves, and the answer says no figure was typed.
- *   [BS5] ★ refused whole, nothing written: a figure that is not a number, and a location that is not enabled.
+ *   [BS5] ★ refused whole, nothing written: a figure that is not a number; a figure for a location disabled since the
+ *         window was opened, which the refusal names as disabled, and for one that is gone.
  *   [BS6] a variant of another product among the ids is not touched.
  *   [BS8] ★ the writer, under the product's stock lock, returns a variant that keeps no stock there (one that stopped
  *         while the save waited for the lock) by its number with its sentence, writes nothing for it, and sets the
@@ -219,7 +220,14 @@ try {
     $check('[BS4] no figure typed: nothing moves', [$none['figures'], $none['variants'], $movesAt($item, $mark)], [0, 0, []]);
 
     // [BS5] refused whole.
-    foreach ([['not a number', [$locA => '5', $locB => 'x']], ['a location not enabled', [$locA => '5', $off => '2']]] as [$what, $figures]) {
+    $gone = 1 + (int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_inventory_locations`")->loadResult();
+    $offTitle = (string) $db->setQuery("SELECT title FROM `{$p}alfa_inventory_locations` WHERE id = {$off}")->loadResult();
+
+    foreach ([
+        ['not a number', [$locA => '5', $locB => 'x'], Text::_('COM_ALFA_INLINE_STOCK_INVALID')],
+        ['a location disabled meanwhile', [$locA => '5', $off => '2'], Text::sprintf('COM_ALFA_INVENTORY_TARGET_LOCATION_DISABLED', htmlspecialchars($offTitle, ENT_QUOTES, 'UTF-8'))],
+        ['a location gone meanwhile', [$gone => '2'], Text::sprintf('COM_ALFA_INVENTORY_TARGET_NOT_A_LOCATION', '#' . $gone)],
+    ] as [$what, $figures, $words]) {
         $mark = $lastMove($item);
         $said = '';
 
@@ -229,7 +237,7 @@ try {
             $said = $refusal->getMessage();
         }
 
-        $check("[BS5] ★ {$what}: refused in words, nothing written", [$said, $movesAt($item, $mark), $atLocation($item, $vA, $locA)], [Text::_('COM_ALFA_INLINE_STOCK_INVALID'), [], 8.0]);
+        $check("[BS5] ★ {$what}: refused in words, nothing written", [$said, $movesAt($item, $mark), $atLocation($item, $vA, $locA)], [$words, [], 8.0]);
     }
 
     // [BS6] another product's variant among the ids.

@@ -328,7 +328,7 @@ class PaymentModel extends AlfaAdminModel implements KeepsProductMethodLists
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals));
+            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals), escaped: true);
         }
 
         // Alfa's before-save is asked before the transaction. Joomla's onContentBeforeSave runs

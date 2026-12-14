@@ -27,7 +27,7 @@ $wa->useStyle('com_alfa.list');
 		<?php foreach ($this->items as $item) : ?>
             <article>
                 <div class="manufacturer-item list-item">
-                    <a href="<?php echo $item->link; ?>">
+                    <a href="<?php echo $this->escape($item->link); ?>">
                         <?php if (!empty($item->medias[0])): ?>
                             <?php // The logo is this link's only content: it names the link and says whose it is, by its own
                                   // description, else the manufacturer's name. ?>
@@ -44,12 +44,12 @@ $wa->useStyle('com_alfa.list');
                         <?php echo AlfaHelper::withoutPluginTokens(html: (string) ($item->desc ?? '')); ?>
                     </div>
                     <div class="manufacturer-products">
-                        <a href="<?php echo $item->link; ?>">
+                        <a href="<?php echo $this->escape($item->link); ?>">
                             <?php echo Text::_('COM_ALFA_MANUFACTURER_SHOW_ALL_PRODUCTS'); ?> </a>
                     </div>
 
                     <div class="manufacturer-url">
-                        <a href="<?php echo $item->details_link; ?>">
+                        <a href="<?php echo $this->escape($item->details_link); ?>">
                             <?php echo Text::_('COM_ALFA_MANUFACTURER_DETAILS'); ?> </a>
                     </div>
                 </div>

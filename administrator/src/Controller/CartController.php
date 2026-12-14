@@ -1229,7 +1229,7 @@ class CartController extends BaseController
         if (RequestScalar::read($this->input, 'form', '', 'word') !== '') {
             foreach (['shipment', 'payment'] as $kind) {
                 foreach ($snapshot->offers->notices($kind) as $notice) {
-                    $this->app->enqueueMessage($notice, 'warning');
+                    $this->app->enqueueMessage(htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'), 'warning');
                 }
             }
         }
@@ -1310,7 +1310,7 @@ class CartController extends BaseController
      *
      * @param string $form Which form posted: 'popup' or 'page'.
      * @param array $data The response payload, for the cart it concerns.
-     * @param string $message A message for the operator.
+     * @param string $message A message for the operator, plain text.
      * @param bool $error Whether this reports a failure.
      *
      *
@@ -1323,6 +1323,8 @@ class CartController extends BaseController
         // it just created, so the operator lands in the cart they asked for.
         $cartId = (int) ($data['cartId'] ?? 0) ?: (int) RequestScalar::int($this->input, 'cart_id');
         $lineId = (int) RequestScalar::int($this->input, 'line_id');
+        // Joomla shows its messages as markup; the message is plain text.
+        $message = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
         $type = (string) ($data['messageType'] ?? ($error ? 'error' : 'message'));
 
         if ($form !== 'popup') {

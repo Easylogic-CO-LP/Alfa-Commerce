@@ -827,7 +827,8 @@ class OrderPlacement
         }
 
         if (!$this->subject->isOperatorPlacement()) {
-            $this->app->enqueueMessage($message ?? Text::_($code), $type);
+            // The message is plain text (it can name a product or a method), and Joomla shows its messages as markup.
+            $this->app->enqueueMessage($message !== null ? htmlspecialchars($message, ENT_QUOTES, 'UTF-8') : Text::_($code), $type);
         }
     }
 
@@ -875,8 +876,9 @@ class OrderPlacement
             // The pre-rendered message is passed in rather than rebuilt from the
             // key, for the same reason fail() takes one: several of these carry
             // interpolated values, and a shopper must keep seeing the exact
-            // sentence they saw before this seam existed.
-            $this->app->enqueueMessage($message ?? Text::_($code), $type);
+            // sentence they saw before this seam existed. It is plain text, and
+            // Joomla shows its messages as markup.
+            $this->app->enqueueMessage($message !== null ? htmlspecialchars($message, ENT_QUOTES, 'UTF-8') : Text::_($code), $type);
         }
     }
 

@@ -1181,7 +1181,7 @@ class MediaHelper
 
                             if ($safeExtension === null) {
                                 Factory::getApplication()->enqueueMessage(
-                                    Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', $file['name']),
+                                    Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', htmlspecialchars((string) $file['name'], ENT_QUOTES, 'UTF-8')),
                                     'error',
                                 );
                             } else {
@@ -1249,7 +1249,7 @@ class MediaHelper
 
                     if ($safeExtension === null) {
                         Factory::getApplication()->enqueueMessage(
-                            Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', basename($cleanPath)),
+                            Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', htmlspecialchars(basename($cleanPath), ENT_QUOTES, 'UTF-8')),
                             'error',
                         );
                     } else {
@@ -1273,7 +1273,7 @@ class MediaHelper
                     // AJAX preview endpoint, which API writes never reach).
                     if (!self::isSafeRemoteUrl((string) ($media['source'] ?? ''))) {
                         Factory::getApplication()->enqueueMessage(
-                            Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', (string) ($media['source'] ?? '')),
+                            Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', htmlspecialchars((string) ($media['source'] ?? ''), ENT_QUOTES, 'UTF-8')),
                             'error',
                         );
                         $ordering++;

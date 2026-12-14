@@ -19,7 +19,7 @@ if (empty($this->categories)) return;
 	<?php foreach ($this->categories as $category) { ?>
 
         <a class="list-item category-item"
-           href="<?= $category->link ?>">
+           href="<?php echo $this->escape($category->link); ?>">
             <?php if (!empty($category->medias[0])): ?>
                 <?php // The image says what it shows, for image search and for a browser that cannot draw it: its own
                       // description, else the category's name. The name follows as this link's text, so the image is

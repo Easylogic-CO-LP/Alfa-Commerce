@@ -35,7 +35,6 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
@@ -881,11 +880,6 @@ class ItemController extends FormController
             ItemFieldsAdminHelper::writeSkus(itemId: $itemId, skus: $skus);
             SkuIndex::keep(itemId: $itemId, before: $skusBefore);
             TransactionState::commitLevel(db: $db);
-        } catch (SkuInUseException $e) {
-            TransactionState::rollBackLevel(db: $db, failure: $e);
-
-            // The registry's sentence carries the SKU escaped for markup; the list shows it as text.
-            throw new RuntimeException(html_entity_decode(ErrorText::of($e), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 0, $e);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
@@ -1958,7 +1952,7 @@ class ItemController extends FormController
             ->stock(figures: $postedStock, read: $postedBaseline)
             ->opening(figures: $postedOpening);
         $refusals = array_merge(
-            array_map(static fn (Refusal $refusal): string => $refusal->sentence, $write->refusals()),
+            array_map(static fn (Refusal $refusal): string => $refusal->markup(), $write->refusals()),
             MediaHelper::thumbnailRefusals(mediaData: (array) ($jform['media'] ?? [])),
         );
 
@@ -1978,7 +1972,7 @@ class ItemController extends FormController
         $saved = $result->saved;
 
         foreach ($result->refusals as $refusal) {
-            $app->enqueueMessage($refusal->code === 'not_found' ? Text::_('COM_ALFA_COMBINATION_SAVE_FAILED') : $refusal->sentence, 'error');
+            $app->enqueueMessage($refusal->code === 'not_found' ? Text::_('COM_ALFA_COMBINATION_SAVE_FAILED') : $refusal->markup(), 'error');
         }
 
         if ($saved) {

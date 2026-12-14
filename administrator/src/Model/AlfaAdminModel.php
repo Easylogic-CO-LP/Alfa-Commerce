@@ -28,7 +28,7 @@ use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
-use Alfa\Component\Alfa\Administrator\Helper\StoredDates;
+use Alfa\Component\Alfa\Administrator\Helper\StoredValues;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
@@ -530,7 +530,7 @@ abstract class AlfaAdminModel extends AdminModel
         [, $refusals] = $this->judgeSelection(records: $keys);
 
         if ($refusals !== []) {
-            $this->setError(new RefusedException(refusal: $refusals[0]));
+            $this->setError(RefusedException::ofModel(refusal: $refusals[0]));
 
             return false;
         }
@@ -565,7 +565,7 @@ abstract class AlfaAdminModel extends AdminModel
 
     /**
      * The fields that hold a stored record's values, in data this model validates that was written by code rather than
-     * typed on its edit screen ({@see self::readsStoredDates()}); null for a screen's post.
+     * typed on its edit screen ({@see self::takesStoredValues()}); null for a screen's post.
      *
      * @var string[]|null
      * @since  3.0.0
@@ -574,15 +574,17 @@ abstract class AlfaAdminModel extends AdminModel
 
     /**
      * Say that the data this model validates is not its edit screen's: code gives it, or lays a record's stored values
-     * back. Its dates are then never read in the date order of the operator's language, and a field laid back keeps
-     * the moment the record holds ({@see StoredDates}). A form the REST API loads reads dates so with nothing said;
-     * its writes say which fields they laid back.
+     * back. Its dates are then never read in the date order of the operator's language, and a field laid back goes on
+     * as the record holds it, whatever the form's filter makes of it for the one who saves ({@see StoredValues}). A
+     * field somebody sent is never named here: it is filtered by that person's groups. Said more than once, the fields
+     * add up.
      *
-     * @param string[] $laidBack The fields that hold the stored record's values.
+     * @param string[] $laidBack The fields that hold the stored record's values, one of a group after the group's name
+     *                           (alfa_form_fields.city).
      *
      * @since  3.0.0
      */
-    public function readsStoredDates(array $laidBack = []): void
+    public function takesStoredValues(array $laidBack = []): void
     {
         $this->alfaLaidBack = array_values(array_unique(array_merge($this->alfaLaidBack ?? [], $laidBack)));
     }
@@ -648,7 +650,7 @@ abstract class AlfaAdminModel extends AdminModel
         // moment, text without one is read in the API user's time zone), so what it takes does not change with the
         // shop's language. After the event, so a contributor's calendar is read so too.
         if (Factory::getApplication()->isClient('api')) {
-            StoredDates::always(form: $form);
+            StoredValues::always(form: $form);
         }
 
         // LAST, so a translatable field a contributor just added through the form event gets its
@@ -761,17 +763,20 @@ abstract class AlfaAdminModel extends AdminModel
      * in the way of).
      *
      * @param string $pointer The field's JSON pointer: /categories, /translations/en_gb/alias.
-     * @param string $sentence Why, as the edit screen says it.
+     * @param string $sentence Why: plain text, its names as they were typed, unless $escaped.
      * @param int $status Refusal::INVALID or Refusal::CONFLICT.
      * @param string $code The refusal's code.
+     * @param bool $escaped Whether the sentence is written for a page, its names already escaped.
      *
      * @return bool Always false.
      *
      * @since  3.0.0
      */
-    protected function refuseField(string $pointer, string $sentence, int $status = Refusal::INVALID, string $code = 'invalid'): bool
+    protected function refuseField(string $pointer, string $sentence, int $status = Refusal::INVALID, string $code = 'invalid', bool $escaped = false): bool
     {
-        $this->setError(new RefusedException(new Refusal(code: $code, sentence: $sentence, pointer: $pointer, status: $status)));
+        $this->setError(RefusedException::ofModel(refusal: $escaped
+            ? Refusal::fromMarkup(code: $code, markup: $sentence, pointer: $pointer, status: $status)
+            : new Refusal(code: $code, sentence: $sentence, pointer: $pointer, status: $status)));
 
         return false;
     }
@@ -782,8 +787,9 @@ abstract class AlfaAdminModel extends AdminModel
      * Plugins are asked only once the component's own rules have passed: there is nothing useful
      * to say about data that is already invalid.
      *
-     * A write built in code has no screen ({@see self::readsStoredDates()}): its dates are read as the REST API's are,
-     * whose forms are loaded so ({@see self::preprocessForm()}), and the fields laid back keep what the record holds.
+     * A write built in code has no screen ({@see self::takesStoredValues()}): its dates are read as the REST API's are,
+     * whose forms are loaded so ({@see self::preprocessForm()}), and the fields laid back keep what the record holds,
+     * which is what the plugins are asked about and what is saved.
      *
      * @param Form $form The form to validate against.
      * @param array $data The data to validate.
@@ -796,10 +802,10 @@ abstract class AlfaAdminModel extends AdminModel
     public function validate($form, $data, $group = null)
     {
         $validate = fn (): array|bool => parent::validate($form, $data, $group);
-        $validated = $this->alfaLaidBack !== null ? StoredDates::read(form: $form, work: $validate) : $validate();
+        $validated = $this->alfaLaidBack !== null ? StoredValues::read(form: $form, work: $validate) : $validate();
 
         if (\is_array($validated) && (array) $this->alfaLaidBack !== []) {
-            $validated = StoredDates::putBack(form: $form, valid: $validated, stored: (array) $data, laidBack: (array) $this->alfaLaidBack);
+            $validated = StoredValues::putBack(form: $form, valid: $validated, stored: (array) $data, laidBack: (array) $this->alfaLaidBack);
         }
 
         if (!\is_array($validated) || !$this->alfaDispatches(AdminValidateEvent::NAME)) {
@@ -867,7 +873,7 @@ abstract class AlfaAdminModel extends AdminModel
         $tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);
 
         if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) {
-            $this->setError($tableRefusal);
+            $this->setError(RefusedException::ofModel(refusal: $tableRefusal->refusal));
         }
 
         if ($result) {
@@ -989,8 +995,8 @@ abstract class AlfaAdminModel extends AdminModel
     /**
      * Ask every delete veto before the model's transaction or lock: Alfa's (onAlfaAdminBeforeDelete) and Joomla's
      * (onContentBeforeDelete, for each record as AdminModel::delete() asks it). A model that deletes inside a
-     * transaction or a lock of its own asks this before it opens it, then sets {@see self::$alfaDeleteAsked} just before
-     * its call of delete().
+     * transaction or a lock of its own asks this before it opens it, then sets {@see self::$alfaDeleteAsked} just
+     * before its call of delete().
      *
      * @param array $pks The primary keys to delete.
      *

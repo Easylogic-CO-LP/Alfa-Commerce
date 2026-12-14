@@ -172,7 +172,7 @@ class ManufacturerModel extends AlfaAdminModel
         );
 
         if ($aliasClashes['refuse'] !== []) {
-            return $this->refuseField(pointer: $aliasClashes['at'], sentence: implode(' ', $aliasClashes['refuse']), code: 'taken');
+            return $this->refuseField(pointer: $aliasClashes['at'], sentence: implode(' ', $aliasClashes['refuse']), code: 'taken', escaped: true);
         }
 
         // A thumbnail the gallery names must be an image file of the media folders (MediaHelper::thumbnailRefusals()):
@@ -181,7 +181,7 @@ class ManufacturerModel extends AlfaAdminModel
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals));
+            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals), escaped: true);
         }
 
         // What the products' catalogue data hold of the manufacturer (its state, its name and alias in each language),

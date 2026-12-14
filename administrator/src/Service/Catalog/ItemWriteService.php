@@ -551,10 +551,9 @@ final class ItemWriteService
 
     /**
      * A write built in code: on a change, what it leaves out taken from the stored product (the lists the save would
-     * empty, the translated fields in every language); then checked by the item form as the screen's data is. A stored
-     * value laid back keeps its stored text through the form's filter where that filter reads a date as the user's or
-     * the server's local time and turns it into UTC (the product's publishing dates, its own labels' periods): the
-     * stored date is UTC already, and turning it again would move it by the site's offset.
+     * empty, the required translated fields in every language); then checked by the item form as the screen's data is.
+     * A stored value laid back goes on as the product holds it, whoever saves: the form's text filters judge what the
+     * caller gives ({@see ItemModel::takesStoredValues()}).
      *
      * @param ItemModel $model The model the save runs on.
      *
@@ -618,6 +617,7 @@ final class ItemWriteService
 
                     if (!\array_key_exists($key, $data) && \array_key_exists($key, $texts)) {
                         $data[$key] = $texts[$key];
+                        $laidBack[] = $key;
                     }
                 }
             }
@@ -629,8 +629,8 @@ final class ItemWriteService
             return false;
         }
 
-        // No screen typed these: the dates laid back are the table's, the others what the code gives.
-        $model->readsStoredDates(laidBack: $laidBack);
+        // No screen typed these: what is laid back is the product's own, the rest what the code gives.
+        $model->takesStoredValues(laidBack: $laidBack);
         $valid = $model->validate($form, $data);
 
         if ($valid === false) {

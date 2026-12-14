@@ -593,8 +593,9 @@ class FormfieldModel extends AlfaAdminModel
             $data['formfieldsparams']['sql_type'] = $storedSqlType;
         }
 
-        // Assign plugin field params to our params variable in the database
-        $data['params'] = (isset($data['formfieldsparams']) && is_array($data['formfieldsparams']))
+        // Assign plugin field params to our params variable in the database; a field stored without any, saved with
+        // none, stays without.
+        $data['params'] = (isset($data['formfieldsparams']) && is_array($data['formfieldsparams']) && ($data['formfieldsparams'] !== [] || $stored === null || $stored->params !== null))
             ? (json_encode($data['formfieldsparams'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: null) : null;
 
         // Validate BEFORE any schema change: a too-long value must abort without
@@ -767,7 +768,7 @@ class FormfieldModel extends AlfaAdminModel
      */
     private function refuseSave(string $code, string $sentence): bool
     {
-        $this->setError(new RefusedException(new Refusal(code: $code, sentence: $sentence, status: Refusal::CONFLICT)));
+        $this->setError(RefusedException::ofModel(refusal: new Refusal(code: $code, sentence: $sentence, status: Refusal::CONFLICT)));
 
         return false;
     }
@@ -1079,7 +1080,7 @@ class FormfieldModel extends AlfaAdminModel
 
         return Text::sprintf(
             'COM_ALFA_FORMFIELD_VISIBILITY_SET',
-            $name,
+            htmlspecialchars($name, ENT_QUOTES, 'UTF-8'),
             Text::_('COM_ALFA_FORM_LBL_SHOW_' . strtoupper($section === 'shipping' ? 'delivery' : ($section === 'billing' ? 'invoice' : 'registration'))),
             Text::_('COM_ALFA_FORM_FIELD_LEVEL_' . (['HIDDEN', 'OPTIONAL', 'REQUIRED'][$level] ?? 'HIDDEN')),
         );

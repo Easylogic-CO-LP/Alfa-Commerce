@@ -86,8 +86,8 @@ final class SkuIndex
 
         if ($unit === null) {
             return self::heldBy(sku: $sku, exceptItemId: 0) === []
-                ? new Refusal(code: 'sku_unknown', sentence: Text::sprintf('COM_ALFA_SKU_UNKNOWN', self::shown(sku: $sku)))
-                : new Refusal(code: 'sku_ambiguous', sentence: Text::sprintf('COM_ALFA_SKU_AMBIGUOUS', self::shown(sku: $sku)), status: Refusal::CONFLICT);
+                ? new Refusal(code: 'sku_unknown', sentence: Text::sprintf('COM_ALFA_SKU_UNKNOWN', $sku))
+                : new Refusal(code: 'sku_ambiguous', sentence: Text::sprintf('COM_ALFA_SKU_AMBIGUOUS', $sku), status: Refusal::CONFLICT);
         }
 
         $db = self::db();
@@ -115,7 +115,7 @@ final class SkuIndex
         if ($archived) {
             return new Refusal(
                 code: 'sku_archived',
-                sentence: Text::sprintf('COM_ALFA_SKU_ARCHIVED', self::shown(sku: $sku), InventoryUnitException::labelFor(itemId: $unit->itemId, combinationId: $unit->combinationId)),
+                sentence: Text::sprintf('COM_ALFA_SKU_ARCHIVED', $sku, InventoryUnitException::labelFor(itemId: $unit->itemId, combinationId: $unit->combinationId)),
                 status: Refusal::CONFLICT,
             );
         }
@@ -123,7 +123,7 @@ final class SkuIndex
         if ($unit->combinationId === 0 && self::hasCurrentCombinations(db: $db, itemId: $unit->itemId)) {
             return new Refusal(
                 code: 'sku_held_by_variants',
-                sentence: Text::sprintf('COM_ALFA_SKU_HELD_BY_VARIANTS', self::shown(sku: $sku), InventoryUnitException::labelFor(itemId: $unit->itemId, combinationId: 0)),
+                sentence: Text::sprintf('COM_ALFA_SKU_HELD_BY_VARIANTS', $sku, InventoryUnitException::labelFor(itemId: $unit->itemId, combinationId: 0)),
                 status: Refusal::CONFLICT,
             );
         }
@@ -442,7 +442,8 @@ final class SkuIndex
     }
 
     /**
-     * A SKU as a sentence names it: escaped, since the sentence reaches the administrator's messages as HTML.
+     * A SKU as a sentence written for a page names it: escaped, since Joomla shows its messages as markup. A refusal's
+     * sentence is plain text ({@see Refusal}) and names the SKU as it is.
      *
      * @param string $sku The SKU.
      *
@@ -581,7 +582,7 @@ final class SkuIndex
     {
         return new SkuInUseException(new Refusal(
             code: 'taken',
-            sentence: Text::sprintf('COM_ALFA_SKU_IN_USE', self::shown(sku: $sku), InventoryUnitException::labelFor(itemId: $holder->itemId, combinationId: $holder->combinationId)),
+            sentence: Text::sprintf('COM_ALFA_SKU_IN_USE', $sku, InventoryUnitException::labelFor(itemId: $holder->itemId, combinationId: $holder->combinationId)),
             pointer: '/sku',
             status: Refusal::INVALID,
         ));

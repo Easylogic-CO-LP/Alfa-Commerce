@@ -70,6 +70,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
@@ -1075,16 +1076,22 @@ class OrderModel extends AlfaAdminModel
         if (!$isNew && $this->keepsOmittedDetails()) {
             $data = $this->withStoredDetails(data: $data, orderId: (int) ($data['id'] ?? 0), visibilityId: $visibilityId);
 
+            $laidOver = [];
+
             // A choice laid over from the stored record is not judged again: the rule asks what the submission
             // sends, so a value stored before its option was renamed or removed does not refuse a write that never
             // named the field.
             foreach ($sent as $section => $names) {
                 foreach (array_diff(array_map('strval', array_keys((array) ($data[$section] ?? []))), $names) as $name) {
+                    $laidOver[] = $section . '.' . $name;
+
                     if ($form->getFieldAttribute($name, 'validate', '', $section) === 'choice') {
                         $form->setFieldAttribute($name, 'validate', '', $section);
                     }
                 }
             }
+
+            $this->takesStoredValues(laidBack: $laidOver);
         }
 
         // The invoice choice as the delivery details' display rules read it: as sent, or, on an API update that does not
@@ -5195,7 +5202,7 @@ class OrderModel extends AlfaAdminModel
                 // logged where it is useful and replaced with a sentence the
                 // operator can act on.
                 Log::add(
-                    'Order #' . $orderId . ': the order row was refused: ' . (string) $this->getError(),
+                    'Order #' . $orderId . ': the order row was refused: ' . RefusedException::textOf($this->getError(null, false)),
                     Log::ERROR,
                     'com_alfa.orders',
                 );
@@ -5506,7 +5513,7 @@ class OrderModel extends AlfaAdminModel
                     $threw
                         ? 'COM_ALFA_ORDER_STATUS_PROCESSING_FAILED'
                         : 'COM_ALFA_ORDER_STATUS_NOT_CHANGED',
-                    $this->statusName($persisted),
+                    htmlspecialchars($this->statusName($persisted), ENT_QUOTES, 'UTF-8'),
                 ),
                 'error',
             );
@@ -5572,7 +5579,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @param int $statusId The status to name.
      *
-     * @return string Something safe to put in a message.
+     * @return string Plain text, the name as it was typed: a message that names it escapes it.
      *
      * @since  2.0.0
      */
@@ -6024,7 +6031,7 @@ class OrderModel extends AlfaAdminModel
         }
 
         foreach ($refusals as $refusal) {
-            $app->enqueueMessage($refusal, 'error');
+            $app->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         // The admin delete vetoes, asked here with the plugins', before the

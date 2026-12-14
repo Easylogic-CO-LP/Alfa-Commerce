@@ -364,13 +364,13 @@ final class ItemGraphWrite
         $refusals = [];
 
         foreach ($this->model->getErrors() as $error) {
-            if ($error instanceof SkuInUseException || $error instanceof ItemSaveBusyException || $error instanceof RefusedException) {
+            if ($error instanceof ItemSaveBusyException || $error instanceof RefusedException) {
                 $refusals[] = $error->refusal;
             }
         }
 
         return $refusals !== [] ? $refusals : array_map(
-            static fn (string $sentence): Refusal => new Refusal(code: 'refused', sentence: $sentence),
+            static fn (string $sentence): Refusal => Refusal::fromMarkup(code: 'refused', markup: $sentence),
             ItemWriteService::errorsOf(model: $this->model) ?: [Text::_('JLIB_APPLICATION_ERROR_SAVE_FAILED')],
         );
     }

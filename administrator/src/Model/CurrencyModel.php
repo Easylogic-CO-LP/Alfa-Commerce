@@ -125,13 +125,13 @@ class CurrencyModel extends AlfaAdminModel
             $pks = array_values(array_diff($pks, $blocked));
 
             if (!$pks) {
-                $this->setError(new DeleteRefusedException($refusal));
+                $this->setError(new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal));
 
                 return false;
             }
 
             // Some of them are free: those go, and the ones in use are named.
-            Factory::getApplication()->enqueueMessage($refusal, 'error');
+            Factory::getApplication()->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $deleted = $pks;
@@ -254,7 +254,7 @@ class CurrencyModel extends AlfaAdminModel
         ['keep' => $pks, 'refusals' => $refusals] = $this->protectedCurrencies($pks);
 
         foreach ($refusals as $refusal) {
-            Factory::getApplication()->enqueueMessage($refusal, 'error');
+            Factory::getApplication()->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         return $pks !== [];
@@ -324,7 +324,7 @@ class CurrencyModel extends AlfaAdminModel
     /**
      * The currencies as a refusal names them, for the person who reads it: each one's name with its ISO code in
      * brackets when it has one ("Euro (EUR)"), in the order of the ids, separated by commas. An id with no row left is
-     * said as the id, the only name it still has.
+     * said as the id, the only name it still has. Plain text: a page escapes the sentence they go into.
      *
      * @param list<int> $ids The currency ids.
      *

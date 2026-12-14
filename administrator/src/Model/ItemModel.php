@@ -81,6 +81,7 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
@@ -1748,12 +1749,13 @@ class ItemModel extends AlfaAdminModel
         // Inventory POLICY columns (config, not quantities), written explicitly
         // after the save. The backorder action is stored in the one normalised
         // form every reader resolves: an action, '' to follow the shop, or NULL for
-        // anything else. An empty safety stock persists as NULL (the global default).
+        // anything else (a product that has none, saved by a write that does not name it, keeps NULL). An empty
+        // safety stock persists as NULL (the global default).
         $policyValues = null;
 
         if (\array_key_exists('backorder', $data) || \array_key_exists('min_qty', $data)) {
             $policyValues = [
-                'backorder' => BackorderPolicy::normaliseStoredValue(value: $data['backorder'] ?? ''),
+                'backorder' => $pk > 0 && !isset($data['backorder']) ? null : BackorderPolicy::normaliseStoredValue(value: $data['backorder'] ?? ''),
                 'min_qty' => trim((string) ($data['min_qty'] ?? '')) === '' ? null : (float) $data['min_qty'],
             ];
         }
@@ -1909,7 +1911,7 @@ class ItemModel extends AlfaAdminModel
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            return $this->refuseSave(messages: $thumbnailRefusals, pointer: '/media');
+            return $this->refuseSave(messages: $thumbnailRefusals, pointer: '/media', escaped: true);
         }
 
         // PRE-FLIGHT: every stock, tracking and combination refusal that can be
@@ -1927,7 +1929,7 @@ class ItemModel extends AlfaAdminModel
 
         // The stock figures the write sends, else its switch of tracking, which the plan refused.
         if ($stockPlan['refusals'] !== []) {
-            return $this->refuseSave(messages: $stockPlan['refusals'], pointer: $stockProvided ? '/stock' : ($locationStock !== null ? '/inventory_stock' : '/manage_stock'));
+            return $this->refuseSave(messages: $stockPlan['refusals'], pointer: $stockProvided ? '/stock' : ($locationStock !== null ? '/inventory_stock' : '/manage_stock'), escaped: true);
         }
 
         // A price row of a deleted place is never widened to every place.
@@ -1944,7 +1946,7 @@ class ItemModel extends AlfaAdminModel
         $priceRefusals = self::priceRefusals(rows: \is_array($data['prices'] ?? null) ? $data['prices'] : []);
 
         if ($priceRefusals !== []) {
-            return $this->refuseSave(messages: $priceRefusals, pointer: '/prices');
+            return $this->refuseSave(messages: $priceRefusals, pointer: '/prices', escaped: true);
         }
 
         // The variants' price cells a screen posts with the product's prices, and nothing else of the variants (the
@@ -1956,7 +1958,7 @@ class ItemModel extends AlfaAdminModel
             $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $priceCells, deletedCombinationIds: '', productRows: \is_array($data['prices'] ?? null) ? $data['prices'] : null);
 
             if ($cellRefusals !== []) {
-                return $this->refuseSave(messages: array_values($cellRefusals), pointer: '/combination_price_cells');
+                return $this->refuseSave(messages: array_values($cellRefusals), pointer: '/combination_price_cells', escaped: true);
             }
         }
 
@@ -1968,7 +1970,7 @@ class ItemModel extends AlfaAdminModel
             $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $stockCells, deletedCombinationIds: '');
 
             if ($cellRefusals !== []) {
-                return $this->refuseSave(messages: array_values($cellRefusals), pointer: '/combination_stock_cells');
+                return $this->refuseSave(messages: array_values($cellRefusals), pointer: '/combination_stock_cells', escaped: true);
             }
         }
 
@@ -1980,7 +1982,7 @@ class ItemModel extends AlfaAdminModel
             $cellRefusals = ItemFieldsAdminHelper::locationStockRefusals(itemId: $pk, cells: $locationCells);
 
             if ($cellRefusals !== []) {
-                return $this->refuseSave(messages: $cellRefusals, pointer: '/combination_location_stock');
+                return $this->refuseSave(messages: $cellRefusals, pointer: '/combination_location_stock', escaped: true);
             }
         }
 
@@ -1996,7 +1998,7 @@ class ItemModel extends AlfaAdminModel
             $cellRefusals = ItemFieldsAdminHelper::skuRefusals(itemId: $pk, skus: $skuCells, markup: true);
 
             if ($cellRefusals !== []) {
-                return $this->refuseSave(messages: $cellRefusals, pointer: '/combination_sku_cells');
+                return $this->refuseSave(messages: $cellRefusals, pointer: '/combination_sku_cells', escaped: true);
             }
         }
 
@@ -2005,7 +2007,7 @@ class ItemModel extends AlfaAdminModel
         $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form, at: $ruleAt);
 
         if ($ruleRefusals !== []) {
-            return $this->refuseSave(messages: $ruleRefusals, pointer: $ruleAt ?? '/quantity_min');
+            return $this->refuseSave(messages: $ruleRefusals, pointer: $ruleAt ?? '/quantity_min', escaped: true);
         }
 
         // A move into the archive is made by publish() at the end of the save, never
@@ -2025,7 +2027,7 @@ class ItemModel extends AlfaAdminModel
                     key:      'COM_ALFA_ITEM_ARCHIVE_STOCK_HELD',
                     itemId:   $pk,
                     blockers: $blockers,
-                )], pointer: '/state');
+                )], pointer: '/state', escaped: true);
             }
 
             if (!$this->projectionsAgree(itemId: $pk)) {
@@ -2077,7 +2079,7 @@ class ItemModel extends AlfaAdminModel
                 $write->warn(msg: Text::sprintf(
                     'COM_ALFA_SKU_COPY_LEFT_EMPTY',
                     SkuIndex::shown(sku: $copiedSku),
-                    InventoryUnitException::labelFor(itemId: $skuHolder->itemId, combinationId: $skuHolder->combinationId),
+                    htmlspecialchars(InventoryUnitException::labelFor(itemId: $skuHolder->itemId, combinationId: $skuHolder->combinationId), ENT_QUOTES, 'UTF-8'),
                 ));
             }
 
@@ -2099,7 +2101,7 @@ class ItemModel extends AlfaAdminModel
         );
 
         if ($aliasClashes['refuse'] !== []) {
-            return $this->refuseSave(messages: $aliasClashes['refuse'], pointer: $aliasClashes['at']);
+            return $this->refuseSave(messages: $aliasClashes['refuse'], pointer: $aliasClashes['at'], escaped: true);
         }
 
         // A new item's rebuild mark travels in its insert (an existing item's is written right before the save).
@@ -2573,7 +2575,7 @@ class ItemModel extends AlfaAdminModel
 
             // A SKU in use is the merchant's to change: the refusal is said as it is, never as a failed save.
             if ($e instanceof SkuInUseException) {
-                $this->setError($e);
+                $this->setError(RefusedException::ofModel(refusal: $e->refusal));
 
                 return false;
             }
@@ -3428,7 +3430,7 @@ class ItemModel extends AlfaAdminModel
 
         if (!$result->saved) {
             foreach ($result->refusals as $refusal) {
-                $write->warn($refusal->sentence, 'error');
+                $write->warn($refusal->markup(), 'error');
             }
 
             $write->warn(Text::_('COM_ALFA_ITEM_OPTIONS_NOT_SAVED'), 'error');
@@ -3448,7 +3450,7 @@ class ItemModel extends AlfaAdminModel
             ->save();
 
         foreach ($result->refusals as $refusal) {
-            $write->warn($refusal->sentence, 'error');
+            $write->warn($refusal->markup(), 'error');
         }
     }
 
@@ -4031,12 +4033,10 @@ class ItemModel extends AlfaAdminModel
     /**
      * Merchant messages for the problems InventoryService::validateTargets() found.
      *
-     * A unit with no stock records behind its figures, and a unit held until its
-     * figures are repaired, are worded by the integrity refusal's own text with the
-     * figures the problem carries. A figure below what active reservations hold on
-     * the location's stock record is worded by the reservation floor refusal's own
-     * text, which names the product as typed in the back office and is therefore
-     * escaped here, once, for the screen and the API that show it.
+     * A location, the integrity of the unit's figures and the reservation floor are
+     * worded as every stock editor words them, the names in them escaped once for the
+     * screen ({@see InventoryCommands::problemText()}); the codes of the whole product
+     * are worded here.
      *
      * @param array $problems Each {location_id, code}; for the integrity codes the stock
      *                        and available figures; for the reservation floor the item,
@@ -4048,67 +4048,22 @@ class ItemModel extends AlfaAdminModel
      */
     private function targetRefusals(array $problems): array
     {
-        if ($problems === []) {
-            return [];
-        }
-
-        $db = $this->getDatabase();
-        $locationIds = [];
-
-        foreach ($problems as $problem) {
-            $locationId = (int) (((array) $problem)['location_id'] ?? 0);
-
-            if ($locationId > 0) {
-                $locationIds[$locationId] = $locationId;
-            }
-        }
-
-        $titles = [];
-
-        if ($locationIds !== []) {
-            foreach ($db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'title']))
-                    ->from($db->quoteName('#__alfa_inventory_locations'))
-                    ->whereIn($db->quoteName('id'), array_values($locationIds)),
-            )->loadObjectList() ?: [] as $location) {
-                $titles[(int) $location->id] = (string) $location->title;
-            }
-        }
-
+        $titles = $problems === [] ? [] : InventoryCommands::locationTitles();
         $messages = [];
 
         foreach ($problems as $problem) {
             $problem = (array) $problem;
-            $locationId = (int) ($problem['location_id'] ?? 0);
             $code = (string) ($problem['code'] ?? '');
-            $label = $titles[$locationId] ?? ('#' . $locationId);
 
-            $messages[] = match ($code) {
-                'location_disabled' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_LOCATION_DISABLED', $label),
-                'not_a_location' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_NOT_A_LOCATION', '#' . $locationId),
-                'negative_floor' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_NEGATIVE', $label),
-                'ledger_missing',
-                'integrity_held' => InventoryIntegrityException::refusalText(
-                    stock:     isset($problem['stock']) ? (float) $problem['stock'] : null,
-                    available: isset($problem['available']) ? (float) $problem['available'] : null,
-                    held:      $code === 'integrity_held',
-                ),
+            $messages[] = InventoryCommands::problemText(
+                itemId:        (int) ($problem['item_id'] ?? 0),
+                combinationId: (int) ($problem['combination_id'] ?? 0),
+                problem:       $problem,
+                titles:        $titles,
+            ) ?? match ($code) {
                 'not_tracked' => Text::sprintf('COM_ALFA_ITEM_STOCK_NOT_APPLIED', Text::_('COM_ALFA_COMBI_STOCK_REASON_UNTRACKED')),
                 'identity_gone' => Text::sprintf('COM_ALFA_ITEM_STOCK_NOT_APPLIED', Text::_('COM_ALFA_COMBI_STOCK_REASON_GONE')),
                 'item_archived' => Text::sprintf('COM_ALFA_ITEM_STOCK_NOT_APPLIED', Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED')),
-                'reserved_floor' => htmlspecialchars(
-                    string:   InventoryReservedFloorException::refusalText(
-                        itemId:        (int) ($problem['item_id'] ?? 0),
-                        combinationId: (int) ($problem['combination_id'] ?? 0),
-                        locationId:    $locationId,
-                        onHand:        (float) ($problem['on_hand'] ?? 0.0),
-                        reserved:      (float) ($problem['reserved'] ?? 0.0),
-                        requested:     (float) ($problem['requested'] ?? 0.0),
-                    ),
-                    flags:    ENT_QUOTES,
-                    encoding: 'UTF-8',
-                ),
                 default => $code,
             };
         }
@@ -4328,12 +4283,13 @@ class ItemModel extends AlfaAdminModel
      * @param list<string> $messages The refusals.
      * @param string $pointer The field they refuse, as a JSON pointer into the write's body
      *                        ({@see self::refuseField()}); '' for a failure that is no field's.
+     * @param bool $escaped Whether the refusals are written for a page, the names in them already escaped.
      *
      * @return bool Always false.
      *
      * @since  2.0.0
      */
-    private function refuseSave(array $messages, string $pointer = ''): bool
+    private function refuseSave(array $messages, string $pointer = '', bool $escaped = false): bool
     {
         if ($pointer === '') {
             $this->setError(error: implode(' ', $messages));
@@ -4341,7 +4297,7 @@ class ItemModel extends AlfaAdminModel
             return false;
         }
 
-        return $this->refuseField(pointer: $pointer, sentence: implode(' ', $messages));
+        return $this->refuseField(pointer: $pointer, sentence: implode(' ', $messages), escaped: $escaped);
     }
 
     /**

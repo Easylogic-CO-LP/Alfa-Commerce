@@ -45,12 +45,24 @@ final class Refusal
     public const NOT_FOUND = 404;
 
     /**
+     * The markup a sentence written for a page may hold: a link to a screen of the component (an order it names), and
+     * the end of a line. Anything else in it is words.
+     *
+     * @since  3.0.0
+     */
+    private const MARKUP = '~(<a href="index\.php\?option=com_alfa&amp;[^"<>]*"(?: target="_blank")?(?: rel="noopener")?>|</a>|<br\s*/?>)~';
+
+    /**
      * @param string $code The stable code (taken, reserved_floor).
-     * @param string $sentence What staff and the API client read.
+     * @param string $sentence What staff and the API client read: plain text, a name in it as it was typed. A page
+     *                         prints {@see self::markup()}; a sentence written for a page comes in by
+     *                         {@see self::fromMarkup()}.
      * @param string $pointer Where in the request: a JSON pointer, or empty for the request as a whole.
      * @param int $status The HTTP status an API answers it with.
      * @param string $confirm How the request confirms what the refusal waits for (Send the change again with force=1 to
      *                        confirm.); empty for a refusal no confirmation lifts.
+     * @param string|null $page The sentence as a page prints it, when it was written for one
+     *                          ({@see self::fromMarkup()}); null for the sentence escaped.
      *
      * @since  3.0.0
      */
@@ -60,7 +72,56 @@ final class Refusal
         public readonly string $pointer = '',
         public readonly int $status = self::INVALID,
         public readonly string $confirm = '',
+        private readonly ?string $page = null,
     ) {
+    }
+
+    /**
+     * A refusal whose sentence was written for a page, its names escaped and the orders it names linked: the page keeps
+     * the links ({@see self::markup()}), the sentence is the words alone, the names in them as they were typed.
+     *
+     * The markup is read first, while a name's own angle brackets are still codes, and the codes after it, so a name
+     * such as "5 < 6" or "<b>" arrives whole. What is not the component's own markup is words and is printed escaped,
+     * so a sentence that came here as plain text makes no element of a page either.
+     *
+     * @param string $code The stable code.
+     * @param string $markup The sentence, its names escaped once.
+     * @param string $pointer Where in the request: a JSON pointer, or empty for the request as a whole.
+     * @param int $status The HTTP status an API answers it with.
+     *
+     * @since  3.0.0
+     */
+    public static function fromMarkup(string $code, string $markup, string $pointer = '', int $status = self::INVALID): self
+    {
+        $sentence = '';
+        $page = '';
+
+        // Words and the markup between them, in turn.
+        foreach (preg_split(self::MARKUP, $markup, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$markup] as $index => $part) {
+            if ($index % 2 === 1) {
+                $sentence .= str_starts_with($part, '<br') ? ' ' : '';
+                $page .= $part;
+
+                continue;
+            }
+
+            $words = html_entity_decode($part, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $sentence .= $words;
+            $page .= htmlspecialchars($words, ENT_QUOTES, 'UTF-8');
+        }
+
+        return new self(code: $code, sentence: $sentence, pointer: $pointer, status: $status, page: $page);
+    }
+
+    /**
+     * The sentence as a page prints it: escaped once, so a name in it is read as it was typed, with the links a
+     * sentence written for a page has. Joomla shows its messages as markup.
+     *
+     * @since  3.0.0
+     */
+    public function markup(): string
+    {
+        return $this->page ?? htmlspecialchars($this->sentence, ENT_QUOTES, 'UTF-8');
     }
 
     /**
@@ -72,7 +133,7 @@ final class Refusal
      */
     public function at(string $pointer): self
     {
-        return new self(code: $this->code, sentence: $this->sentence, pointer: $pointer, status: $this->status, confirm: $this->confirm);
+        return new self(code: $this->code, sentence: $this->sentence, pointer: $pointer, status: $this->status, confirm: $this->confirm, page: $this->page);
     }
 
     /**

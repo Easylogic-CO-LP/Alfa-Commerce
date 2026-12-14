@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\WebhookModel;
 use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
@@ -26,7 +25,6 @@ use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use RuntimeException;
-use Throwable;
 
 /**
  * The shop's webhooks (System > Webhooks) over the REST API, through the screen's own model, form and services, with its
@@ -377,14 +375,17 @@ class WebhooksController extends ApiController
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
         }
 
-        $data = [
+        $stored = [
             'id' => $id,
             'name' => (string) $item->name,
             'url' => (string) $item->url,
             'state' => (string) $item->state,
             'batch_size' => (string) $item->batch_size,
             'topics' => (array) $item->topics,
-        ] + $asked;
+        ];
+        $data = $stored + $asked;
+        // The button sends what it adds alone: the rest is saved as stored.
+        $model->takesStoredValues(laidBack: array_keys($stored));
 
         $form = $this->webhookForm(model: $model, data: $data);
         $valid = $model->validate($form, $data);
@@ -401,7 +402,7 @@ class WebhooksController extends ApiController
                 throw $error;
             }
 
-            throw new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', ErrorText::of($error instanceof Throwable ? $error : (string) $error)), 409);
+            throw new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', RefusedException::textOf($error)), 409);
         }
     }
 

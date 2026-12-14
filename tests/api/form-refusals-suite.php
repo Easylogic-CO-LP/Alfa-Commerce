@@ -259,7 +259,7 @@ $stated = [
     // stored address, a stock line's unit it cannot take (named by item_id or by sku), a test e-mail with nothing for
     // its recipient; now 422 at the field, the code saying the kind.
     'catalog: a SKU another unit holds' => [$adminRoot . '/src/Service/Catalog/SkuIndex.php', ["code: 'taken', sentence: Text::sprintf('COM_ALFA_SKU_IN_USE'", "pointer: '/sku', status: Refusal::INVALID,"]],
-    'api: a product\'s SKU another unit holds' => [$apiRoot . '/src/Controller/ItemsController.php', ['if ($error instanceof SkuInUseException) { return new RefusedException(refusal: $error->refusal); }']],
+    'api: a product\'s SKU another unit holds' => [$apiRoot . '/src/Controller/ItemsController.php', ['if ($error instanceof RefusedException) { return new RefusedException(refusal: $error->refusal); }']],
     'api: a line\'s product' => [$apiRoot . '/src/Controller/OrderopsController.php', ["throw RefusedException::invalid(code: 'locked', sentence: 'A line", "add the new product', pointer: '/id_item');"]],
     'inventory: a stock line named by its SKU' => [$adminRoot . '/src/Service/Inventory/InventoryCommands.php', [
         '$this->refuse(code: $unit->code, sentence: $unit->sentence, pointer: $pointer . \'/sku\');',
@@ -287,7 +287,7 @@ $stated = [
     'check: a label, a tax' => [$adminRoot . '/src/Table/LabelTable.php', ["pointer: '/publish_down'"]],
     'check: a place' => [$adminRoot . '/src/Table/PlaceTable.php', ["'/code2' : '/code3'", "pointer: '/subdivision_code'"]],
     'check: a method\'s or a field\'s plugin' => [$adminRoot . '/src/Table/PaymentTable.php', ["pointer: '/type'"]],
-    'the carry and the validate path' => [$adminRoot . '/src/Model/AlfaAdminModel.php', ['$tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);', 'if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) { $this->setError($tableRefusal); }']],
+    'the carry and the validate path' => [$adminRoot . '/src/Model/AlfaAdminModel.php', ['$tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);', 'if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) { $this->setError(RefusedException::ofModel(refusal: $tableRefusal->refusal)); }']],
 ];
 foreach ($stated as $path => [$file, $needles]) {
     $text = $source($file);

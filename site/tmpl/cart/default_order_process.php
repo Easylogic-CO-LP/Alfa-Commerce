@@ -40,7 +40,7 @@ if ($this->providerUnavailable) :
         <p class="order-number"><?php echo Text::sprintf('COM_ALFA_ORDER_COMPLETED_NUMBER', $this->escape($this->orderNumber)); ?></p>
         <p class="order-provider-unavailable"><?php echo Text::_('COM_ALFA_ORDER_PROVIDER_UNAVAILABLE'); ?></p>
         <div class="order-completed-actions">
-            <a class="action primary" href="<?php echo $this->retryUrl; ?>"><?php echo Text::_('COM_ALFA_ORDER_PROVIDER_RETRY'); ?></a>
+            <a class="action primary" href="<?php echo $this->escape($this->retryUrl); ?>"><?php echo Text::_('COM_ALFA_ORDER_PROVIDER_RETRY'); ?></a>
             <a class="action secondary" href="<?php echo Uri::root(); ?>"><?php echo Text::_('COM_ALFA_CART_EMPTY_CONTINUE'); ?></a>
         </div>
     </div>

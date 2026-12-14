@@ -196,7 +196,7 @@ final class CombinationService
 
         if ($refusals !== []) {
             return new CombinationWriteResult(saved: false, refusals: array_map(
-                static fn (string $sentence): Refusal => new Refusal(code: 'stock_held', sentence: $sentence, status: Refusal::CONFLICT),
+                static fn (string $sentence): Refusal => Refusal::fromMarkup(code: 'stock_held', markup: $sentence, status: Refusal::CONFLICT),
                 $refusals,
             ));
         }
@@ -369,14 +369,14 @@ final class CombinationService
             )];
         } else {
             $refusals = array_map(
-                static fn (string $sentence): Refusal => new Refusal(code: 'refused', sentence: $sentence, status: Refusal::CONFLICT),
+                static fn (string $sentence): Refusal => Refusal::fromMarkup(code: 'refused', markup: $sentence, status: Refusal::CONFLICT),
                 $this->plan(combinationId: $this->combinationId)['refusals'],
             );
         }
 
         // A variant's decrease is judged against the product's lowest price.
         foreach ($this->prices === null ? [] : ItemModel::priceRefusals(rows: $this->prices, lowest: PriceFloor::lowestOf(itemId: $this->itemId)) as $sentence) {
-            $refusals[] = new Refusal(code: 'price_row', sentence: $sentence, pointer: '/prices');
+            $refusals[] = Refusal::fromMarkup(code: 'price_row', markup: $sentence, pointer: '/prices');
         }
 
         return $refusals;
@@ -731,7 +731,8 @@ final class CombinationService
             return $failure->refusal;
         }
 
-        return new Refusal(code: 'refused', sentence: ErrorText::of($failure), status: Refusal::CONFLICT);
+        // The writers' own failures are worded for the window that shows them, their names escaped.
+        return Refusal::fromMarkup(code: 'refused', markup: ErrorText::of($failure), status: Refusal::CONFLICT);
     }
 
     /**

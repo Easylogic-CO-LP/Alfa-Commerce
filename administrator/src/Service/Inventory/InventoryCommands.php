@@ -383,7 +383,9 @@ final class InventoryCommands
     /**
      * A refusal of the inventory service's dry run, worded as the stock editors word it: the location, the integrity
      * of the unit's figures, the reservation floor. Null for the unit-wide codes each editor words itself (the archive,
-     * a unit gone, a unit that does not track stock).
+     * a unit gone, a unit that does not track stock). Written for a page: the names in it, the location's and the
+     * product's, are escaped once, whatever the code; a caller that says it as plain text unescapes it
+     * ({@see Refusal::fromMarkup()}).
      *
      * @param int $itemId The product.
      * @param int $combinationId The combination; 0 for the product.
@@ -395,7 +397,7 @@ final class InventoryCommands
     public static function problemText(int $itemId, int $combinationId, array $problem, array $titles): ?string
     {
         $locationId = (int) ($problem['location_id'] ?? 0);
-        $location = (string) ($titles[$locationId] ?? ('#' . $locationId));
+        $location = htmlspecialchars((string) ($titles[$locationId] ?? ('#' . $locationId)), ENT_QUOTES, 'UTF-8');
 
         return match ((string) ($problem['code'] ?? '')) {
             'not_a_location' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_NOT_A_LOCATION', '#' . $locationId),
@@ -408,7 +410,7 @@ final class InventoryCommands
                 available: isset($problem['available']) ? (float) $problem['available'] : null,
                 held: $problem['code'] === 'integrity_held',
             ),
-            // Below what open orders reserve there: the service's own sentence, names escaped once.
+            // Below what open orders reserve there: the service's own sentence.
             'reserved_floor' => htmlspecialchars(string: InventoryReservedFloorException::refusalText(
                 itemId: $itemId,
                 combinationId: $combinationId,
@@ -649,9 +651,9 @@ final class InventoryCommands
         $text = self::problemText(itemId: $problem['item'], combinationId: $problem['combination'], problem: $problem['problem'], titles: self::locationTitles());
         $invalid = $code === 'not_a_location';
 
-        return new Refusal(
+        return Refusal::fromMarkup(
             code: $code,
-            sentence: html_entity_decode((string) $text, ENT_QUOTES, 'UTF-8') . ' ' . Text::_('COM_ALFA_INVENTORY_NOTHING_CHANGED'),
+            markup: $text . ' ' . Text::_('COM_ALFA_INVENTORY_NOTHING_CHANGED'),
             // A location that does not exist is a refusal of the line's location_id, as every refusal of a field of a
             // write is, on a line read from the request (one that named its unit); a line a caller built is refused as
             // the line. Every other problem is the stock's state standing in the way, 409 at the line.

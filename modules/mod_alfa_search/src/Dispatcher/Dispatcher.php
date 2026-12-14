@@ -122,7 +122,7 @@ class Dispatcher extends AbstractModuleDispatcher
         // every path it builds), so nothing prefixes the base here. Concatenating Uri::base(true)
         // in front of it emitted the base TWICE (/shop/shop/...) on any install below the document
         // root, and nothing at all on one at the root, which is why it went unseen.
-        $data['formAction'] = Route::_('index.php?option=com_alfa&view=items&category_id=0');
+        $data['formAction'] = Route::_('index.php?option=com_alfa&view=items&category_id=0', false);
         // Route::_ (clean "&") so the com_ajax URL is rooted + SEF/language-aware,
         // not a relative "index.php?..." that the router can't parse (404).
         $data['ajaxAction'] = Route::_('index.php?option=com_ajax&module=alfa_search&method=get&format=json', false);

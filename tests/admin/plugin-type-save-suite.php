@@ -63,6 +63,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ModelError.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -175,7 +176,10 @@ $unknown = 'noplugin' . $run;
 $notAName = Text::sprintf('COM_ALFA_PLUGIN_TYPE_NOT_A_NAME', $path);
 $notInstalled = Text::sprintf('COM_ALFA_PLUGIN_TYPE_NOT_INSTALLED', $unknown);
 
-/** The edit screen's save: the form, its validation, the model's save, the post as the screen sends it. */
+/**
+ * The edit screen's save: the form, its validation, the model's save, the post as the screen sends it. The error is
+ * read as the screen shows it (harness ModelError).
+ */
 $formSave = static function (string $kind, array $data) use ($app, $factory, $kinds): array {
     $model = $factory->createModel($kinds[$kind]['model'], 'Administrator', ['ignore_request' => true]);
     $app->getInput()->post->set('jform', $data);
@@ -191,7 +195,7 @@ $formSave = static function (string $kind, array $data) use ($app, $factory, $ki
 
         $saved = (bool) $model->save($valid);
 
-        return ['saved' => $saved, 'error' => $saved ? '' : (string) $model->getError(), 'id' => $saved ? (int) $model->getState($model->getName() . '.id') : 0];
+        return ['saved' => $saved, 'error' => $saved ? '' : ModelError::shown($model), 'id' => $saved ? (int) $model->getState($model->getName() . '.id') : 0];
     } catch (\Throwable $e) {
         return ['saved' => false, 'error' => $e::class . ': ' . $e->getMessage(), 'id' => 0];
     } finally {

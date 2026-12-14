@@ -25,16 +25,18 @@ final class ItemWriteResult
     /**
      * @param bool $saved Whether the product was saved.
      * @param int $id The product's id; 0 when a new product was not saved.
-     * @param list<string> $refusals Why the save was refused, nothing written; empty when it was saved.
+     * @param list<string> $refusals Why the save was refused, nothing written, as the back office prints it: the names
+     *                               in a sentence escaped once. Empty when it was saved.
      * @param list<array{message: string, type: string}> $warnings What the save did not apply, or applied with a
-     *                                                             remark, each with its kind (warning or error).
+     *                                                             remark, each with its kind (warning or error),
+     *                                                             its names escaped once too.
      * @param list<int> $tasks The ids of the background tasks the save left.
      * @param array $written What a save with the product's graph wrote, part by part ({@see ItemWriteService}):
      *                       field_values, options and combinations (each with its pointer, its id and whether it was
      *                       created), informational (the value ids, when sent) and stock (each line applied); empty for
      *                       a save without a graph.
      * @param list<Refusal> $refused The refusals of a save with the product's graph as values, each with its JSON pointer
-     *                               and status (the same refusals as $refusals, which are their sentences).
+     *                               and status (the same refusals as $refusals), their sentences plain text.
      *
      * @since  3.0.0
      */

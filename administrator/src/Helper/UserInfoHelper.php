@@ -236,12 +236,14 @@ class UserInfoHelper
      * @param int $userId The owner's Joomla user id.
      * @param array $posted The row as the tab posts it (uinfo): its fields under FieldsHelper::FIELDS_KEY.
      * @param array $errors Filled with the validation messages, if any.
+     * @param string[] $laidBack The fields nobody sent, taken from the stored address: they stay as it holds them, the
+     *                           others are filtered ({@see StoredValues}).
      *
      * @return array The filtered field values; empty when validation failed.
      *
      * @since  3.0.0
      */
-    public static function adminValues(int $userId, array $posted, array &$errors): array
+    public static function adminValues(int $userId, array $posted, array &$errors, array $laidBack = []): array
     {
         $form = self::adminForm(userId: $userId);
         $posted[FieldsHelper::FIELDS_KEY] = SubmitAuthority::prune(
@@ -259,7 +261,12 @@ class UserInfoHelper
             return [];
         }
 
-        $filtered = $form->filter($posted);
+        $filtered = StoredValues::putBack(
+            form:     $form,
+            valid:    (array) $form->filter($posted),
+            stored:   $posted,
+            laidBack: array_map(static fn (string $name): string => FieldsHelper::FIELDS_KEY . '.' . $name, $laidBack),
+        );
 
         return (array) ($filtered[FieldsHelper::FIELDS_KEY] ?? []);
     }

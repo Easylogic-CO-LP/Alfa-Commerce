@@ -3484,8 +3484,9 @@ class ItemFieldsAdminHelper
      *                                                                                                               variants the writer did not apply (markup, each naming its variant, escaped: the one the save warns
      *                                                                                                               with on the product form).
      *
-     * @throws RuntimeException When a figure is not a number or names no enabled location, or a target is refused
-     *                          (the refusals, each naming its variant, as markup); nothing is written.
+     * @throws RuntimeException When a figure is not a number, when it is for a location that is disabled or gone by now
+     *                          (each named, as markup), or when a target is refused (the refusals, each naming its
+     *                          variant, as markup); nothing is written.
      *
      * @since  3.0.0
      */
@@ -3494,6 +3495,8 @@ class ItemFieldsAdminHelper
         $db = Factory::getContainer()->get('DatabaseDriver');
         $enabled = LocationPolicy::enabledIds(db: $db);
         $targets = [];
+        // The locations a figure was typed for that take none now: disabled, or gone, since the window was opened.
+        $closed = [];
 
         foreach ($figures as $locationId => $figure) {
             $figure = \is_scalar($figure) ? trim((string) $figure) : '';
@@ -3502,11 +3505,28 @@ class ItemFieldsAdminHelper
                 continue;
             }
 
-            if (!\in_array((int) $locationId, $enabled, true) || !is_numeric($figure)) {
+            if (!is_numeric($figure)) {
                 throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
             }
 
+            if (!\in_array((int) $locationId, $enabled, true)) {
+                $closed[] = (int) $locationId;
+
+                continue;
+            }
+
             $targets[(int) $locationId] = $figure;
+        }
+
+        if ($closed !== []) {
+            $titles = InventoryCommands::locationTitles();
+
+            throw new RuntimeException(implode('<br>', array_map(static fn (int $locationId): string => (string) InventoryCommands::problemText(
+                itemId:        $itemId,
+                combinationId: 0,
+                problem:       ['code' => isset($titles[$locationId]) ? 'location_disabled' : 'not_a_location', 'location_id' => $locationId],
+                titles:        $titles,
+            ), $closed)));
         }
 
         $report = ['figures' => \count($targets), 'variants' => 0, 'locations' => 0, 'untracked' => [], 'notApplied' => []];
