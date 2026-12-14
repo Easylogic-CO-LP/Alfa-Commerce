@@ -9,7 +9,8 @@
  * its text is one variable alone, which titles the section by its own name).
  *
  *   [T1] ★ the row: the title (col-md-8) and the key beside it (col-md-4) on top, as an article's Title and Alias,
- *         nothing else in the row and no empty column; the key is no longer in the Publishing options tab.
+ *         nothing else in the row and no empty column; the key is drawn there alone (the Publishing options tab that
+ *         once held it is gone, its fields beside the section since the owner's ruling of 14 Dec).
  *   [T2] ★ the placeholders: the key's box says Made from the title; the title's box in the main language says
  *         Required (main language), the other languages' boxes not.
  *   [T3] ★ required: the edit screen marks the title required (the star, the browser's check on Save), in the main
@@ -99,8 +100,9 @@ preg_match_all('/<div class="(col[^"]*)"[^>]*>\s*(?:<\?php echo \$this->form->re
 $check('[T1] ★ on top: the title in col-md-8 and the key in col-md-4, nothing else, no empty column',
     array_map(static fn (array $column): array => [$column[1], $column[2] ?? ''], $columns),
     [['col-12 col-md-8', 'title'], ['col-12 col-md-4', 'section_key']]);
-$publishing = (string) strstr((string) strstr($screen, "'uitab.addTab', 'myTab', 'publishing'"), "'uitab.endTab'", true);
-$check('[T1] ★ the Publishing options tab no longer holds the key', [$publishing !== '', str_contains($publishing, "renderField('section_key')")], [true, false]);
+$check('[T1] ★ the key is drawn once, on top: no other part of the screen holds it (the Publishing tab that once did is gone, its fields beside the section)', [
+    substr_count($screen, "renderField('section_key')"), str_contains($screen, "'uitab.addTab', 'myTab', 'publishing'"),
+], [1, false]);
 
 // ── T2 ──────────────────────────────────────────────────────────────────────
 echo "T2 the placeholders\n";
@@ -149,7 +151,7 @@ $check('[T3] ★ drawn required, the main language\'s box carries the required a
 
 // ── T4 ──────────────────────────────────────────────────────────────────────
 echo "T4 the exception\n";
-$source = method_exists(SectionVariables::class, 'aloneSource') ? SectionVariables::aloneSource() : '';
+$source = SectionVariables::aloneSource();
 $cases = [
     '<p>{ashipping}</p>' => true,
     '{ashipping}' => true,
