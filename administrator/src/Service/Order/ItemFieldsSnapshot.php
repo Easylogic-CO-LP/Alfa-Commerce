@@ -73,7 +73,8 @@ class ItemFieldsSnapshot
      * @param object $item The configured item (fields + value pool) for fallback labels.
      * @param array|null $breakdown Analytical price breakdown (tax_factor + lines), or null to freeze without prices.
      * @param Currency|null $currency The order's currency for impact amounts (null degrades to 6dp, logged).
-     * @param bool $replace Drop the line's existing snapshot rows first (a re-configure).
+     * @param bool $replace Drop the line's existing snapshot rows first (a re-configure): with no row to write, the
+     *                      line holds none.
      *
      *
      * @throws Exception On a snapshot write failure; policy is the caller's.
@@ -88,11 +89,25 @@ class ItemFieldsSnapshot
         ?Currency $currency = null,
         bool $replace = false,
     ): void {
-        if ($orderItemId <= 0 || !$rows) {
+        if ($orderItemId <= 0) {
             return;
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
+
+        // A re-configure REPLACES the line's snapshot: the old rows go first, so a removed field doesn't linger as a
+        // stale frozen row, the last one of the line included.
+        if ($replace) {
+            $db->setQuery(
+                $db->getQuery(true)
+                    ->delete($db->quoteName(self::TABLE))
+                    ->where($db->quoteName('id_order_item') . ' = ' . $orderItemId),
+            )->execute();
+        }
+
+        if ($rows === []) {
+            return;
+        }
 
         // Field/value display names come from the ONE resolver the live cart
         // reads, so the frozen label equals the name the shopper saw. Resolved
@@ -147,16 +162,6 @@ class ItemFieldsSnapshot
             : StoredDecimal::of(ExactAmount::ofNumber($net)->roundedAt(6));
 
         $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
-
-        // A re-configure REPLACES the line's snapshot: the old rows go first so
-        // a removed field doesn't linger as a stale frozen row.
-        if ($replace) {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName(self::TABLE))
-                    ->where($db->quoteName('id_order_item') . ' = ' . $orderItemId),
-            )->execute();
-        }
 
         foreach ($rows as $fieldId => $row) {
             $fieldId = (int) $fieldId;

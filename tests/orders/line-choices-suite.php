@@ -7,7 +7,7 @@
  *         the order the parts are charged in; a field that adds to the price with nothing typed in it keeps its part on
  *         a row of its own; an option from a list keeps its own amount beside them.
  *   [LC2] ★ the line opened again by staff reads the stored choices as they were made, the row of a field with nothing
- *         chosen left out.
+ *         chosen left out; saved with its last choice taken off, it holds none.
  *
  *   [LC3] ★ a plugin says in words what was typed (PrepareForCartEvent::setWords()), one text or one a language: the
  *         cart keeps them with the line and prints them where the plugin draws nothing of its own, and "Custom" only
@@ -313,6 +313,13 @@ try {
     $check('[LC2] ★ opened again by staff: the option and the two texts, and nothing for the field with nothing typed in it', $seed, [
         'selection' => [], 'optionValueIds' => [3 => 31], 'payloads' => [1 => '{"text":"Ada"}', 2 => '{"text":"With love"}'],
     ]);
+
+    $freeze(504, $product1, [], [3 => 31]);
+    $one = $stored(504);
+    $freeze(504, $product1, []);
+    $bare = [(object) ['id' => 504, 'name' => 'Ring']];
+    OrderHelper::attachOrderItemFields($bare);
+    $check('[LC2] ★ saved again with its only option taken off: the line holds no choice, and the order\'s page, e-mail and document say none', [$one, $stored(504), LineChoices::printed(line: $bare[0]), LineChoices::sentence(line: $bare[0])], [[[3, [], 4.0]], [], [], null]);
 } catch (Throwable $e) {
     $stopped('LC1', $e);
 }
