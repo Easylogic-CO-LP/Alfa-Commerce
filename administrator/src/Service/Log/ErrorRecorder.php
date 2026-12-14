@@ -39,7 +39,8 @@ use Tobscure\JsonApi\Exception\Handler\ExceptionHandlerInterface;
  * One line per error in administrator/logs/com_alfa_errors.php (category com_alfa.errors), written through Joomla's
  * log: its date, its priority and the client's address are Joomla's own columns; the line itself carries a reference
  * (16 hexadecimal characters), the client (site, administrator or api), the method and the address asked for (a
- * parameter that looks like a token, a key or a password shown as ***), the referrer's host, the user agent, a hash of
+ * parameter that looks like a token, a key or a password shown as ***, the words of a search as their length alone, an
+ * e-mail address as <address>), the referrer's host, the user agent, a hash of
  * the session id (never the id), the user id, and each throwable of the chain: its class, its code, the database's
  * error number and SQLSTATE when the database refused, its message made safe by ErrorText::of() (the database's user,
  * host, schema and password, the site's secrets, the site's folder and any credential taken out), and the first place
@@ -390,7 +391,9 @@ final class ErrorRecorder
     }
 
     /**
-     * The path and query asked for, a secret-looking parameter's value shown as ***.
+     * The path and query asked for, made safe as every text of a log ({@see ErrorText::of()}), a secret-looking
+     * parameter's value shown as *** and the words of a search (search=, filter[search]=) as their length alone: staff
+     * search the orders and the customers by a name, a phone or an e-mail address.
      *
      * @since  3.0.0
      */
@@ -404,13 +407,21 @@ final class ErrorRecorder
             return '-';
         }
 
-        $masked = [];
+        $mask = static function (array $parameters) use (&$mask): array {
+            foreach ($parameters as $name => $value) {
+                $parameters[$name] = match (true) {
+                    preg_match(self::SECRET_PARAMETER, (string) $name) === 1 => '***',
+                    \is_array($value) => $mask($value),
+                    strtolower((string) $name) === 'search' && (string) $value !== '' => \sprintf('(%d characters)', mb_strlen((string) $value)),
+                    default => $value,
+                };
+            }
 
-        foreach ((array) $query as $name => $value) {
-            $masked[$name] = preg_match(self::SECRET_PARAMETER, (string) $name) ? '***' : $value;
-        }
+            return $parameters;
+        };
+        $masked = $mask((array) $query);
 
-        return $path . ($masked === [] ? '' : '?' . urldecode(http_build_query($masked)));
+        return ErrorText::of($path . ($masked === [] ? '' : '?' . urldecode(http_build_query($masked))));
     }
 
     /**

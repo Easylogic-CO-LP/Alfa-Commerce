@@ -100,8 +100,6 @@ final class StockAlertEmail implements TaskHandler
         }
 
         $address = (string) $alert->email;
-        // A failure's text with the address taken out: the server's answer may quote it.
-        $said = static fn (Throwable $failure): string => str_ireplace($address, '<address>', ErrorText::of($failure));
 
         try {
             $secret = StockAlerts::unsubscribeSecret(id: $id, secret: (string) Factory::getApplication()->get('secret', ''));
@@ -115,7 +113,7 @@ final class StockAlertEmail implements TaskHandler
             $watch = MailHandover::watch(mailer: $mailer);
         } catch (Throwable $e) {
             // Raised before the message was handed over: nothing was delivered.
-            throw TaskFailure::retry(message: $said($e));
+            throw TaskFailure::retry(message: ErrorText::of($e));
         }
 
         $sent = false;
@@ -124,7 +122,7 @@ final class StockAlertEmail implements TaskHandler
         try {
             $sent = $mailer->Send() !== false;
         } catch (Throwable $e) {
-            $error = $said($e);
+            $error = ErrorText::of($e);
         }
 
         $outcome = $sent ? EmailService::OUTCOME_SENT : $watch->outcome(sent: false);

@@ -18,6 +18,9 @@
  *         write): the line says the save failed, with <value> where the database quoted it; ErrorText::of(), the one
  *         rule every failure's text goes through on its way to a log, hides the value of a duplicate entry (MySQL,
  *         MariaDB, PostgreSQL) and of an incorrect or truncated one, and keeps every other text as it was.
+ *   [PL7] ★ a mail server's refusal names the recipient: ErrorText::of() answers it with <address>, for an address
+ *         in quotes, in angle brackets, in Greek letters, inside a page's address and escaped there; the accounts and
+ *         addresses its other rules cover read as they did, and no writer of the package takes an address out itself.
  *   [PL4] ★ Joomla's debug decides: with Debug System off the logs of Alfa Commerce take every level but debug, with it
  *         on every level (each run in a process of its own, as JDEBUG is a constant); the system plugin's own log
  *         keeps every level, as its own Debug log switch decides its debug lines; every registration in the package
@@ -316,6 +319,30 @@ namespace {
         "Data too long for column 'phone' at row 1",
         'UNIQUE constraint failed: x_alfa_user_info.phone',
     ])), ["Table 'x_alfa_orders' doesn't exist", "Data too long for column 'phone' at row 1", 'UNIQUE constraint failed: x_alfa_user_info.phone']);
+
+    echo "\nPL7 a mail server's refusal that names the recipient\n";
+    $check('[PL7] ★ the recipient a mailer\'s failure names is taken out, wherever it stands', $try(static fn (): array => array_map(ErrorText::of(...), [
+        'SMTP Error: The following recipients failed: eleni.k+shop@mail.example.invalid: 550 5.1.1 User unknown',
+        'Invalid address:  (to): "eleni@example.invalid"',
+        '550 <ELENI@EXAMPLE.INVALID>... no such user, eleni@example.invalid.',
+        'ελένη@παράδειγμα.ελ refused',
+        'GET /orders?email=eleni@example.invalid&next=eleni%40example.invalid failed',
+    ])), [
+        'SMTP Error: The following recipients failed: <address>: 550 5.1.1 User unknown',
+        'Invalid address:  (to): "<address>"',
+        '550 <<address>>... no such user, <address>.',
+        '<address> refused',
+        'GET /orders?email=<address>&next=<address> failed',
+    ]);
+    $check('[PL7] an account, an address with a user and password and an @ alone read as before', $try(static fn (): array => array_map(ErrorText::of(...), [
+        "Access denied for user 'someone'@'10.0.0.5' (using password: YES)",
+        'https://someone:hidden9@pay.example.invalid/notify',
+        '@media print, 5 @ 2.50 and a @param line',
+    ])), [
+        "Access denied for user '<user>'@'<host>' (using password: YES)",
+        'https://<user>:<secret>@pay.example.invalid/notify',
+        '@media print, 5 @ 2.50 and a @param line',
+    ]);
 
     echo "\nPL4 Joomla's debug decides\n";
     $levels = static function (string $debug) use ($docroot): array {
