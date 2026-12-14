@@ -209,15 +209,13 @@ IsolatedRun::components([
     'com_languages' => new \Joomla\CMS\Component\ComponentRecord(['id' => 3, 'option' => 'com_languages', 'enabled' => 1, 'params' => json_encode(['site' => 'en-GB', 'administrator' => 'en-GB'])]),
 ]);
 
-$languageSchema = \Alfa\Component\Alfa\Administrator\Helper\SyncHelper::languageSchema()['#__alfa_taxes'] ?? null;
-
-if (!\is_array($languageSchema)) {
-    fwrite(STDERR, "The taxes' language tables are not in the component's language schema.\n");
-    exit(2);
-}
-
-\Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::ensureLangSchema(tableName: '#__alfa_taxes', primaryColumnName: $languageSchema['pk'], fields: $languageSchema['fields']);
+// The taxes' names in each language, the run's own tables: made here, not from the forms that name them, which Joomla
+// reads from the docroot's copy of the component (SyncHelper), so the suite runs on any docroot.
 $taxNameTables = ['#__alfa_taxes_en_gb', '#__alfa_taxes_el_gr'];
+
+foreach ($taxNameTables as $nameTable) {
+    $db->setQuery('CREATE TABLE ' . $db->quoteName($nameTable) . ' (`id_tax` INTEGER PRIMARY KEY, `name` VARCHAR(255), `desc` TEXT)' . $own)->execute();
+}
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $insert = static function (string $table, array $row) use ($db): void {
