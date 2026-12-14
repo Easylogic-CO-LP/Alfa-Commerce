@@ -369,6 +369,21 @@ $check('[IC3] ★ the tables: a type, a default, a key and an engine that differ
     '    #__alfa_items_price_index_prev: the previous price index, kept on the updated site until its rebuild switches',
 ]);
 
+// The sets' prepared_at goes with the previous price index: a note while that is kept, a failure once it is gone.
+$sets = $table(['id' => $column(1, 'int(11)')]);
+$b = $base;
+$b['schema']['#__alfa_price_group_sets'] = $sets;
+$b['installTables'][] = '#__alfa_price_group_sets';
+$u = $b;
+$u['schema']['#__alfa_price_group_sets']['columns']['prepared_at'] = $column(2, 'datetime', 'YES', 'NULL');
+$gone = $u;
+$u['schema']['#__alfa_items_price_index_prev'] = $sets;
+$says = static fn (array $updated): array => array_values(array_filter($lines(InstallCompare::judge(clean: $b, updated: $updated), 'database', true), static fn (string $line): bool => str_contains($line, 'prepared_at') || str_starts_with($line, 'fail')));
+$check('[IC3] ★ the sets\' prepared_at is a note while the previous price index is kept, a failure without it', [$says($u), $says($gone)], [
+    ['    #__alfa_price_group_sets.prepared_at: read with the previous price index, kept on the updated site as long as it'],
+    ['fail structure that differs (clean, then updated)', '    #__alfa_price_group_sets.prepared_at: only on the updated site'],
+]);
+
 $u = $base;
 unset($u['extensions']['rows']['component|com_alfa||0']['params']['list_limit']);
 $u['extensions']['rows']['component|com_alfa||0']['params']['old_setting'] = md5('"1"');

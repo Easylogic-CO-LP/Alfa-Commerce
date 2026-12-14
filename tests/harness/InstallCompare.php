@@ -70,7 +70,7 @@ final class InstallCompare
         'the language tables of a language one site has and the other has not (named _xx_xx after it) and the steps of the guided tours, which follow the site\'s languages; a language table both sites have is compared as every other table',
         'the columns of the customers\' details (#__alfa_user_info) beside id and id_user: one for each checkout field of the shop',
         'tables no part of the package installs (another extension\'s, such as an Alfa plugin outside the package or its payment or shipment log table): named, not compared',
-        'the previous price index (#__alfa_items_price_index_prev), kept on an updated site until its rebuild switches',
+        'the previous price index (#__alfa_items_price_index_prev) and the prepared_at of its sets (#__alfa_price_group_sets), kept on an updated site until its rebuild switches',
         'the values the installer\'s own rows take while the shop runs (#__alfa_meta, #__alfa_maintenance, #__alfa_task_slots): their keys are compared',
         'the order of a table\'s columns and their comments: named as notes, not counted',
         'the test tree (administrator/components/com_alfa/tests), laid on both sites by hand',
@@ -1438,6 +1438,13 @@ final class InstallCompare
                 $notes[] = $table . ': the previous price index, kept on the updated site until its rebuild switches';
 
                 continue;
+            }
+
+            // What the readers of the previous price index read of the sets it was kept for stays and goes with it.
+            if ($table === '#__alfa_price_group_sets' && isset($u['#__alfa_items_price_index_prev'], $u[$table]['columns']['prepared_at'])
+                && !isset($c['#__alfa_items_price_index_prev']) && !isset($c[$table]['columns']['prepared_at'])) {
+                unset($u[$table]['columns']['prepared_at']);
+                $notes[] = $table . '.prepared_at: read with the previous price index, kept on the updated site as long as it';
             }
 
             // A language table of a base table the package installs, the install SQL's en-GB ones aside: the language
