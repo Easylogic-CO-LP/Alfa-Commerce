@@ -13,8 +13,10 @@ namespace Alfa\Component\Alfa\Administrator\Service\StockAlert;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\Task\StockAlertEmail;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsDailyJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Mail\MailHelper;
@@ -838,26 +840,25 @@ final class StockAlerts
     }
 
     /**
-     * The requests sent before a moment: what the daily cleanup has to delete.
+     * The requests that ended: what the daily cleanup has to delete ({@see self::ended()}).
      *
      * @param string $before The moment, UTC (Y-m-d H:i:s).
      *
      * @since  2.3.0
      */
-    public function countSentBefore(string $before): int
+    public function countEnded(string $before): int
     {
         $query = $this->db->getQuery(true)
             ->select('COUNT(*)')
-            ->from($this->db->quoteName(self::TABLE))
-            ->where($this->db->quoteName('notified') . ' < :before')
+            ->from($this->db->quoteName(self::TABLE, 'a'))
+            ->where($this->ended())
             ->bind(':before', $before);
 
         return (int) $this->db->setQuery($query)->loadResult();
     }
 
     /**
-     * Delete the requests sent before a moment, the oldest first, at most a bite of them. One that waits is never
-     * among them.
+     * Delete the requests that ended, the oldest first, at most a bite of them. One that waits is never among them.
      *
      * @param string $before The moment, UTC (Y-m-d H:i:s).
      * @param int $limit The bite.
@@ -866,15 +867,31 @@ final class StockAlerts
      *
      * @since  2.3.0
      */
-    public function deleteSentBefore(string $before, int $limit): int
+    public function deleteEnded(string $before, int $limit): int
     {
         $query = $this->db->getQuery(true)
-            ->select($this->db->quoteName('id'))
-            ->from($this->db->quoteName(self::TABLE))
-            ->where($this->db->quoteName('notified') . ' < :before')
-            ->order($this->db->quoteName('notified') . ' ASC')
+            ->select($this->db->quoteName('a.id'))
+            ->from($this->db->quoteName(self::TABLE, 'a'))
+            ->where($this->ended())
+            ->order($this->db->quoteName('a.id') . ' ASC')
             ->bind(':before', $before);
 
         return $this->delete(ids: array_map('intval', $this->db->setQuery($query, 0, max(1, $limit))->loadColumn() ?: []));
+    }
+
+    /**
+     * What ended is: a request sent before :before, or one whose e-mail did not go and has no task left that could
+     * send it, settled by staff and past the Background screen's days: nothing uses its address any more.
+     *
+     * @since  2.3.0
+     */
+    private function ended(): string
+    {
+        $name = $this->db->quoteName(...);
+
+        return '(' . $name('a.notified') . ' < :before OR (' . $name('a.waiting') . ' IS NULL AND ' . $name('a.notified') . ' IS NULL AND NOT EXISTS ('
+            . 'SELECT 1 FROM ' . $name(Tasks::TABLE, 't') . ' WHERE ' . $name('t.subject_type') . ' = ' . $this->db->quote('item')
+            . ' AND ' . $name('t.subject_id') . ' = ' . $name('a.id_item') . ' AND ' . $name('t.handler') . ' = ' . $this->db->quote(StockAlertEmail::NAME)
+            . ' AND JSON_EXTRACT(' . $name('t.payload') . ", '$.alert') = " . $name('a.id') . ')))';
     }
 }

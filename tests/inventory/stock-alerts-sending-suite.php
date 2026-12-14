@@ -621,20 +621,26 @@ $check('[SN7] ★ a price for one place: the request made on a page priced for i
     $ran($taskOf($here))['history'], $ran($taskOf($nowhere))['history'], \count($taken) - $before,
 ], [true, false, false, [$here => ['user' => 0, 'place' => 85], $nowhere => ['user' => 0, 'place' => 0]], [['alert:' . $here, TaskRun::DONE]], [], 1]);
 
-// Two requests for 7: one whose e-mail failed for good and whose task staff settled a month ago, gone since; one new.
+// Two requests for 7: one whose e-mail failed for good and is with staff; one new.
 $db->setQuery('DELETE FROM `#__alfa_stock_alerts`')->execute();
 $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE))->execute();
 $withStaff = $alert(7, 'test+staff@easylogic.gr');
 $service->written(ids: [$withStaff]);
-$alone = [$service->waitingFor(itemId: 7, combinationId: 0), $service->waitingUnits(after: ['item' => 0, 'combination' => 0], limit: 10), $runDaily()];
+$taskOf($withStaff);
+$alone = [$service->waitingFor(itemId: 7, combinationId: 0), $service->waitingUnits(after: ['item' => 0, 'combination' => 0], limit: 10), $runDaily(), $service->find(id: $withStaff) !== null];
+// Its task settled by staff a month ago and gone since: nothing can send it, and the daily run deletes it.
+$db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE))->execute();
+array_push($alone, $runDaily(), $service->find(id: $withStaff) !== null);
 $fresh = $alert(7, 'test+fresh@easylogic.gr');
-$check('[SN7] ★ a request whose e-mail was written and did not go is never written another, its task settled and gone: not for a rise, not by the daily run; a new request is', [
+$check('[SN7] ★ a request whose e-mail was written and did not go is never written another, not for a rise, not by the daily run, and stays while its task does; the task gone, it is deleted with its address; a new request is written its own', [
     $alone, $service->waitingAfter(itemId: 7, combinationId: 0, afterId: 0, limit: 10),
-], [[0, [], 'nothing owed'], [$fresh => ['user' => 0, 'place' => 0]]]);
+], [[0, [], 'nothing owed', true, 'nothing owed', false], [$fresh => ['user' => 0, 'place' => 0]]]);
 
 // The unit sold out, or its price gone, before the e-mail ran: the request waits for it again. Where the address has
 // asked anew meanwhile, the newer request is the one that waits.
 $db->setQuery('UPDATE `#__alfa_items` SET `state` = 0 WHERE `id` = 7')->execute();
+$withStaff = $alert(7, 'test+staff@easylogic.gr');
+$service->written(ids: [$withStaff]);
 $nothing = $ran($taskOf($withStaff));
 $again = (int) ($service->find(id: $withStaff)->waiting ?? 0);
 $service->written(ids: [$withStaff]);
