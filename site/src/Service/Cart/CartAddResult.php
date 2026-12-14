@@ -10,6 +10,7 @@
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Closure;
 
 defined('_JEXEC') or die;
 
@@ -25,10 +26,20 @@ defined('_JEXEC') or die;
  * it carries the price the cart charges with it in place rather than the price
  * quoted before it existed.
  *
+ * THE GRAND TOTAL IS COMPUTED WHEN IT IS READ. It holds the carriage, so the
+ * chosen carrier is asked for it: an add whose caller shows no total (a
+ * confirmation that is off, an order bought again) asks no carrier.
+ *
  * @since  2.0.0
  */
 final class CartAddResult
 {
+    /**
+     * @var Money|null The grand total, once read.
+     * @since 2.3.0
+     */
+    private ?Money $total = null;
+
     /**
      * @param bool $added Whether a line was stored.
      * @param int $lineId The line it landed on; 0 when nothing was stored.
@@ -37,9 +48,11 @@ final class CartAddResult
      *                       nothing was added, unless the cart already held
      *                       the available quantity.
      * @param int $quantity Units in the cart afterwards, the same way.
-     * @param Money|null $grandTotal What the cart comes to afterwards, or null
-     *                               when nothing was added and there is nothing
-     *                               to show.
+     * @param (Closure(): Money)|null $grandTotal What the cart comes to
+     *                                            afterwards, computed when
+     *                                            grandTotal() is first read, or
+     *                                            null when nothing was added
+     *                                            and there is nothing to show.
      * @param StockLimit|null $stockLimit What the shelf said: the cart
      *                                    already held the available quantity, so
      *                                    nothing more of that stock went in (an
@@ -55,8 +68,23 @@ final class CartAddResult
         public readonly ?object $line,
         public readonly int $itemCount,
         public readonly int $quantity,
-        public readonly ?Money $grandTotal = null,
+        private ?Closure $grandTotal = null,
         public readonly ?StockLimit $stockLimit = null,
     ) {
+    }
+
+    /**
+     * What the cart comes to after the add, computed the first time it is read; null when nothing was added.
+     *
+     * @since  2.3.0
+     */
+    public function grandTotal(): ?Money
+    {
+        if ($this->grandTotal !== null) {
+            $this->total = ($this->grandTotal)();
+            $this->grandTotal = null;
+        }
+
+        return $this->total;
     }
 }

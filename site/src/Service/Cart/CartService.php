@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
 use Alfa\Component\Alfa\Administrator\Service\Cart\AddToCartCommand;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Throwable;
@@ -157,7 +158,7 @@ final class CartService
             line: $line,
             itemCount: $state->itemCount(),
             quantity: $state->quantity(),
-            grandTotal: $again->computation->totals()->grandTotal(),
+            grandTotal: static fn (): Money => $again->computation->totals()->grandTotal(),
             stockLimit: $cart->lines->stockLimit(),
         );
     }
@@ -501,38 +502,6 @@ final class CartService
         $cart = $this->cart($mode, $cartId);
 
         return $this->snapshots->from($cart->hydrator->current(), $cart->computation);
-    }
-
-    /**
-     * A plain reading: the lines and the totals, and no offers.
-     *
-     * The same cart as {@see read()}, found the same way and with the same writes, but plain: no method list is read,
-     * so no carrier is asked to quote for one. The chosen carrier is still asked for the shipping total, and the chosen
-     * methods are not reconciled, so the totals can differ from the cart page's; a surface that shows the cart page's
-     * money settles it ({@see CheckoutCart::settleMoney()}), and one that only counts reads {@see counts()}.
-     *
-     * @api ANSWERS: the lines and totals of the cart under the mode given, without offers; CURRENT creates no cart for
-     *      a visitor without one (resolving may adopt a guest cart and re-clamp a quantity, as every cart page does);
-     *      a creating mode (Mutable, Fresh) is refused.
-     *
-     * @param CartResolution $mode How to find it.
-     * @param int $cartId Which one, when naming it.
-     *
-     * @return CartSnapshot A reading whose offers are null.
-     *
-     * @throws InvalidArgumentException When asked to read under a creating mode.
-     *
-     * @since  2.3.0
-     */
-    public function summary(CartResolution $mode, int $cartId = 0): CartSnapshot
-    {
-        if ($mode->mayCreate()) {
-            throw new InvalidArgumentException('A cart is not created in order to be read: ' . $mode->value . ' may create one.');
-        }
-
-        $cart = $this->cart($mode, $cartId);
-
-        return $this->snapshots->plain($cart->hydrator->current(), $cart->computation);
     }
 
     /**

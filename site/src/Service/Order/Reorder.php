@@ -13,7 +13,6 @@ namespace Alfa\Component\Alfa\Site\Service\Order;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\AddToCartCommand;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\CartItemLoader;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
@@ -82,7 +81,9 @@ final class Reorder
 
         $cart = CartService::ambient();
         $loader = new CartItemLoader(self::db());
-        $units = $cart->summary(CartResolution::Current)->quantity;
+        // The units the cart holds before, counted from its rows: nothing priced and no carrier asked, as nothing here
+        // shows a total; each add's answer gives the units after it.
+        $units = $cart->counts()['quantity'];
         $outcomes = [];
 
         foreach ($lines as $line) {

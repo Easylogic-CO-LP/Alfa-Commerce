@@ -322,7 +322,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
                 'line' => $line,
                 'edited' => $line !== null && $editLineId > 0 && $lineId === $editLineId,
                 'quantity' => $result->quantity ?? 0,
-                'grandTotal' => $result?->grandTotal,
+                'grandTotal' => $result?->grandTotal(),
                 'priceSettings' => PriceSettings::minimal(),
                 'notice' => $notice,
                 'messages' => $line === null ? $this->app->getMessageQueue() : [],
