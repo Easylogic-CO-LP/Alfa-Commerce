@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field" addruleprefix="Alfa\Component\Alfa\Administrator\Rule">
 
     <fieldset name="general">
 
@@ -87,6 +87,7 @@
                 name="width"
                 type="decimal"
                 showon="is_virtual:0"
+                validate="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_WIDTH"
                 description="COM_ALFA_FORM_DESC_ITEM_WIDTH"
                 default="0"
@@ -98,6 +99,7 @@
                 name="height"
                 type="decimal"
                 showon="is_virtual:0"
+                validate="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_HEIGHT"
                 description="COM_ALFA_FORM_DESC_ITEM_HEIGHT"
                 default="0"
@@ -109,6 +111,7 @@
                 name="depth"
                 type="decimal"
                 showon="is_virtual:0"
+                validate="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_DEPTH"
                 description="COM_ALFA_FORM_DESC_ITEM_DEPTH"
                 default="0"
@@ -120,6 +123,7 @@
                 name="weight"
                 type="decimal"
                 showon="is_virtual:0"
+                validate="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_WEIGHT"
                 description="COM_ALFA_FORM_DESC_ITEM_WEIGHT"
                 default="0"
@@ -239,7 +243,7 @@
             <option value="allow_notify">COM_ALFA_CONFIG_INVENTORY_BACKORDER_ALLOW_NOTIFY</option>
         </field>
 
-        <field name="min_qty" type="number" min="0"
+        <field name="min_qty" type="number" min="0" validate="decimal"
                label="COM_ALFA_FORM_LBL_ITEM_MIN_QTY"
                description="COM_ALFA_FORM_DESC_ITEM_MIN_QTY"
                variant_description="COM_ALFA_COMBINATION_DESC_MIN_QTY"
@@ -254,6 +258,7 @@
         <field
                 name="stock_low"
                 type="number"
+                validate="decimal"
                 useglobal="true"
                 showon="manage_stock:1"
                 label="COM_ALFA_FORM_LBL_ITEM_LOW_STOCK_VALUE"
@@ -534,7 +539,7 @@
          a language never hides it there. Rows of #__alfa_item_sections; texts in its language tables. A row of its own
          with a body needs a title in the shop's default language, and a row may replace only a page section that
          exists and that no other row replaces (SectionRowsRule). -->
-    <fieldset name="sections" label="COM_ALFA_TAB_ITEM_SECTIONS" addruleprefix="Alfa\Component\Alfa\Administrator\Rule">
+    <fieldset name="sections" label="COM_ALFA_TAB_ITEM_SECTIONS">
         <!-- Joomla's repeatable subform; ItemsectionsField hands each row's Variables panel the product's categories. -->
         <field
                 name="sections"

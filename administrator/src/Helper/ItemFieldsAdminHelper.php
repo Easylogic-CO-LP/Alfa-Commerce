@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\RelatedLinksChangedEvent;
+use Alfa\Component\Alfa\Administrator\Rule\DecimalRule;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
@@ -360,6 +361,8 @@ class ItemFieldsAdminHelper
                 'type' => $type,
                 'multilingual' => $multilingual,
                 'cast' => $cast,
+                // The smallest number the field takes, '' for none.
+                'min' => (string) $field->getAttribute('min', ''),
                 'options' => $options,
                 // What the "inherit the item" option POSTS. Blank normally; a
                 // reserved token when the field's own options already spend ''
@@ -572,6 +575,29 @@ class ItemFieldsAdminHelper
             // storing nothing is the only safe answer if they ever drift.
             default => null,
         };
+    }
+
+    /**
+     * Why a variant's own weight, size or stock figure cannot be stored, in the operator's words, by the rule the
+     * product's own is judged by ({@see DecimalRule}); null when it can, when it is empty (the product's counts) and for
+     * an override that is no such number. The cast alone would store 5 for a 5,25 typed with a comma.
+     *
+     * @param string $column The override.
+     * @param mixed $value The submitted value.
+     *
+     * @since  3.0.0
+     */
+    public static function overrideRefusal(string $column, mixed $value): ?string
+    {
+        if ((self::COMBINATION_OVERRIDE_CASTS[$column] ?? '') !== self::CAST_FLOAT) {
+            return null;
+        }
+
+        $typed = \is_string($value) ? trim($value) : $value;
+
+        return $typed === BackorderPolicy::INHERIT_TOKEN
+            ? null
+            : DecimalRule::refusal(value: $typed, least: (string) (self::getCombinationOverrideDescriptors()[$column]->min ?? ''));
     }
 
     /**
@@ -5460,8 +5486,9 @@ class ItemFieldsAdminHelper
      * refused and nothing of it is written. A save that posts no rendered state
      * (a programmatic caller) states its rows as they are.
      *
-     * @throws RuntimeException When the quantity rules or the stock-tracking switch are refused, or the
-     *                          price rows were changed elsewhere since the window rendered them.
+     * @throws RuntimeException When the quantity rules, a weight, a size or a stock figure, or the stock-tracking
+     *                          switch are refused, or the price rows were changed elsewhere since the window
+     *                          rendered them.
      *
      * @since  2.0.0
      */
@@ -5486,6 +5513,20 @@ class ItemFieldsAdminHelper
             stored: $existing[$combinationId],
             row: $row,
         );
+
+        // So is every number of its own.
+        foreach ($row as $column => $value) {
+            $refusal = self::overrideRefusal(column: (string) $column, value: $value);
+
+            if ($refusal !== null) {
+                throw new RuntimeException(Text::sprintf(
+                    'COM_ALFA_COMBI_VALUE_REFUSED',
+                    self::escapedText(text: InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId)),
+                    (string) (self::getCombinationOverrideDescriptors()[$column]->label ?? $column),
+                    self::escapedText(text: $refusal),
+                ));
+            }
+        }
 
         // stock/available_quantity are inventory PROJECTIONS, written
         // only by InventoryService, never here.

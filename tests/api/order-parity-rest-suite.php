@@ -65,6 +65,9 @@
  *          screen's save writes (order.edited, the field from its stored text to the new); GET answers what the PATCH
  *          answered, and every other attribute as before the change but the address rows the details are kept in (a
  *          row an order's history names is never written over: the change lands on a new one)
+ *   [OP13] ★ a weight or a size by one rule wherever it is written, a product's, a variant's own and a parcel's: 5,25 with
+ *          a comma, a word and a number below zero are refused at the field, nothing changed; 5.25 is kept, and for a
+ *          variant null follows the product again
  *   [OP11] no PHP warning or error in any request; nothing of the run reached the shop: every table of the shop holds
  *          the rows it held (the kit's [census], on the shop's prefix), no statement of the run named a table of the
  *          shop's, no shop row changed, and the shop's default series are as they were (second connection)
@@ -88,8 +91,10 @@ use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 
 $k = new DisputeKit('order-parity-rest', run: 'zopr');
 $db = $k->db;
@@ -604,6 +609,39 @@ try {
         'an action it does not offer' => 422,
         'a payment of another order' => 404,
     ]);
+
+    // [OP13] The weight of the product, of its variant and of the parcel, each by its own route.
+    $parcelRoute = "v1/alfa/orders/{$o1}/shipments/" . $count("SELECT MAX(id) FROM `{$p}alfa_order_shipments` WHERE id_order = {$o1}");
+    $weighed = [
+        'a product' => ["v1/alfa/items/{$product}", static fn (mixed $weight): array => ['weight' => $weight], "SELECT weight FROM `{$p}alfa_items` WHERE id = {$product}", '/weight'],
+        'a variant' => ["v1/alfa/items/{$product}/combinations/{$comboS}", static fn (mixed $weight): array => ['overrides' => ['weight' => $weight]],
+            "SELECT weight FROM `{$p}alfa_item_combinations` WHERE id = {$comboS}", '/overrides/weight'],
+        'a parcel' => [$parcelRoute, static fn (mixed $weight): array => ['weight' => $weight], 'SELECT weight FROM `' . $p . 'alfa_order_shipments` WHERE id = ' . (int) basename($parcelRoute), '/weight'],
+    ];
+    $told = [];
+    $want = [];
+
+    foreach ($weighed as $what => [$route, $body, $column, $pointer]) {
+        $held = static fn (): ?float => ($kept = $db->setQuery($column)->loadResult()) === null ? null : (float) $kept;
+        $first = $held();
+        $told[$what]['refused'] = array_map(static fn (mixed $weight): array => $errors($ask('PATCH', $route, $body($weight))), ['5,25', 'heavy', -1]);
+        $told[$what]['unchanged'] = $held() === $first;
+        $told[$what]['kept'] = [(int) $ask('PATCH', $route, $body('5.25'))['status'], $held()];
+        $want[$what] = ['refused' => array_fill(0, 3, ['422 ' . $pointer]), 'unchanged' => true, 'kept' => [200, 5.25]];
+    }
+
+    $k->check('[OP13] ★ 5,25 with a comma, a word and a number below zero: 422 at the field, nothing changed; 5.25 kept', $told, $want);
+    [$route, $body, $column] = $weighed['a variant'];
+    $k->check('[OP13] ★ a variant sent null has no weight of its own again', [(int) $ask('PATCH', $route, $body(null))['status'], $db->setQuery($column)->loadResult()], [200, null]);
+    // The variant's Edit window saves through this service, which REST reaches only past its own reading.
+    $window = CombinationService::change(itemId: $product, combinationId: $comboS)->set('width', '1,5')->save();
+    $refusal = (string) ($window->refusals[0]->sentence ?? '');
+    $k->check('[OP13] ★ the window\'s own save: refused, naming the variant, the field and what was typed', [
+        $window->saved, str_contains($refusal, Text::_('COM_ALFA_FORM_LBL_ITEM_WIDTH') . ': ' . Text::sprintf('COM_ALFA_ERROR_DECIMAL_NOT_A_NUMBER', '1,5')),
+        $db->setQuery("SELECT width FROM `{$p}alfa_item_combinations` WHERE id = {$comboS}")->loadResult(),
+    ], [false, true, null]);
+    $sizes = $errors($ask('PATCH', "v1/alfa/items/{$product}", ['width' => '1,5', 'height' => '2,5', 'depth' => '3,5']));
+    $k->check('[OP13] ★ a product\'s sizes likewise, each named', $sizes, ['422 /width', '422 /height', '422 /depth']);
 
     // [OP12] o2's delivery details changed by PATCH: the order's change history as the order screen's save writes it
     // (OrderModel::logOrderChanges(), reading the order as stored before the change), and the read unchanged beside it.

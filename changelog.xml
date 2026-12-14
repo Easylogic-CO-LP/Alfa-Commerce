@@ -250,6 +250,7 @@
             <item>A product with two or more fields whose plugin changes the price: the order keeps with each field what that field added, its lines and their sum. They were all kept with the first field and the others showed nothing; the price of the line was right. Orders already placed are not changed.</item>
             <item>The order's e-mails name the products in the language of the e-mail. An e-mail sent by a member of the staff, or by the background work, named them in the language that person or the site worked in.</item>
             <item>Deleting an order of a customer without an account no longer deletes the delivery and invoice details when another order uses them too, as a subscription's renewal does.</item>
+            <item>A weight or a size that is not a number is refused wherever it is written, in words and at its field, and so is one below 0: a product's, a variant's own and a parcel's, on the screens and over the REST API. 5,25 sent with a comma for a variant or a parcel was stored as 5, and for a product answered a database error. The same holds for a variant's own low stock and safety stock figures.</item>
         </fix>
 
         <addition>
