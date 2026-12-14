@@ -12,16 +12,22 @@
  *         a variant saved on its own is the product saved; one entry a request however many writes; the quick edit, the
  *         batch, the star and the units batch tell it, after the commit, and nothing of a write rolled back.
  *   [AL4] ★ an order, from its timeline: created, edited once a request, moved from one status to another, named by its
- *         number alone; not an order placed from a cart taken over, whose entry the takeover writes, not a refund or a
- *         payment, not a move a payment plugin made.
+ *         number alone; not an order placed from a cart taken over, whose entry the takeover writes, not a move a
+ *         payment plugin made.
  *   [AL5] ★ nothing by a shopper on the storefront, nobody (the background work), the console, the installer, or an act
  *         on the timeline by another than the one signed in.
- *   [AL6] ★ no customer's name, address or e-mail in an entry: an order's facts are its number, the link and the
- *         statuses.
+ *   [AL6] ★ no customer's name, address or e-mail in an entry: an order's facts are its number, the link, the statuses
+ *         and the number and method of a payment or a parcel.
  *   [AL7] ★ the one place: every model followed saves, deletes and changes state through the base model, whose batch
  *         and star tell the change; every quick edit answers through the trait that tells it.
  *   [AL8] Joomla records the saving of the Options itself; the package ships the plugin; its words hold no dash and no
  *         ano teleia.
+ *
+ *   [AL9] ★ the payments, refunds and parcels of an order: each one a person wrote, by its number, its method and its
+ *         order, once a request; none a payment or shipping plugin wrote, whose own words say it.
+ *   [AL10] ★ the ledgers tell whose hand wrote: the payment and shipment forms, core's Refund and the Standard
+ *         method's buttons are a person's; another plugin's builder, its refund, the payment's own flip to refunded
+ *         and the row of an order being placed are not.
  *
  * The run is on tables of its own (harness IsolatedRun): SQLite in memory in the repository, the site's MySQL under a
  * prefix of its own on an installed copy; the component's tables from its install SQL, dropped at its end.
@@ -104,17 +110,25 @@ use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Model\CurrencyModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Model\TaxModel;
+use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
+use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\RecordChange;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Plugin\Actionlog\Alfa\Extension\Alfa;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Event\Model\AfterChangeStateEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeSaveEvent;
+use Joomla\CMS\Extension\ExtensionHelper;
+use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormFactoryInterface;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\MVC\Factory\MVCFactory;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Component\Actionlogs\Administrator\Helper\ActionlogsHelper;
@@ -198,7 +212,7 @@ foreach ($records as $entity => [$table, $key, $column]) {
     }
 }
 
-$insert('#__alfa_currencies', ['id' => 7, 'name' => 'Currency', 'code' => 'EUR', 'number' => 978, 'decimal_separator' => ',', 'thousand_separator' => '.', 'state' => 1]);
+$insert('#__alfa_currencies', ['id' => 7, 'name' => 'Currency', 'code' => 'EUR', 'number' => 978, 'symbol' => 'E', 'decimal_place' => 2, 'decimal_separator' => ',', 'thousand_separator' => '.', 'format_pattern' => '{number}{symbol}', 'state' => 1]);
 $insert('#__alfa_inventory_locations', ['id' => 7, 'title' => 'Location', 'state' => 1]);
 $insert('#__alfa_usergroups', ['id' => 7, 'usergroup_id' => 2, 'prices_display' => '{}']);
 // The install SQL makes the statuses' English names table itself.
@@ -379,8 +393,8 @@ $check('[AL3] ★ told once the write commits, once a record; nothing of a write
 // ── AL4 ─────────────────────────────────────────────────────────────────────
 echo "AL4 an order\n";
 $insert('#__alfa_orders', ['id' => 900, 'id_currency' => 7, 'id_order_status' => 1, 'customer_name' => 'Eleni Customer', 'customer_email' => 'eleni@shop.example', 'created' => '2026-12-14 10:00:00', 'modified' => '2026-12-14 10:00:00']);
-$act = static function (string $event, array $context = [], ?int $actor = null): void {
-    OrderModel::logOrderActivityStrict(orderId: 900, event: $event, summary: 'Eleni Customer, Home street 1', context: $context, actorId: $actor);
+$act = static function (string $event, array $context = [], ?int $actor = null, int $row = 0, bool $byHand = false): void {
+    OrderModel::logOrderActivityStrict(orderId: 900, event: $event, summary: 'Eleni Customer, Home street 1', context: $context, entityId: $row, actorId: $actor, byHand: $byHand);
 };
 $request();
 $act('order.created', ['source' => 'admin', 'initial_status' => 1, 'actor_name' => 'Eleni Customer', 'taken_over' => false]);
@@ -400,16 +414,190 @@ $check('[AL4] ★ created by staff, with what was written with it; then in anoth
 ]);
 $request();
 $act('order.created', ['source' => 'admin', 'taken_over' => true]);
-$act('payment.added', ['amount' => 5]);
-$act('payment.refunded', ['amount' => 5]);
 $act('order.email_sent', ['to' => 'eleni@shop.example']);
 $act('order.status_changed', ['old_status' => 1, 'new_status' => 2, 'actor' => 'plugin:standard']);
 $save('order', 900);
 $state('order', [900], -2);
 $state('order', [900], 1);
-$check('[AL4] ★ none for an order of a cart taken over, a payment, a refund, an e-mail, a plugin\'s move; the trash and back', $said(), [
+$check('[AL4] ★ none for an order of a cart taken over, an e-mail, a plugin\'s move; the trash and back', $said(), [
     'User staff moved the order #900 to the trash', 'User staff took the order #900 out of the trash',
 ]);
+
+// ── AL9 ─────────────────────────────────────────────────────────────────────
+echo "AL9 payments, refunds and parcels\n";
+$money = (new ReflectionClassConstant(Alfa::class, 'ORDER_MONEY'))->getValue();
+$db->setQuery("INSERT INTO `#__alfa_order_payments` (`id`, `id_order`, `id_currency`, `amount`, `id_payment_method`, `payment_method`, `added`) VALUES (71, 900, 7, 5, 7, 'Bank <b>transfer</b>', '2026-12-14 10:00:00')")->execute();
+$db->setQuery("INSERT INTO `#__alfa_order_shipments` (`id`, `id_order`, `id_currency`, `id_shipment_method`, `shipment_method_name`, `added`) VALUES (72, 900, 7, 7, 'Courier', '2026-12-14 10:00:00')")->execute();
+$hand = [];
+
+foreach ([true, false] as $byHand) {
+    $request();
+
+    foreach (array_keys($money) as $event) {
+        $parcel = str_starts_with($event, 'shipment.');
+        // An edit's entry holds only what changed.
+        $named = str_ends_with($event, '.edited') ? ['note' => ['from' => '', 'to' => 'Eleni Customer called']] : [$parcel ? 'shipment_method_name' : 'payment_method' => $parcel ? 'Courier' : 'Bank transfer', 'note' => 'Eleni Customer'];
+        $act($event, $named, null, $parcel ? 72 : 71, $byHand);
+        $act($event, $named, null, $parcel ? 72 : 71, $byHand);
+    }
+
+    $hand[] = $said();
+    $handFacts ??= $facts();
+}
+
+$check('[AL9] ★ each a person wrote, once a request, with its number, its method and the order; none another wrote', $hand, [[
+    'User staff added the payment #71 (Bank transfer) to the order #900',
+    'User staff changed the payment #71 (Bank transfer) of the order #900',
+    'User staff deleted the payment #71 (Bank transfer) of the order #900',
+    'User staff recorded the refund #71 (Bank transfer) on the order #900',
+    'User staff recorded the refund #71 (Bank transfer), not completed yet, on the order #900',
+    'User staff recorded a refund that did not reach the customer, #71 (Bank transfer), on the order #900',
+    'User staff added the shipment #72 (Courier) to the order #900',
+    'User staff changed the shipment #72 (Courier) of the order #900',
+    'User staff deleted the shipment #72 (Courier) of the order #900',
+], []]);
+$request();
+$act('payment.added', ['payment_method' => 'Cash'], null, 73, true);
+$act('payment.added', ['payment_method' => 'Cash'], null, 74, true);
+$act('payment.edited', ['note' => ['from' => '', 'to' => 'x']], null, 75, true);
+$check('[AL9] two of one method are two; a row the order no longer has is named by its number', $said(), [
+    'User staff added the payment #73 (Cash) to the order #900', 'User staff added the payment #74 (Cash) to the order #900', 'User staff changed the payment #75 (-) of the order #900',
+]);
+$db->setQuery('DELETE FROM `#__alfa_order_payments`')->execute();
+$db->setQuery('DELETE FROM `#__alfa_order_shipments`')->execute();
+
+/** A payment method's plugin, as a site has one installed. */
+final class ActionLogPayments extends PaymentsPlugin
+{
+    /** @var array<int, list<array<string, mixed>>> By payment, the refunds its provider reports, not in the books. */
+    public static array $reports = [];
+
+    public function unbookedProviderRefunds(int $paymentId): array
+    {
+        return $this->_name === 'cards' ? (self::$reports[$paymentId] ?? []) : [];
+    }
+
+    public function onItemView($event): void
+    {
+    }
+
+    public function onCartView($event): void
+    {
+    }
+
+    public function onOrderProcessView($event): void
+    {
+    }
+
+    public function onOrderCompleteView($event): void
+    {
+    }
+}
+
+// ── AL10 ────────────────────────────────────────────────────────────────────
+echo "AL10 whose hand, from the ledgers\n";
+
+try {
+    foreach ([[7, 'standard'], [8, 'cards']] as [$method, $type]) {
+        $db->setQuery('DELETE FROM `#__alfa_payments` WHERE `id` = ' . $method)->execute();
+        $insert('#__alfa_payments', ['id' => $method, 'type' => $type, 'state' => 1]);
+        $db->setQuery('DELETE FROM `#__alfa_shipments` WHERE `id` = ' . $method)->execute();
+        $insert('#__alfa_shipments', ['id' => $method, 'type' => $type, 'state' => 1]);
+    }
+
+    // The run's two payment plugins, as Joomla holds an installed one: each payment's own is asked before a refund.
+    foreach ([8 => 'cards', 7 => 'standard'] as $number => $element) {
+        $insert('#__extensions', ['extension_id' => 900 + $number, 'package_id' => 0, 'name' => $element, 'type' => 'plugin', 'element' => $element, 'folder' => 'alfa-payments', 'client_id' => 0, 'enabled' => 1, 'access' => 1, 'params' => '{}', 'ordering' => 0, 'state' => 0]);
+        ExtensionHelper::$extensions[PluginInterface::class][$element . ':alfa-payments'] = new ActionLogPayments(['name' => $element, 'type' => 'alfa-payments', 'params' => '{}']);
+    }
+
+    (new ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
+    $insert('#__alfa_payments_en_gb', ['id_payment' => 8, 'name' => 'Cards']);
+    $insert('#__alfa_shipments_en_gb', ['id_shipment' => 8, 'name' => 'Carrier']);
+    $insert('#__alfa_order_items', ['id' => 901, 'id_item' => 7, 'id_order' => 900, 'id_shipment_method' => 7, 'name' => '{"en-GB":"Coat"}', 'quantity' => 1, 'total_price_tax_incl' => '500.00000000', 'total_price_tax_excl' => '500.00000000', 'unit_price_tax_incl' => '500.00000000', 'unit_price_tax_excl' => '500.00000000', 'base_total_tax_excl' => '500.00000000', 'base_total_tax_incl' => '500.00000000', 'added' => '2026-12-14 10:00:00']);
+    $orders = Models::create(OrderModel::class, ['ignore_request' => true], $models);
+    $order = $db->setQuery('SELECT * FROM `#__alfa_orders` WHERE `id` = 900')->loadObject();
+    $paid = static function (string $type, string $status = 'completed', string $kind = 'payment') use ($db, $insert): int {
+        $insert('#__alfa_order_payments', ['id_order' => 900, 'id_currency' => 7, 'currency_scale' => 2, 'amount' => '20.00000000', 'id_payment_method' => $type === 'standard' ? 7 : 8, 'payment_method' => $type === 'standard' ? 'Payment' : 'Cards', 'payment_method_type' => $type, 'payment_type' => $kind, 'transaction_status' => $status, 'added' => '2026-12-14 10:00:00']);
+
+        return (int) $db->insertid();
+    };
+    // What one act leaves, in a request of its own, with the numbers of the rows left out.
+    $leaves = static function (callable $act) use ($request, $said): array {
+        $request();
+        $answer = $act();
+
+        return [$answer, array_map(static fn (string $line): string => (string) preg_replace('/#(?!900\b)\d+/', '#N', substr($line, \strlen('User staff '))), $said())];
+    };
+    $timeline = static fn (): array => $db->setQuery("SELECT `event` FROM `#__alfa_order_activity_log` WHERE `id_order` = 900 AND (`event` LIKE 'payment.%' OR `event` LIKE 'shipment.%') ORDER BY `id`")->loadColumn() ?: [];
+    $db->setQuery('DELETE FROM `#__alfa_order_activity_log`')->execute();
+    $row = ['id' => 0, 'id_order' => 900, 'id_payment_method' => 7, 'amount' => '20.00', 'transaction_status' => 'completed', 'payment_type' => 'payment'];
+    $refund = ['payment_type' => 'refund', 'amount' => '5.00'] + $row;
+    $parcel = ['id' => 0, 'id_order' => 900, 'id_shipment_method' => 7, 'status' => 'pending', 'shipping_cost_tax_incl' => '0.00', 'shipping_cost_tax_excl' => '0.00', 'items' => [901]];
+    $forms = [
+        $leaves(static function () use ($orders, &$row): bool { return $orders->saveOrderPayment($row); }),
+        $leaves(static function () use ($orders, &$row): bool { $form = ['id' => $row['id'], 'id_order' => 900, 'note' => 'Eleni Customer called']; return $orders->saveOrderPayment($form); }),
+        $leaves(static function () use ($orders, &$refund): bool { return $orders->saveOrderPayment($refund); }),
+        $leaves(static fn (): bool => $orders->deleteOrderPayment($paid('standard', 'pending'), 900)),
+        $leaves(static function () use ($orders, &$parcel): bool { return $orders->saveOrderShipment($parcel); }),
+        $leaves(static function () use ($orders, &$parcel): bool { $form = ['id' => $parcel['id'], 'id_order' => 900, 'tracking_number' => 'T1']; return $orders->saveOrderShipment($form); }),
+        $leaves(static fn (): bool => $orders->deleteOrderShipment($parcel['id'], 900)),
+    ];
+    $formsTimeline = $timeline();
+    $check('[AL10] ★ the payment and the shipment form: added, changed, a refund typed, deleted, each in the order\'s timeline and in the log', [$forms, $formsTimeline], [[
+        [true, ['added the payment #N (Payment) to the order #900']],
+        [true, ['changed the payment #N (Payment) of the order #900']],
+        [true, ['recorded the refund #N (Payment) on the order #900']],
+        [true, ['deleted the payment #N (Payment) of the order #900']],
+        [true, ['added the shipment #N (Shipment) to the order #900']],
+        [true, ['changed the shipment #N (Shipment) of the order #900']],
+        [true, ['deleted the shipment #N (Shipment) of the order #900']],
+    ], ['payment.added', 'payment.edited', 'payment.refunded', 'payment.deleted', 'shipment.added', 'shipment.edited', 'shipment.deleted']]);
+
+    $refunded = static fn (string $type, array $options): array => $leaves(static fn (): string => PaymentLedger::refundPayment($paid($type), null, $options)['outcome']);
+    $booked = ['recorded the refund #N (Payment) on the order #900'];
+    $db->setQuery('DELETE FROM `#__alfa_order_activity_log`')->execute();
+    $check('[AL10] ★ the whole of a payment refunded: core\'s action and the Standard method\'s one entry, the payment\'s flip to refunded none; another plugin\'s refund none', [
+        $refunded('standard', ['reason' => 'x']), $refunded('standard', ['reason' => 'x', 'plugin' => 'standard']), array_count_values($timeline()),
+        $refunded('cards', ['reason' => 'x', 'plugin' => 'cards']),
+        $refunded('cards', ['plugin' => 'cards', 'gateway_moved' => true, 'transaction_id' => 're_1']),
+    ], [['refunded', $booked], ['refunded', $booked], ['payment.refunded' => 2, 'payment.edited' => 2], ['refunded', []], ['refunded', []]]);
+
+    $settled = static fn (string $type): array => $leaves(static fn (): bool => PaymentLedger::load($paid($type, 'pending'))->writtenBy($type)->completed()->save() !== false);
+    $placed = static fn (string $type): array => $leaves(static fn (): bool => PaymentLedger::for($order)->writtenBy($type)->method($type === 'standard' ? 7 : 8)->pending()->amount('1.00')->save() !== false);
+    $check('[AL10] ★ Mark as paid of the Standard method is staff\'s, another plugin\'s settle is the plugin\'s; the row a method writes for an order being placed, and a write that only keeps the books right, are nobody\'s', [
+        $settled('standard'), $settled('cards'), $placed('standard'), $placed('cards'),
+        $leaves(static fn (): bool => PaymentLedger::load($paid('standard', 'pending'))->writtenBy('standard')->cancelled()->bookkeeping()->save() !== false),
+    ], [[true, ['changed the payment #N (Payment) of the order #900']], [true, []], [true, []], [true, []], [true, []]]);
+
+    $returned = static function (array $options) use ($paid, $leaves): array {
+        $refund = PaymentLedger::refundPayment($paid('cards'), null, ['plugin' => 'cards'])['refund_id'];
+
+        return $leaves(static fn (): string => PaymentLedger::recordReversal($refund, null, ['transaction_id' => 'rev_' . $refund] + $options)['outcome']);
+    };
+    $check('[AL10] ★ a refund that did not reach the customer, recorded by staff on the payment; by its provider\'s plugin none; the payment reopened by it none', [$returned([]), $returned(['plugin' => 'cards'])], [
+        ['recorded', ['recorded a refund that did not reach the customer, #N (Cards), on the order #900']], ['recorded', []],
+    ]);
+
+    $reported = $paid('cards');
+    $currency = OrderCurrency::of(orderId: 900);
+    ActionLogPayments::$reports[$reported] = [['reportId' => 'report-1', 'id' => 're_9', 'amount' => Money::of('20.00', $currency), 'providerAmount' => '20.00', 'providerCurrency' => 'EUR', 'reportedOn' => '2026-12-14', 'status' => 'settled']];
+    $taken = $leaves(static fn (): string => PaymentLedger::recordReportedRefund(paymentId: $reported, reportId: 'report-1')['outcome']);
+    ActionLogPayments::$reports = [];
+    $check('[AL10] ★ Record this refund: staff take a refund the provider reports', $taken, ['refunded', ['recorded the refund #N (Cards) on the order #900']]);
+
+    $parcelOf = static function (string $type) use ($db, $insert): int {
+        $insert('#__alfa_order_shipments', ['id_order' => 900, 'id_currency' => 7, 'id_shipment_method' => $type === 'standard' ? 7 : 8, 'shipment_method_name' => $type === 'standard' ? 'Shipment' : 'Carrier', 'shipment_method_type' => $type, 'added' => '2026-12-14 10:00:00']);
+
+        return (int) $db->insertid();
+    };
+    $sent = static fn (string $type): array => $leaves(static fn (): bool => ShipmentLedger::load($parcelOf($type))->writtenBy($type)->trackingNumber('T2')->save() !== false);
+    $check('[AL10] ★ a parcel changed by the Standard method\'s button, and by a carrier\'s plugin', [$sent('standard'), $sent('cards')], [
+        [true, ['changed the shipment #N (Shipment) of the order #900']], [true, []],
+    ]);
+} catch (Throwable $e) {
+    $stopped('AL10', $e);
+}
 
 // ── AL5 ─────────────────────────────────────────────────────────────────────
 echo "AL5 who writes nothing\n";
@@ -420,6 +608,7 @@ $everything = static function () use ($save, $state, $variant, $act): void {
     $variant(true);
     RecordChange::tell(entity: 'category', ids: [7]);
     $act('order.edited');
+    $act('payment.added', ['payment_method' => 'Cash'], null, 73, true);
 };
 $client = new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'name');
 $quiet = [];
@@ -442,6 +631,7 @@ $everything();
 $quiet['installer'] = $said();
 $request();
 $act('order.edited', [], 43);
+$act('payment.added', ['payment_method' => 'Cash'], 43, 73, true);
 $quiet['another'] = $said();
 $check('[AL5] ★ a shopper, the console, the background work, the installer, and an act on the timeline by another', $quiet, ['site' => [], 'cli' => [], 'nobody' => [], 'installer' => [], 'another' => []]);
 $request();
@@ -452,10 +642,10 @@ $check('[AL5] ★ the REST API writes what the screens write', \count($said()) >
 
 // ── AL6 ─────────────────────────────────────────────────────────────────────
 echo "AL6 no customer\n";
-$check('[AL6] ★ an order\'s facts: who acted, the order\'s number and link, the statuses; nothing of its customer', [
-    array_values(array_unique(array_merge(...array_map('array_keys', $orderFacts)))),
-    preg_match('/Eleni|eleni|Home street|shop\.example|Ring/', (string) json_encode($orderFacts)),
-], [['action', 'type', 'id', 'title', 'itemlink', 'userid', 'username', 'accountlink', 'extension', 'item', 'by', 'from', 'to'], 0]);
+$check('[AL6] ★ an order\'s facts: who acted, the order\'s number and link, the statuses, a payment\'s or a parcel\'s number and method; nothing of its customer', [
+    array_values(array_unique(array_merge(...array_map('array_keys', [...$orderFacts, ...$handFacts])))),
+    preg_match('/Eleni|eleni|Home street|shop\.example|Ring/', (string) json_encode([...$orderFacts, ...$handFacts])),
+], [['action', 'type', 'id', 'title', 'itemlink', 'userid', 'username', 'accountlink', 'extension', 'item', 'by', 'from', 'to', 'number', 'method'], 0]);
 
 // ── AL7 ─────────────────────────────────────────────────────────────────────
 echo "AL7 the one place\n";

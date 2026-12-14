@@ -2211,6 +2211,8 @@ final class PaymentLedger
      *                          caps alone judge.
      * @param string $writer The element of the payment plugin writing the row ({@see self::writtenBy()}); '' for
      *                       core's own rows, which keep their own classification.
+     * @param bool $byHand True for a row a person wrote, on the payment form or over the REST API: the timeline's
+     *                     entry tells it ({@see self::byHand()}).
      *
      * @return int|false New payment row ID, or false on failure
      *
@@ -2218,12 +2220,12 @@ final class PaymentLedger
      *
      * @since  1.0.0
      */
-    public static function create(array $data, Money|float $grandTotalHint = 0.0, bool $refundStart = false, string $writer = ''): int|false
+    public static function create(array $data, Money|float $grandTotalHint = 0.0, bool $refundStart = false, string $writer = '', bool $byHand = false): int|false
     {
         self::$writeDepth++;
 
         try {
-            return self::createWrite($data, $grandTotalHint, $refundStart, $writer);
+            return self::createWrite($data, $grandTotalHint, $refundStart, $writer, $byHand);
         } finally {
             self::$writeDepth--;
         }
@@ -2235,7 +2237,7 @@ final class PaymentLedger
      *
      * @since  2.3.0
      */
-    private static function createWrite(array $data, Money|float $grandTotalHint, bool $refundStart, string $writer): int|false
+    private static function createWrite(array $data, Money|float $grandTotalHint, bool $refundStart, string $writer, bool $byHand): int|false
     {
         $orderId = (int) ($data['id_order'] ?? 0);
 
@@ -2327,7 +2329,7 @@ final class PaymentLedger
             $walletEntries = self::settleWalletForPayment($newId, $orderId, failClosed: true);
 
             // The row's timeline entry commits with it, as a status change's records do.
-            self::logCreatedRow($newId, $orderId);
+            self::logCreatedRow($newId, $orderId, $byHand);
 
             // A linked refund born settled (a plugin's builder ->refund()->...->completed()->save(), or a part split off
             // a reservation): its payment is refunded once its settled refunds cover it, as on every settle path.
@@ -3004,14 +3006,15 @@ final class PaymentLedger
      *
      * @param int $paymentId Payment row PK, written in the open transaction.
      * @param int $orderId Order PK.
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()}).
      *
      *
      * @since  2.0.0
      */
-    private static function logCreatedRow(int $paymentId, int $orderId): void
+    private static function logCreatedRow(int $paymentId, int $orderId, bool $byHand): void
     {
         try {
-            self::writeCreatedRowEntry($paymentId, $orderId);
+            self::writeCreatedRowEntry($paymentId, $orderId, $byHand);
         } catch (Throwable $e) {
             // The row stands without its entry, unless the failure ended the caller's transaction (a deadlock inside a
             // provider word's frame): then nothing stands and the caller must not go on.
@@ -3037,11 +3040,12 @@ final class PaymentLedger
      *
      * @param int $paymentId Payment row PK.
      * @param int $orderId Order PK.
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()}).
      *
      *
      * @since  2.0.0
      */
-    private static function writeCreatedRowEntry(int $paymentId, int $orderId): void
+    private static function writeCreatedRowEntry(int $paymentId, int $orderId, bool $byHand): void
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
 
@@ -3080,6 +3084,7 @@ final class PaymentLedger
                 'id_refunded_payment' => $row->id_refunded_payment ?? null,
             ],
             $paymentId,
+            byHand: $byHand,
         );
     }
 
@@ -3376,7 +3381,7 @@ final class PaymentLedger
                 // automation and the refund flip run from their singles once the outermost transaction committed and
                 // Alfa's named locks are released, so plugin code never runs inside this transaction.
                 if ($oldSnapshot) {
-                    self::writeConsequences(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, bookkeeping: $bookkeeping);
+                    self::writeConsequences(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, bookkeeping: $bookkeeping, byHand: !$bookkeeping && self::byHand(staff: $staff, writer: $writer));
                 }
             }
         } catch (Throwable $e) {
@@ -3819,7 +3824,7 @@ final class PaymentLedger
                 $walletEntries = self::settleWalletForPayment($id, $orderId, failClosed: false);
 
                 // What the write owes commits with it, as in update().
-                self::writeConsequences(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, bookkeeping: $bookkeeping);
+                self::writeConsequences(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, bookkeeping: $bookkeeping, byHand: !$bookkeeping && self::byHand(staff: $staff, writer: $writer));
 
                 // The provider's settle the ledger would have refused: written, and marked for staff with it.
                 if ($unreconciled !== null) {
@@ -5534,7 +5539,13 @@ final class PaymentLedger
         self::$startRefused = null;
 
         try {
-            $refundId = static::create(data: $data, refundStart: !$gatewayMoved);
+            // A refund core or the Standard method books is staff's, pressed on the payment or asked over the REST API;
+            // money a provider moved is, when staff decide on its report (recordReportedRefund()).
+            $refundId = static::create(
+                data: $data,
+                refundStart: !$gatewayMoved,
+                byHand: self::byHand(staff: !$gatewayMoved && empty($options['plugin']), writer: $gatewayMoved ? '' : (string) ($options['plugin'] ?? '')),
+            );
         } catch (Throwable $e) {
             // A failure that ended the caller's transaction is the caller's to
             // hear: the answers below would be given outside it. That includes a
@@ -10157,7 +10168,8 @@ final class PaymentLedger
 
                 // The fact's timeline entry and notice, and the reopened payment's edit entry, commit with the fact or
                 // not at all: a failure reaches the catch below and nothing is written.
-                self::afterFact(newId: (int) $newId, orderId: $orderId, amount: $amount, targetId: $rowId, kind: $kind === self::TYPE_REFUND ? 'refund_reversed' : 'chargeback_reversed');
+                self::afterFact(newId: (int) $newId, orderId: $orderId, amount: $amount, targetId: $rowId, kind: $kind === self::TYPE_REFUND ? 'refund_reversed' : 'chargeback_reversed',
+                    byHand: !isset($options['plugin']) && !isset($options['dispute']));
 
                 if ($reopened) {
                     // A bookkeeping flip owes no single: only its edit entry.
@@ -10534,12 +10546,13 @@ final class PaymentLedger
      * @param Money $amount Its amount.
      * @param int $targetId The refund, chargeback or payment it names.
      * @param string $kind 'refund_reversed', 'chargeback_reversed' or 'charged_back'.
+     * @param bool $byHand Whether a person recorded it, on the payment itself.
      *
      * @since  2.0.0
      */
-    private static function afterFact(int $newId, int $orderId, Money $amount, int $targetId, string $kind): void
+    private static function afterFact(int $newId, int $orderId, Money $amount, int $targetId, string $kind, bool $byHand = false): void
     {
-        self::logFactRow($newId, $orderId);
+        self::logFactRow($newId, $orderId, $byHand);
 
         if ($kind === 'refund_reversed') {
             self::notifyFact(newId: $newId, orderId: $orderId, amount: $amount, targetId: $targetId);
@@ -10647,11 +10660,12 @@ final class PaymentLedger
      *
      * @param int $rowId Fact row PK.
      * @param int $orderId Order PK.
+     * @param bool $byHand Whether a person recorded it, on the payment itself.
      *
      *
      * @since  2.0.0
      */
-    private static function logFactRow(int $rowId, int $orderId): void
+    private static function logFactRow(int $rowId, int $orderId, bool $byHand): void
     {
         $row = self::getRaw($rowId);
 
@@ -10689,6 +10703,7 @@ final class PaymentLedger
                 'note' => $row->note ?? null,
             ],
             entityId: $rowId,
+            byHand: $byHand,
         );
     }
 
@@ -10821,12 +10836,13 @@ final class PaymentLedger
      * @param object $oldSnapshot The row as read under the lock, before the write
      * @param array $data Fields the write carried (amount already float)
      * @param bool $bookkeeping Suppress the merchant-visible side effects
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()})
      *
      * @since  2.2.0
      */
-    private static function writeConsequences(int $id, int $orderId, object $oldSnapshot, array $data, bool $bookkeeping): void
+    private static function writeConsequences(int $id, int $orderId, object $oldSnapshot, array $data, bool $bookkeeping, bool $byHand = false): void
     {
-        self::logEditedRow(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data);
+        self::logEditedRow(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, byHand: $byHand);
 
         $from = (string) ($oldSnapshot->transaction_status ?? '');
         $to = (string) ($data['transaction_status'] ?? $from);
@@ -10891,16 +10907,32 @@ final class PaymentLedger
     }
 
     /**
+     * Whether a write is a person's, which the timeline's entry tells its listeners: one of core's staff entry points
+     * ($staff), staff taking a provider's report ({@see self::staffDecides()}), or a button of the Standard method,
+     * whose money only staff move. Another payment plugin's write is the plugin's own.
+     *
+     * @param bool $staff The write of a staff entry point.
+     * @param string $writer The payment plugin writing, '' for none.
+     *
+     * @since  2.3.0
+     */
+    private static function byHand(bool $staff, string $writer): bool
+    {
+        return $staff || self::$staffWayOut || $writer === self::STANDARD_METHOD;
+    }
+
+    /**
      * The 'payment.edited' timeline row of a write: the fields it changed.
      *
      * @param int $id Payment row PK just written
      * @param int $orderId Parent order PK
      * @param object $oldSnapshot Pre-write row snapshot
      * @param array $data Fields the write carried
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()})
      *
      * @since  2.2.0
      */
-    private static function logEditedRow(int $id, int $orderId, object $oldSnapshot, array $data): void
+    private static function logEditedRow(int $id, int $orderId, object $oldSnapshot, array $data, bool $byHand = false): void
     {
         // Diff ONLY the fields this call actually carries. The builder sends just
         // what was set, so diffing the whole list would read every absent column
@@ -10930,6 +10962,7 @@ final class PaymentLedger
                 "Edited payment #{$id}: {$changedKeys}",
                 $changes,
                 $id,
+                byHand: $byHand,
             );
         }
     }
@@ -13598,6 +13631,8 @@ final class PaymentLedger
                         'payment_type' => $payment->payment_type ?? '',
                     ],
                     $id,
+                    // A plugin names itself; only staff's doors delete without a name.
+                    byHand: self::byHand(staff: $writer === '', writer: $writer),
                 );
             }
         } catch (Throwable $e) {

@@ -35,7 +35,8 @@ use Throwable;
 
 /**
  * Who of the staff did what in the shop, in Joomla's User Actions Log: the records of the catalogue and its settings
- * added, saved, deleted, published and unpublished, and the orders created, edited and moved to another status.
+ * added, saved, deleted, published and unpublished, the orders created, edited and moved to another status, and the
+ * payments, refunds and parcels staff record on an order, change and delete.
  *
  * Heard where every screen and the REST API save alike, never at a screen: the records' models save, delete and change
  * state through Joomla's, whose events say it (context com_alfa.<entity>); a product's variant by
@@ -46,8 +47,10 @@ use Throwable;
  * Staff alone: a person signed in to the administrator or the REST API. A shopper, the background work (which runs as
  * nobody), the console and the installer write nothing. One entry for a record and what was done to it in a request,
  * however many writes it took. An entry names the record and links to it; an order is named by its number, never by its
- * customer. What other code of Alfa Commerce records itself is left to it: refunds, disputes, a cart taken over and
- * the order placed from it, Clear everything. Joomla records the saving of the Options.
+ * customer. A payment, a refund or a parcel is recorded when a person wrote it ({@see OrderActivityEvent::byHand()}),
+ * by its number, its method and its order. What other code of Alfa Commerce records itself is left to it: a payment or
+ * shipping plugin's own acts, disputes, a cart taken over and the order placed from it, Clear everything. Joomla
+ * records the saving of the Options.
  *
  * @since  2.3.0
  */
@@ -90,7 +93,26 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      */
     private const ORDER_EDITS = [
         'order.edited', 'order.customer_changed', 'item.added', 'item.edited', 'item.deleted',
-        'shipment.added', 'shipment.edited', 'shipment.deleted',
+    ];
+
+    /**
+     * The entries of an order's timeline about a payment or a parcel, by what they say, and where the method's name of
+     * one is: the table and its column, the name the entry's facts give it too.
+     *
+     * @var array<string, array{0: string, 1: string, 2: string}>
+     *
+     * @since  2.3.0
+     */
+    private const ORDER_MONEY = [
+        'payment.added' => ['PAYMENT_ADDED', '#__alfa_order_payments', 'payment_method'],
+        'payment.edited' => ['PAYMENT_EDITED', '#__alfa_order_payments', 'payment_method'],
+        'payment.deleted' => ['PAYMENT_DELETED', '#__alfa_order_payments', 'payment_method'],
+        'payment.refunded' => ['PAYMENT_REFUNDED', '#__alfa_order_payments', 'payment_method'],
+        'payment.refund_reserved' => ['PAYMENT_REFUND_PENDING', '#__alfa_order_payments', 'payment_method'],
+        'payment.refund_reversed' => ['PAYMENT_REFUND_REVERSED', '#__alfa_order_payments', 'payment_method'],
+        'shipment.added' => ['SHIPMENT_ADDED', '#__alfa_order_shipments', 'shipment_method_name'],
+        'shipment.edited' => ['SHIPMENT_EDITED', '#__alfa_order_shipments', 'shipment_method_name'],
+        'shipment.deleted' => ['SHIPMENT_DELETED', '#__alfa_order_shipments', 'shipment_method_name'],
     ];
 
     /**
@@ -351,6 +373,20 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
                 return;
             }
 
+            if (isset(self::ORDER_MONEY[$event->activity()])) {
+                if ($event->byHand()) {
+                    $this->record(
+                        entity: 'order',
+                        id: $id,
+                        act: self::ORDER_MONEY[$event->activity()][0],
+                        title: '#' . $id,
+                        more: ['number' => (string) $event->entityId(), 'method' => $this->methodOf(event: $event)],
+                    );
+                }
+
+                return;
+            }
+
             if (\in_array($event->activity(), self::ORDER_EDITS, true)) {
                 $this->recordSave(entity: 'order', id: $id, repriced: false, title: '#' . $id);
             }
@@ -527,6 +563,36 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
         $name = MultilingualHelper::getTranslatedValue(id: $id, tableName: '#__alfa_orders_statuses', primaryColumnName: 'id_orderstatus', field: 'name', langTag: MultilingualHelper::getDefaultLanguageTag());
 
         return $name !== '' ? $name : '#' . $id;
+    }
+
+    /**
+     * The method of the payment or the parcel an entry is about, by the name the order keeps: from the entry, or from
+     * the row where the entry holds only what changed.
+     *
+     * @param OrderActivityEvent $event The entry.
+     *
+     * @return string The name, '-' where the order keeps none.
+     *
+     * @since  2.3.0
+     */
+    private function methodOf(OrderActivityEvent $event): string
+    {
+        [, $table, $column] = self::ORDER_MONEY[$event->activity()];
+        $name = $event->facts()[$column] ?? null;
+
+        if (!\is_string($name)) {
+            $id = $event->entityId();
+            $db = $this->getDatabase();
+            $name = (string) $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName($column))
+                    ->from($db->quoteName($table))
+                    ->where($db->quoteName('id') . ' = :id')
+                    ->bind(':id', $id, ParameterType::INTEGER),
+            )->loadResult();
+        }
+
+        return trim(strip_tags($name)) ?: '-';
     }
 
     /**

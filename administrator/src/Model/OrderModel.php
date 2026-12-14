@@ -2062,7 +2062,7 @@ class OrderModel extends AlfaAdminModel
             }
 
             // A refund typed by staff is a refund start: create() decides it again under the order's lock.
-            $newId = PaymentLedger::create(data: $saveData, refundStart: true);
+            $newId = PaymentLedger::create(data: $saveData, refundStart: true, byHand: true);
 
             if ($newId === false) {
                 return false;
@@ -6988,6 +6988,8 @@ class OrderModel extends AlfaAdminModel
      *                          null = the current identity.
      * @param bool $refuseOversize Refuse a context above ACTIVITY_CONTEXT_MAX_BYTES
      *                             instead of storing it truncated.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners
+     *                     ({@see OrderActivityEvent::byHand()}).
      *
      *
      * @throws Throwable When the entry cannot be written.
@@ -7002,10 +7004,11 @@ class OrderModel extends AlfaAdminModel
         ?int $entityId = null,
         ?int $actorId = null,
         bool $refuseOversize = false,
+        bool $byHand = false,
     ): void {
         $failure = null;
 
-        self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, refuseOversize: $refuseOversize);
+        self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, refuseOversize: $refuseOversize, byHand: $byHand);
 
         if ($failure !== null) {
             throw $failure;
@@ -7030,6 +7033,7 @@ class OrderModel extends AlfaAdminModel
      * @param Throwable|null $failure Set to what stopped the write.
      * @param int|null $actorId The acting user; 0 = System; null = the current identity.
      * @param bool $refuseOversize Refuse an oversize context instead of truncating it.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners.
      *
      * @return int|null The new row's id; null when nothing was written.
      *
@@ -7044,6 +7048,7 @@ class OrderModel extends AlfaAdminModel
         ?Throwable &$failure,
         ?int $actorId = null,
         bool $refuseOversize = false,
+        bool $byHand = false,
     ): ?int {
         try {
             $db = Factory::getContainer()->get('DatabaseDriver');
@@ -7144,7 +7149,7 @@ class OrderModel extends AlfaAdminModel
             $log->created = Factory::getDate('now', 'UTC')->toSql();
 
             $db->insertObject('#__alfa_order_activity_log', $log, 'id');
-            self::tellActivity(orderId: $orderId, event: $event, actorId: (int) $log->id_employee, context: $context ?? []);
+            self::tellActivity(orderId: $orderId, event: $event, actorId: (int) $log->id_employee, context: $context ?? [], entityId: (int) $entityId, byHand: $byHand);
 
             return (int) $log->id;
         } catch (Throwable $e) {
@@ -7162,10 +7167,12 @@ class OrderModel extends AlfaAdminModel
      * @param string $event Dot-notation event.
      * @param int $actorId The acting user, 0 for the system.
      * @param array $context The entry's structured data.
+     * @param int $entityId The line, payment or parcel it is about, 0 for the order itself.
+     * @param bool $byHand Whether a person wrote the payment or parcel.
      *
      * @since  2.3.0
      */
-    private static function tellActivity(int $orderId, string $event, int $actorId, array $context): void
+    private static function tellActivity(int $orderId, string $event, int $actorId, array $context, int $entityId, bool $byHand): void
     {
         try {
             $plugins = AlfaPluginHelper::get();
@@ -7178,9 +7185,10 @@ class OrderModel extends AlfaAdminModel
             PostCommit::defer(
                 db: TransactionState::driver(db: Factory::getContainer()->get('DatabaseDriver')),
                 label: OrderActivityEvent::NAME . ' of order #' . $orderId,
-                work: static function () use ($plugins, $orderId, $event, $actorId, $context): void {
+                work: static function () use ($plugins, $orderId, $event, $actorId, $context, $entityId, $byHand): void {
                     $plugins->dispatchIsolated(new OrderActivityEvent(OrderActivityEvent::NAME, [
                         'orderId' => $orderId, 'activity' => $event, 'actorId' => $actorId, 'facts' => $context,
+                        'entityId' => $entityId, 'byHand' => $byHand,
                     ]));
                 },
             );
@@ -7217,6 +7225,8 @@ class OrderModel extends AlfaAdminModel
      * @param array|null $context Structured data.
      * @param int|null $entityId Related entity PK.
      * @param int|null $actorId The acting user; 0 = System; null = the current identity.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners
+     *                     ({@see OrderActivityEvent::byHand()}).
      *
      * @return int|null The record's id; null when it could not be written.
      *
@@ -7229,10 +7239,11 @@ class OrderModel extends AlfaAdminModel
         ?array $context = null,
         ?int $entityId = null,
         ?int $actorId = null,
+        bool $byHand = false,
     ): ?int {
         $failure = null;
 
-        $recordId = self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId);
+        $recordId = self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, byHand: $byHand);
 
         if ($failure === null) {
             return $recordId;
