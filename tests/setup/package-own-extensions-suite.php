@@ -56,10 +56,8 @@ if (!is_file($docroot . '/libraries/bootstrap.php')) {
     exit(2);
 }
 
-if (realpath($docroot . '/administrator/components/com_alfa/src') !== realpath($adminSrc)) {
-    fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: link its folders to this copy's administrator folder, or run the installed copy.\n");
-    exit(2);
-}
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+ThisCopy::orRefuse(docroot: $docroot, parts: ['component']);
 
 if (!is_file($docroot . '/administrator/components/com_alfa/alfa.xml')) {
     fwrite(STDERR, "The package's manifest is not where Joomla installs it (administrator/components/com_alfa/alfa.xml): link it there.\n");

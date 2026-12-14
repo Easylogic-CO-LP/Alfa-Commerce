@@ -54,7 +54,6 @@ $component = \dirname(__DIR__, 2);
 $installed = !is_dir($component . '/administrator/src');
 $adminSrc = $installed ? $component . '/src' : $component . '/administrator/src';
 $siteSrc = $installed ? $docroot . '/components/com_alfa/src' : $component . '/site/src';
-$adminLayouts = $installed ? $component . '/layouts' : $component . '/administrator/layouts';
 $formsDir = $installed ? $component . '/forms' : $component . '/administrator/forms';
 // Joomla installs the component's language in the administrator's language folder, not in the component's own.
 $adminLanguage = $installed ? $docroot . '/administrator/language/en-GB/com_alfa.ini' : $component . '/administrator/languages/en-GB/com_alfa.ini';
@@ -69,10 +68,8 @@ if (!is_file($adminLanguage)) {
     exit(2);
 }
 
-if (realpath($docroot . '/administrator/components/com_alfa/layouts') !== realpath($adminLayouts)) {
-    fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: Joomla would draw its templates, not these. Link it to this copy's administrator folder, or run the installed copy.\n");
-    exit(2);
-}
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+ThisCopy::orRefuse(docroot: $docroot, parts: ['component']);
 
 if (!class_exists(PDO::class) || !\in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     fwrite(STDERR, "PHP's pdo_sqlite is needed: the conditions are run on SQLite in memory.\n");

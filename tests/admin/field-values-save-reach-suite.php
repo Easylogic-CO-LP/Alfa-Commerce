@@ -60,7 +60,8 @@
  * value (plugins/alfa-item-fields/choice/params). Run from this repository, the docroot's administrator/components/
  * com_alfa and plugins/alfa-item-fields/choice must be this copy's (links to its administrator folder and to its
  * plugin): another install's forms would test this copy's code against them, and a form without the Values tab saves
- * a field as having no values. A docroot that is not this copy's is refused before anything runs.
+ * a field as having no values. A docroot that is not this copy's is refused before anything runs
+ * (tests/harness/ThisCopy.php).
  *
  *   php tests/admin/field-values-save-reach-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/field-values-save-reach-suite.php
@@ -96,11 +97,8 @@ if (!is_file($docroot . '/libraries/bootstrap.php')) {
     exit(2);
 }
 
-if (!$installed && (realpath($docroot . '/administrator/components/com_alfa') !== realpath($component . '/administrator')
-    || realpath($docroot . '/plugins/alfa-item-fields/choice') !== realpath($choice))) {
-    fwrite(STDERR, "The docroot's administrator/components/com_alfa and plugins/alfa-item-fields/choice are not this copy's: Joomla would read their forms and the choice type's settings, not these. Link them to this copy's administrator folder and plugins/alfa-item-fields/choice, or run the installed copy.\n");
-    exit(2);
-}
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+ThisCopy::orRefuse(docroot: $docroot, parts: ['component', 'plugin:alfa-item-fields/choice']);
 
 if (!is_file($adminLanguage) || !is_file($choiceLanguage) || !is_file($choice . '/params/value.xml')) {
     fwrite(STDERR, "The administrator's language files or the choice type's value settings are not where this copy keeps them.\n");

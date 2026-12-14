@@ -62,7 +62,6 @@ $component = \dirname(__DIR__, 2);
 $installed = !is_dir($component . '/administrator/src');
 $adminSrc = $installed ? $component . '/src' : $component . '/administrator/src';
 $siteSrc = $installed ? $docroot . '/components/com_alfa/src' : $component . '/site/src';
-$adminLayouts = $installed ? $component . '/layouts' : $component . '/administrator/layouts';
 $installSql = $installed ? $component . '/sql/install.mysql.utf8.sql' : $component . '/administrator/sql/install.mysql.utf8.sql';
 // Joomla installs the component's language in the administrator's language folder, not in the component's own.
 $adminLanguage = $installed ? $docroot . '/administrator/language/en-GB/com_alfa.ini' : $component . '/administrator/languages/en-GB/com_alfa.ini';
@@ -77,10 +76,8 @@ if (!is_file($adminLanguage)) {
     exit(2);
 }
 
-if (realpath($docroot . '/administrator/components/com_alfa/layouts') !== realpath($adminLayouts)) {
-    fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: Joomla would draw its layouts, not these. Link it to this copy's administrator folder, or run the installed copy.\n");
-    exit(2);
-}
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+ThisCopy::orRefuse(docroot: $docroot, parts: ['component']);
 
 $pass = 0;
 $fail = 0;
