@@ -126,7 +126,7 @@ class ToolsController extends BaseController
             $package = PackageHelper::exportArchive(installRoot: JPATH_ROOT, changedOnly: RequestScalar::int($this->input, 'changed') === 1);
         } catch (RefusedException $e) {
             // A list that cannot be trusted is a warning; nothing changed, or nothing of the package, a notice.
-            $this->setRedirect($page, $e->refusal->sentence, $e->refusal->code === 'unverified' ? 'warning' : 'notice');
+            $this->setRedirect($page, $e->refusal->markup(), $e->refusal->code === 'unverified' ? 'warning' : 'notice');
 
             return;
         } catch (RuntimeException $e) {

@@ -530,7 +530,7 @@ abstract class AlfaAdminModel extends AdminModel
         [, $refusals] = $this->judgeSelection(records: $keys);
 
         if ($refusals !== []) {
-            $this->setError(new RefusedException(refusal: $refusals[0]));
+            $this->setError(RefusedException::ofModel(refusal: $refusals[0]));
 
             return false;
         }
@@ -761,17 +761,20 @@ abstract class AlfaAdminModel extends AdminModel
      * in the way of).
      *
      * @param string $pointer The field's JSON pointer: /categories, /translations/en_gb/alias.
-     * @param string $sentence Why, as the edit screen says it.
+     * @param string $sentence Why: plain text, its names as they were typed, unless $escaped.
      * @param int $status Refusal::INVALID or Refusal::CONFLICT.
      * @param string $code The refusal's code.
+     * @param bool $escaped Whether the sentence is written for a page, its names already escaped.
      *
      * @return bool Always false.
      *
      * @since  3.0.0
      */
-    protected function refuseField(string $pointer, string $sentence, int $status = Refusal::INVALID, string $code = 'invalid'): bool
+    protected function refuseField(string $pointer, string $sentence, int $status = Refusal::INVALID, string $code = 'invalid', bool $escaped = false): bool
     {
-        $this->setError(new RefusedException(new Refusal(code: $code, sentence: $sentence, pointer: $pointer, status: $status)));
+        $this->setError(RefusedException::ofModel(refusal: $escaped
+            ? Refusal::fromMarkup(code: $code, markup: $sentence, pointer: $pointer, status: $status)
+            : new Refusal(code: $code, sentence: $sentence, pointer: $pointer, status: $status)));
 
         return false;
     }
@@ -867,7 +870,7 @@ abstract class AlfaAdminModel extends AdminModel
         $tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);
 
         if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) {
-            $this->setError($tableRefusal);
+            $this->setError(RefusedException::ofModel(refusal: $tableRefusal->refusal));
         }
 
         if ($result) {

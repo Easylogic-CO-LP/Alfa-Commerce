@@ -218,7 +218,7 @@ class InventoryauditController extends BaseController
         try {
             $done = $call(new InventoryAuditActions(userId: (int) $operator->id));
         } catch (RefusedException $e) {
-            $this->setMessage(text: self::escape(text: $e->refusal->sentence), type: $refused);
+            $this->setMessage(text: $e->refusal->markup(), type: $refused);
 
             return null;
         } catch (RuntimeException $e) {

@@ -884,8 +884,8 @@ class ItemController extends FormController
         } catch (SkuInUseException $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
-            // The registry's sentence carries the SKU escaped for markup; the list shows it as text.
-            throw new RuntimeException(html_entity_decode(ErrorText::of($e), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 0, $e);
+            // The refusal's sentence is plain text, as the list shows it.
+            throw new RuntimeException($e->refusal->sentence, 0, $e);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
@@ -1958,7 +1958,7 @@ class ItemController extends FormController
             ->stock(figures: $postedStock, read: $postedBaseline)
             ->opening(figures: $postedOpening);
         $refusals = array_merge(
-            array_map(static fn (Refusal $refusal): string => $refusal->sentence, $write->refusals()),
+            array_map(static fn (Refusal $refusal): string => $refusal->markup(), $write->refusals()),
             MediaHelper::thumbnailRefusals(mediaData: (array) ($jform['media'] ?? [])),
         );
 
@@ -1978,7 +1978,7 @@ class ItemController extends FormController
         $saved = $result->saved;
 
         foreach ($result->refusals as $refusal) {
-            $app->enqueueMessage($refusal->code === 'not_found' ? Text::_('COM_ALFA_COMBINATION_SAVE_FAILED') : $refusal->sentence, 'error');
+            $app->enqueueMessage($refusal->code === 'not_found' ? Text::_('COM_ALFA_COMBINATION_SAVE_FAILED') : $refusal->markup(), 'error');
         }
 
         if ($saved) {

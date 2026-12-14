@@ -287,7 +287,7 @@ $stated = [
     'check: a label, a tax' => [$adminRoot . '/src/Table/LabelTable.php', ["pointer: '/publish_down'"]],
     'check: a place' => [$adminRoot . '/src/Table/PlaceTable.php', ["'/code2' : '/code3'", "pointer: '/subdivision_code'"]],
     'check: a method\'s or a field\'s plugin' => [$adminRoot . '/src/Table/PaymentTable.php', ["pointer: '/type'"]],
-    'the carry and the validate path' => [$adminRoot . '/src/Model/AlfaAdminModel.php', ['$tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);', 'if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) { $this->setError($tableRefusal); }']],
+    'the carry and the validate path' => [$adminRoot . '/src/Model/AlfaAdminModel.php', ['$tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);', 'if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) { $this->setError(RefusedException::ofModel(refusal: $tableRefusal->refusal)); }']],
 ];
 foreach ($stated as $path => [$file, $needles]) {
     $text = $source($file);

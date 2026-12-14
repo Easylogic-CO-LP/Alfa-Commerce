@@ -5506,7 +5506,7 @@ class OrderModel extends AlfaAdminModel
                     $threw
                         ? 'COM_ALFA_ORDER_STATUS_PROCESSING_FAILED'
                         : 'COM_ALFA_ORDER_STATUS_NOT_CHANGED',
-                    $this->statusName($persisted),
+                    htmlspecialchars($this->statusName($persisted), ENT_QUOTES, 'UTF-8'),
                 ),
                 'error',
             );
@@ -5572,7 +5572,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @param int $statusId The status to name.
      *
-     * @return string Something safe to put in a message.
+     * @return string Plain text, the name as it was typed: a message that names it escapes it.
      *
      * @since  2.0.0
      */
@@ -6024,7 +6024,7 @@ class OrderModel extends AlfaAdminModel
         }
 
         foreach ($refusals as $refusal) {
-            $app->enqueueMessage($refusal, 'error');
+            $app->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         // The admin delete vetoes, asked here with the plugins', before the

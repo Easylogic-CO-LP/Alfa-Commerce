@@ -247,11 +247,12 @@ class PagesectionModel extends AlfaAdminModel
         if ($givenKey !== '' && $givenKey !== $data['section_key']) {
             $app->enqueueMessage(Text::sprintf('COM_ALFA_PAGESECTION_KEY_GIVEN_OTHER', $givenKey, $data['section_key']), 'warning');
         } elseif (PageSectionRecords::readsAsNumber($typedKey)) {
-            $app->enqueueMessage(Text::sprintf('COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER', $typedKey, $data['section_key']), 'warning');
+            $app->enqueueMessage(Text::sprintf('COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER', htmlspecialchars($typedKey, ENT_QUOTES, 'UTF-8'), $data['section_key']), 'warning');
         }
 
         foreach ($this->variableNotices(data: $data) as $notice) {
-            $app->enqueueMessage($notice, 'warning');
+            // The variable is said as it was typed.
+            $app->enqueueMessage(htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'), 'warning');
         }
 
         return true;

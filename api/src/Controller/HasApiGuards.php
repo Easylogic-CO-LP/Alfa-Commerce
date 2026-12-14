@@ -591,7 +591,7 @@ trait HasApiGuards
      * The refusal a model made during this save set as its error, when it set a RefusedException: the last made first,
      * so the model that refused is read before those that made it. Null when none did.
      *
-     * @return RefusedException|null The refusal, or null.
+     * @return RefusedException|null The refusal, its message the plain sentence again; or null.
      *
      * @since  3.0.0
      */
@@ -601,7 +601,7 @@ trait HasApiGuards
             $error = method_exists($model, 'getError') ? $model->getError(null, false) : false;
 
             if ($error instanceof RefusedException) {
-                return $error;
+                return new RefusedException(refusal: $error->refusal);
             }
         }
 

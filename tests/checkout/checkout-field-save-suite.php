@@ -88,6 +88,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ModelError.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 
@@ -217,7 +218,7 @@ $formSave = static function (array $data) use ($app, $factory, $scratch): array 
 
         return [
             'saved' => $saved,
-            'error' => $saved ? '' : (string) $model->getError(),
+            'error' => $saved ? '' : ModelError::shownOf($error),
             'status' => $error instanceof RefusedException ? $error->refusal->status : 0,
             'id' => $id,
         ];

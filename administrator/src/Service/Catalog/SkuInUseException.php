@@ -16,7 +16,8 @@ use RuntimeException;
 
 /**
  * A write gave a product or a combination a SKU another unit holds ({@see SkuIndex::keep()}): the write's transaction
- * rolls back, and its caller says the refusal's sentence.
+ * rolls back, and its caller says the refusal's sentence. The item model sets it as its error, so its message is the
+ * sentence as a page prints it.
  *
  * @since  3.0.0
  */
@@ -29,6 +30,6 @@ final class SkuInUseException extends RuntimeException
      */
     public function __construct(public readonly Refusal $refusal)
     {
-        parent::__construct($refusal->sentence, $refusal->status);
+        parent::__construct($refusal->markup(), $refusal->status);
     }
 }

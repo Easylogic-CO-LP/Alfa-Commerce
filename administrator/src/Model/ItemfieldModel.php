@@ -571,7 +571,7 @@ class ItemfieldModel extends AlfaAdminModel
         // is saved, and the reason is said.
         if ($values !== null) {
             foreach (self::valuesWrite(fieldId: $currentId, rows: $values, storedIds: $storedIds)->save()->refusals as $refusal) {
-                $app->enqueueMessage($refusal->sentence, 'error');
+                $app->enqueueMessage($refusal->markup(), 'error');
             }
         }
 

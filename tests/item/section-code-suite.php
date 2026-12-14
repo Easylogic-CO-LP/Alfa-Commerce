@@ -341,7 +341,7 @@ namespace {
     $model = $read('administrator/src/Model/PagesectionModel.php');
     $check('[SC2] ★ the save warns when it made a typed key valid, with the key typed and the key saved', [
         str_contains($model, 'PageSectionRecords::readsAsNumber($typedKey)'),
-        str_contains($model, "Text::sprintf('COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER', \$typedKey, \$data['section_key'])"),
+        str_contains($model, "Text::sprintf('COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER', htmlspecialchars(\$typedKey, ENT_QUOTES, 'UTF-8'), \$data['section_key'])"),
     ], [true, true]);
     $check('[SC2] the screen\'s key preview gives a title of digits alone the same prefix', str_contains($read('administrator/tmpl/pagesection/edit.php'), ".replace(/^(\\d+)$/, '<?php echo PageSectionRecords::NUMBER_KEY_PREFIX; ?>\$1')"), true);
     $check('[SC2] own-<id> is no page section\'s key, so {asection own-5} is the product\'s own', PageSectionRecords::reserved('own-5'), true);

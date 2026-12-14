@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller\Traits;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\QueuedMessages;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Joomla\CMS\Factory;
@@ -254,7 +255,7 @@ trait HasInlineEditTrait
     /**
      * Emit the standard inline-edit JSON envelope and close the application.
      * Captures the message queue enqueued during the operation (stock info,
-     * warnings, ...) so the client can surface them.
+     * warnings, ...) so the client can surface them, as the text its toast prints.
      *
      * @param bool $success Whether the operation succeeded.
      * @param string $message Human-readable outcome.
@@ -271,7 +272,7 @@ trait HasInlineEditTrait
             'success' => $success,
             'message' => $message,
             'data' => $data,
-            'messages' => WebApp::of($app)->getMessageQueue(true),
+            'messages' => QueuedMessages::asText($app->getMessageQueue(true)),
         ];
 
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);

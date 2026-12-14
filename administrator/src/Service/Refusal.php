@@ -46,7 +46,9 @@ final class Refusal
 
     /**
      * @param string $code The stable code (taken, reserved_floor).
-     * @param string $sentence What staff and the API client read.
+     * @param string $sentence What staff and the API client read: plain text, a name in it as it was typed. A page
+     *                         prints {@see self::markup()}; a sentence written for a page comes in by
+     *                         {@see self::fromMarkup()}.
      * @param string $pointer Where in the request: a JSON pointer, or empty for the request as a whole.
      * @param int $status The HTTP status an API answers it with.
      * @param string $confirm How the request confirms what the refusal waits for (Send the change again with force=1 to
@@ -61,6 +63,32 @@ final class Refusal
         public readonly int $status = self::INVALID,
         public readonly string $confirm = '',
     ) {
+    }
+
+    /**
+     * A refusal whose sentence was written for a page, its names escaped: the sentence is kept as plain text.
+     *
+     * @param string $code The stable code.
+     * @param string $markup The sentence, its names escaped once.
+     * @param string $pointer Where in the request: a JSON pointer, or empty for the request as a whole.
+     * @param int $status The HTTP status an API answers it with.
+     *
+     * @since  3.0.0
+     */
+    public static function fromMarkup(string $code, string $markup, string $pointer = '', int $status = self::INVALID): self
+    {
+        return new self(code: $code, sentence: html_entity_decode($markup, ENT_QUOTES | ENT_HTML5, 'UTF-8'), pointer: $pointer, status: $status);
+    }
+
+    /**
+     * The sentence as a page prints it: escaped once, so a name in it is read as it was typed. Joomla shows its
+     * messages as markup.
+     *
+     * @since  3.0.0
+     */
+    public function markup(): string
+    {
+        return htmlspecialchars($this->sentence, ENT_QUOTES, 'UTF-8');
     }
 
     /**

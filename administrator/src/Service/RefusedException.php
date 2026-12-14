@@ -14,8 +14,9 @@ namespace Alfa\Component\Alfa\Administrator\Service;
 use RuntimeException;
 
 /**
- * A service's refusal, thrown to the screen or the REST route that asked: the screen shows its sentence (the message),
- * the REST API answers its status with the sentence at its pointer ({@see Refusal}). Nothing was done.
+ * A service's refusal, thrown to the screen or the REST route that asked: the message is its sentence, plain text, and
+ * the REST API answers its status with the sentence at its pointer ({@see Refusal}). Nothing was done. Set as a model's
+ * error ({@see self::ofModel()}) its message is the sentence as a page prints it.
  *
  * @since  3.0.0
  */
@@ -23,12 +24,27 @@ final class RefusedException extends RuntimeException
 {
     /**
      * @param Refusal $refusal The refusal.
+     * @param string|null $markup The message as a page prints it; null for the sentence, plain text.
      *
      * @since  3.0.0
      */
-    public function __construct(public readonly Refusal $refusal)
+    public function __construct(public readonly Refusal $refusal, ?string $markup = null)
     {
-        parent::__construct($refusal->sentence, $refusal->status);
+        parent::__construct($markup ?? $refusal->sentence, $refusal->status);
+    }
+
+    /**
+     * A refusal as a model's error. Joomla's controllers print a model's error as markup, so the message is the
+     * sentence escaped once; the REST API reads the refusal itself, plain text, as of a
+     * {@see \Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException}.
+     *
+     * @param Refusal $refusal The refusal.
+     *
+     * @since  3.0.0
+     */
+    public static function ofModel(Refusal $refusal): self
+    {
+        return new self(refusal: $refusal, markup: $refusal->markup());
     }
 
     /**

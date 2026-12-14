@@ -370,7 +370,7 @@ final class ItemGraphWrite
         }
 
         return $refusals !== [] ? $refusals : array_map(
-            static fn (string $sentence): Refusal => new Refusal(code: 'refused', sentence: $sentence),
+            static fn (string $sentence): Refusal => Refusal::fromMarkup(code: 'refused', markup: $sentence),
             ItemWriteService::errorsOf(model: $this->model) ?: [Text::_('JLIB_APPLICATION_ERROR_SAVE_FAILED')],
         );
     }

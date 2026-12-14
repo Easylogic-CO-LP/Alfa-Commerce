@@ -99,6 +99,7 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
+require_once \dirname(__DIR__) . '/harness/ModelError.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 
@@ -268,7 +269,7 @@ $saveItem = static function (array $data) use ($app, $factory, &$logged): array 
     $app->setUserState('com_alfa.edit.item.data', null);
     $error = $model->getError();
 
-    return ['saved' => $saved, 'error' => $saved ? '' : trim(($error instanceof \Throwable ? $error->getMessage() : (string) $error) . ' ' . implode(' ', $logged)), 'id' => (int) $model->getState('item.id')];
+    return ['saved' => $saved, 'error' => $saved ? '' : trim(ModelError::shownOf($error) . ' ' . implode(' ', $logged)), 'id' => (int) $model->getState('item.id')];
 };
 $product = static function (string $sku, string $name, array $categories, array $more = []) use ($saveItem): int {
     $result = $saveItem($more + ['id' => 0, 'state' => 1, 'sku' => $sku, 'id_category_default' => $categories[0], 'categories' => $categories,

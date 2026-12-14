@@ -245,7 +245,7 @@ class DiscountModel extends AlfaAdminModel
             $strangers = DiscountUnits::strangers(db: $this->getDatabase(), units: DiscountUnits::parse(value: $data[$list] ?? []));
 
             if ($strangers !== []) {
-                return $this->refuseField(pointer: '/' . $list, sentence: Text::sprintf('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT', implode(', ', DiscountUnits::names(db: $this->getDatabase(), units: $strangers))));
+                return $this->refuseField(pointer: '/' . $list, sentence: Text::sprintf('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT', implode(', ', DiscountUnits::names(db: $this->getDatabase(), units: $strangers))), escaped: true);
             }
         }
 

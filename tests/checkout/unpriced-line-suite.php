@@ -225,7 +225,8 @@ try {
     $check('[U1] ★ the seam reached the freeze with the run\'s line, its price taken off', array_map(static fn (array $row): int => $row['item'], $placement->stripped), [$itemId]);
     $check('[U1] ★ the placement is refused with the unavailable line\'s failure, naming the product', [$placed, $placement->getFailures()], [false, [['code' => 'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', 'params' => ['line' => $named]]]]);
     $check('[U1] ★ the shopper is shown its sentence, as a warning', array_map(
-        static fn (array $message): array => [(string) $message['message'], (string) $message['type']],
+        // As the page shows it: Joomla prints its messages as markup, so the sentence is queued escaped.
+        static fn (array $message): array => [html_entity_decode((string) $message['message'], ENT_QUOTES | ENT_HTML5, 'UTF-8'), (string) $message['type']],
         $app->getMessageQueue(true),
     ), [[Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $named), 'warning']]);
 
