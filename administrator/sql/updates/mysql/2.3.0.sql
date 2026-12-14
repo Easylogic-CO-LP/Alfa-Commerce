@@ -907,3 +907,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
 
 ALTER TABLE `#__alfa_cart_item_fields` ADD COLUMN `value_text` longtext DEFAULT NULL COMMENT 'What the field''s plugin says was typed or composed, {lang:text} map; NULL = a plain selection, or it said nothing' AFTER `payload` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_order_item_fields` MODIFY `value_text` longtext DEFAULT NULL COMMENT 'Frozen value name, {lang:text} map across all content languages; for a plugin''s field the words it said for the choice';
+
+-- The details a visitor without an account typed go with their cart once no order and no other cart names them: each
+-- cart column that names details gets its key.
+
+ALTER TABLE `#__alfa_cart` ADD KEY `idx_user_info_delivery` (`id_user_info_delivery`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_cart` ADD KEY `idx_user_info_invoice` (`id_user_info_invoice`) /** CAN FAIL **/;

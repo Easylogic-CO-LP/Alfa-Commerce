@@ -77,22 +77,22 @@ final class AccountDeletion
         $db->transactionStart(true);
 
         try {
-            // The carts first, with their lines: they name addresses of the customer. What the address left at a
-            // guest's checkout is found before they go.
+            // The carts before the saved addresses: they name them. What the e-mail address left at a guest's checkout
+            // is found before any of it goes.
             $guest = new GuestDetails(db: $db, email: $email);
             $carts = new CartRepository(db: $db);
             $cartIds = $account ? array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' ' . $byUser('#__alfa_cart', 'id_customer'))->loadColumn() ?: []) : [];
+
+            // The details of a guest's checkout, which no order names: the person's whatever cart still names them.
+            foreach ($guest->records as $record) {
+                $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_user_info') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $record['id'])->execute();
+                $done['addresses'] += $db->getAffectedRows();
+            }
 
             foreach ([...$cartIds, ...$guest->cartIds] as $cartId) {
                 $carts->emptyCart($cartId);
                 $carts->deleteCart($cartId);
                 $done['carts']++;
-            }
-
-            // The details of a guest's checkout, which no order names.
-            foreach ($guest->records as $record) {
-                $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_user_info') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $record['id'])->execute();
-                $done['addresses'] += $db->getAffectedRows();
             }
 
             $done['stock_alerts'] = (new StockAlerts($db))->forgetCustomer(userId: $userId, email: $email);

@@ -481,6 +481,10 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.3.0
      */
     private const NEW_KEYS = [
+        '#__alfa_cart' => [
+            'idx_user_info_delivery' => 'KEY `idx_user_info_delivery` (`id_user_info_delivery`)',
+            'idx_user_info_invoice' => 'KEY `idx_user_info_invoice` (`id_user_info_invoice`)',
+        ],
         '#__alfa_items' => [
             'idx_search_build' => 'KEY `idx_search_build` (`search_build`)',
             'idx_featured_state' => 'KEY `idx_featured_state` (`featured`, `state`)',

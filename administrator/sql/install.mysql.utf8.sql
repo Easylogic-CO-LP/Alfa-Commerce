@@ -90,10 +90,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_cart` (
   -- anywhere in the tree and is deliberately NOT indexed.
   KEY `idx_updated` (`updated`),
   -- Every cart load resolves the shopper: a visitor by the browser's key, a
-  -- member by their id. Nothing prunes abandoned carts, so without these the
+  -- member by their id. Without these the
   -- lookup scans the whole table on every page that shows the mini-cart.
   KEY `idx_recognize_key` (`recognize_key`),
-  KEY `idx_customer` (`id_customer`)
+  KEY `idx_customer` (`id_customer`),
+  -- Typed details are deleted once no order and no cart names them (Service\Customer\UnusedGuestDetails).
+  KEY `idx_user_info_delivery` (`id_user_info_delivery`),
+  KEY `idx_user_info_invoice` (`id_user_info_invoice`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Live shopping carts -- operational state only; deleted at placement, never an archive';
 
 --

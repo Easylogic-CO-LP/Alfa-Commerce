@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExplicitPriceInstruction;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -580,18 +581,54 @@ class CartRepository
         $db->transactionStart(true);
 
         try {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName('#__alfa_cart'))
-                    ->where($db->quoteName('id') . ' = ' . (int) $cartId),
-            )->execute();
-
+            $this->deleteCartRow(cartId: $cartId);
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
             throw new CartPersistenceException('deleteCart', $cartId, $e);
         }
+    }
+
+    /**
+     * Delete a cart's row, in the caller's transaction, and with it the details a visitor without an account typed for
+     * it, unless an order, another cart or an account uses them ({@see UnusedGuestDetails}). Every way a cart ends goes
+     * through here: placed, emptied and dropped, joined to the customer's own, past its retention, its customer's data
+     * removed.
+     *
+     * @param int $cartId The cart.
+     * @param string|null $quietSince Only while nobody touched the cart since this; null for whatever its state.
+     *
+     * @return bool Whether the row was there to delete.
+     *
+     * @since  2.3.0
+     */
+    private function deleteCartRow(int $cartId, ?string $quietSince = null): bool
+    {
+        $db = $this->db;
+        $details = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id_user_info_delivery', 'id_user_info_invoice']))
+                ->from($db->quoteName('#__alfa_cart'))
+                ->where($db->quoteName('id') . ' = ' . $cartId),
+        )->loadRow() ?: [];
+        $query = $db->getQuery(true)
+            ->delete($db->quoteName('#__alfa_cart'))
+            ->where($db->quoteName('id') . ' = ' . $cartId);
+
+        if ($quietSince !== null) {
+            $query->where($db->quoteName('updated') . ' < ' . $db->quote($quietSince));
+        }
+
+        $db->setQuery($query)->execute();
+
+        if ((int) $db->getAffectedRows() === 0) {
+            return false;
+        }
+
+        (new UnusedGuestDetails(db: $db))->delete(ids: $details);
+
+        return true;
     }
 
     /**
@@ -948,7 +985,8 @@ class CartRepository
      * ORDER MATTERS AND IS THE OPPOSITE OF discard(). The cart row goes FIRST,
      * because that is what the condition is about and what the coupon foreign
      * key cascades from; the lines and their selections follow inside the same
-     * transaction, where they are still reachable.
+     * transaction, where they are still reachable. The details a visitor typed
+     * for the cart go with its row.
      *
      * @param int $cartId The cart.
      * @param string $quietSince The cart must not have been touched since this.
@@ -970,14 +1008,7 @@ class CartRepository
         $db->transactionStart(true);
 
         try {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName('#__alfa_cart'))
-                    ->where($db->quoteName('id') . ' = ' . (int) $cartId)
-                    ->where($db->quoteName('updated') . ' < ' . $db->quote($quietSince)),
-            )->execute();
-
-            if ((int) $db->getAffectedRows() === 0) {
+            if (!$this->deleteCartRow(cartId: $cartId, quietSince: $quietSince)) {
                 // Touched since it was chosen, or already gone. Either way this
                 // is not our cart to take.
                 TransactionState::rollBackLevel(db: $db);
@@ -1399,12 +1430,7 @@ class CartRepository
                 . ' WHERE ' . $db->quoteName('id_cart') . ' = ' . (int) $guestCartId,
             )->execute();
 
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName('#__alfa_cart'))
-                    ->where($db->quoteName('id') . ' = ' . (int) $guestCartId),
-            )->execute();
-
+            $this->deleteCartRow(cartId: $guestCartId);
             TransactionState::commitLevel(db: $db);
 
             return $moved;

@@ -541,7 +541,7 @@ final class TaskStaff
         }
 
         if ((string) $row['handler'] === Job\CartRetentionJob::NAME) {
-            return [Text::sprintf('COM_ALFA_TASKS_CART_RETENTION_REPORT', (int) $report['purged'], (int) $report['skipped'], (int) $report['examined'], (int) ($report['windows']['empty'] ?? 0), (int) ($report['windows']['lines'] ?? 0))];
+            return [Text::sprintf('COM_ALFA_TASKS_CART_RETENTION_REPORT', (int) $report['purged'], (int) $report['skipped'], (int) $report['examined'], (int) ($report['windows']['empty'] ?? 0), (int) ($report['windows']['lines'] ?? 0), (int) $report['details'])];
         }
 
         if ((string) $row['handler'] === Job\StockRepairJob::NAME) {
