@@ -12,7 +12,6 @@ namespace Alfa\Component\Alfa\Administrator\Service\Customer;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Joomla\CMS\Factory;
@@ -77,22 +76,20 @@ final class AccountDeletion
         $db->transactionStart(true);
 
         try {
-            // The carts first, with their lines: they name addresses of the customer. What the address left at a
-            // guest's checkout is found before they go.
+            // The carts before the saved addresses: they name them. What the e-mail address left at a guest's checkout
+            // is found before any of it goes.
             $guest = new GuestDetails(db: $db, email: $email);
             $carts = new CartRepository(db: $db);
+            $details = new UnusedGuestDetails(db: $db);
             $cartIds = $account ? array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' ' . $byUser('#__alfa_cart', 'id_customer'))->loadColumn() ?: []) : [];
+
+            // The details of a guest's checkout, which no order names: the person's whatever cart still names them.
+            $done['addresses'] = $details->delete(ids: array_column($guest->records, 'id'), besideCarts: true);
 
             foreach ([...$cartIds, ...$guest->cartIds] as $cartId) {
                 $carts->emptyCart($cartId);
                 $carts->deleteCart($cartId);
                 $done['carts']++;
-            }
-
-            // The details of a guest's checkout, which no order names.
-            foreach ($guest->records as $record) {
-                $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_user_info') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $record['id'])->execute();
-                $done['addresses'] += $db->getAffectedRows();
             }
 
             $done['stock_alerts'] = (new StockAlerts($db))->forgetCustomer(userId: $userId, email: $email);
@@ -103,18 +100,12 @@ final class AccountDeletion
                 return $done;
             }
 
-            // An address an order names is that order's record: it stays, no longer the customer's.
-            foreach (array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' ' . $byUser('#__alfa_user_info', 'id_user'))->loadColumn() ?: []) as $addressId) {
-                if (UserInfoHelper::isUsedInOrders(id: $addressId)) {
-                    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_user_info') . ' SET ' . $db->quoteName('id_user') . ' = 0 WHERE ' . $db->quoteName('id') . ' = ' . $addressId)->execute();
-                    $done['addresses_kept']++;
-
-                    continue;
-                }
-
-                $db->setQuery('DELETE ' . $byUser('#__alfa_user_info', 'id_user') . ' AND ' . $db->quoteName('id') . ' = ' . $addressId)->execute();
-                $done['addresses'] += $db->getAffectedRows();
-            }
+            // The addresses are no longer the customer's. One an order names is that order's record and stays.
+            $addresses = $db->setQuery('SELECT ' . $db->quoteName('id') . ' ' . $byUser('#__alfa_user_info', 'id_user'))->loadColumn() ?: [];
+            $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_user_info') . ' SET ' . $db->quoteName('id_user') . ' = 0 WHERE ' . $db->quoteName('id_user') . ' = ' . $userId)->execute();
+            $deleted = $details->delete(ids: $addresses, besideCarts: true);
+            $done['addresses'] += $deleted;
+            $done['addresses_kept'] = \count($addresses) - $deleted;
 
             foreach (['profiles' => ['#__alfa_users', 'id_user'], 'recipients' => ['#__alfa_orderstatus_recipients', 'id_user'], 'keys' => ['#__alfa_action_once', 'id_user']] as $kind => [$table, $column]) {
                 $db->setQuery('DELETE ' . $byUser($table, $column))->execute();

@@ -885,14 +885,14 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `id_item` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
   `id_combination` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The variant (#__alfa_item_combinations); 0 for a product without variants',
-  `email` varchar(254) NOT NULL COMMENT 'The address to tell, in lower case',
+  `email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s',
   `id_user` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The customer''s Joomla account when the request was made signed in; 0 for a guest',
   `id_place` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The place (#__alfa_places) the product page was priced for; 0 when none was known',
   `language` varchar(20) NOT NULL DEFAULT '' COMMENT 'The language the request was made in (el-GR): the e-mail is written in it',
   `ip_hash` char(64) NOT NULL DEFAULT '' COMMENT 'A keyed hash of the address the request came from, for the limit per address; never the address itself',
   `created` datetime NOT NULL COMMENT 'When it was asked (UTC)',
-  `notified` datetime DEFAULT NULL COMMENT 'When the e-mail was sent (UTC); NULL while it waits',
-  `waiting` tinyint(1) UNSIGNED DEFAULT 1 COMMENT '1 while it waits, NULL once sent: one waiting request per address and product or variant',
+  `notified` datetime DEFAULT NULL COMMENT 'When the e-mail was sent (UTC); NULL until then',
+  `waiting` tinyint(1) UNSIGNED DEFAULT 1 COMMENT '1 while it waits, NULL once its e-mail is written (one with no notified is one that did not go): one waiting request per address and product or variant',
   `token` char(64) DEFAULT NULL COMMENT 'The SHA-256 of the secret in the e-mail''s unsubscribe link, written with the e-mail; NULL before',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`),
@@ -902,3 +902,18 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   KEY `idx_notified` (`notified`),
   KEY `idx_user` (`id_user`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Back-in-stock alerts: a request to be told by e-mail when a product, or a variant of it, can be bought again';
+
+-- A table made by an earlier build of this version compared its addresses as the database compares names: script.php
+-- gives the column this definition (exactAlertAddresses()), on a shop already at this version too.
+
+-- What a customer typed or composed for a plugin's field, in the words that plugin says for it: kept with the cart's
+-- line, and frozen in the order's value_text, which an order line always had.
+
+ALTER TABLE `#__alfa_cart_item_fields` ADD COLUMN `value_text` longtext DEFAULT NULL COMMENT 'What the field''s plugin says was typed or composed, {lang:text} map; NULL = a plain selection, or it said nothing' AFTER `payload` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_order_item_fields` MODIFY `value_text` longtext DEFAULT NULL COMMENT 'Frozen value name, {lang:text} map across all content languages; for a plugin''s field the words it said for the choice';
+
+-- The details a visitor without an account typed go with their cart once no order and no other cart names them: each
+-- cart column that names details gets its key.
+
+ALTER TABLE `#__alfa_cart` ADD KEY `idx_user_info_delivery` (`id_user_info_delivery`) /** CAN FAIL **/;
+ALTER TABLE `#__alfa_cart` ADD KEY `idx_user_info_invoice` (`id_user_info_invoice`) /** CAN FAIL **/;

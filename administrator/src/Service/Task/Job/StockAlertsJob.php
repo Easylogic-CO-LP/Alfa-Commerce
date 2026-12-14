@@ -19,10 +19,8 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobChunk;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobHandler;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
-use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
-use Joomla\Database\ParameterType;
 
 /**
  * stock.alerts: the back-in-stock e-mails of one unit (a product, or one variant of it), owed when its available
@@ -31,9 +29,11 @@ use Joomla\Database\ParameterType;
  *
  * Each step reads whether the unit is on sale now ({@see BuyableUnit::onSale()}); if not, the run ends with nothing
  * written and the requests wait. Otherwise it walks the unit's waiting requests, oldest first, a bite a step after the
- * last id of the bite before, and writes one e-mail (stock.alert_email, once a request) for each whose customer can buy
- * the unit ({@see BuyableUnit::by()}) and whose earlier e-mail is not with staff: the e-mail is sent after the step
- * commits, by the e-mail's own task, and calls nothing else here. Light: it runs after the shop's correctness work.
+ * last id of the bite before, and writes one e-mail (stock.alert_email) for each whose customer can buy the unit
+ * ({@see BuyableUnit::by()}); in the same step the request waits no longer ({@see StockAlerts::written()}), so it gets
+ * one e-mail, and a broken address fails once, not every day. The e-mail is sent after the step commits, by its own
+ * task, and calls nothing else here; one that does not go is the staff's (the Background screen: Resend). Light: it
+ * runs after the shop's correctness work.
  *
  * The daily job ({@see StockAlertsDailyJob}) owes it for a unit that waits and is on sale, so a request whose unit came
  * back in stock before it could be bought is not left waiting for another rise.
@@ -115,26 +115,30 @@ final class StockAlertsJob implements JobHandler
 
         $waiting = $alerts->waitingAfter(itemId: $itemId, combinationId: $combinationId, afterId: (int) $state['after'], limit: max(1, $units));
         $ids = array_keys($waiting);
-        $withStaff = $waiting === [] ? [] : self::withStaff(itemId: $itemId);
+        $written = [];
         $can = [];
 
         foreach ($waiting as $id => $asked) {
             $customer = $asked['user'] . ':' . $asked['place'];
             $can[$customer] ??= $buyable->by(itemId: $itemId, combinationId: $combinationId, userId: $asked['user'], placeId: $asked['place']);
 
-            if (!$can[$customer] || isset($withStaff[$id])) {
-                continue;
+            if ($can[$customer]) {
+                $written[] = $id;
             }
+        }
 
+        $alerts->written(ids: $written);
+
+        foreach ($written as $id) {
             BackgroundWork::core()
                 ->task(StockAlertEmail::NAME)
                 ->about('item', $itemId)
                 ->with(['alert' => $id])
                 ->once('stock.alert:' . $id)
                 ->enqueue();
-            $state['written'] = (int) $state['written'] + 1;
         }
 
+        $state['written'] = (int) $state['written'] + \count($written);
         $state['after'] = $ids === [] ? (int) $state['after'] : $ids[array_key_last($ids)];
 
         if (\count($ids) >= max(1, $units)) {
@@ -142,41 +146,6 @@ final class StockAlertsJob implements JobHandler
         }
 
         return new JobChunk(units: \count($ids), checkpoint: null, finished: true, result: (string) json_encode(['written' => $state['written'], 'sellable' => true]));
-    }
-
-    /**
-     * A product's requests whose e-mail did not go and is with staff: failed for good, held with no answer, or settled
-     * by them (the Background screen: Resend). None is written again by itself, so a request gets one e-mail, and a
-     * broken address fails once, not every day.
-     *
-     * @param int $itemId The product.
-     *
-     * @return array<int, true> By the request's id.
-     *
-     * @since  3.0.0
-     */
-    private static function withStaff(int $itemId): array
-    {
-        $db = self::db();
-        $query = $db->getQuery(true)
-            ->select($db->quoteName('payload'))
-            ->from($db->quoteName(Tasks::TABLE))
-            ->where($db->quoteName('subject_type') . ' = ' . $db->quote('item'))
-            ->where($db->quoteName('subject_id') . ' = :item')
-            ->where($db->quoteName('handler') . ' = ' . $db->quote(StockAlertEmail::NAME))
-            ->whereIn($db->quoteName('state'), [Tasks::STATE_FAILED, Tasks::STATE_HELD, Tasks::STATE_RESOLVED], ParameterType::STRING)
-            ->bind(':item', $itemId, ParameterType::INTEGER);
-        $requests = [];
-
-        foreach ($db->setQuery($query)->loadColumn() ?: [] as $payload) {
-            $payload = json_decode((string) $payload, true);
-
-            if (\is_array($payload) && isset($payload['alert'])) {
-                $requests[(int) $payload['alert']] = true;
-            }
-        }
-
-        return $requests;
     }
 
     /**

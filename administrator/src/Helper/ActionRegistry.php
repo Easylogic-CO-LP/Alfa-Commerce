@@ -2177,10 +2177,11 @@ class ActionRegistry
     }
 
     /**
-     * Get the action buttons for an item field on a backend surface. The
+     * Get the actions an item field's plugin offers on one row. The
      * plugin type IS the field type; the SCOPE says which row is asking
      * ('item' | 'combination' | 'option' | 'order'), and the event arrives
-     * pre-bound to that row's params.
+     * pre-bound to that row's params. The variants' and the options' screens
+     * draw theirs; the product's and an order line's go to the REST API.
      *
      * @param object $field Field definition row (->type, ->id)
      * @param string $scope 'item' | 'combination' | 'option' | 'order'

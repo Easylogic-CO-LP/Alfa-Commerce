@@ -18,6 +18,7 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Form\FormFactoryInterface;
 use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Router\Route;
+use Joomla\Input\Input;
 
 /**
  * The back-in-stock request's window (layout cart.notify_dialog), drawn once per page that shows a product offering the
@@ -68,16 +69,42 @@ final class StockAlertDialog
     }
 
     /**
-     * The window's form: Joomla's captcha, when the site has one. The request's task validates the same form.
+     * The window's form: Joomla's captcha, when the shop or the site names one. The request's task validates the same
+     * form ({@see self::answered()}).
+     *
+     * The captcha is the one the shop's options name, else the Global Configuration's, said on the field itself. Left
+     * to Joomla, the field would take the one of the page it is drawn on (its menu item's, another component's where
+     * a module shows the product), which the request, at an address of its own, cannot know: it would ask for a check
+     * the window never drew, or refuse the answer to one it did.
      *
      * @since  3.0.0
      */
     public static function form(): Form
     {
         $form = Factory::getContainer()->get(FormFactoryInterface::class)->createForm('com_alfa.stockalert', ['control' => '']);
-        $form->loadFile(JPATH_SITE . '/components/com_alfa/forms/stockalert.xml');
+        $form->loadFile(\dirname(__DIR__, 2) . '/forms/stockalert.xml');
+        $captcha = (string) ComponentHelper::getParams('com_alfa')->get('captcha', Factory::getApplication()->get('captcha'));
+        // Joomla's word for no captcha is 0.
+        $form->setFieldAttribute('captcha', 'plugin', $captcha === '' ? '0' : $captcha);
 
         return $form;
+    }
+
+    /**
+     * Whether a request answers the window's form: the captcha the window drew, or nothing where it drew none.
+     *
+     * The form is handed the answer only where the request sent one. With no captcha Joomla's form has no such field,
+     * and refuses any value for it, an empty one too; with a captcha, its own rule refuses an answer that is missing.
+     *
+     * @param Input $post What the request posted.
+     *
+     * @since  2.3.0
+     */
+    public static function answered(Input $post): bool
+    {
+        $answer = $post->get('captcha', null, 'raw');
+
+        return self::form()->validate($answer === null ? [] : ['captcha' => $answer]) === true;
     }
 
     /**

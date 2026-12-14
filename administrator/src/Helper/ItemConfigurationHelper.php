@@ -307,9 +307,9 @@ class ItemConfigurationHelper
      * now, so the cart, its totals and the order agree. The stored rows are not changed: a reading writes nothing.
      *
      * @param object $item The product as loaded now (its fields, their effective rules, its combinations).
-     * @param array<int, array{value_id: ?int, payload: ?string}> $rows The line's stored rows, by field id.
+     * @param array<int, array{value_id: ?int, payload: ?string, words?: ?string}> $rows Its stored rows, by field id.
      *
-     * @return array<int, array{value_id: ?int, payload: ?string}> The rows of the fields that show, by field id.
+     * @return array<int, array{value_id: ?int, payload: ?string, words?: ?string}> The rows that show, by field id.
      *
      * @since  3.0.0
      */
@@ -821,7 +821,8 @@ class ItemConfigurationHelper
      * Let each payload-nature field's plugin materialise its FULL composition
      * for storage (onPrepareForCart), chiefly turning uploaded files into
      * paths so the stored payload never holds a base64 blob. The prepared
-     * result replaces the field's payload in the returned request.
+     * result replaces the field's payload in the returned request, and what the
+     * plugin says of it in words is there by field id ('words').
      *
      * Fails closed: a composition or an upload for a field that takes none is
      * refused here too ({@see self::compositionRefusal()}), so nothing is
@@ -848,6 +849,7 @@ class ItemConfigurationHelper
 
         $taking = self::payloadFields(item: $item);
         $request['payloads'] = array_intersect_key((array) ($request['payloads'] ?? []), $taking);
+        $request['words'] = [];
 
         foreach ($item->fields as $field) {
             $fieldId = (int) $field->id;
@@ -894,6 +896,7 @@ class ItemConfigurationHelper
             }
 
             $request['payloads'][$fieldId] = $event->getStoredPayload();
+            $request['words'][$fieldId] = $event->getWords();
         }
 
         return $request;
@@ -902,14 +905,15 @@ class ItemConfigurationHelper
     /**
      * Build the chosen field values as storage rows keyed by field id: variant
      * + option selections (value_id) plus plugin payload fields (the field's
-     * single offered value id + the serialized payload). A fixed dimension the
+     * single offered value id + the serialized payload + the plugin's words for
+     * it, a {lang: text} map as JSON). A fixed dimension the
      * request left out is stored with its only value, so the line reads the same
      * (and merges the same) whether or not the surface drew it.
      *
      * @param object $item The hydrated item (carries ->fields).
      * @param array $request requestSelection() output.
      *
-     * @return array<int, array{value_id: int|null, payload: string|null}>
+     * @return array<int, array{value_id: int|null, payload: string|null, words: string|null}>
      * @since  2.0.0
      */
     public static function buildRows(object $item, array $request): array
@@ -919,20 +923,22 @@ class ItemConfigurationHelper
 
         foreach (($request['selection'] ?? []) as $fieldId => $valueId) {
             if ((int) $valueId > 0) {
-                $rows[(int) $fieldId] = ['value_id' => (int) $valueId, 'payload' => null];
+                $rows[(int) $fieldId] = ['value_id' => (int) $valueId, 'payload' => null, 'words' => null];
             }
         }
 
         foreach (($request['optionValueIds'] ?? []) as $fieldId => $valueId) {
             if ((int) $valueId > 0) {
-                $rows[(int) $fieldId] = ['value_id' => (int) $valueId, 'payload' => null];
+                $rows[(int) $fieldId] = ['value_id' => (int) $valueId, 'payload' => null, 'words' => null];
             }
         }
 
         foreach (($request['payloads'] ?? []) as $fieldId => $payload) {
+            $words = $request['words'][$fieldId] ?? [];
             $rows[(int) $fieldId] = [
                 'value_id' => self::fieldValueId(item: $item, fieldId: (int) $fieldId),
                 'payload' => is_string($payload) ? $payload : (string) json_encode($payload),
+                'words' => $words !== [] ? (string) json_encode($words, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) : null,
             ];
         }
 

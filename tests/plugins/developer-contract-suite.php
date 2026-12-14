@@ -18,7 +18,7 @@
  *          prepares) onAlfaPricesChanged has the cause of a price period beginning (PricesChangedEvent::CAUSE_WINDOW,
  *          window) and of a prepared generation's switch (CAUSE_SET, set).
  *   [DC2]  ★ PriceContributionBuilder::suppliesBase() is public and chains; PriceContribution carries suppliesBase,
- *          false by default, and withSource() keeps it.
+ *          false by default, and withSource() keeps it and names the field the line is of.
  *   [DC3]  ★ (changelog: price builder names, former synonyms refused) PriceSettings::ALIASES is gone;
  *          PriceSettings::make()->show() and hide() take each figure's one name and refuse a former synonym, or a name
  *          written with capitals, spaces or hyphens, with an InvalidArgumentException that lists the seven names.
@@ -93,6 +93,12 @@
  *          AlfaPluginHelper::draws(), which asks the plugin's own implementation (this suite stands the helper in for
  *          [DC20]: what implementsOwn() answers is proven by item/method-surfaces-suite.php [MS6]); a place an event
  *          does not offer stays out of a plugin's reach.
+ *   [DC22] ★ (changelog: PrepareForCartEvent::setWords()) a field's plugin says in words what the customer chose where
+ *          it prepares the composition for the cart: setWords() takes one text or a text by language tag, and
+ *          getWords() gives them by the tag the order keeps. What the pages print of them is proven by
+ *          orders/line-choices-suite.php.
+ *   [DC23] ★ a field's actions are drawn by a screen for the rows GetFieldActionsEvent says, the variants and the
+ *          options, and for no other; the REST API takes all four.
  *
  * It runs in the repository and on a site alike: in the repository the classes are beside it, on a site in the
  * component's folders. A part it cannot find stops the run with one line naming it.
@@ -240,11 +246,13 @@ namespace {
     $check('[DC2] PriceContributionBuilder::suppliesBase() is public and chains (static)', $method($builder, 'suppliesBase'), ['public', false, 'static']);
     $made = new $contribution(code: 'run', label: 'Run', operation: 'add', amount: 1.0);
     $whole = new $contribution(code: 'run', label: 'Run', operation: 'add', amount: 1.0, suppliesBase: true);
-    $check('[DC2] a PriceContribution supplies no base unless told, and withSource() keeps suppliesBase', [
+    $check('[DC2] a PriceContribution supplies no base unless told, and withSource() keeps suppliesBase and names the field', [
         $made->suppliesBase,
+        $made->fieldId,
         $whole->withSource('plg_alfa-item-fields_run')->suppliesBase,
-        $whole->withSource('plg_alfa-item-fields_run')->source,
-    ], [false, true, 'plg_alfa-item-fields_run']);
+        $whole->withSource('plg_alfa-item-fields_run', 5)->source,
+        $whole->withSource('plg_alfa-item-fields_run', 5)->fieldId,
+    ], [false, 0, true, 'plg_alfa-item-fields_run', 5]);
 
     // == [DC3] the price builder's names =====================================================================
     $settings = $site . 'Helper\\PriceSettings';
@@ -677,6 +685,34 @@ namespace {
         method_exists(\Alfa\Component\Alfa\Administrator\Event\Payments\ItemViewEvent::class, 'buyForm'),
         method_exists(\Alfa\Component\Alfa\Administrator\Event\Shipments\ItemViewEvent::class, 'sections'),
     ], [true, false, false]);
+
+    // == [DC22] the customer's choice in words ================================================================
+    $prepare = new \Alfa\Component\Alfa\Administrator\Event\ItemFields\PrepareForCartEvent('onPrepareForCart', ['item' => new stdClass(), 'field' => new stdClass(), 'payload' => '{}']);
+    $unsaid = $prepare->getWords();
+    $prepare->setWords(['en-GB' => ' 3 letters ', 'el_gr' => '3 γράμματα', 'fr-FR' => '']);
+    $bySaid = $prepare->getWords();
+    $prepare->setWords(['en-GB' => '<b>Ada</b>']);
+    $taken = explode('|', (string) (new ReflectionMethod($prepare, 'setWords'))->getParameters()[0]->getType());
+    sort($taken);
+    // == [DC23] who draws a field's actions ==================================================================
+    $drawn = [];
+    foreach ([\dirname($adminSrc) . '/tmpl', \dirname($adminSrc) . '/layouts'] as $folder) {
+        foreach ($files($folder) as $file) {
+            preg_match_all("/getItemFieldActions\\(.*?scope:\\s*'(\\w+)'/s", (string) file_get_contents($file), $scopes);
+            array_push($drawn, ...$scopes[1]);
+        }
+    }
+    sort($drawn);
+    $said = (string) file_get_contents($adminSrc . '/Event/ItemFields/GetFieldActionsEvent.php');
+    $check('[DC23] ★ the variants\' and the options\' screens draw a field\'s actions, no screen a product\'s or an order line\'s, as the event says; the REST API takes all four', [
+        $drawn,
+        preg_match("/'combination'[^']*draws.*'option'[^']*draws.*'item'[^']*no screen draws them, the REST API.*'order'[^']*no screen draws them, the REST API/s", $said),
+        \Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldActions::SCOPES,
+    ], [['combination', 'option'], 1, ['item', 'combination', 'option', 'order']]);
+
+    $check('[DC22] ★ PrepareForCartEvent::setWords() takes one text or a text by language and getWords() gives them by the tag the order keeps, as they were typed; said again, they replace what was said; none until the plugin says some', [
+        $unsaid, $bySaid, $prepare->getWords(), $taken,
+    ], [[], ['en_gb' => '3 letters', 'el_gr' => '3 γράμματα'], ['en_gb' => '<b>Ada</b>'], ['array', 'string']]);
 
     echo "\ndeveloper contract: {$pass} passed, {$fail} failed\n";
 

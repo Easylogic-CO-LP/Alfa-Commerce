@@ -1065,6 +1065,7 @@ final class ShipmentLedger
                     'assigned_items' => self::getItemQuantities($newId),
                 ],
                 $newId,
+                byHand: $entered,
             );
 
             // The order's shipping method follows its latest live parcel (OrderMethods), in this transaction.
@@ -2154,7 +2155,7 @@ final class ShipmentLedger
                 return false;
             }
 
-            self::writeConsequences(orderId: $orderId, written: $written);
+            self::writeConsequences(orderId: $orderId, written: $written, byHand: self::byHand(staff: $entered, writer: $writer));
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
 
@@ -2396,6 +2397,21 @@ final class ShipmentLedger
     }
 
     /**
+     * Whether a write is a person's, which the timeline's entry tells its listeners: one of core's staff entry points
+     * ($staff), or a button of the Standard method, whose parcels only staff move. Another shipping plugin's write is
+     * the plugin's own.
+     *
+     * @param bool $staff The write of a staff entry point.
+     * @param string $writer The shipping plugin writing, '' for none.
+     *
+     * @since  2.3.0
+     */
+    private static function byHand(bool $staff, string $writer): bool
+    {
+        return $staff || $writer === 'standard';
+    }
+
+    /**
      * What a written update owes, written inside its transaction before the commit, so it commits with the row:
      * its timeline entry, then, when the write changed the status and the method maps the new one, the
      * shipment.automation single, run once the outermost transaction committed and Alfa's named locks are released
@@ -2404,10 +2420,11 @@ final class ShipmentLedger
      *
      * @param int $orderId The shipment's order.
      * @param array $written What writeUpdate() answered.
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()}).
      *
      * @since  2.2.0
      */
-    private static function writeConsequences(int $orderId, array $written): void
+    private static function writeConsequences(int $orderId, array $written, bool $byHand): void
     {
         $id = (int) $written['data'][self::PK];
         $data = $written['data'];
@@ -2451,6 +2468,7 @@ final class ShipmentLedger
                 "Edited shipment #{$id}: {$changedKeys}",
                 $changes,
                 $id,
+                byHand: $byHand,
             );
         }
 
@@ -2769,7 +2787,7 @@ final class ShipmentLedger
             }
 
             // What the write owes commits with it.
-            self::writeConsequences(orderId: $orderId, written: $written);
+            self::writeConsequences(orderId: $orderId, written: $written, byHand: self::byHand(staff: false, writer: $writer));
         } catch (Throwable $e) {
             // A failure that ended the caller's transaction too is the
             // caller's to hear: a refusal would let it commit work the server
@@ -2855,9 +2873,12 @@ final class ShipmentLedger
                     [
                         'shipping_cost_tax_incl' => (float) ($shipment->shipping_cost_tax_incl ?? 0),
                         'shipment_method_name' => $methodName,
+                        'id_shipment_method' => (int) ($shipment->id_shipment_method ?? 0),
                         'tracking_number' => $shipment->tracking_number ?? '',
                     ],
                     $id,
+                    // A plugin names itself; only staff's doors delete without a name.
+                    byHand: self::byHand(staff: $writer === '', writer: $writer),
                 );
             }
         } catch (Throwable $e) {

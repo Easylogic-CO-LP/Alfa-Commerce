@@ -347,7 +347,8 @@ final class ProcessSeam
      * What the product's delete of a record writes beside the record's own tables, by the table the record is in: a
      * process that holds that table holds these too, whole (copies()), so the delete runs in its copies (build 95, PS6:
      * a currency's delete over REST repointed the carts off it, a table the request held no copy of, and the default
-     * seal refused it). process-seam PS27 reads the delete's code. Each with where the product writes it.
+     * seal refused it). A product's are its variants' too, whose delete takes the same carts' lines and requests.
+     * process-seam PS27 reads the delete's code. Each with where the product writes it.
      *
      * @var array<string, array<string, string>>
      */
@@ -357,6 +358,7 @@ final class ProcessSeam
             'alfa_cart' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): the carts whose lines went, touched',
             'alfa_cart_items' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): the carts\' lines of a deleted product',
             'alfa_cart_item_fields' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): those lines\' fields',
+            'alfa_stock_alerts' => 'ItemModel::delete() (StockAlerts::TABLE), and the delete of its variants, StockAlerts::forgetCombinations(): the back-in-stock requests for them',
         ],
     ];
 

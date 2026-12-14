@@ -431,10 +431,10 @@ final class UnitBatch
             }
 
             $model = Models::create(ItemModel::class, ['ignore_request' => true]);
-            $before = PricesState::ofItems([$itemId]);
+            $before = PricesState::toTell(itemId: $itemId);
             $model->setPrices($itemId, $rows);
 
-            if (PricesState::ofItems([$itemId]) !== $before) {
+            if (PricesState::changedSince(before: $before, itemId: $itemId)) {
                 RecordChange::tell(entity: 'item', ids: [$itemId], prices: true, db: $this->db);
             }
         }

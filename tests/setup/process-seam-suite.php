@@ -155,8 +155,9 @@
  *          500, its log line and its fields' values refused
  *   [PS27] ★ what the product's own delete of a record writes beyond the families the kits hold is held with the
  *          record's table (DELETES), read from the delete's code: a currency's delete repoints the carts off it, a
- *          product's delete removes the carts' lines of it (build 95, PS6: the repoint refused in the REST delete,
- *          turned into a warning, the delete answered 204)
+ *          product's delete and its variants' remove the carts' lines and the back-in-stock requests of them (build
+ *          95, PS6: the repoint refused in the REST delete, turned into a warning, the delete answered 204; build 102,
+ *          item-payments: the requests refused in a product's delete)
  *   [PS25] ★ a sealed process whose session starts inside an operation under a monitor of the suite's own
  *          (monitored()): the session's row is written in the process's own copy of #__session, the operation runs,
  *          the shop's #__session holds none of it, and untouched() counts nothing (build 92: places-reads, the default
@@ -1142,8 +1143,9 @@ $check('[PS26] no table or service of the component is taggable, versioned or un
 // ── PS27 ────────────────────────────────────────────────────────────────────
 echo "PS27 what the product's own delete of a record writes beside its tables\n";
 // Each delete's own step beyond the record's tables, read for the tables it names: the method the model's delete calls
-// and the repository's method it reaches, with the methods of that class each calls in turn. Every record a seam suite
-// deletes was traced so (the hand-back of build 95); these two write beyond the families the kits hold.
+// and the method of the service it reaches, with the methods of that class each calls in turn; a service that names its
+// table by its TABLE is read by it. Every record a seam suite deletes was traced so (the hand-back of build 95); these
+// two write beyond the families the kits hold.
 $method = static function (string $file, string $name): string {
     $code = (string) file_get_contents($file);
     $at = strpos($code, 'function ' . $name . '(');
@@ -1153,6 +1155,10 @@ $method = static function (string $file, string $name): string {
 $reach = static function (string $file, string $name) use (&$reach, $method): array {
     $code = $method($file, $name);
     $tables = preg_match_all('/#__([a-z_]+)/', $code, $found) > 0 ? $found[1] : [];
+
+    if (str_contains($code, 'self::TABLE') && preg_match("/const TABLE = '#__([a-z_]+)'/", (string) file_get_contents($file), $own) === 1) {
+        $tables[] = $own[1];
+    }
 
     foreach (preg_match_all('/\$this->([a-zA-Z]+)\(/', $code, $calls) > 0 ? array_unique($calls[1]) : [] as $call) {
         $tables = [...$tables, ...($call === $name ? [] : $reach($file, $call))];
@@ -1164,13 +1170,31 @@ $reach = static function (string $file, string $name) use (&$reach, $method): ar
     return $tables;
 };
 $deletes = [
-    'alfa_currencies' => [[$source . '/Model/CurrencyModel.php', 'repointCartsToDefaultCurrency', 'repointCurrency('], [$source . '/Service/Cart/CartRepository.php', 'repointCurrency', '']],
-    'alfa_items' => [[$source . '/Model/ItemModel.php', 'delete', 'removeLinesForItems('], [$source . '/Service/Cart/CartRepository.php', 'removeLinesForItems', '']],
+    'alfa_currencies' => [
+        [$source . '/Model/CurrencyModel.php', 'repointCartsToDefaultCurrency', 'repointCurrency(', $source . '/Service/Cart/CartRepository.php', 'repointCurrency'],
+    ],
+    'alfa_items' => [
+        [$source . '/Model/ItemModel.php', 'delete', 'removeLinesForItems(', $source . '/Service/Cart/CartRepository.php', 'removeLinesForItems'],
+        [$source . '/Model/ItemModel.php', 'delete', 'StockAlerts::TABLE =>', $source . '/Service/StockAlert/StockAlerts.php', 'forgetCombinations'],
+        // Its variants', which the product's save deletes.
+        [$source . '/Helper/ItemFieldsAdminHelper.php', 'saveCombinations', 'removeLinesForCombinations(', $source . '/Service/Cart/CartRepository.php', 'removeLinesForCombinations'],
+        [$source . '/Helper/ItemFieldsAdminHelper.php', 'saveCombinations', 'new StockAlerts($db))->forgetCombinations(', $source . '/Service/StockAlert/StockAlerts.php', 'forgetCombinations'],
+    ],
 ];
 $read = [];
 
-foreach ($deletes as $table => [[$modelFile, $modelMethod, $calls], [$serviceFile, $serviceMethod]]) {
-    $read[$table] = [str_contains($method($modelFile, $modelMethod), $calls), $reach($serviceFile, $serviceMethod)];
+foreach ($deletes as $table => $steps) {
+    $calls = true;
+    $tables = [];
+
+    foreach ($steps as [$modelFile, $modelMethod, $call, $serviceFile, $serviceMethod]) {
+        $calls = $calls && str_contains($method($modelFile, $modelMethod), $call);
+        array_push($tables, ...$reach($serviceFile, $serviceMethod));
+    }
+
+    $tables = array_values(array_unique($tables));
+    sort($tables);
+    $read[$table] = [$calls, $tables];
 }
 
 $named = array_map(static function (array $written): array {
@@ -1179,7 +1203,7 @@ $named = array_map(static function (array $written): array {
 
     return [true, $tables];
 }, ProcessSeam::DELETES);
-$check('[PS27] ★ what a currency\'s and a product\'s delete write beyond their families (the carts\' repoint, the carts\' lines of a deleted product) is what DELETES names, read from the delete\'s code (build 95, PS6: the carts\' repoint refused in the REST delete)', $read, $named);
+$check('[PS27] ★ what a currency\'s and a product\'s delete write beyond their families (the carts\' repoint, the carts\' lines and the back-in-stock requests of a deleted product and of a deleted variant) is what DELETES names, read from the delete\'s code (build 95, PS6: the carts\' repoint refused in the REST delete)', $read, $named);
 $unheld = [];
 
 foreach (ProcessSeam::DELETES as $table => $written) {

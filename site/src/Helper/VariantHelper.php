@@ -613,14 +613,12 @@ final class VariantHelper
                 $plugins->dispatchTo($plugin, $event);
 
                 foreach ($event->getContributions() as $contribution) {
-                    // Owner default: the collector knows the invoked plugin;
-                    // an unset source becomes the field's plugin element.
-                    // Every other field kept, suppliesBase included.
-                    if ($contribution->source === '') {
-                        $contribution = $contribution->withSource(source: (string) $field->type);
-                    }
-
-                    $contributions[] = $contribution;
+                    // The collector knows the invoked plugin and the field: an unset source becomes the field's
+                    // plugin element, and the line is the field's whatever the plugin says.
+                    $contributions[] = $contribution->withSource(
+                        source: $contribution->source !== '' ? $contribution->source : (string) $field->type,
+                        fieldId: (int) $field->id,
+                    );
                 }
             } catch (Throwable $e) {
                 // Loud in development (a half-written contribution throws with

@@ -124,7 +124,11 @@ $check('CR1 the windows are the existing ones', (new CartRetention())->windows()
 
 // The carts, their lines, their lines' choices and their codes, in this process's copies, outside a transaction: the
 // job's purge deletes from each (ProcessSeam).
+// The details visitors typed are the shop's own rows, which no copy holds and the seal keeps: no cart of the copies
+// names one, and the seam's queue holds no earlier run, so this run looks for none left behind. What becomes of them
+// is cart/guest-details-suite.php's.
 ProcessSeam::engage($db, 'alfa_cart', 'alfa_cart_items', 'alfa_cart_item_fields', 'alfa_cart_coupons');
+$db->setQuery("UPDATE `{$p}alfa_cart` SET id_user_info_delivery = 0, id_user_info_invoice = 0")->execute();
 ProcessSeam::seal();
 
 try {
@@ -166,7 +170,7 @@ try {
     $check('CR3 ★ the cart touched meanwhile stays', $exists([$touched]), [$touched]);
     $check('CR2 ★ the result counts every expired cart the walk met', [(int) ($result['purged'] ?? -1) + (int) ($result['skipped'] ?? 0) >= \count($expired), (int) ($result['examined'] ?? 0) <= \count($all), \is_array($result['windows'] ?? null)], [true, true, true]);
     $report = CartRetentionJob::reportOf(row: ['result' => (string) $chunk->result]);
-    $check('CR2 the Background screen words it', Text::sprintf('COM_ALFA_TASKS_CART_RETENTION_REPORT', $report['purged'], $report['skipped'], $report['examined'], CartRetention::EMPTY_RETENTION_DAYS, CartRetention::LINES_RETENTION_DAYS) !== 'COM_ALFA_TASKS_CART_RETENTION_REPORT', true);
+    $check('CR2 the Background screen words it', Text::sprintf('COM_ALFA_TASKS_CART_RETENTION_REPORT', $report['purged'], $report['skipped'], $report['examined'], CartRetention::EMPTY_RETENTION_DAYS, CartRetention::LINES_RETENTION_DAYS, $report['details']) !== 'COM_ALFA_TASKS_CART_RETENTION_REPORT', true);
 } finally {
     ProcessSeam::unseal();
 }

@@ -24,6 +24,13 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 final class OrderSource
 {
     /**
+     * An order its customer placed at the storefront's checkout.
+     *
+     * @since  2.3.0
+     */
+    public const STOREFRONT = 'storefront';
+
+    /**
      * An order the REST API creates with no source of its client's.
      *
      * @since  3.0.0
@@ -35,7 +42,7 @@ final class OrderSource
      *
      * @since  3.0.0
      */
-    public const CORE = ['storefront', 'admin', 'renewal'];
+    public const CORE = [self::STOREFRONT, 'admin', 'renewal'];
 
     /**
      * A source a client may give: lower-case letters, digits, underscore and hyphen, 1 to 32 characters.
@@ -43,6 +50,20 @@ final class OrderSource
      * @since  3.0.0
      */
     public const PATTERN = '/^[a-z0-9_-]{1,32}$/';
+
+    /**
+     * Whether the customer placed the order themselves: only then is the request it came from the customer's, and the
+     * network address kept on it theirs. Staff place an order on their own request, a renewal and a client of the REST
+     * API on a server's.
+     *
+     * @param string $source The order's source.
+     *
+     * @since  2.3.0
+     */
+    public static function placedByCustomer(string $source): bool
+    {
+        return $source === self::STOREFRONT;
+    }
 
     /**
      * The source of an order a REST API client creates: the one it sends, in its shape and none of core's own, or api

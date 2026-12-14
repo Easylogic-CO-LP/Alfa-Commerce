@@ -11,10 +11,13 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
+use Throwable;
 
 /**
  * The state of a unit's own price rows as one digest: every row's id and stored columns, in id order
@@ -123,6 +126,45 @@ final class PricesState
         }
 
         return $out;
+    }
+
+    /**
+     * A unit's state before a write of it, for what is told of the write ({@see self::changedSince()}). The write never
+     * fails for it: a reading the database refuses is logged and answers null.
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The combination; 0 for the product's own rows.
+     *
+     * @since  2.3.0
+     */
+    public static function toTell(int $itemId, int $combinationId = 0): ?string
+    {
+        try {
+            return self::ofUnits(units: [$itemId => [$combinationId => true]])[$itemId . ':' . $combinationId] ?? null;
+        } catch (Throwable $e) {
+            Log::add(
+                'The prices of product #' . $itemId . ($combinationId > 0 ? ', variant #' . $combinationId : '') . ' were not read for what is told of their save: ' . ErrorText::of($e),
+                Log::WARNING,
+                'com_alfa.catalog',
+            );
+
+            return null;
+        }
+    }
+
+    /**
+     * Whether a write changed a unit's price rows, for what is told of it: their state now against the one before
+     * ({@see self::toTell()}). Where either could not be read, the write is told as one that changed them.
+     *
+     * @param string|null $before The state before the write.
+     * @param int $itemId The product.
+     * @param int $combinationId The combination; 0 for the product's own rows.
+     *
+     * @since  2.3.0
+     */
+    public static function changedSince(?string $before, int $itemId, int $combinationId = 0): bool
+    {
+        return $before === null || self::toTell(itemId: $itemId, combinationId: $combinationId) !== $before;
     }
 
     /**

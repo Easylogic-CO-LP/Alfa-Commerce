@@ -50,6 +50,27 @@ final class OrderActivityEvent extends AbstractImmutableEvent
     }
 
     /**
+     * The line, payment or parcel the entry is about, 0 for the order itself.
+     *
+     * @since  2.3.0
+     */
+    public function entityId(): int
+    {
+        return (int) ($this->arguments['entityId'] ?? 0);
+    }
+
+    /**
+     * Of a payment or a parcel: whether a person wrote it, on a screen of the order or over the REST API. False for
+     * what a payment or shipping plugin wrote, and for what followed from another write.
+     *
+     * @since  2.3.0
+     */
+    public function byHand(): bool
+    {
+        return (bool) ($this->arguments['byHand'] ?? false);
+    }
+
+    /**
      * Who did it: a user's id, 0 for the system or a customer without an account.
      *
      * @since  3.0.0

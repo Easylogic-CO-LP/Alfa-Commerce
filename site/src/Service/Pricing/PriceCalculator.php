@@ -548,7 +548,7 @@ class PriceCalculator
         }
 
         foreach ($contributions as $contribution) {
-            $moves[] = [$contribution->operation, $contribution->amount, $contribution->target, ['kind' => 'contribution', 'code' => $contribution->code, 'label' => $contribution->label, 'source' => $contribution->source]];
+            $moves[] = [$contribution->operation, $contribution->amount, $contribution->target, ['kind' => 'contribution', 'code' => $contribution->code, 'label' => $contribution->label, 'source' => $contribution->source, 'field_id' => $contribution->fieldId]];
         }
 
         foreach ($moves as [$operation, $stored, $target, $line]) {

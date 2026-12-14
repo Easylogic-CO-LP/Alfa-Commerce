@@ -277,6 +277,9 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.2.1
      */
     private const NEW_COLUMNS = [
+        '#__alfa_cart_item_fields' => [
+            'value_text' => ["longtext DEFAULT NULL COMMENT 'What the field''s plugin says was typed or composed, {lang:text} map; NULL = a plain selection, or it said nothing'", 'payload'],
+        ],
         '#__alfa_customer_credit_accounts' => [
             'customer_name' => ["varchar(400) NOT NULL DEFAULT '' COMMENT 'The holder''s name when the holder''s account was deleted, as an order keeps its customer; empty while the account exists'", 'modified'],
             'customer_email' => ["varchar(254) NOT NULL DEFAULT '' COMMENT 'The holder''s e-mail address when the holder''s account was deleted; empty while the account exists'", 'customer_name'],
@@ -438,6 +441,16 @@ class com_alfaInstallerScript extends InstallerScript
     ];
 
     /**
+     * The address of a back-in-stock request, exactly as the install SQL's CREATE has it: compared letter by letter, as
+     * an address that differs by an accent alone is another person's. A table an earlier build of this version made
+     * compared it as the database compares names; the installation gives it this definition
+     * ({@see self::exactAlertAddresses()}).
+     *
+     * @since 2.3.0
+     */
+    private const EXACT_ALERT_ADDRESS = "varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s'";
+
+    /**
      * Columns a release gives a default: table => column => its definition, exactly as the install SQL's CREATE has it.
      * Without one, a save that leaves the column out (a REST POST with no colours, a payment method saved from code)
      * failed with the database's error. The installation gives each one a table holds with no default its definition
@@ -487,6 +500,10 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 3.0.0
      */
     private const NEW_KEYS = [
+        '#__alfa_cart' => [
+            'idx_user_info_delivery' => 'KEY `idx_user_info_delivery` (`id_user_info_delivery`)',
+            'idx_user_info_invoice' => 'KEY `idx_user_info_invoice` (`id_user_info_invoice`)',
+        ],
         '#__alfa_items' => [
             'idx_search_build' => 'KEY `idx_search_build` (`search_build`)',
             'idx_featured_state' => 'KEY `idx_featured_state` (`featured`, `state`)',
@@ -1439,6 +1456,50 @@ class com_alfaInstallerScript extends InstallerScript
                 values:   [$this->packageVersion, implode('; ', $failed)],
                 type:     'error',
             );
+        }
+    }
+
+    /**
+     * Give the address of the back-in-stock requests its definition ({@see self::EXACT_ALERT_ADDRESS}) where the table
+     * compares it otherwise: the collation read from the database's catalogue decides, never the version recorded, so
+     * a fresh install and an update run again change nothing. Every request stays: what two addresses were one under
+     * the old comparison, the table's key refused then. A table that refuses is named in an error and the maintenance
+     * log, and the next installation does it.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function exactAlertAddresses(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $table = $db->replacePrefix('#__alfa_stock_alerts');
+
+        try {
+            $collation = $db->setQuery(
+                'SELECT ' . $db->quoteName('COLLATION_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table)
+                . ' AND ' . $db->quoteName('COLUMN_NAME') . ' = ' . $db->quote('email'),
+            )->loadResult();
+
+            // No such column is not this step's to make.
+            if ($collation === null || $collation === 'utf8mb4_bin') {
+                return;
+            }
+
+            $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' MODIFY ' . $db->quoteName('email') . ' ' . self::EXACT_ALERT_ADDRESS)->execute();
+            self::maintenanceLog(
+                line: sprintf('Update to %s: %s compares its addresses letter by letter.', self::SCHEMA_VERSION, $table),
+                priority: \Joomla\CMS\Log\Log::INFO,
+            );
+        } catch (\Throwable $e) {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_ALERT_ADDRESSES_FAILED',
+                fallback: 'Alfa Commerce %1$s could not change how the back-in-stock requests compare their e-mail addresses: %2$s. Install the package again; until then two addresses that differ only by an accent count as one.',
+                values:   [$this->packageVersion, $table . ' (' . $e->getMessage() . ')'],
+            );
+            Factory::getApplication()->enqueueMessage($message, 'error');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -2745,6 +2806,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->createMissingTables();
         $this->addMissingColumns();
         $this->widenColumns();
+        $this->exactAlertAddresses();
         $this->giveColumnDefaults();
         $this->inheritVariantSizes();
         $this->keyDiscountUnits();

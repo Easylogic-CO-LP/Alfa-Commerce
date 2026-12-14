@@ -25,6 +25,13 @@
  *         inside its column, the amounts of a line end at one edge, which is where its content ends, and every amount
  *         reads on the panel at 4.5 to 1 or more (a label and a struck figure at 3 to 1).
  *
+ *   [CL4] ★ the whole panel, drawn by the module's own layout from a reading made in memory and measured in headless
+ *         Chrome at 1280 wide and 700, 900 and 1200 high, with one, two and eight products, light and dark, opened in
+ *         the middle (Zoom in and From top): as high as what it holds, up to nine tenths of the screen, and only past
+ *         that its list scrolls; the header, the total and the checkout button are inside it and in sight, and the
+ *         last product is reached. On a phone, upright or on its side, and opened from a side, the whole height. While
+ *         it waits for the reading it keeps room for it, and an empty cart is as high as its words.
+ *
  * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, CL1 and CL2 run, and the
  * suite's last line says "skipped: environment", exit 2 (skipped, never passed), unless a check failed (exit 1). No
  * database is read: the Options are the form's defaults (harness Components), the language files are read from the
@@ -58,6 +65,37 @@ namespace Alfa\Component\Alfa\Site\Helper {
             include \ALFA_LOOK_SITE_LAYOUTS . '/' . str_replace('.', '/', $layout) . '.php';
 
             return (string) ob_get_clean();
+        }
+    }
+}
+
+// The pictures and the checkout's address, which only a site's files and router give.
+
+namespace Alfa\Module\AlfaCart\Site\Helper {
+    final class AlfaCartHelper
+    {
+        /**
+         * A picture for each line.
+         *
+         * @param list<object> $lines The cart's lines.
+         *
+         * @return array<int, string>
+         */
+        public static function pictures(array $lines): array
+        {
+            $picture = 'data:image/svg+xml,' . rawurlencode('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#888"/></svg>');
+
+            return array_fill_keys(array_map(static fn (object $line): int => (int) $line->id, $lines), $picture);
+        }
+    }
+}
+
+namespace Joomla\CMS\Router {
+    final class Route
+    {
+        public static function _(string $url): string
+        {
+            return $url;
         }
     }
 }
@@ -328,6 +366,133 @@ JS;
         $check('[CL3] ★ at 800 and 320, light, dark and with no scheme declared: no amount wraps, no line is wider than the drawer, a long name wraps in its column, a line\'s amounts end at one edge where its content ends, every figure reads on the panel', $results, [
             'light 800' => $none, 'light 320' => $none, 'dark 800' => $none, 'dark 320' => $none, 'no scheme 800' => $none, 'no scheme 320' => $none,
         ]);
+    }
+
+    // ── CL4 ─────────────────────────────────────────────────────────────────────
+    echo "CL4 the panel's height\n";
+
+    if (HeadlessChrome::binary() === '') {
+        $unmeasured[] = '[CL4]';
+    } else {
+        $money = static fn (string $amount): \Alfa\Component\Alfa\Site\Service\Pricing\Money => \Alfa\Component\Alfa\Site\Service\Pricing\Money::of($amount, $euro);
+        // A reading with so many products, each priced with every figure, and the totals' seven rows.
+        $everyFigure = $lines['every setting'][1];
+        $reading = static fn (int $products): \Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot => new \Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot(
+            cartId: 7,
+            lines: array_map(static fn (int $id): object => (object) [
+                'id' => $id, 'id_item' => $id, 'combination_id' => null, 'quantity' => 3,
+                'data' => (object) ['name' => 'Tee ' . $id, 'link' => '#product-' . $id, 'price' => $everyFigure, 'medias' => []],
+                'surfaces' => [], 'sale_minimum' => 1, 'sale_increment' => 1, 'quantity_limit' => '',
+            ], $products > 0 ? range(1, $products) : []),
+            itemCount: $products, quantity: $products * 3, isVirtual: false, currency: $euro,
+            totals: new \Alfa\Component\Alfa\Site\Service\Cart\CartTotalsView(
+                goods: $money('100.00'), goodsExcl: $money('80.65'), beforeDiscount: $money('120.00'), tax: $money('19.35'), discount: $money('20.00'),
+                shipment: $money('5.00'), shipmentGross: $money('5.00'), shippingBenefit: (object) ['benefit' => 'none', 'cost' => '5.00'],
+                contributions: [(object) ['label' => 'Cash on delivery fee', 'amount_tax_incl_money' => $money('2.00')]], grand: $money('104.00'), grandExcl: $money('83.87'),
+            ),
+            rules: new \Alfa\Component\Alfa\Site\Service\Cart\CartRulesView(applied: [new \Alfa\Component\Alfa\Site\Service\CartRules\AppliedCartRule(
+                id: 1, name: 'Spring offer', code: null, discountClass: 'cart', action: 'percent', discountTaxIncl: $money('3.00'), discountTaxExcl: $money('2.42'),
+            )], codes: [], progress: [], total: $money('3.00')),
+            offers: null, customer: new \Joomla\CMS\User\User(), placeId: null, shipmentId: 3,
+        );
+        // The panel as the module's layout draws it: from a reading, or from the counts alone, waiting for one.
+        $panel = static function (?int $products, array $priceSettings) use ($reading): string {
+            $snapshot = $products === null ? null : $reading($products);
+            $counts = ['lines' => 2];
+            ob_start();
+            require \ALFA_LOOK_MODULE_TMPL . '/default_items.php';
+
+            return (string) ob_get_clean();
+        };
+        // Every panel waits in the one page, and each case puts its own in the drawer: one Chrome measures them all.
+        $cases = [];
+
+        foreach (['light', 'dark'] as $theme) {
+            foreach ([700, 900, 1200] as $height) {
+                foreach ([1, 2, 8] as $products) {
+                    $cases["{$theme} {$height} {$products}"] = ['zoomIn', 1280, $height, $products, $theme];
+                }
+            }
+        }
+
+        $cases += [
+            'phone, one' => ['zoomIn', 390, 844, 1, 'light'], 'phone, eight from the top' => ['fromTop', 390, 844, 8, 'dark'], 'from the right, one' => ['fromRight', 1280, 900, 1, 'light'],
+            'phone, eight from the left' => ['fromLeft', 390, 844, 8, 'dark'], 'phone on its side, eight' => ['zoomIn', 844, 390, 8, 'light'],
+            'waiting' => ['zoomIn', 1280, 900, 'waiting', 'light'], 'empty' => ['fromTop', 1280, 900, 0, 'light'],
+        ];
+        $html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">' . $head
+            . '<style>body { margin: 0; font: 16px/1.4 Arial, Helvetica, sans-serif; }</style></head><body>'
+            . '<div class="alfa-app mod-alfa-cart"><dialog class="mod-alfa-cart-data cart--visible"></dialog></div>'
+            . implode('', array_map(static fn (int|string $holds): string => '<template id="holds-' . $holds . '">' . $panel(\is_int($holds) ? $holds : null, $everything) . '</template>', [0, 1, 2, 8, 'waiting']))
+            . '</body></html>';
+        $measure = <<<'JS'
+(() => {
+    const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
+    const panel = box('.mod-alfa-cart-data-inner');
+    const inSight = (b) => b !== null && b.height > 0 && b.top >= panel.top - 0.5 && b.bottom <= panel.bottom + 0.5 && b.top >= -0.5 && b.bottom <= innerHeight + 0.5;
+    const body = document.querySelector('.cart-body');
+    const last = [...document.querySelectorAll('.cart-item-outer')].pop();
+    const scrolls = body.scrollHeight > body.clientHeight + 1;
+    body.scrollTop = body.scrollHeight;
+    const listEnd = body.getBoundingClientRect().bottom;
+    return JSON.stringify({
+        height: Math.round(panel.height), share: Math.round(panel.height / innerHeight * 100), scrolls,
+        parts: ['.cart-header', '.totals-row:last-child', '.cart-checkout'].map((part) => inSight(box(part))),
+        lastReached: last === undefined || last.getBoundingClientRect().bottom <= listEnd + 1,
+    });
+})()
+JS;
+        // The pictures the measures are read beside, kept only where the run is given a folder for them.
+        $pictures = (string) ($options['pictures'] ?? '');
+        $is = HeadlessChrome::session($html, static function (HeadlessChromeTab $tab) use ($cases, $measure, $pictures): array {
+            $tab->evaluate("document.querySelector('dialog').showModal(); true");
+            $measured = [];
+
+            foreach ($cases as $case => [$opening, $width, $height, $holds, $theme]) {
+                $tab->call('Emulation.setDeviceMetricsOverride', ['width' => $width, 'height' => $height, 'deviceScaleFactor' => 1, 'mobile' => min($width, $height) < 600]);
+                $tab->evaluate("document.documentElement.setAttribute('data-theme', '{$theme}'); document.querySelector('.mod-alfa-cart').className = 'alfa-app mod-alfa-cart {$opening}';"
+                    . " document.querySelector('dialog').innerHTML = document.getElementById('holds-{$holds}').innerHTML; true");
+                $tab->wait(400);
+
+                if ($pictures !== '') {
+                    file_put_contents($pictures . '/' . str_replace([' ', ','], ['-', ''], $case) . '.png', base64_decode((string) ($tab->call('Page.captureScreenshot')['data'] ?? '')));
+                }
+
+                $measured[$case] = json_decode((string) $tab->evaluate($measure), true);
+            }
+
+            return $measured;
+        }) ?? [];
+        $wrong = [];
+        /** @var array<string, array<int, array<int, int|null>>> $heights The panel's height by appearance, screen and products. */
+        $heights = ['light' => [], 'dark' => []];
+
+        foreach ($cases as $case => [$opening, $width, $height, $holds, $theme]) {
+            $one = $is[$case] ?? [];
+
+            if ($opening === 'zoomIn' && $width === 1280 && \is_int($holds)) {
+                $heights[$theme][$height][$holds] = $one['height'] ?? null;
+                // Past nine tenths of the screen its list scrolls; else it is as high as what it holds.
+                $fits = ($one['scrolls'] ?? null) === true ? $one['share'] === 90 : ($one['share'] ?? 100) <= 90;
+
+                if (!$fits || $one['parts'] !== [true, true, true] || $one['lastReached'] !== true) {
+                    $wrong[$case] = $one;
+                }
+            }
+        }
+
+        $tall = $heights['light'][1200] ?? [];
+        $check('[CL4] ★ in the middle of the screen, 700, 900 and 1200 high, one, two and eight products, light and dark: as high as what it holds up to nine tenths of the screen, its list scrolling only past that, the header, the total and the button in sight, the last product reached', [
+            $wrong, $heights['light'] === $heights['dark'], ($tall[2] ?? 0) > ($tall[1] ?? 0) && ($tall[1] ?? 0) > 0, $tall[8] ?? null,
+        ], [[], true, true, 1080]);
+        echo '  note the panel\'s height by screen and products: ', json_encode($heights['light']), "\n";
+        $whole = static fn (string $case): array => [$is[$case]['share'] ?? null, $is[$case]['parts'] ?? null, $is[$case]['lastReached'] ?? null];
+        $check('[CL4] ★ the whole height on a phone, upright and on its side, whatever the opening, and from a side on any screen', array_map($whole, [
+            'phone, one', 'phone, eight from the top', 'phone, eight from the left', 'phone on its side, eight', 'from the right, one',
+        ]), array_fill(0, 5, [100, [true, true, true], true]));
+        $check('[CL4] while it waits for the reading it keeps room for it; an empty cart is as high as its words', [
+            $is['waiting']['height'] ?? null, ($is['empty']['height'] ?? 900) < 300, $is['empty']['scrolls'] ?? null,
+        ], [600, true, false]);
     }
 
     echo "\ncart module look: {$pass} passed, {$fail} failed\n";

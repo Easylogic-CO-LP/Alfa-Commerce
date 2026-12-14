@@ -40,6 +40,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
+use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -2062,7 +2063,7 @@ class OrderModel extends AlfaAdminModel
             }
 
             // A refund typed by staff is a refund start: create() decides it again under the order's lock.
-            $newId = PaymentLedger::create(data: $saveData, refundStart: true);
+            $newId = PaymentLedger::create(data: $saveData, refundStart: true, byHand: true);
 
             if ($newId === false) {
                 return false;
@@ -5602,19 +5603,10 @@ class OrderModel extends AlfaAdminModel
      * same reason. A guest address row lives exactly as long as something
      * points at it; this closes the one path that broke that.
      *
-     * WHAT IT DELIBERATELY DOES NOT DO:
-     *
-     *   - A REGISTERED customer's superseded row is kept. It is a real entry in
-     *     their address book, reachable and reusable; `id_user = 0` is the
-     *     whole test, and 0 is a value here, not "unset".
-     *   - A row something ELSE still references is kept. Rows are shared: a
-     *     renewal draft copies `id_address_delivery` from its origin order
-     *     verbatim, and a cart carries the same id into the order it places. So
-     *     the reference test names BOTH referring tables, and it lives INSIDE
-     *     the DELETE: testing first and deleting second would leave a window
-     *     in which a concurrent save adopts the row between the two.
-     *   - Rows orphaned earlier are left alone. This collects what one save
-     *     superseded; it is not a garbage collector.
+     * What uses a row is said once ({@see UnusedGuestDetails}): a registered
+     * customer's superseded row is an entry of their address book and is kept,
+     * and so is one another order or a cart names (a renewal draft copies
+     * `id_address_delivery` from its origin order).
      *
      * @param int[] $ids Address rows this save re-pointed away from.
      *
@@ -5623,32 +5615,17 @@ class OrderModel extends AlfaAdminModel
      */
     private function discardSupersededAddresses(array $ids): void
     {
-        $db = $this->getDatabase();
-
-        foreach (array_unique(array_filter(array_map('intval', $ids))) as $id) {
-            try {
-                $db->setQuery(
-                    'DELETE FROM ' . $db->quoteName('#__alfa_user_info')
-                    . ' WHERE ' . $db->quoteName('id') . ' = ' . $id
-                    . ' AND ' . $db->quoteName('id_user') . ' = 0'
-                    . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_orders', 'o')
-                    . '   WHERE ' . $db->quoteName('o.id_address_delivery') . ' = ' . $id
-                    . '      OR ' . $db->quoteName('o.id_address_invoice') . ' = ' . $id . ')'
-                    . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_cart', 'c')
-                    . '   WHERE ' . $db->quoteName('c.id_user_info_delivery') . ' = ' . $id
-                    . '      OR ' . $db->quoteName('c.id_user_info_invoice') . ' = ' . $id . ')',
-                );
-                $db->execute();
-            } catch (Throwable $e) {
-                // The order is already saved and correct; a leftover row is
-                // untidy, never wrong. Say so instead of failing the save.
-                Log::add(
-                    'Order #' . $this->getState('order.id') . ': the superseded address row #' . $id
-                    . ' could not be removed - ' . ErrorText::of($e),
-                    Log::WARNING,
-                    'com_alfa',
-                );
-            }
+        try {
+            (new UnusedGuestDetails(db: TransactionState::driver(db: $this->getDatabase())))->delete(ids: $ids);
+        } catch (Throwable $e) {
+            // The order is already saved and correct; a leftover row is
+            // untidy, never wrong. Say so instead of failing the save.
+            Log::add(
+                'Order #' . $this->getState('order.id') . ': the superseded address rows #' . implode(', #', $ids)
+                . ' could not be removed - ' . ErrorText::of($e),
+                Log::WARNING,
+                'com_alfa',
+            );
         }
     }
 
@@ -6550,26 +6527,14 @@ class OrderModel extends AlfaAdminModel
         $db->setQuery($query);
         $db->execute();
 
-        // Delete guest user info
-        $ids = implode(',', array_map([$db, 'quote'], $pks));
-
-        $subQuery1 = $db->getQuery(true)
-            ->select($db->quoteName('id_address_delivery'))
-            ->from($db->quoteName('#__alfa_orders'))
-            ->where($db->quoteName('id') . ' IN (' . $ids . ')');
-
-        $subQuery2 = $db->getQuery(true)
-            ->select($db->quoteName('id_address_invoice'))
-            ->from($db->quoteName('#__alfa_orders'))
-            ->where($db->quoteName('id') . ' IN (' . $ids . ')');
-
-        $query = $db->getQuery(true)
-            ->delete($db->quoteName('#__alfa_user_info'))
-            ->where('(' . $db->quoteName('id') . ' IN (' . $subQuery1 . ') OR ' . $db->quoteName('id') . ' IN (' . $subQuery2 . '))')
-            ->where($db->quoteName('id_user') . ' = 0');
-
-        $db->setQuery($query);
-        $db->execute();
+        // The details a guest gave, unless another order or a cart names them too (a renewal's).
+        $details = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id_address_delivery', 'id_address_invoice']))
+                ->from($db->quoteName('#__alfa_orders'))
+                ->whereIn($db->quoteName('id'), $pks),
+        )->loadRowList() ?: [];
+        (new UnusedGuestDetails(db: TransactionState::driver(db: $db)))->delete(ids: array_merge(...$details), besideOrders: $pks);
 
         return $walletReturns;
     }
@@ -6988,6 +6953,8 @@ class OrderModel extends AlfaAdminModel
      *                          null = the current identity.
      * @param bool $refuseOversize Refuse a context above ACTIVITY_CONTEXT_MAX_BYTES
      *                             instead of storing it truncated.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners
+     *                     ({@see OrderActivityEvent::byHand()}).
      *
      *
      * @throws Throwable When the entry cannot be written.
@@ -7002,10 +6969,11 @@ class OrderModel extends AlfaAdminModel
         ?int $entityId = null,
         ?int $actorId = null,
         bool $refuseOversize = false,
+        bool $byHand = false,
     ): void {
         $failure = null;
 
-        self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, refuseOversize: $refuseOversize);
+        self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, refuseOversize: $refuseOversize, byHand: $byHand);
 
         if ($failure !== null) {
             throw $failure;
@@ -7030,6 +6998,7 @@ class OrderModel extends AlfaAdminModel
      * @param Throwable|null $failure Set to what stopped the write.
      * @param int|null $actorId The acting user; 0 = System; null = the current identity.
      * @param bool $refuseOversize Refuse an oversize context instead of truncating it.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners.
      *
      * @return int|null The new row's id; null when nothing was written.
      *
@@ -7044,6 +7013,7 @@ class OrderModel extends AlfaAdminModel
         ?Throwable &$failure,
         ?int $actorId = null,
         bool $refuseOversize = false,
+        bool $byHand = false,
     ): ?int {
         try {
             $db = Factory::getContainer()->get('DatabaseDriver');
@@ -7144,7 +7114,7 @@ class OrderModel extends AlfaAdminModel
             $log->created = Factory::getDate('now', 'UTC')->toSql();
 
             $db->insertObject('#__alfa_order_activity_log', $log, 'id');
-            self::tellActivity(orderId: $orderId, event: $event, actorId: (int) $log->id_employee, context: $context ?? []);
+            self::tellActivity(orderId: $orderId, event: $event, actorId: (int) $log->id_employee, context: $context ?? [], entityId: (int) $entityId, byHand: $byHand);
 
             return (int) $log->id;
         } catch (Throwable $e) {
@@ -7162,10 +7132,12 @@ class OrderModel extends AlfaAdminModel
      * @param string $event Dot-notation event.
      * @param int $actorId The acting user, 0 for the system.
      * @param array $context The entry's structured data.
+     * @param int $entityId The line, payment or parcel it is about, 0 for the order itself.
+     * @param bool $byHand Whether a person wrote the payment or parcel.
      *
      * @since  3.0.0
      */
-    private static function tellActivity(int $orderId, string $event, int $actorId, array $context): void
+    private static function tellActivity(int $orderId, string $event, int $actorId, array $context, int $entityId, bool $byHand): void
     {
         try {
             $plugins = AlfaPluginHelper::get();
@@ -7178,9 +7150,10 @@ class OrderModel extends AlfaAdminModel
             PostCommit::defer(
                 db: TransactionState::driver(db: Factory::getContainer()->get('DatabaseDriver')),
                 label: OrderActivityEvent::NAME . ' of order #' . $orderId,
-                work: static function () use ($plugins, $orderId, $event, $actorId, $context): void {
+                work: static function () use ($plugins, $orderId, $event, $actorId, $context, $entityId, $byHand): void {
                     $plugins->dispatchIsolated(new OrderActivityEvent(OrderActivityEvent::NAME, [
                         'orderId' => $orderId, 'activity' => $event, 'actorId' => $actorId, 'facts' => $context,
+                        'entityId' => $entityId, 'byHand' => $byHand,
                     ]));
                 },
             );
@@ -7217,6 +7190,8 @@ class OrderModel extends AlfaAdminModel
      * @param array|null $context Structured data.
      * @param int|null $entityId Related entity PK.
      * @param int|null $actorId The acting user; 0 = System; null = the current identity.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners
+     *                     ({@see OrderActivityEvent::byHand()}).
      *
      * @return int|null The record's id; null when it could not be written.
      *
@@ -7229,10 +7204,11 @@ class OrderModel extends AlfaAdminModel
         ?array $context = null,
         ?int $entityId = null,
         ?int $actorId = null,
+        bool $byHand = false,
     ): ?int {
         $failure = null;
 
-        $recordId = self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId);
+        $recordId = self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, byHand: $byHand);
 
         if ($failure === null) {
             return $recordId;

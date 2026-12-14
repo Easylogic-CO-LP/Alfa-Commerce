@@ -1410,7 +1410,9 @@ class EmailService
         string $langTag,
         bool $withDownloadLinks = false,
     ): array {
-        $items = is_array($order->items ?? null) ? $order->items : [];
+        // The order was read in the language of whoever sends (a member of the staff, the background work): its lines
+        // are said in the e-mail's, as the order froze them.
+        $items = OrderHelper::linesIn(items: is_array($order->items ?? null) ? $order->items : [], language: $langTag);
         $orderId = (int) ($order->id ?? 0);
         $currency = self::resolveCurrency(order: $order);
 

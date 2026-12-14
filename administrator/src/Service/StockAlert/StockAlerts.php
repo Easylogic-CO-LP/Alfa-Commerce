@@ -13,8 +13,10 @@ namespace Alfa\Component\Alfa\Administrator\Service\StockAlert;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\Task\StockAlertEmail;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsDailyJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Mail\MailHelper;
@@ -29,19 +31,21 @@ use Throwable;
  * The shop's back-in-stock alerts (#__alfa_stock_alerts): a visitor's request to be told by e-mail when a product, or a
  * variant of it, can be bought again. The one place the table is read and written.
  *
- * A request is taken only for a unit the storefront offers it for (out of stock, its stock action Notify, a price that
- * applies to the visitor, the shop selling online: the item's cart state, showNotify), with the visitor's consent and a
- * well-formed address, within the limits that keep the form from being used to mail strangers: requests from one
- * network address in an hour, new requests for one e-mail address in an hour, and waiting requests one address holds.
- * One address waits once for a unit: asking again answers as the first time and writes nothing, so the answer never
- * says whether an address had asked. No address is ever written to a log, by this class or its callers: a request is
- * named by its id.
+ * A request is taken only for a unit the storefront offers it for (out of stock, its stock action Notify, a price
+ * that applies to the visitor, the shop selling online: the item's cart state, showNotify), with the visitor's
+ * consent and a well-formed address, within the limits that keep the form from being used to mail strangers: requests
+ * from one network address in an hour, new requests for one e-mail address in an hour, and waiting requests one
+ * address holds. One address waits once for a unit: asking again answers as the first time, so the answer never says
+ * whether an address had asked, and the request keeps the newer asking ({@see self::askedAnew()}). No address is ever
+ * written to a log, by this class or its callers: a request is named by its id.
  *
  * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail
  * ({@see self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought
- * ({@see StockAlertsJob}, {@see BuyableUnit}), and the e-mail marks it sent: notified, and no longer waiting, so it is
- * sent once. A unit in stock that could not be bought at its rise (unpublished, no price) is looked at again once a day
- * ({@see StockAlertsDailyJob}), which owes it to the same job.
+ * ({@see StockAlertsJob}, {@see BuyableUnit}). A request waits until its e-mail is written ({@see self::written()}),
+ * and the e-mail marks it sent: from then on what becomes of the e-mail is its own task's and, when it does not go,
+ * the staff's, and no later rise writes another for the request. A request whose e-mail was written and which is not
+ * marked sent is one that did not go. A unit in stock that could not be bought at its rise (unpublished, no price) is
+ * looked at again once a day ({@see StockAlertsDailyJob}), which owes it to the same job.
  *
  * @since  3.0.0
  */
@@ -239,8 +243,10 @@ final class StockAlerts
             return self::BAD_EMAIL;
         }
 
-        // Asked again: the same answer, nothing written, nothing counted.
+        // Asked again: the same answer, nothing counted; the request that waits keeps the newer asking.
         if ($this->waits(itemId: $itemId, combinationId: $combinationId, email: $email)) {
+            $this->askedAnew(itemId: $itemId, combinationId: $combinationId, email: $email, userId: max(0, $userId), placeId: max(0, $placeId), language: substr($language, 0, 20));
+
             return self::ASKED;
         }
 
@@ -269,6 +275,8 @@ final class StockAlerts
         } catch (ExecutionFailureException $e) {
             // The same request made at the same moment: the unique key kept one, and it waits.
             if ($this->waits(itemId: $itemId, combinationId: $combinationId, email: $email)) {
+                $this->askedAnew(itemId: $itemId, combinationId: $combinationId, email: $email, userId: $row->id_user, placeId: $row->id_place, language: $row->language);
+
                 return self::ASKED;
             }
 
@@ -276,6 +284,42 @@ final class StockAlerts
         }
 
         return self::ASKED;
+    }
+
+    /**
+     * An address that waits for a unit asks for it again: its request takes the account, the place and the language of
+     * the newer asking, as a customer who asked as a guest and now signs in may be one the product is sold to only so.
+     * A request an account made is never taken by a guest or by another account, who may have typed its address.
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The variant, 0 for none.
+     * @param string $email The address, normal ({@see self::normalEmail()}).
+     * @param int $userId The visitor's account, 0 for a guest.
+     * @param int $placeId The place the product page was priced for, 0 when none was known.
+     * @param string $language The language the request is made in.
+     *
+     * @since  2.3.0
+     */
+    private function askedAnew(int $itemId, int $combinationId, string $email, int $userId, int $placeId, string $language): void
+    {
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('id_user') . ' = :asks')
+            ->set($this->db->quoteName('id_place') . ' = :place')
+            ->set($this->db->quoteName('language') . ' = :language')
+            ->where($this->db->quoteName('id_item') . ' = :item')
+            ->where($this->db->quoteName('id_combination') . ' = :combination')
+            ->where($this->db->quoteName('email') . ' = :email')
+            ->where($this->db->quoteName('waiting') . ' = 1')
+            ->whereIn($this->db->quoteName('id_user'), [0, $userId])
+            ->bind(':asks', $userId, ParameterType::INTEGER)
+            ->bind(':place', $placeId, ParameterType::INTEGER)
+            ->bind(':language', $language)
+            ->bind(':item', $itemId, ParameterType::INTEGER)
+            ->bind(':combination', $combinationId, ParameterType::INTEGER)
+            ->bind(':email', $email);
+
+        $this->db->setQuery($query)->execute();
     }
 
     /**
@@ -566,6 +610,71 @@ final class StockAlerts
     }
 
     /**
+     * The e-mails of these requests are written: they wait no longer, so each gets one e-mail whatever becomes of it,
+     * also once its task is gone, and the address may ask for the unit anew. Called in the transaction that writes the
+     * e-mails' tasks.
+     *
+     * @param list<int> $ids The requests.
+     *
+     * @since  2.3.0
+     */
+    public function written(array $ids): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('waiting') . ' = NULL')
+            ->whereIn($this->db->quoteName('id'), $ids);
+
+        $this->db->setQuery($query)->execute();
+    }
+
+    /**
+     * A request whose e-mail was written and not sent, as its customer could not buy the unit when it ran, waits for
+     * the unit again. Where the address has asked for the unit anew meanwhile, that newer request is the one that waits
+     * and this one goes.
+     *
+     * @param object $alert The request ({@see self::find()}).
+     *
+     * @since  2.3.0
+     */
+    public function waitAgain(object $alert): void
+    {
+        if ($alert->waiting !== null || $alert->notified !== null) {
+            return;
+        }
+
+        $id = (int) $alert->id;
+        $anew = fn (): bool => $this->waits(itemId: (int) $alert->id_item, combinationId: (int) $alert->id_combination, email: (string) $alert->email);
+
+        if ($anew()) {
+            $this->delete(ids: [$id]);
+
+            return;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('waiting') . ' = 1')
+            ->where($this->db->quoteName('id') . ' = :id')
+            ->bind(':id', $id, ParameterType::INTEGER);
+
+        try {
+            $this->db->setQuery($query)->execute();
+        } catch (ExecutionFailureException $e) {
+            // Asked anew at the same moment: the unique key kept the newer one.
+            if (!$anew()) {
+                throw $e;
+            }
+
+            $this->delete(ids: [$id]);
+        }
+    }
+
+    /**
      * Mark a request sent: notified at the moment, no longer waiting, so no later rise of the unit's stock sends it
      * again, and the address may ask for the unit anew.
      *
@@ -731,26 +840,25 @@ final class StockAlerts
     }
 
     /**
-     * The requests sent before a moment: what the daily cleanup has to delete.
+     * The requests that ended: what the daily cleanup has to delete ({@see self::ended()}).
      *
      * @param string $before The moment, UTC (Y-m-d H:i:s).
      *
      * @since  3.0.0
      */
-    public function countSentBefore(string $before): int
+    public function countEnded(string $before): int
     {
         $query = $this->db->getQuery(true)
             ->select('COUNT(*)')
-            ->from($this->db->quoteName(self::TABLE))
-            ->where($this->db->quoteName('notified') . ' < :before')
+            ->from($this->db->quoteName(self::TABLE, 'a'))
+            ->where($this->ended())
             ->bind(':before', $before);
 
         return (int) $this->db->setQuery($query)->loadResult();
     }
 
     /**
-     * Delete the requests sent before a moment, the oldest first, at most a bite of them. One that waits is never
-     * among them.
+     * Delete the requests that ended, the oldest first, at most a bite of them. One that waits is never among them.
      *
      * @param string $before The moment, UTC (Y-m-d H:i:s).
      * @param int $limit The bite.
@@ -759,15 +867,31 @@ final class StockAlerts
      *
      * @since  3.0.0
      */
-    public function deleteSentBefore(string $before, int $limit): int
+    public function deleteEnded(string $before, int $limit): int
     {
         $query = $this->db->getQuery(true)
-            ->select($this->db->quoteName('id'))
-            ->from($this->db->quoteName(self::TABLE))
-            ->where($this->db->quoteName('notified') . ' < :before')
-            ->order($this->db->quoteName('notified') . ' ASC')
+            ->select($this->db->quoteName('a.id'))
+            ->from($this->db->quoteName(self::TABLE, 'a'))
+            ->where($this->ended())
+            ->order($this->db->quoteName('a.id') . ' ASC')
             ->bind(':before', $before);
 
         return $this->delete(ids: array_map('intval', $this->db->setQuery($query, 0, max(1, $limit))->loadColumn() ?: []));
+    }
+
+    /**
+     * What ended is: a request sent before :before, or one whose e-mail did not go and has no task left that could
+     * send it, settled by staff and past the Background screen's days: nothing uses its address any more.
+     *
+     * @since  2.3.0
+     */
+    private function ended(): string
+    {
+        $name = $this->db->quoteName(...);
+
+        return '(' . $name('a.notified') . ' < :before OR (' . $name('a.waiting') . ' IS NULL AND ' . $name('a.notified') . ' IS NULL AND NOT EXISTS ('
+            . 'SELECT 1 FROM ' . $name(Tasks::TABLE, 't') . ' WHERE ' . $name('t.subject_type') . ' = ' . $this->db->quote('item')
+            . ' AND ' . $name('t.subject_id') . ' = ' . $name('a.id_item') . ' AND ' . $name('t.handler') . ' = ' . $this->db->quote(StockAlertEmail::NAME)
+            . ' AND JSON_EXTRACT(' . $name('t.payload') . ", '$.alert') = " . $name('a.id') . ')))';
     }
 }

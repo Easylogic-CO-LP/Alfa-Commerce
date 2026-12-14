@@ -2677,6 +2677,9 @@ try {
         // A discount rule's Try on a product has no order: it asks what a visitor pays now, as the price check does,
         // the storefront pricing a guest at no place in the shop's currency.
         'administrator/components/com_alfa/src/Service/Pricing/DiscountTrial.php'   => 'catalogue price rows',
+        // Before a back-in-stock e-mail, whether the one who asked could buy the product now: it asks whether it has a
+        // price for them, at the place the page was priced for, in the shop's currency. No order is read or made.
+        'administrator/components/com_alfa/src/Service/StockAlert/BuyableUnit.php'  => 'catalogue price rows',
         // The currency list: the default currency cannot be unpublished or removed.
         'administrator/components/com_alfa/src/Model/CurrencyModel.php'            => 'the shop default itself',
         // The wallet is held in the shop's currency.
@@ -2731,7 +2734,7 @@ try {
     $expected = array_keys($classified);
     sort($expected);
 
-    $check('[OC7] ★ every read of the shop\'s default currency in the three core trees is one of twenty-eight classified files: catalogue price rows and rule amounts, the default currency\'s own protection, wallet figures, store figures on the dashboard, the cart, and the currency a new order takes; no order, payment, shipment, document or email service is among them',
+    $check('[OC7] ★ every read of the shop\'s default currency in the three core trees is one of twenty-nine classified files: catalogue price rows and rule amounts, the default currency\'s own protection, wallet figures, store figures on the dashboard, the cart, and the currency a new order takes; no order, payment, shipment, document or email service is among them',
         ['unclassified' => array_values(array_diff($found, $expected)), 'gone' => array_values(array_diff($expected, $found))],
         ['unclassified' => [], 'gone' => []]);
 
@@ -2756,9 +2759,13 @@ try {
     // answer zero for no order as its balance does. It asks eight times: what
     // an open payment may still collect answers zero for a payment id with no
     // row, as its refundable remainder does.
-    $check('[OC7] the currency a new order takes is asked for in six files, each where there is no order to ask: the new-order form and its line form, the facts and the reconciliation of no order, the ledger\'s zero for no order or a missing row, a missing document, and the email preview\'s stand-in',
+    // Re-counted 2026-12-14 (07cb5e85b, build 102): the order model asks once,
+    // for the new-order form. Its line form asked too, to set the step of money
+    // boxes the window does not draw; a money box takes any amount now, and the
+    // code that set the steps is gone with its read.
+    $check('[OC7] the currency a new order takes is asked for in six files, each where there is no order to ask: the new-order form, the facts and the reconciliation of no order, the ledger\'s zero for no order or a missing row, a missing document, and the email preview\'s stand-in',
         $newOrderReads,
-        ['DocumentMoney' => 1, 'EmailService' => 1, 'OrderFacts' => 1, 'OrderModel' => 2, 'PaymentLedger' => 8, 'ReconciliationFacts' => 1]);
+        ['DocumentMoney' => 1, 'EmailService' => 1, 'OrderFacts' => 1, 'OrderModel' => 1, 'PaymentLedger' => 8, 'ReconciliationFacts' => 1]);
 
     // Added 2026-10-01 (review OC-RV-4 and OC-RV-2). The first three stood
     // unreached: a currency NUMBER as the default of a field that holds a row

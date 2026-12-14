@@ -80,7 +80,12 @@ $choose = $this->canDelete && !$this->isModal;
                     </thead>
                     <tbody>
                     <?php foreach ($this->items as $i => $item) : ?>
-                        <?php $waiting = $item->notified === null; ?>
+                        <?php // Its e-mail sent; waiting for the product; or written and not gone, with its task (StockAlerts::written()).
+                              [$badge, $state] = match (true) {
+                                  $item->notified !== null => ['bg-success', 'SENT'],
+                                  $item->waiting !== null => ['bg-warning text-dark', 'WAITING'],
+                                  default => ['bg-danger', 'NOT_SENT'],
+                              }; ?>
                         <tr class="row<?php echo $i % 2; ?>">
                             <?php if ($choose) : ?>
                             <td class="text-center">
@@ -113,12 +118,12 @@ $choose = $this->canDelete && !$this->isModal;
                             </td>
                             <td class="text-nowrap"><?php echo HTMLHelper::_('date', $item->created, Text::_('DATE_FORMAT_LC5')); ?></td>
                             <td class="text-center">
-                                <span class="badge <?php echo $waiting ? 'bg-warning text-dark' : 'bg-success'; ?>">
-                                    <?php echo Text::_($waiting ? 'COM_ALFA_STOCKALERTS_STATE_WAITING' : 'COM_ALFA_STOCKALERTS_STATE_SENT'); ?>
+                                <span class="badge <?php echo $badge; ?>"<?php echo $state === 'NOT_SENT' ? ' title="' . $this->escape(Text::_('COM_ALFA_STOCKALERTS_STATE_NOT_SENT_DESC')) . '"' : ''; ?>>
+                                    <?php echo Text::_('COM_ALFA_STOCKALERTS_STATE_' . $state); ?>
                                 </span>
                             </td>
                             <td class="text-nowrap d-none d-md-table-cell">
-                                <?php echo $waiting ? '' : HTMLHelper::_('date', $item->notified, Text::_('DATE_FORMAT_LC5')); ?>
+                                <?php echo $item->notified === null ? '' : HTMLHelper::_('date', $item->notified, Text::_('DATE_FORMAT_LC5')); ?>
                             </td>
                             <td class="d-none d-lg-table-cell"><?php echo (int) $item->id; ?></td><?php echo Columns::cells($columnsByAnchor, Columns::END, $item); ?><?php echo Actions::cell($this->pluginRowActions ?? [], $i, $item); ?>
 
