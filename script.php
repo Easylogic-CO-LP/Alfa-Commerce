@@ -1493,13 +1493,12 @@ class com_alfaInstallerScript extends InstallerScript
                 priority: \Joomla\CMS\Log\Log::INFO,
             );
         } catch (\Throwable $e) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_ALERT_ADDRESSES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not change how the back-in-stock requests compare their e-mail addresses: %2$s. Install the package again; until then two addresses that differ only by an accent count as one.',
                 values:   [$this->packageVersion, $table . ' (' . $e->getMessage() . ')'],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
