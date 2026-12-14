@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -291,7 +292,7 @@ final class AlfaInstallerGate
             : Text::sprintf('COM_ALFA_EXTENSIONS_UNINSTALL_LEFTOVERS', $name);
 
         try {
-            Log::addLogger(['text_file' => self::LOG['file']], Log::ALL, [self::LOG['category']]);
+            Log::addLogger(['text_file' => self::LOG['file']], AlfaLog::priorities(), [self::LOG['category']]);
             Log::add($notice . ' (' . $key . ')', Log::WARNING, self::LOG['category']);
         } catch (Throwable) {
             // The page says it; the log is the second copy.

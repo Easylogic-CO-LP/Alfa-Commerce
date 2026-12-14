@@ -32,8 +32,12 @@ use Throwable;
  *   4. a Bearer or Basic credential, and a value of four characters or more given to a password, passwd, pwd,
  *      secret, client_secret, api_key, apikey, access_token, refresh_token or token (name=value or name: value), become
  *      <secret> (the server's "using password: YES" stays as it is);
- *   5. control characters (line breaks included) become spaces, so one failure is one log line;
- *   6. the text is cut at 1,000 characters.
+ *   5. a value the database quotes in its refusal becomes <value>: a duplicate entry (MySQL and MariaDB's "Duplicate
+ *      entry '...' for key", PostgreSQL's "Key (...)=(...) already exists") and an incorrect or truncated value
+ *      ("Incorrect ... value: '...' for", "Truncated incorrect ... value: '...'"), as a value written to the shop may
+ *      be what a customer typed, an e-mail address, a phone or an address;
+ *   6. control characters (line breaks included) become spaces, so one failure is one log line;
+ *   7. the text is cut at 1,000 characters.
  *
  * Everything else is kept as it is, so an ordinary message reads the same. Outside a Joomla application (no site
  * configuration to read) rule 1 applies to the site's folder only; the others apply.
@@ -88,6 +92,16 @@ final class ErrorText
         $text = (string) preg_replace(
             '/\b(password|passwd|pwd|client_secret|secret|api_key|apikey|access_token|refresh_token|token)(["\']?\s*[=:]\s*["\']?)[^\s"\'&,;)]{4,}/iu',
             '$1$2<secret>',
+            $text,
+        );
+        $text = (string) preg_replace(
+            [
+                "/(Duplicate entry ').*?(' for key)/su",
+                "/(Incorrect [\\w ]+ value: ').*?(' for )/su",
+                "/(Truncated incorrect [\\w ]+ value: ').*?(')/su",
+                '/(Key \\([^)]*\\)=\\().*?(\\) already exists)/su',
+            ],
+            '$1<value>$2',
             $text,
         );
         $text = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $text));

@@ -476,7 +476,7 @@ final class CatalogSearchService
                 'partial' => $model->searchPartial(),
             ];
         } catch (Throwable $e) {
-            $this->log('Items search failed', ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
+            $this->log('Items search failed', ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE, 'partial' => false];
         }
@@ -551,7 +551,7 @@ final class CatalogSearchService
 
             return \array_slice($rows, 0, max(1, $limit));
         } catch (Throwable $e) {
-            $this->log(\sprintf('%s hydration failed', $entity->value), ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
+            $this->log(\sprintf('%s hydration failed', $entity->value), ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return [];
         }
@@ -619,7 +619,7 @@ final class CatalogSearchService
 
             return array_map('intval', $result->ids());
         } catch (Throwable $e) {
-            $this->log(\sprintf('%s engine search failed', $entity->value), ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
+            $this->log(\sprintf('%s engine search failed', $entity->value), ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return null;
         }
@@ -675,7 +675,7 @@ final class CatalogSearchService
 
             return \is_array($items) ? $items : [];
         } catch (Throwable $e) {
-            $this->log(\sprintf('%s search failed', $entity->value), ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
+            $this->log(\sprintf('%s search failed', $entity->value), ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return [];
         }
@@ -725,7 +725,7 @@ final class CatalogSearchService
 
             return $this->labelByDeclaredName(suggestions: $suggestions, lang: $lang);
         } catch (Throwable $e) {
-            $this->log('Suggestions failed', ['keyword' => $keyword, 'error' => ErrorText::of($e)]);
+            $this->log('Suggestions failed', ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return [];
         }
@@ -838,7 +838,8 @@ final class CatalogSearchService
     }
 
     /**
-     * Record a non-fatal failure without letting logging itself become one.
+     * Record a non-fatal failure without letting logging itself become one. What the visitor typed is never in it:
+     * a failed search names its words' length alone.
      *
      * @param string $message Short description.
      * @param array<string, mixed> $context Extra detail, JSON-encoded onto the line.

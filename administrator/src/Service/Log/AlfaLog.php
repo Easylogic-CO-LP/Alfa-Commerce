@@ -146,6 +146,14 @@ final class AlfaLog
     ];
 
     /**
+     * The category whose owner writes its debug lines only behind a switch of its own, the system plugin's Debug log,
+     * so it takes every level. Its owner registers it with every level too: the two registrations stay one.
+     *
+     * @since  2.3.0
+     */
+    private const OWN_DEBUG_SWITCH = 'alfa_sync';
+
+    /**
      * Register every category. Idempotent, and safe to call from anywhere.
      *
      * Called from AlfaComponent::boot(), which runs once per com_alfa request
@@ -174,8 +182,21 @@ final class AlfaLog
             // exactly ['text_file' => ...] and nothing else, which is what the
             // two plugin-owned registrations use; matching them is what
             // makes the double registration collapse instead of doubling.
-            Log::addLogger(['text_file' => $file], Log::ALL, [$category]);
+            $levels = $category === self::OWN_DEBUG_SWITCH ? Log::ALL : self::priorities();
+            Log::addLogger(['text_file' => $file], $levels, [$category]);
         }
+    }
+
+    /**
+     * The levels a log of Alfa Commerce takes: every level while Joomla's debug is on (System > Global Configuration
+     * > System > Debug System), every level but debug otherwise. A debug line says how the code went, never what a
+     * customer typed; it is written only while someone is debugging the site.
+     *
+     * @since  2.3.0
+     */
+    public static function priorities(): int
+    {
+        return \defined('JDEBUG') && JDEBUG ? Log::ALL : Log::ALL & ~Log::DEBUG;
     }
 
     /**
