@@ -55,6 +55,13 @@
  * kept apart of tests/harness/IsolatedRun.php. The products, values and links are the run's own; nothing is written to
  * a shop.
  *
+ * The forms are the component's files, which Joomla reads from the docroot: the field's edit form and its Values tab
+ * (forms/itemfield.xml), the forms that name the language tables (SyncHelper), and the choice type's settings of a
+ * value (plugins/alfa-item-fields/choice/params). Run from this repository, the docroot's administrator/components/
+ * com_alfa and plugins/alfa-item-fields/choice must be this copy's (links to its administrator folder and to its
+ * plugin): another install's forms would test this copy's code against them, and a form without the Values tab saves
+ * a field as having no values. A docroot that is not this copy's is refused before anything runs.
+ *
  *   php tests/admin/field-values-save-reach-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/field-values-save-reach-suite.php
  *
@@ -86,6 +93,12 @@ $choiceLanguage = $installed ? $docroot . '/administrator/language/en-GB/plg_alf
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
+    exit(2);
+}
+
+if (!$installed && (realpath($docroot . '/administrator/components/com_alfa') !== realpath($component . '/administrator')
+    || realpath($docroot . '/plugins/alfa-item-fields/choice') !== realpath($choice))) {
+    fwrite(STDERR, "The docroot's administrator/components/com_alfa and plugins/alfa-item-fields/choice are not this copy's: Joomla would read their forms and the choice type's settings, not these. Link them to this copy's administrator folder and plugins/alfa-item-fields/choice, or run the installed copy.\n");
     exit(2);
 }
 
@@ -141,7 +154,7 @@ use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjectio
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionInterface;
 
 $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zreach', settings: $settings);
-$db = $run->db;
+$db = TransactionState::driver(db: $run->db);
 $container = \Joomla\CMS\Factory::getContainer();
 $run->componentTables(installSql: $installSql);
 $own = $run->options;
@@ -330,23 +343,28 @@ $check('the filter rows hold each product\'s published values; 705 offers only G
 
 // What the run's listeners hear, in the order heard: the entity changes announced, as [entity, ids, removed], and the
 // products whose combinations are announced changed.
-$heard = new ArrayObject();
-$combinationsHeard = new ArrayObject();
+$heard = new class () {
+    /** @var list<array{0: string, 1: int[], 2: bool}> */
+    public array $changes = [];
+
+    /** @var list<int> */
+    public array $combinations = [];
+};
 $app->getDispatcher()->addListener('onAlfaCatalogEntityChanged', static function (CatalogEntityChangedEvent $event) use ($heard): void {
-    $heard[] = [$event->entity(), $event->ids(), $event->removed()];
+    $heard->changes[] = [$event->entity(), $event->ids(), $event->removed()];
 });
-$app->getDispatcher()->addListener('onAlfaCombinationsChanged', static function ($event) use ($combinationsHeard): void {
-    $combinationsHeard[] = (int) $event->getArgument('itemId');
+$app->getDispatcher()->addListener('onAlfaCombinationsChanged', static function ($event) use ($heard): void {
+    $heard->combinations[] = (int) $event->getArgument('itemId');
 });
 
 /** Every product's marks cleared and its words written, the run's index emptied, nothing heard: what follows is the next save's. */
 /** A build of the search words no rebuild of the run writes: a product's words owed (0) or written again leave it. */
 $untouched = 2147483647;
-$fresh = static function () use ($db, $recorder, $heard, $combinationsHeard, $untouched): void {
+$fresh = static function () use ($db, $recorder, $heard, $untouched): void {
     $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_items') . ' SET ' . $db->quoteName('projection_dirty_at') . ' = NULL, ' . $db->quoteName('search_build') . ' = ' . $untouched)->execute();
     $recorder->rebuilt = [];
-    $heard->exchangeArray([]);
-    $combinationsHeard->exchangeArray([]);
+    $heard->changes = [];
+    $heard->combinations = [];
 };
 
 /**
@@ -582,7 +600,7 @@ $entity = 'itemfieldvalue';
 $check('[VS13] the entity the values are announced as', [\defined(ItemFieldValueService::class . '::ENTITY') ? ItemFieldValueService::ENTITY : null], [$entity]);
 
 /** One change made on its own: what it wrote, which products it reached, whether the revision moved, what was heard. */
-$case = static function (callable $change) use ($fresh, $reached, $heard, $combinationsHeard): array {
+$case = static function (callable $change) use ($fresh, $reached, $heard): array {
     $fresh();
     $revision = CatalogueRevision::current();
     $result = $change();
@@ -591,8 +609,8 @@ $case = static function (callable $change) use ($fresh, $reached, $heard, $combi
         'written' => [...$result->created, ...$result->changed, ...$result->removed],
         'reached' => $reached(),
         'revision' => CatalogueRevision::current() > $revision,
-        'heard' => $heard->getArrayCopy(),
-        'combinations' => $combinationsHeard->getArrayCopy(),
+        'heard' => $heard->changes,
+        'combinations' => $heard->combinations,
     ];
 };
 $none = ['products' => [], 'words' => []];
@@ -655,21 +673,21 @@ $revision = CatalogueRevision::current();
 $ids = [$size['id']];
 $deleted = $fieldModel()->delete($ids);
 $check('[VS13] ★ the field deleted: its values gone; no product; the revision moved; its two values announced removed', [
-    $deleted, ItemFieldValueService::read(fieldId: $size['id']), $reached(), CatalogueRevision::current() > $revision, $heard->getArrayCopy(),
+    $deleted, ItemFieldValueService::read(fieldId: $size['id']), $reached(), CatalogueRevision::current() > $revision, $heard->changes,
 ], [true, [], $none, true, [[$entity, $sizes, true]]]);
 
 // A save inside a transaction of its caller: announced once the caller commits, and never when it rolls back.
 $fresh();
 $db->transactionStart(true);
 $colourValues()->change(valueId: $white, fields: ['code' => 'snow'])->save();
-$inside = $heard->getArrayCopy();
+$inside = $heard->changes;
 TransactionState::commitLevel(db: $db);
-$check('[VS13] ★ inside a caller\'s transaction: nothing heard before its commit, White announced once after it', [$inside, $heard->getArrayCopy()], [[], [[$entity, [$white], false]]]);
+$check('[VS13] ★ inside a caller\'s transaction: nothing heard before its commit, White announced once after it', [$inside, $heard->changes], [[], [[$entity, [$white], false]]]);
 $fresh();
 $db->transactionStart(true);
 $colourValues()->change(valueId: $white, fields: ['code' => 'white'])->save();
 TransactionState::rollBackLevel(db: $db);
-$check('[VS13] ★ a caller\'s transaction rolled back: the code as it was, nothing heard', [$bytes($white)[0]['code'], $heard->getArrayCopy()], ['snow', []]);
+$check('[VS13] ★ a caller\'s transaction rolled back: the code as it was, nothing heard', [$bytes($white)[0]['code'], $heard->changes], ['snow', []]);
 
 echo "\nfield values save reach: {$pass} passed, {$fail} failed\n";
 

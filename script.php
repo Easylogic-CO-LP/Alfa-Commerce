@@ -4043,6 +4043,16 @@ class com_alfaInstallerScript extends InstallerScript
             // the step of the order's currency. The one copy every release since 2.0.0 and every build of 2.3.0
             // installed (PackageHelper::contentHash()).
             'administrator/components/com_alfa/layouts/form/field/ordermoney.php' => ['2b06e495e668d091bc787316ffb577539fa719a3852b46023581aa1585da2e2c'],
+            // The page section form's own count of the products a section reaches, its field and its layout: the
+            // toolbar's Reach lists them. Both copies of each that builds of 2.3.0 installed.
+            'administrator/components/com_alfa/layouts/pagesection/reach.php' => [
+                '03b0b98ed79710a739d26e4848ae4ac3b4e21cd89c034c5a23035ea24c258b7c',
+                '2cadd663caeebee73b384b406ed71135e9e2371f96449648f6e17545d87f5667',
+            ],
+            'administrator/components/com_alfa/src/Field/SectionreachField.php' => [
+                '5e3b56d83a764c5dd6b78768265e1b9671205023dc50bb5ca5a17238b7b1640d',
+                '2c0def29801b5d6c789a27f760ee4e5c35785b9e8d3d13e956bfad3b168689a7',
+            ],
         ],
     ];
 
