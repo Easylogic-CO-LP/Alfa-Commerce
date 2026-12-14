@@ -58,8 +58,9 @@
  *   [LB14] ★ a label's look is written once (decision 5 of 11 Dec: it stays in the Options for every product): the
  *         three forms as Joomla builds them, the Options' New label (config.xml read as com_config reads it), a shop's
  *         label (the label model's form) and a product's own labels (the product form's rows), hold label_look.xml's
- *         seven fields first, in its order, of its types and labels; each form's own fields after them, and the
- *         name's attributes of each form's own on the look's name. Nothing is saved.
+ *         seven fields first, in its order, of its types and labels; each form's own fields after them, every one a
+ *         person sees drawn by the label's screen once, and the name's attributes of each form's own on the look's
+ *         name. Nothing is saved.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and
  *         the work reached no table this process holds no copy of (ProcessSeam::untouched()).
@@ -850,6 +851,8 @@ try {
             'label' => $labelForm instanceof Form ? $fieldsOf($labelForm->getXml()) : [],
             'own' => $ownRows instanceof SubformField ? $fieldsOf($ownRows->loadSubForm()->getXml()) : [],
         ],
+        // What the label's screen draws, in its order.
+        'drawn' => preg_match_all("/renderField\('(\w+)'\)/", (string) file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/label/edit.php'), $drawn) > 0 ? $drawn[1] : [],
         'names' => [
             'label' => $labelForm instanceof Form ? [(string) $labelForm->getFieldAttribute('name', 'multilingual_table'), (string) $labelForm->getFieldAttribute('name', 'required'), (string) $labelForm->getFieldAttribute('name', 'filter')] : [],
             'own' => $ownRows instanceof SubformField ? [(string) $ownRows->loadSubForm()->getFieldAttribute('name', 'content_text'), (string) $ownRows->loadSubForm()->getFieldAttribute('name', 'filter')] : [],
@@ -865,11 +868,22 @@ if ($look['error'] !== null) {
     $check('[LB14] ★ label_look.xml writes the seven fields of a label\'s look', array_column($look['written'], 0), ['name', 'bg', 'color', 'class', 'list_slot', 'item_slot', 'corner']);
     $check('[LB14] ★ the Options\' New label, a shop\'s label and a product\'s own labels hold them first, in its order, of its types and labels',
         array_map(static fn (array $fields): array => \array_slice($fields, 0, 7), $look['built']), ['options' => $look['written'], 'label' => $look['written'], 'own' => $look['written']]);
-    $check('[LB14] ★ each form\'s own fields after them: none in the Options, a label\'s id, note, filter switch and publishing, an own label\'s period', [
+    // The name's field per content language is the name's own, drawn in its place.
+    $ofLabel = array_values(array_filter(
+        \array_slice($look['built']['label'], 7),
+        static fn (array $field): bool => preg_match('/^name_[a-z]{2,3}_[a-z]{2,4}$/', $field[0]) !== 1,
+    ));
+    $check('[LB14] ★ each form\'s own fields after them: none in the Options, a label\'s id, note, categories, filter switch, publishing and record, an own label\'s period', [
         array_column(\array_slice($look['built']['options'], 7), 0),
-        array_column(\array_slice($look['built']['label'], 7, 6), 0),
+        array_column($ofLabel, 0),
         array_column(\array_slice($look['built']['own'], 7), 0),
-    ], [[], ['id', 'record_note', 'filterable', 'state', 'publish_up', 'publish_down'], ['publish_up', 'publish_down']]);
+    ], [[], [
+        'id', 'record_note', 'categories', 'with_subcategories', 'excluded_categories', 'filterable', 'state', 'publish_up', 'publish_down',
+        'created_by', 'modified_by', 'modified', 'checked_out', 'checked_out_time',
+    ], ['publish_up', 'publish_down']]);
+    $seen = array_column(array_filter([...$look['written'], ...$ofLabel], static fn (array $field): bool => $field[1] !== 'hidden'), 0);
+    $check('[LB14] ★ the label\'s screen draws every field of its form a person sees, each once',
+        [array_values(array_diff($seen, $look['drawn'])), array_values(array_diff($look['drawn'], $seen)), \count($look['drawn'])], [[], [], \count($seen)]);
     $check('[LB14] each form\'s own on the look\'s name: a label\'s in the language tables, required, as safe HTML; an own label\'s shows the shop\'s text faintly',
         $look['names'], ['label' => ['#__alfa_labels', 'true', 'safehtml'], 'own' => ['true', 'string']]);
 }

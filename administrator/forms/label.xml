@@ -3,8 +3,9 @@
      where it shows on a card and on the product page (Not shown automatically: no slot there, drawn nowhere by itself
      and kept in $this->item->labels for an override), its corner of the image (offered while
      it sits in the image on a card or on the page), the categories whose products show it by themselves, whether the
-     storefront filters offer it, and when it is published. A product ticks it on its Labels tab. The look's fields are label_look.xml's, put first by LabelLook::form(); the
-     name below adds this form's own to the look's: kept in the language tables, required. -->
+     storefront filters offer it, and when it is published. A product ticks it on its Labels tab. The look's fields
+     are label_look.xml's, put first by LabelLook::form(); the name below adds this form's own to the look's: kept in
+     the language tables, required. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset>
         <field name="name" multilingual_table="#__alfa_labels" multilingual_pk="id_label"
