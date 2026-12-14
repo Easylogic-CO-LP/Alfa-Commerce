@@ -113,6 +113,7 @@ use Alfa\Component\Alfa\Administrator\Model\CurrencyModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Model\TaxModel;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
@@ -364,6 +365,20 @@ foreach ([null, 1, 2] as $priceRow) {
 $check('[AL3] ★ a save with the prices as they were, one that changed its own, one that changed a variant\'s', $each, [
     ['User staff saved the product Item'], ['User staff saved the product Item and changed its prices'], ['User staff saved the product Item and changed its prices'],
 ]);
+// A save asks before and after its write whether it changed the prices, for this record alone: refused by the database,
+// the save goes on, and is told as one that changed them.
+$prices = $db->quoteName('#__alfa_items_prices');
+$away = $db->quoteName('#__alfa_items_prices_away');
+$before = [PricesState::toTell(itemId: 7), PricesState::toTell(itemId: 7, combinationId: 71)];
+$asIs = [PricesState::changedSince(before: $before[0], itemId: 7), PricesState::changedSince(before: $before[1], itemId: 7, combinationId: 71)];
+$db->setQuery('UPDATE ' . $prices . ' SET `value` = `value` + 1 WHERE `id` = 2')->execute();
+$raised = [PricesState::changedSince(before: $before[0], itemId: 7), PricesState::changedSince(before: $before[1], itemId: 7, combinationId: 71)];
+$db->setQuery('ALTER TABLE ' . $prices . ' RENAME TO ' . $away)->execute();
+$refused = [PricesState::toTell(itemId: 7), PricesState::toTell(itemId: 7, combinationId: 71), PricesState::changedSince(before: $before[0], itemId: 7)];
+$db->setQuery('ALTER TABLE ' . $away . ' RENAME TO ' . $prices)->execute();
+$check('[AL3] ★ the prices read for this record alone: the same, changed for the variant, and where the database refuses the reading nothing fails and the prices are told as changed', [
+    array_map(is_string(...), $before), $asIs, $raised, $refused,
+], [[true, true], [false, false], [false, true], [null, null, true]]);
 $variant = static fn (bool $prices): mixed => $dispatcher->dispatch(CombinationsChangedEvent::NAME, new CombinationsChangedEvent(CombinationsChangedEvent::NAME, ['itemId' => 7, 'created' => [], 'changed' => [71], 'archived' => [], 'removed' => [], 'origin' => 'admin', 'prices' => $prices]));
 $request();
 $save('item', 7);

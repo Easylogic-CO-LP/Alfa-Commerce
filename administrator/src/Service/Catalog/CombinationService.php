@@ -400,11 +400,10 @@ final class CombinationService
         $change = ProjectionManager::markChange(itemId: $this->itemId);
         $combinationId = $this->combinationId;
         $warnings = [];
-        // Whether the save changes the variant's price rows: their state before it and after it.
-        $pricesOf = fn (int $id): string => $id > 0 ? (PricesState::ofUnits([$this->itemId => [$id => true]])[$this->itemId . ':' . $id] ?? '') : '';
-        $pricesBefore = $this->prices === null ? '' : $pricesOf($combinationId);
 
         try {
+            // For what is told of the save: whether it changes the variant's price rows.
+            $pricesBefore = $this->prices === null || $combinationId === 0 ? null : PricesState::toTell(itemId: $this->itemId, combinationId: $combinationId);
             $db->transactionStart(true);
 
             try {
@@ -451,7 +450,7 @@ final class CombinationService
                     prices: match (true) {
                         $this->prices === null => false,
                         $this->combinationId === 0 => $this->prices !== [],
-                        default => $pricesOf($combinationId) !== $pricesBefore,
+                        default => PricesState::changedSince(before: $pricesBefore, itemId: $this->itemId, combinationId: $combinationId),
                     },
                 );
                 TransactionState::commitLevel(db: $db);

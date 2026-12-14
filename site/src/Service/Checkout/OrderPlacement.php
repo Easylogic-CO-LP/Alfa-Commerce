@@ -63,7 +63,6 @@ use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CustomerDetailsValidator;
 use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\PlacementEventContext;
@@ -1921,7 +1920,7 @@ class OrderPlacement
             'created_by' => $this->subject->actorId(),
             // The vocabulary the column documents: storefront | admin | renewal | api.
             'source' => $this->command->source ?? PlacementCommand::SOURCE_STOREFRONT,
-            'taken_over' => $this->command->source === PlacementCommand::SOURCE_ADMIN && CartTakeover::sourceOf($this->cart->cartId())?->requiresTakeover() === true,
+            'taken_over' => $this->command->takenOver,
             // The history names the customer, a guest by the name they gave.
             'actor_name' => $customer['customer_name'] !== '' ? $customer['customer_name'] : 'Customer',
             'lines' => $lines,

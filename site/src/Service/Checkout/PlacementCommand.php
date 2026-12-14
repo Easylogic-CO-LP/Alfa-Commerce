@@ -113,6 +113,7 @@ final class PlacementCommand
      *                                units ("EUR:34720"), sent with the storefront's checkout form: the placement
      *                                refuses an order whose total differs from it (or a value it cannot read). Null when
      *                                none was sent (staff, a plugin's own placement): nothing is compared.
+     * @param bool $takenOver Staff place a cart its shopper made: the order's history says so.
      *
      * @since  2.0.0
      */
@@ -127,6 +128,7 @@ final class PlacementCommand
         public readonly string $source = self::SOURCE_STOREFRONT,
         public readonly int $initialStatusId = 0,
         public readonly ?string $shownTotal = null,
+        public readonly bool $takenOver = false,
     ) {
     }
 
