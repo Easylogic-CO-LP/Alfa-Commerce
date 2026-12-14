@@ -187,7 +187,7 @@ namespace {
     $create = static fn (string $sql, string $table): string => preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \(.*?\) ENGINE=[^\n]*;[ \t]*$/ms', $sql, $found) === 1 ? $found[0] : '';
     $install = (string) file_get_contents($path('administrator/sql/install.mysql.utf8.sql'));
     $update = (string) file_get_contents($path('administrator/sql/updates/mysql/2.3.0.sql'));
-    $check('[SA1] ★ the install SQL and 2.3.0.sql make #__alfa_stock_alerts alike, with one waiting request per address and unit and one row per unsubscribe secret; NEW_TABLES lists it', $try(static function () use ($install, $update, $create, $path): array {
+    $check('[SA1] ★ the install SQL and 2.3.0.sql make #__alfa_stock_alerts alike, with one waiting request per address and unit, the address compared letter by letter also on a shop that holds the table, and one row per unsubscribe secret; NEW_TABLES lists it', $try(static function () use ($install, $update, $create, $path): array {
         if (!class_exists('com_alfaInstallerScript', false)) {
             require_once $path('script.php');
         }
@@ -199,9 +199,11 @@ namespace {
             $made === $create($update, '#__alfa_stock_alerts'),
             str_contains($made, 'UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`)'),
             str_contains($made, 'UNIQUE KEY `idx_token` (`token`)'),
+            preg_match('/`email` varchar\(254\) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin [^\n]*(?=,\n)/', $made, $address) === 1
+                && str_contains($update, 'ALTER TABLE `#__alfa_stock_alerts` MODIFY ' . $address[0] . ';'),
             \in_array('#__alfa_stock_alerts', (new \ReflectionClassConstant('com_alfaInstallerScript', 'NEW_TABLES'))->getValue(), true),
         ];
-    }), [true, true, true, true, true]);
+    }), [true, true, true, true, true, true]);
 
     // ── SA2 ─────────────────────────────────────────────────────────────────────
     echo "SA2 where the button shows\n";
@@ -392,7 +394,7 @@ namespace {
 
             $columns[] = str_contains($line, 'AUTO_INCREMENT')
                 ? (string) preg_replace('/^(`\\w+`).*$/', '$1 INTEGER PRIMARY KEY AUTOINCREMENT', $line)
-                : str_replace(' UNSIGNED', '', $line);
+                : str_replace([' UNSIGNED', ' CHARACTER SET utf8mb4 COLLATE utf8mb4_bin'], '', $line);
         }
 
         return ['CREATE TABLE ' . $table . ' (' . implode(', ', $columns) . ')', ...$indexes];

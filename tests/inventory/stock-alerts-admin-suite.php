@@ -274,7 +274,7 @@ $check('[AD1] ★ filtered by product, by status, and both', $try(static fn (): 
     $ids($list(['item_id' => '7', 'state' => 'sent'])),
 ]), [[$account, $guest], [$customer], [$account, $guest], [$customer], []]);
 $check('[AD1] ★ searched by address, by product name, by product code', $try(static fn (): array => [
-    $ids($list(['search' => 'eleni'])), $ids($list(['search' => 'coat'])), $ids($list(['search' => 'B-8'])), $ids($list(['search' => 'nobody'])),
+    $ids($list(['search' => 'ELENI'])), $ids($list(['search' => 'coat'])), $ids($list(['search' => 'B-8'])), $ids($list(['search' => 'nobody'])),
 ]), [[$customer], [$account, $guest], [$customer], []]);
 $check('[AD1] ★ sorted by Joomla\'s keys: name, date, language, status (waiting first), id', $try(static fn (): array => [
     $ids($list([], ['fullordering' => 'name ASC'])), $ids($list([], ['fullordering' => 'a.created ASC'])),

@@ -884,7 +884,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `id_item` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
   `id_combination` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The variant (#__alfa_item_combinations); 0 for a product without variants',
-  `email` varchar(254) NOT NULL COMMENT 'The address to tell, in lower case',
+  `email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s',
   `id_user` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The customer''s Joomla account when the request was made signed in; 0 for a guest',
   `id_place` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The place (#__alfa_places) the product page was priced for; 0 when none was known',
   `language` varchar(20) NOT NULL DEFAULT '' COMMENT 'The language the request was made in (el-GR): the e-mail is written in it',
@@ -901,6 +901,10 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   KEY `idx_notified` (`notified`),
   KEY `idx_user` (`id_user`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Back-in-stock alerts: a request to be told by e-mail when a product, or a variant of it, can be bought again';
+
+-- On a shop that already holds the table its addresses were compared as the database compares names.
+
+ALTER TABLE `#__alfa_stock_alerts` MODIFY `email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s';
 
 -- What a customer typed or composed for a plugin's field, in the words that plugin says for it: kept with the cart's
 -- line, and frozen in the order's value_text, which an order line always had.

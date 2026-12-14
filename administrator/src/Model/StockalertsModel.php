@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Joomla\CMS\User\User;
 use Joomla\Database\ParameterType;
 
@@ -158,7 +159,8 @@ class StockalertsModel extends AlfaListModel
             );
 
             $query->where('(' . implode(' OR ', [
-                $db->quoteName('a.email') . ' LIKE ' . $like,
+                // Kept in lower case and compared letter by letter.
+                $db->quoteName('a.email') . ' LIKE ' . $db->quote('%' . $db->escape(StockAlerts::normalEmail($search), true) . '%'),
                 $db->quoteName('i.sku') . ' LIKE ' . $like,
                 $db->quoteName('a.id_item') . ' IN (SELECT ' . $db->quoteName('n.id') . ' FROM (' . $names . ') AS ' . $db->quoteName('n')
                     . ' WHERE ' . $db->quoteName('n.name') . ' LIKE ' . $like . ')',
