@@ -550,7 +550,7 @@ namespace {
         [$said('COM_ALFA_RECORD_NOTE_NEW')],
         [$said('COM_ALFA_RECORD_NOTE_NEW_OWN')],
     ]);
-    $pageForm = simplexml_load_string($read('administrator/forms/pagesection.xml'));
+    $pageForm = simplexml_load_string($read('administrator/forms/pagesection.xml')) ?: null;
     $rowOf = static fn (?\SimpleXMLElement $field): array => $field === null ? [] : array_filter([
         'type' => (string) $field['type'], 'kind' => (string) $field['kind'], 'class' => (string) $field['class'],
         'showon' => (string) $field['showon'], 'description' => (string) $field['description'],
@@ -579,7 +579,7 @@ namespace {
         !str_contains($list, '<?php if (!$placement->drawnByItself()) : ?>'),
         str_contains($list, '<code class="user-select-all"><?php echo $this->escape(TextTokens::sectionCode(section: (int) $item->id)); ?></code>'),
     ], [true, true]);
-    $form = simplexml_load_string($read('administrator/forms/item.xml'));
+    $form = simplexml_load_string($read('administrator/forms/item.xml')) ?: null;
     $ownRow = static fn (string $name): array => $rowOf($form?->xpath('//field[@name="sections"]/form/field[@name="' . $name . '"]')[0] ?? null);
     $check('[SC6] ★ a product\'s own row: its note whatever its placement, and Joomla\'s note that it shows only where it is printed while placed Not shown automatically, by the row\'s own showon; no code field or stylesheet rule of its own', [
         $ownRow('record_note'),

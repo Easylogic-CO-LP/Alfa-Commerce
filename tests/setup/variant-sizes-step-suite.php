@@ -239,7 +239,8 @@ namespace {
         $container = new \Joomla\DI\Container();
         $container->share('DatabaseDriver', $db);
         Factory::$container = $container;
-        Factory::$application = $site = new Site();
+        $site = new Site();
+        (new \ReflectionProperty(Factory::class, 'application'))->setValue(null, $site);
         $installer = $script->newInstanceWithoutConstructor();
         (new \ReflectionProperty('com_alfaInstallerScript', 'packageVersion'))->setValue($installer, '3.0.0');
         $db->ran = [];
@@ -332,7 +333,7 @@ namespace {
     ]);
 
     echo "  {$pass}/" . ($pass + $fail) . " passed\n";
-    exit($fail === 0 ? 0 : 1);
+    exit($GLOBALS['fail'] === 0 ? 0 : 1);
 }
 
 namespace Joomla\CMS\Language {

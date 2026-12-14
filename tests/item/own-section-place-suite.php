@@ -195,13 +195,13 @@ namespace {
         ['id' => 0, 'page_section_id' => 7, 'placement' => 'title', 'title' => [], 'body' => []],
     ]);
     $check('[P2] ★ a row of its own keeps its place, none given is the sections, a replacing row the sections', array_column($posted, 'placement'), ['price', 'sections', 'sections']);
-    $check('[P2] ★ an unknown place on a row of its own is refused by its number, never on a replacing row', method_exists(ItemSections::class, 'refusedPlacements') ? ItemSections::refusedPlacements([
+    $check('[P2] ★ an unknown place on a row of its own is refused by its number, never on a replacing row', ItemSections::refusedPlacements([
         ['page_section_id' => 0, 'placement' => 'title'],
         ['page_section_id' => 0, 'placement' => 'beside-the-gallery'],
         ['page_section_id' => 3, 'placement' => 'beside-the-gallery'],
         ['page_section_id' => 0],
         ['page_section_id' => 0, 'placement' => ['price']],
-    ]) : 'no ItemSections::refusedPlacements()', [2, 5]);
+    ]), [2, 5]);
 
     // ── P3 ──────────────────────────────────────────────────────────────────
     echo "P3 written and read back\n";
@@ -254,7 +254,7 @@ namespace {
 
     // ── P5 ──────────────────────────────────────────────────────────────────
     echo "P5 the form\n";
-    $form = simplexml_load_string($read('administrator/forms/item.xml'));
+    $form = simplexml_load_string($read('administrator/forms/item.xml')) ?: null;
     $row = $form?->xpath('//field[@name="sections"]/form')[0] ?? null;
     $placeField = $row?->xpath('field[@name="placement"]')[0] ?? null;
     $replacedField = $row?->xpath('field[@name="replaced_place"]')[0] ?? null;
