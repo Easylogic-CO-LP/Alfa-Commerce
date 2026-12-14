@@ -139,6 +139,7 @@
 
             // Keyboard shortcuts
             document.addEventListener('keydown', (e) => this.handleKeyboard(e));
+            this.root.addEventListener('keydown', (e) => this.handleEscape(e));
         }
 
         /**
@@ -252,13 +253,22 @@
                 event.preventDefault();
                 this.elements.searchInput.focus();
             }
+        }
 
-            // "Escape" closes the open results. With none open the key is the page's: a window of its own that
-            // holds the box (a native dialog or popover) closes on it, unless a script stops it.
-            if (event.key === 'Escape' && this.isOpen() && this.isSearchFocused()) {
-                event.preventDefault();
-                this.closeSearch();
+        /**
+         * "Escape", pressed anywhere in the module, closes the open results and goes no further: a window of the
+         * page's that holds the box, a native one or a script's, stays. With none open the key is the page's.
+         *
+         * @param {KeyboardEvent} event Keyboard event
+         */
+        handleEscape(event) {
+            if (event.key !== 'Escape' || !this.isOpen()) {
+                return;
             }
+
+            event.preventDefault();
+            event.stopPropagation();
+            this.closeSearch();
         }
 
         /**
@@ -428,17 +438,6 @@
          */
         isOpen() {
             return this.elements.searchPopup.classList.contains('active');
-        }
-
-        /**
-         * Check if search is focused
-         *
-         * @returns {boolean} True if search is focused
-         */
-        isSearchFocused() {
-            const activeElement = document.activeElement;
-            return activeElement === this.elements.searchInput
-                || this.elements.searchPopup.contains(activeElement);
         }
 
         /**
