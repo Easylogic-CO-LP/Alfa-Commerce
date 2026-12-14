@@ -36,7 +36,8 @@ final class LineChoices
     private const SENTENCE_LENGTH = 1000;
 
     /**
-     * Every choice of a line, in the order the order keeps them.
+     * Every choice of a line, in the order the order keeps them. A field in which nothing was chosen is none of them:
+     * its row on the order keeps only what its plugin added to the price, which the staff's screen shows.
      *
      * @param object $line The line, with its name and its fields attached.
      *
@@ -58,7 +59,10 @@ final class LineChoices
             'value' => $field->value,
             'impact_amount' => $field->impact_amount,
             'in_name' => $field->of_variant && self::says(name: $name, value: $field->value),
-        ], array_values((array) ($line->fields ?? [])));
+        ], array_values(array_filter(
+            (array) ($line->fields ?? []),
+            static fn (object $field): bool => $field->has_payload || $field->id_item_field_value !== null || $field->value !== '',
+        )));
     }
 
     /**

@@ -5,7 +5,7 @@
  *
  *   [LC1] ★ two fields that both change the price of one line each keep their own parts, with their own sum, whatever
  *         the order the parts are charged in; a field that adds to the price with nothing typed in it keeps its part on
- *         a row of its own; an option from a list keeps its own amount beside them.
+ *         a row of its own, which no page prints as a choice; an option from a list keeps its own amount beside them.
  *   [LC2] ★ the line opened again by staff reads the stored choices as they were made, the row of a field with nothing
  *         chosen left out; saved with its last choice taken off, it holds none.
  *
@@ -308,6 +308,12 @@ try {
     $check('[LC1] ★ beside an option from a list, which keeps its own amount, and a field that adds to the price with nothing typed in it, on a row of its own', $stored(503), [
         [3, [], 4.0], [1, [['3 letters', 3.0], ['Gold letters', 7.0]], 10.0], [2, [['Card', 2.0]], 2.0], [4, [['Packing', 1.5]], 1.5],
     ]);
+
+    $bought = [(object) ['id' => 503, 'name' => 'Ring', 'currency' => $currency]];
+    OrderHelper::attachOrderItemFields($bought);
+    $check('[LC1] ★ the field with nothing typed in it is no choice of the customer\'s: no page, e-mail or document prints its bare name, and the staff\'s line keeps its part of the price', [
+        LineChoices::sentence(line: $bought[0]), array_column(LineChoices::of(line: $bought[0]), 'id_item_field'), array_column($bought[0]->fields, 'impact', 'label')['Packing'] ?? null,
+    ], ['Box: Wooden, Engraving: Ada, Card: With love', [3, 1, 2], '+' . $currency->formatStored(value: '1.5')]);
 
     $seed = ItemFieldsSnapshot::lineSelection(orderItemId: 503, item: $product1);
     $check('[LC2] ★ opened again by staff: the option and the two texts, and nothing for the field with nothing typed in it', $seed, [
