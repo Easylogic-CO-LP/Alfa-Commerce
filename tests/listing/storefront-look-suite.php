@@ -548,7 +548,8 @@ $unnamed = static function (string $template): array {
 };
 
 $siteLayouts = $installed ? $docroot . '/components/com_alfa/layouts' : $component . '/site/layouts';
-$module = (string) file_get_contents($cartTmpl . '/default_items.php');
+// The module's line is its own layout (default_line.php), which draws the line's controls.
+$module = (string) file_get_contents($cartTmpl . '/default_line.php');
 $cartPage = (string) file_get_contents($siteTmpl . '/cart/default_cart_items.php');
 $productPage = (string) file_get_contents($siteLayouts . '/cart/quantity.php');
 $check('[SL4] ★ one stepper and one remove button: the product page, the cart page and the cart module draw them through cart.stepper and cart.line_remove only, with no copy of their own; a product\'s stepper names the product, as a listing shows one on each card', [

@@ -7,12 +7,11 @@
  * @license        GNU General Public License version 3 or later; see LICENSE
  */
 
-use Alfa\Component\Alfa\Administrator\Event\ItemFields\CartSurface;
 use Alfa\Component\Alfa\Site\Helper\CartShows;
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Module\AlfaCart\Site\Helper\AlfaCartHelper;
 use Joomla\CMS\Helper\ModuleHelper;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 
 defined('_JEXEC') or die;
@@ -27,8 +26,8 @@ $snapshot = ($snapshot ?? null);
 
 $priceSettings = ($priceSettings ?? null);
 
-// The amounts the cart shows, as the Options' switches set them for the cart page (CartShows): a line's price, the
-// shipping row and the total row.
+// The amounts the cart shows, as the Options' switches set them for the cart page (CartShows): a line's prices here,
+// the totals' rows in default_totals.php.
 $shows = CartShows::options();
 
 $items = $snapshot === null ? [] : $snapshot->lines;
@@ -66,95 +65,10 @@ $itemsCount = count($items);
 
 		<?php if (!empty($items)): ?>
             <ul class="cart-list">
+				<?php // Each line as default_line.php draws it, its picture read once for every line. ?>
+				<?php $pictures = AlfaCartHelper::pictures(lines: $items); ?>
 				<?php foreach ($items as $cartItem): ?>
-					<?php
-                    // AN UNAVAILABLE LINE IS REMOVE-ONLY HERE TOO.
-                    // Its product left the catalogue or its unit is out of stock. The
-                    // drawer reads the same lines the cart page does, so the line is
-                    // shown, named and explained, its quantity is a number rather than
-                    // a control, and the only thing still offered on it is taking it
-                    // out. Its money is not in the cart total, so its total is a dash:
-                    // a withdrawn line has no price, and a line out of stock keeps its
-                    // price, shows the unit and is labelled out of stock, as on the
-                    // cart page.
-                    $unavailable = !empty($cartItem->unavailable);
-				    // A line refused only for its quantity names the smallest one that
-				    // is charged, and keeps its stepper so the shopper can set it.
-				    $requantify = $unavailable && isset($cartItem->chargeable_from);
-				    $outOfStock = $unavailable && \is_object($cartItem->data->price ?? null);
-				    ?>
-                    <li class="cart-item-outer<?php echo $unavailable ? ' cart-item-unavailable' : ''; ?>" data-item-id="<?= (int) $cartItem->id_item; ?>" data-line-id="<?= (int) $cartItem->id; ?>">
-                        <div class="cart-item-details">
-                            <div class="cart-item-name">
-								<?php echo htmlspecialchars($cartItem->data->name); ?>
-                            </div>
-							<?php if ($unavailable): ?>
-                                <p class="cart-item-unavailable-reason"><?php echo htmlspecialchars((string) ($cartItem->unavailable_reason ?? '')); ?></p>
-							<?php endif; ?>
-							<?php $cartFieldSurfaces = $cartItem->surfaces[CartSurface::Main->value] ?? []; ?>
-							<?php if ($cartFieldSurfaces): ?>
-                                <ul class="cart-item-fields">
-									<?php foreach ($cartFieldSurfaces as $surface): ?>
-                                        <li><?php echo Layout::render($surface['layout'], $surface['layoutData'], $surface['layoutPluginType'], $surface['layoutPluginName']); ?></li>
-									<?php endforeach; ?>
-                                </ul>
-							<?php endif; ?>
-                            <?php if ($shows->linePrice || $unavailable): ?>
-                            <div class="cart-item-price">
-								<?php if ($unavailable): ?>
-									<?php if ($outOfStock && $shows->linePrice): ?>
-										<?php
-				                        // One unit figure, the one the cart page prints for the line:
-				                        // the unit price with tax, before discounts. The module's price
-				                        // settings are not applied, since a total or a breakdown they
-				                        // switch on would print line money the cart does not count.
-				                        echo LayoutHelper::render(
-				                            layoutFile: 'item.price',
-				                            displayData: [
-				                                'item' => $cartItem->data,
-				                                'settings' => ['base_price_with_tax_show' => 1],
-				                                'options' => ['show_totals' => false],
-				                            ],
-				                            options: ['component' => 'com_alfa', 'client' => 'site'],
-				                        );
-									    ?>
-									<?php endif; ?>
-									<?php if ($outOfStock): ?>
-										<span class="cart-item-out-of-stock"><?php echo Text::_(string: 'MOD_ALFA_CART_OUT_OF_STOCK'); ?></span>
-									<?php endif; ?>
-								<?php else: ?>
-									<?php
-                                    echo LayoutHelper::render('item.price', [
-									    'item' => $cartItem->data,  // Pass item data
-									    'settings' => $priceSettings,
-									    'options' => ['show_totals' => true],
-                                    ], null, ['component' => 'com_alfa', 'client' => 'site']);
-								    ?>
-								<?php endif; ?>
-                            </div>
-                            <?php endif; ?>
-
-                        </div>
-
-                        <div class="item-quantity-controls-wrapper">
-							<?php if ($unavailable && !$requantify): ?>
-                                <span class="cart-item-quantity-static"><?php echo (int) $cartItem->quantity; ?></span>
-							<?php else: ?>
-                            <?php // The stepper and the remove button are the shop's own, as on the cart page: the line's
-                                  // smallest sale, step and canonical maximum in whole units, as the hydrator states them. ?>
-                            <?php echo Layout::render('cart.stepper', [
-                                'line' => true,
-                                'name' => (string) $cartItem->data->name,
-                                'value' => (int) $cartItem->quantity,
-                                'min' => (int) ($cartItem->sale_minimum ?? 1),
-                                'max' => $cartItem->quantity_limit ?? '',
-                                'step' => (int) ($cartItem->sale_increment ?? 1),
-                            ]); ?>
-							<?php endif; ?>
-
-                            <?php echo Layout::render('cart.line_remove', ['name' => (string) $cartItem->data->name]); ?>
-                        </div>
-                    </li>
+					<?php require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_line'); ?>
 				<?php endforeach; ?>
             </ul>
 

@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaCart\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
@@ -199,6 +200,39 @@ class AlfaCartHelper
         }
 
         return $checkout->settle(CheckoutAddress::place(userId: (int) Factory::getApplication()->getIdentity()?->id));
+    }
+
+    /**
+     * Each line's picture, by line id: a variant's own first picture when it has one, else its product's first (the
+     * shop's placeholder where the product has none, as the product lists show it). The products' pictures come with
+     * the lines (the cart reads its products as the lists do); the variants' are read here, in one query for every
+     * line.
+     *
+     * @param object[] $lines The reading's lines.
+     *
+     * @return array<int, string> The picture's address by line id; a line with none is absent.
+     *
+     * @since  2.3.0
+     */
+    public static function pictures(array $lines): array
+    {
+        $combinations = array_values(array_unique(array_filter(array_map(
+            static fn (object $line): int => (int) ($line->combination_id ?? 0),
+            $lines,
+        ))));
+        $own = $combinations === [] ? [] : MediaHelper::getMediaData(origin: 'combination', itemIDs: $combinations);
+        $pictures = [];
+
+        foreach ($lines as $line) {
+            $media = $own[(int) ($line->combination_id ?? 0)][0] ?? $line->data->medias[0] ?? null;
+            $url = (string) ($media->thumbnail_url ?? '');
+
+            if ($url !== '') {
+                $pictures[(int) $line->id] = $url;
+            }
+        }
+
+        return $pictures;
     }
 
     /**

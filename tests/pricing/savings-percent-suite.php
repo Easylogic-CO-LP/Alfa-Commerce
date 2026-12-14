@@ -297,7 +297,6 @@ namespace {
         'site/tmpl/items/default_item.php',
         'modules/mod_alfa_catalog/tmpl/default_card_product.php',
         'modules/mod_alfa_catalog/tmpl/default_list_product.php',
-        'modules/mod_alfa_cart/tmpl/default_items.php',
         'site/layouts/cart/added.php',
         'site/src/Controller/CartController.php',
     ];
@@ -305,7 +304,7 @@ namespace {
     foreach ($surfaces as $surface) {
         $drawing[$surface] = (bool) preg_match('#\'item\.price\'#', (string) file_get_contents($source($surface)));
     }
-    $check('[SP8] every storefront surface that prices a product draws the one price block (item.price)', $drawing, array_fill_keys($surfaces, true));
+    $check('[SP8] every storefront surface that prices a product draws the one price block (item.price), but the cart module\'s lines, whose own block the owner asked for (14 Dec)', $drawing, array_fill_keys($surfaces, true));
 
     // Every PHP file of the storefront and of the modules that prints a discount percent, and every file of the
     // component that reads getSavingsPercent().
@@ -332,7 +331,11 @@ namespace {
             }
         }
     }
-    $check('[SP8] the price block alone prints a discount percent', $printing, ['item/price.php']);
+    $check('[SP8] the price block alone prints a discount percent, and the cart module\'s own block for its lines', $printing, ['item/price.php', 'tmpl/default_price.php']);
+    $check('[SP8] the cart module\'s block takes its percent from getSavingsPercent() too, and prints it as the block does', [
+        substr_count((string) file_get_contents($source('modules/mod_alfa_cart/tmpl/default_price.php')), '$percent = $price->getSavingsPercent();'),
+        substr_count((string) file_get_contents($source('modules/mod_alfa_cart/tmpl/default_price.php')), "' <span class=\"discount-percent\">(-' . \$percent . '%)</span>'"),
+    ], [1, 1]);
     $blockSource = (string) file_get_contents($layout);
     $check('[SP8] the block takes its one percent from getSavingsPercent(), for both lines', [
         preg_match_all('#\$discountPercent\s*=\s*\$prices->getSavingsPercent\(\);#', $blockSource),
