@@ -106,7 +106,10 @@ use Throwable;
  * price.set.prepare job, and PREPARED by that job a chunk of products at a time, each chunk one transaction with the
  * context's checkpoint (prepared_through). A context is read only once prepared; until then its visitors read the
  * context they read before it existed ({@see self::readContext()}): their previous set or the guest's, the next ruled
- * place above, currency class 0. A context requested while the index is being built after the update, or while no
+ * place above, currency class 0. A price that names only a currency, a place, a group or a customer new to the shop
+ * does not count in that one, so a request prepares those contexts before it writes the products, within the work
+ * policy; past it the products wait for the job too, and their visitors keep the price they read
+ * ({@see self::readyForNewTerms()}). A context requested while the index is being built after the update, or while no
  * context is prepared at all (a new shop's first price, every published product then owed), has no previous answer to
  * keep and is prepared at once.
  *
@@ -158,6 +161,8 @@ use Throwable;
  *   syncAll()                      - every published product
  *   deleteForItem(s)($itemIds)     - remove the products' rows (unpublished, trashed, removed)
  *   prepareContextChunk($id, $n)   - one chunk of a waiting context's preparation (the price.set.prepare job)
+ *   readyForNewTerms($policy)      - the contexts of a currency, a place, a group or a customer new to the shop made
+ *                                    ready before products are written (the projection manager)
  *   alignContexts()                - the contexts brought in line (the job, at each claim)
  *   queueWaitingContexts()         - a job for every waiting context
  *   preparationState()             - the waiting contexts, each with its job, and the build (Tools)
@@ -413,6 +418,14 @@ class PriceIndexSyncService
     /** What a request writes now and what it leaves to the background work. */
     private PriceIndexWorkPolicy $policy;
 
+    /**
+     * The contexts readyForNewTerms() brought in line for the write that follows it; null when none did.
+     *
+     * @var array|null From alignContexts().
+     * @since  3.0.0
+     */
+    private ?array $readied = null;
+
     // Constructor
 
     /**
@@ -530,7 +543,8 @@ class PriceIndexSyncService
         $itemIds = array_values(array_filter(array_map('intval', $itemIds)));
 
         // Even with no product in scope: the rule may have named a group, a place or a customer for the first time.
-        $contexts = $this->alignContexts();
+        $contexts = $itemIds !== [] && $this->readied !== null ? $this->readied : $this->alignContexts();
+        $this->readied = null;
 
         if ($itemIds === []) {
             return 0;
@@ -1098,6 +1112,78 @@ class PriceIndexSyncService
     public function contextWaits(int $contextId): bool
     {
         return $contextId > 0 && $this->waitingThrough(contextId: $contextId) !== null;
+    }
+
+    /**
+     * Ready the contexts that products' prices name for the first time, before a request writes the products' rows:
+     * those of a currency, a place, a group or a customer no live context holds. Their visitors still read a context
+     * such a price does not count in, so the products written first would leave them no price. They are prepared now
+     * when every published unit in all of them is within the work policy's budget, and then within its seconds, as a
+     * rule's change of the whole catalogue is; otherwise by their jobs. While one waits the caller owes its products to
+     * the catalogue job, which the runner takes after the contexts' ones, and their visitors keep the price they read.
+     *
+     * Inside a transaction nothing is prepared, the switch being a transaction of its own: the write goes on.
+     *
+     * @param PriceIndexWorkPolicy $policy What the request prepares now.
+     *
+     * @return bool Whether the products may be written now.
+     *
+     * @since  3.0.0
+     */
+    public function readyForNewTerms(PriceIndexWorkPolicy $policy): bool
+    {
+        $this->readied = null;
+
+        if (TransactionState::isOpen(db: $this->db)) {
+            return true;
+        }
+
+        try {
+            $contexts = $this->alignContexts();
+            $waiting = self::ofNewTerms(contexts: $contexts);
+
+            if ($waiting !== [] && $policy->fitsCatalogue(generations: \count($waiting))) {
+                self::announcing(cause: PricesChangedEvent::CAUSE_SET, causeId: 0, work: fn (): int => $this->prepareNow(ids: $waiting, seconds: $policy->seconds));
+                $contexts = array_values($this->contextRows(ids: null, waitingOnly: false));
+                $waiting = self::ofNewTerms(contexts: $contexts);
+            }
+        } catch (Throwable $e) {
+            $this->logWarning(message: 'the contexts a price names for the first time could not be prepared before the products were written: ' . ErrorText::of($e));
+
+            return true;
+        }
+
+        if ($waiting !== []) {
+            return false;
+        }
+
+        // The write that follows takes them as they are, not read again.
+        $this->readied = $contexts;
+
+        return true;
+    }
+
+    /**
+     * The contexts not live that hold a currency, a place with price rows, a group or a customer no live one holds.
+     *
+     * @param array $contexts From alignContexts().
+     *
+     * @return int[]
+     *
+     * @since  3.0.0
+     */
+    private static function ofNewTerms(array $contexts): array
+    {
+        $termsOf = static fn (array $context): array => array_merge(
+            ['currency ' . $context['currency_id'], 'place ' . $context['price_place_id'], 'customer ' . $context['user_id']],
+            array_map(static fn (int $group): string => 'group ' . $group, $context['groups']),
+        );
+        $known = array_merge([], ...array_map($termsOf, array_values(array_filter($contexts, static fn (array $context): bool => $context['live']))));
+
+        return array_values(array_column(
+            array_filter($contexts, static fn (array $context): bool => !$context['live'] && array_diff($termsOf($context), $known) !== []),
+            'id',
+        ));
     }
 
     /**

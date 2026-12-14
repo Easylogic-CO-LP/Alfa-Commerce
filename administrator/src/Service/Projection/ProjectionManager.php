@@ -164,7 +164,8 @@ class ProjectionManager
      * rebuilds it, and the mark is cleared by compare-and-set on the value read. A lock not granted, or a projection
      * that fails, leaves the item marked and the catalogue job enqueued; nothing reaches the caller but a failure that
      * ended the transaction it called in. An item whose price work is past the work policy's budget (its variants with
-     * prices of their own, in every context) is owed to the catalogue job instead.
+     * prices of their own, in every context), or whose prices name a context that is not ready
+     * ({@see self::pricesReady()}), is owed to the catalogue job instead.
      *
      * @param int $itemId The item primary key.
      * @param string $cause Why, as onAlfaPricesChanged says it (a PricesChangedEvent::CAUSE_ constant).
@@ -181,8 +182,35 @@ class ProjectionManager
         }
 
         if ($itemId > 0) {
-            self::announcing(cause: $cause, causeId: $causeId, itemIds: [$itemId], work: fn () => $this->rebuildLocked(itemIds: [$itemId], operation: 'syncItem(' . $itemId . ')'));
+            self::announcing(cause: $cause, causeId: $causeId, itemIds: [$itemId], work: function () use ($itemId): void {
+                if (!$this->pricesReady()) {
+                    self::owe(itemIds: [$itemId]);
+
+                    return;
+                }
+
+                $this->rebuildLocked(itemIds: [$itemId], operation: 'syncItem(' . $itemId . ')');
+            });
         }
+    }
+
+    /**
+     * Whether the items' prices may be written now, asked before their locks are: a price that is the first to name a
+     * currency, a place, a group or a customer asks for a context of its own, prepared now within the work policy; past
+     * it the items are the caller's to owe, so their visitors keep the price they read until the context's job ran
+     * ({@see PriceIndexSyncService::readyForNewTerms()}).
+     *
+     * @since  3.0.0
+     */
+    private function pricesReady(): bool
+    {
+        foreach ($this->projections as $projection) {
+            if ($projection instanceof PriceProjection && !$projection->ready(policy: $this->policy)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -208,8 +236,9 @@ class ProjectionManager
     /**
      * Rebuild every projection for a batch of items (bulk fan-out), a chunk at a time, each chunk under its items'
      * locks taken in ascending id order. An item whose lock is not granted is left out of its chunk, marked and
-     * enqueued; the others go on. By the work policy: items whose price work is past its budget are owed to the
-     * catalogue job whole, and no chunk starts past its seconds, the items left owed.
+     * enqueued; the others go on. By the work policy: items whose price work is past its budget, or whose prices name a
+     * context that is not ready, are owed to the catalogue job whole, and no chunk starts past its seconds, the items
+     * left owed.
      *
      * @param int[] $itemIds The item primary keys.
      * @param string $cause Why, as onAlfaPricesChanged says it (a PricesChangedEvent::CAUSE_ constant).
@@ -249,7 +278,7 @@ class ProjectionManager
             return true;
         }
 
-        if ($this->judged && !$this->policy->fits(itemIds: $itemIds)) {
+        if ($this->judged && (!$this->policy->fits(itemIds: $itemIds) || !$this->pricesReady())) {
             self::owe(itemIds: $itemIds);
 
             return false;

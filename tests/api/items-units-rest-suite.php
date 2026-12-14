@@ -48,9 +48,7 @@
  *   [IU7]  ★ GET v1/alfa/stockprices lists the run's rows (one per product without combinations, a trashed one left
  *          out) with sku, gtin, state, the stock figures and the selling price gross and net; page[after] from
  *          links.next continues after the last row, each row once; page[limit] up to 1,000, 1,001 400; a key that is
- *          not one 400; filter[changed_since] keeps the products changed since. The price contexts the run's own price
- *          rows ask for (the shop's currency's own, in a shop whose rows name no currency) are prepared first, as
- *          the price.set.prepare job prepares them
+ *          not one 400; filter[changed_since] keeps the products changed since
  *   [IU8]  ★ (changelog: deleting from the trash a product that holds stock answers 409) DELETE from the trash of a
  *          product holding stock answers 409 with the reason (the shop's sentence naming the product and its stock),
  *          not 500; the product stays
@@ -113,7 +111,6 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaFetch;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressGuard;
-use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -407,16 +404,7 @@ try {
         \array_key_exists('commerce_changed_at', $listRow), $badBound['status'],
     ], [[$tracked], [], [$priced], [], true, 400]);
 
-    // [IU7] The stock and price list, from the key before the run's first product. A context new to the data is read
-    // once its job has prepared it: the run's are prepared here, chunk by chunk as the job prepares them.
-    $index = new PriceIndexSyncService();
-
-    foreach (array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_price_contexts` WHERE prepared_at IS NULL ORDER BY id")->loadColumn() ?: []) as $waiting) {
-        do {
-            $preparation = $index->prepareContextChunk(contextId: $waiting, limit: 200);
-        } while ($preparation['state'] === 'chunk');
-    }
-
+    // [IU7] The stock and price list, from the key before the run's first product.
     $start = ($tracked - 1) . ':9999999999';
     [$firstPage, $firstRows] = $stockprices('page[after]=' . rawurlencode($start) . '&page[limit]=1');
     $row = $firstRows[$tracked . ':0'] ?? [];
