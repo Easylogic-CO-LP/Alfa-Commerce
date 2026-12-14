@@ -19,8 +19,9 @@ use Joomla\CMS\Router\Route;
 /**
  * The items list's price window: a product's prices changed without opening the product, in the shared action frame
  * the list opens it in (actions.js). On top the product's own price rows in the item form's own field, below them its
- * variants (prices_variants.php). Save posts to item.savePrices, which writes through the item save and comes back
- * here; the list's figure of the product is then sent to the list behind the window (item-window.js).
+ * variants (prices_variants.php). Save posts to item.applyPrices and Save & Close to item.savePrices, which write
+ * through the item save and come back here; the list's figure of the product is then sent to the list behind the
+ * window, which closes after it when Save & Close asked it (item-window.js).
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Item\HtmlView $this
  */
@@ -47,6 +48,10 @@ $this->getDocument()->getWebAssetManager()
         'name'   => $window->name,
         'url'    => Route::_('index.php?option=com_alfa&view=item&layout=prices&id=' . $window->itemId, false),
     ], null, ['component' => 'com_alfa', 'client' => 1]); ?></template>
+<?php endif; ?>
+
+<?php if ($this->windowCloses) : ?>
+    <span data-item-window-done hidden></span>
 <?php endif; ?>
 
 <form action="<?php echo Route::_('index.php?option=com_alfa&view=item&layout=prices&id=' . $window->itemId); ?>"

@@ -683,7 +683,11 @@ try {
         ['recorded', ['resolved a refund the provider reports for the payment #N (Cards) as a duplicate or invalid report, on the order #900']],
         [false, []], [false, []],
     ]);
-    $history = array_map(static fn (object $entry): array => [$entry->event, OrderHistoryHelper::line(entry: $entry, order: (object) ['currency' => $currency, 'items' => []])], $db->setQuery('SELECT * FROM `#__alfa_order_activity_log` ORDER BY `id`')->loadObjectList() ?: []);
+    $history = array_map(static fn (object $entry): array => [$entry->event, OrderHistoryHelper::line(entry: $entry, order: (object) ['currency' => $currency, 'items' => []])], $db->setQuery(
+        // How they were resolved: the provider's reports have a line of their own each, written when they are first
+        // listed.
+        "SELECT * FROM `#__alfa_order_activity_log` WHERE `event` <> '" . PaymentLedger::EVENT_REFUND_UNBOOKED_REPORTED . "' ORDER BY `id`",
+    )->loadObjectList() ?: []);
     $check('[AL10] ★ each one line of the order\'s timeline: which refund, how and why', $history, [
         ['payment.refund_report_reconciled', "Refund re_20 (20.00 EUR) reported by the payment provider, resolved as refund #{$booked}, already in the books: The same refund"],
         ['payment.refund_report_dismissed', 'Refund re_21 (20.00 EUR) reported by the payment provider, resolved as a duplicate or invalid report: Sent twice'],

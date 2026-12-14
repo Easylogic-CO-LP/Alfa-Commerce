@@ -83,6 +83,14 @@ class HtmlView extends FormView
     public array $stockCells = [];
 
     /**
+     * Whether the items list's window (price, stock) closes as it is drawn, its cells sent first: back from its Save &
+     * Close ({@see \Alfa\Component\Alfa\Administrator\Controller\ItemController::savePrices()}).
+     *
+     * @since  3.0.0
+     */
+    public bool $windowCloses = false;
+
+    /**
      * The Fields & combinations popup's fields: those of the saved categories, with their pools, and this product's assignments.
      *
      * @var object[]
@@ -379,6 +387,7 @@ class HtmlView extends FormView
         // Back from a save: the product's figure as the list shows it now.
         if ($this->priceWindow->exists && RequestScalar::int($app->getInput(), 'saved') === 1) {
             $this->priceFigure = ItemListPrices::forItems(itemIds: [$itemId])[$itemId] ?? null;
+            $this->windowCloses = RequestScalar::int($app->getInput(), 'close') === 1;
         }
     }
 
@@ -416,6 +425,7 @@ class HtmlView extends FormView
             }
 
             $this->stockCells['availability'] = ItemListCells::availability(itemId: $itemId);
+            $this->windowCloses = RequestScalar::int(Factory::getApplication()->getInput(), 'close') === 1;
         }
     }
 
@@ -580,9 +590,10 @@ class HtmlView extends FormView
     }
 
     /**
-     * The price window's toolbar: Save writes the prices through the item save (item.savePrices) and keeps the window
-     * open; Open in the product leaves the list for the product form, on its Prices & variants tab; Close closes the window (item-window.js). A
-     * window shown read only (another user holds the product) has no Save.
+     * The price window's toolbar, as Joomla's own windows have it: Save writes the prices through the item save
+     * (item.applyPrices) and keeps the window open, Save & Close (item.savePrices) closes it once they are saved; Open
+     * in the product leaves the list for the product form, on its Prices & variants tab; Close closes the window
+     * (item-window.js). A window shown read only (another user holds the product) has neither Save.
      *
      * @since  3.0.0
      */
@@ -596,7 +607,8 @@ class HtmlView extends FormView
 
         // Changing the prices is editing the product.
         if ($window->editable() && AlfaHelper::can(section: 'items', action: 'edit', user: $this->getCurrentUser())) {
-            $toolbar->save('item.savePrices', 'JTOOLBAR_SAVE');
+            $toolbar->apply('item.applyPrices');
+            $toolbar->save('item.savePrices');
         }
 
         if ($window->exists) {
@@ -615,10 +627,10 @@ class HtmlView extends FormView
     }
 
     /**
-     * The stock window's toolbar: Save writes the stock through the item save (item.saveStock) and keeps the window
-     * open; Open in the product leaves the list for the product form, on the tab of its variants or of its own stock;
-     * Close closes the window (item-window.js). A
-     * window shown read only (another user holds the product) has no Save.
+     * The stock window's toolbar, as the price window's: Save writes the stock through the item save (item.applyStock)
+     * and keeps the window open, Save & Close (item.saveStock) closes it once it is saved; Open in the product leaves
+     * the list for the product form, on the tab of its variants or of its own stock; Close closes the window
+     * (item-window.js). A window shown read only (another user holds the product) has neither Save.
      *
      * @since  3.0.0
      */
@@ -632,7 +644,8 @@ class HtmlView extends FormView
 
         // Changing the stock is editing the product.
         if ($window->editable() && AlfaHelper::can(section: 'items', action: 'edit', user: $this->getCurrentUser())) {
-            $toolbar->save('item.saveStock', 'JTOOLBAR_SAVE');
+            $toolbar->apply('item.applyStock');
+            $toolbar->save('item.saveStock');
         }
 
         if ($window->exists) {

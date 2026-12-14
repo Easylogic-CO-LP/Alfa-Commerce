@@ -6,8 +6,9 @@
  * A product with variants shows its Stock in the items list as the total of its variants', with how many variants hold
  * it, as a link that opens its stock window (StockWindow, view item, layout stock) in the shared action frame. The
  * window draws the product's own stock in the product form's stock field and, below it, each variant's stock cell as
- * the product form's variants grid draws it (layouts/combinations/quickstock.php). Its Save (item.saveStock) writes
- * through the item save, each changed figure converged to through the stock ledger as the grid's save converges it.
+ * the product form's variants grid draws it (layouts/combinations/quickstock.php). Its Save (item.applyStock) and its
+ * Save & Close (item.saveStock) write through the item save, each changed figure converged to through the stock ledger
+ * as the grid's save converges it.
  *
  *   [SW1] the list: a product with variants draws its Stock cell (inventory.stock) as a link into its stock window,
  *         with the total and how many variants hold it; without the right to change the product, text. A product
@@ -37,6 +38,9 @@
  *   [SW12] ★ another user holding the product: read only, its save refused, nothing written.
  *   [SW13] ★ the bound is the cells, variants times locations (StockWindow::CELLS): one variant past it and the window
  *         lists them; a save posting more figures than the bound is refused before anything.
+ *   [SW14] ★ the window's buttons do what they say: Save (Joomla's Apply) comes back to the window open, Save & Close
+ *         asks it to close, in that order; a refused Save & Close, and one whose save says what it left undone, come
+ *         back open, and a window shown read only has neither. What closes it: admin/list-windows-suite.php.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
  *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
@@ -77,6 +81,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
+use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
@@ -210,8 +215,11 @@ try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
     $check('fixture: exactly one enabled stock location for SW2 to SW6', LocationPolicy::enabledIds(db: $db), [$single]);
 
-    /** The window's Save, as its toolbar posts it: item.saveStock on the real controller, with the form's token. */
-    $saveStock = static function (int $itemId, array $jform, string $state) use ($app, $factory): array {
+    /**
+     * The window's Save & Close, or its Save (applyStock), as its toolbar posts it: the task of the real controller,
+     * with the form's token.
+     */
+    $saveStock = static function (int $itemId, array $jform, string $state, string $task = 'saveStock') use ($app, $factory): array {
         $input = $app->getInput();
         $input->post->set('jform', $jform);
         $input->post->set('stock_state', $state);
@@ -221,14 +229,36 @@ try {
         $app->getMessageQueue(true);
 
         $controller = $factory->createController('Item', 'Administrator', [], $app, $input);
-        $controller->saveStock();
+        $controller->{$task}();
         $read = static fn (string $name) => (new \ReflectionProperty($controller, $name))->getValue($controller);
 
         return [
             'saved' => str_contains((string) $read('redirect'), 'saved=1'),
+            'closes' => str_contains((string) $read('redirect'), 'close=1'),
             'message' => (string) $read('message'),
             'queue' => array_map(static fn (array $m): string => (string) $m['message'], $app->getMessageQueue(true)),
         ];
+    };
+
+    /** The toolbar of the window as its view draws it: each Save's task and its word, in their order, none when read only. */
+    $saveButtons = static function (object $window, string $property, string $method) use ($app, $factory): array {
+        $document = new HtmlDocument();
+        $view = $factory->createView('Item', 'Administrator', 'Html');
+        $view->setDocument($document);
+        $view->setCurrentUser($app->getIdentity());
+        $view->{$property} = $window;
+        (new \ReflectionMethod($view, $method))->invoke($view);
+        $buttons = [];
+
+        foreach ($document->getToolbar()->getItems() as $button) {
+            $task = (string) $button->getTask();
+
+            if ($task !== '') {
+                $buttons[] = [$task, (string) $button->getText()];
+            }
+        }
+
+        return $buttons;
     };
 
     /** A variant's cell as the window draws it, or as the product form's grid draws it. */
@@ -337,6 +367,22 @@ try {
     $check('[SW5] ★ its save is refused with the list\'s locked sentence, nothing moved',
         [$refused['saved'], $refused['message'], $movesAfter($item, $mark), $physical($item, $vA)],
         [false, Text::_('COM_ALFA_INLINE_LOCKED'), [], 9.0]);
+
+    // [SW14] the buttons: the window as another user's hold leaves it, then free again; a Save of A's figure as it
+    // stands.
+    $heldButtons = $saveButtons($held, 'stockWindow', 'addStockWindowToolbar');
+    $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = NULL, checked_out_time = NULL WHERE id = {$item}")->execute();
+    $free = StockWindow::open(itemId: $item, userId: $super);
+    $applied = $saveStock($item, ['combination_stock_cells' => [$vA => ['stock' => '9', 'stock_baseline' => '9']]], $free->stockState, 'applyStock');
+    $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = {$other}, checked_out_time = UTC_TIMESTAMP() WHERE id = {$item}")->execute();
+    $check('[SW14] ★ the buttons: Save, then Save & Close; a window shown read only has neither',
+        [$saveButtons($free, 'stockWindow', 'addStockWindowToolbar'), $heldButtons],
+        [[['item.applyStock', 'JTOOLBAR_APPLY'], ['item.saveStock', 'JTOOLBAR_SAVE']], []]);
+    $check('[SW14] ★ Save comes back to the window open, Save & Close asks it to close',
+        [[$applied['saved'], $applied['closes']], [$saved['saved'], $saved['closes']]], [[true, false], [true, true]]);
+    $check('[SW14] ★ a refused Save & Close comes back open, and so does one whose save says what it left undone',
+        [[$stale['saved'], $stale['closes']], [$refused['saved'], $refused['closes']], [$untracked['saved'], $untracked['closes']]],
+        [[false, false], [false, false], [true, false]]);
 
     // [SW1] the list's Stock cell of the product with variants, from its row as stored now.
     $listed = ItemListCells::stock(itemId: $item, canEdit: true);
@@ -535,7 +581,7 @@ $check('[SW2] the product form\'s grid and the window draw the stock cell with t
         str_contains($windowPage, '<input type="hidden" name="stock_state"'),
     ],
     [true, true, true, true]);
-$saveStockSource = (string) strstr((string) strstr($controller, 'public function saveStock(): void'), '    /**', true);
+$saveStockSource = (string) strstr((string) strstr($controller, 'private function persistStock(bool $close): void'), '    /**', true);
 $check('[SW5] the save asks the form\'s token, the right to change the product and that no other user holds it, then writes through the item save with the state read',
     [
         str_contains($saveStockSource, '$this->checkToken();'),

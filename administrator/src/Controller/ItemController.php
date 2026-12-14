@@ -1638,18 +1638,77 @@ class ItemController extends FormController
     }
 
     /**
-     * The items list's price window, Save: the product's own price rows, its variants' price cells and the SKUs changed
-     * in their boxes, written by the item save (ItemWriteService, the product form's model path: the price rows'
-     * refusals, the grid's refusals for the cells, the SKU registry's refusal of a SKU another product or variant holds,
-     * the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
-     * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product another
-     * user holds checked out is refused. A save made on prices changed elsewhere since the window read them is refused
-     * (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row removes
-     * them, as on the product form (postedPriceRows()).
+     * The items list's price window, Save: the window stays open on what was saved.
+     *
+     * @since  3.0.0
+     */
+    public function applyPrices(): void
+    {
+        $this->persistPrices(close: false);
+    }
+
+    /**
+     * The items list's price window, Save & Close: the window closes once the prices are saved.
      *
      * @since  3.0.0
      */
     public function savePrices(): void
+    {
+        $this->persistPrices(close: true);
+    }
+
+    /**
+     * The items list's stock window, Save: the window stays open on what was saved.
+     *
+     * @since  3.0.0
+     */
+    public function applyStock(): void
+    {
+        $this->persistStock(close: false);
+    }
+
+    /**
+     * The items list's stock window, Save & Close: the window closes once the stock is saved.
+     *
+     * @since  3.0.0
+     */
+    public function saveStock(): void
+    {
+        $this->persistStock(close: true);
+    }
+
+    /**
+     * Back to one of the items list's windows after its save, its cells then sent to the list behind it
+     * (item-window.js), which closes the window when asked. A save with something to say besides, of a figure it left
+     * as it was, stays open on its messages; a refused one never comes here.
+     *
+     * @param string $back The window's address.
+     * @param bool $close Whether the window closes.
+     * @param string $message What was saved.
+     *
+     * @since  3.0.0
+     */
+    private function windowSaved(string $back, bool $close, string $message): void
+    {
+        $closes = $close && Factory::getApplication()->getMessageQueue() === [];
+        $this->setRedirect(Route::_($back . '&saved=1' . ($closes ? '&close=1' : ''), false), $message);
+    }
+
+    /**
+     * The save of the items list's price window: the product's own price rows, its variants' price cells and the SKUs
+     * changed in their boxes, written by the item save (ItemWriteService, the product form's model path: the price
+     * rows' refusals, the grid's refusals for the cells, the SKU registry's refusal of a SKU another product or variant
+     * holds, the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
+     * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product
+     * another user holds checked out is refused. A save made on prices changed elsewhere since the window read them is
+     * refused (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row
+     * removes them, as on the product form (postedPriceRows()).
+     *
+     * @param bool $close Whether the window closes once the prices are saved ({@see self::windowSaved()}).
+     *
+     * @since  3.0.0
+     */
+    private function persistPrices(bool $close): void
     {
         $this->checkToken();
 
@@ -1730,26 +1789,28 @@ class ItemController extends FormController
             $app->enqueueMessage($warning['message'], $warning['type']);
         }
 
-        $this->setRedirect(Route::_($back . '&saved=1', false), Text::_('COM_ALFA_PRICE_WINDOW_SAVED'));
+        $this->windowSaved(back: $back, close: $close, message: Text::_('COM_ALFA_PRICE_WINDOW_SAVED'));
     }
 
     /**
-     * The items list's stock window, Save: the product's own stock as the product form's stock field posts it (the
-     * plain figure, or the figure of each location, with the figures they were drawn with), its variants' stock, a
+     * The save of the items list's stock window: the product's own stock as the product form's stock field posts it
+     * (the plain figure, or the figure of each location, with the figures they were drawn with), its variants' stock, a
      * cell each on a shop with one enabled location, a figure at each location on a shop with several, and the SKUs
-     * changed in the variants' boxes (refused by the SKU registry when another product or variant holds one), written by the
-     * item save (ItemWriteService, the product form's model path: the stock adapter for the product's own stock, the
-     * grid's writer for the cells, the variant's Edit window's writer for the figures by location, one transaction). Every change is a stock instruction to the
-     * stock ledger (an adjustment converged to the figure typed), never a write of a stock column; a figure posted back
-     * as it was drawn moves nothing. The checks are the product form's and the grid's. The window holds no check-out of
-     * its own, as the list's other quick edits: a product another user holds checked out is refused. A save made on
-     * stock that moved since the window read it is refused whole (stock_state). Then back to the window, which sends the
-     * list the product's Stock and Available cells.
+     * changed in the variants' boxes (refused by the SKU registry when another product or variant holds one), written
+     * by the item save (ItemWriteService, the product form's model path: the stock adapter for the product's own stock,
+     * the grid's writer for the cells, the variant's Edit window's writer for the figures by location, one
+     * transaction). Every change is a stock instruction to the stock ledger (an adjustment converged to the figure
+     * typed), never a write of a stock column; a figure posted back as it was drawn moves nothing. The checks are the
+     * product form's and the grid's. The window holds no check-out of its own, as the list's other quick edits: a
+     * product another user holds checked out is refused. A save made on stock that moved since the window read it is
+     * refused whole (stock_state). Then back to the window, which sends the list the product's Stock and Available
+     * cells.
      *
+     * @param bool $close Whether the window closes once the stock is saved ({@see self::windowSaved()}).
      *
      * @since  3.0.0
      */
-    public function saveStock(): void
+    private function persistStock(bool $close): void
     {
         $this->checkToken();
 
@@ -1832,7 +1893,7 @@ class ItemController extends FormController
             $app->enqueueMessage($warning['message'], $warning['type']);
         }
 
-        $this->setRedirect(Route::_($back . '&saved=1', false), Text::_('COM_ALFA_STOCK_WINDOW_SAVED'));
+        $this->windowSaved(back: $back, close: $close, message: Text::_('COM_ALFA_STOCK_WINDOW_SAVED'));
     }
 
     /**

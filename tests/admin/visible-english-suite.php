@@ -239,6 +239,11 @@ foreach ($controllers as $file) {
     $before = '';
 
     foreach ($tokens as $token) {
+        // A comment is no part of a statement.
+        if (\is_array($token) && \in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+            continue;
+        }
+
         $text = \is_array($token) ? $token[1] : $token;
 
         if (\is_array($token) && \in_array($token[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true)) {
@@ -247,12 +252,14 @@ foreach ($controllers as $file) {
             $plain = trim((string) preg_replace(['~<[^>]*>~', '~^[^<>]*>~', '~<[^<>]*$~'], ' ', $plain));
             // A sentence: two words or more, or one that ends in a full stop. A log line, a query or a header is no one's.
             $sentence = preg_match('~[A-Za-z]{2,} [A-Za-z]{2,}~', $plain) === 1 || preg_match('~^[A-Z][a-z]+.*\.$~', $plain) === 1;
-            $nobodys = preg_match('~(Log::add\(|entry:\s*|->where\(|->select\(|->order\(|quoteName\(|setHeader\(|status:\s*)[^;]*$~', substr($before, -240)) === 1;
+            // The statement the sentence is in, from its start: a sentence built of pieces is judged as one, and a log
+            // line's is the log's however long it is.
+            $statement = (string) preg_replace('~^.*[;{}]~s', '', $before) . $text;
+            $nobodys = preg_match('~^\s*Log::add\(~', $statement) === 1
+                || preg_match('~(Log::add\(|entry:\s*|->where\(|->select\(|->order\(|quoteName\(|setHeader\(|status:\s*)[^;]*$~', substr($before, -240)) === 1;
 
             if ($sentence && !$nobodys && preg_match('~^[A-Z0-9_]+$~', $plain) !== 1) {
                 $name = basename($file);
-                // The statement the sentence is in, from its start: a sentence built of pieces is judged as one.
-                $statement = (string) preg_replace('~^.*[;{}]~s', '', $before) . $text;
                 $unseen = array_filter(array_keys(UNSEEN[$name] ?? []), static fn (string $start): bool => str_contains($statement, $start));
 
                 if ($unseen === []) {

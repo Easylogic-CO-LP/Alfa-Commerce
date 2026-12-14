@@ -87,7 +87,7 @@ final class ShopChanges
      * FixtureIds records that record under: the kinds the core names a task's subject by (TaskRequest::about()).
      * tests/setup/shop-changes-suite.php [SC9] reads the core's code and fails when it names another.
      */
-    public const SUBJECTS = ['order' => 'alfa_orders'];
+    public const SUBJECTS = ['item' => 'alfa_items', 'order' => 'alfa_orders'];
 
     /** @var array<int, true> Users the run acted as, said by the base (OwnShop, ApiCall) or by a suite. */
     private static array $actors = [];
