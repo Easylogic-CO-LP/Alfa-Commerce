@@ -159,6 +159,7 @@ namespace {
     }
 
     use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
+    use Alfa\Component\Alfa\Administrator\Field\LabelslotField;
     use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
     use Alfa\Component\Alfa\Site\Helper\Layout;
     use Alfa\Component\Alfa\Site\Service\Catalog\Label;
@@ -296,6 +297,15 @@ namespace {
     echo "LN5 the words\n";
     $words = (array) parse_ini_string($read('administrator/languages/en-GB/com_alfa.ini'), false, INI_SCANNER_RAW);
     $check('[LN5] ★ the choice is Not shown automatically, the item fields\' own name for it', [$words['COM_ALFA_LABEL_SLOT_NONE'] ?? null, $words['COM_ALFA_ITEMFIELD_PLACEMENT_MANUAL'] ?? null], ['Not shown automatically', 'Not shown automatically']);
+    // The choice stands last in a position's list, after the real places, as a section's placement list ends with it
+    // (the owner's ruling of 14 Dec).
+    $slotList = (string) preg_replace('/\s+/', ' ', (string) ((new ReflectionMethod(LabelslotField::class, 'getOptions'))->getDocComment() . $read('administrator/src/Field/LabelslotField.php')));
+    $places = strpos($slotList, 'foreach (LabelSlots::of(');
+    $none = strpos($slotList, "HTMLHelper::_('select.option', '', Text::_(\$none));");
+    $check('[LN5] ★ in the card and the page positions\' lists, Not shown automatically comes last, once, after the real places', [
+        $places !== false && $none !== false && $none > $places,
+        substr_count($slotList, "HTMLHelper::_('select.option', '', Text::_(\$none));"),
+    ], [true, 1]);
     // What a position's help must hold: where the label sits, the choice, that it is drawn nowhere by itself, the
     // property an override reads with the label's name, colours and class, and how a label says it is drawn.
     $holds = static function (string $key, array $parts) use ($words): array {

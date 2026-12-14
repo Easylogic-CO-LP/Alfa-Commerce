@@ -15,12 +15,10 @@ use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Field\SectionchecksField;
-use Alfa\Component\Alfa\Administrator\Field\SectionreachField;
 use Alfa\Component\Alfa\Administrator\Field\SectionvariablesField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\PagesectionModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrial;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrialVisitor;
@@ -51,10 +49,10 @@ class PagesectionController extends FormController
     /**
      * The parts of the section's form that follow its categories, its placement and its text, drawn again as the form
      * holds them now, before anything is saved: the fields of the Variables panel (the layout
-     * pagesection.variables_fields), the products the section reaches (the layout pagesection.reach) and the box under
-     * the placement, the section's code and what the product pages would leave out of it (the layout
-     * pagesection.checks, from the posted placement and the editors' texts, jform[body_<language>]). Answers JSON
-     * {fields, reach, checks}, the three as markup.
+     * pagesection.variables_fields) and the box under the placement, the section's code and what the product pages
+     * would leave out of it (the layout pagesection.checks, from the posted placement and the editors' texts,
+     * jform[body_<language>]). Answers JSON {fields, checks}, the two as markup. The products the saved section shows
+     * on are the toolbar's Reach.
      *
      * @return void
      *
@@ -75,19 +73,13 @@ class PagesectionController extends FormController
         try {
             echo new JsonResponse([
                 'fields' => LayoutHelper::render('pagesection.variables_fields', SectionvariablesField::fieldsData(categories: $categories, withSubcategories: $withSubcategories), null, $options),
-                'reach' => LayoutHelper::render('pagesection.reach', SectionreachField::reachData(
-                    id: RequestScalar::int($this->input->post, 'id'),
-                    categories: $categories,
-                    withSubcategories: $withSubcategories,
-                    excluded: array_map('intval', (array) ($form['excluded_categories'] ?? [])),
-                ), null, $options),
                 'checks' => LayoutHelper::render('pagesection.checks', SectionchecksField::checksData(
                     placement: (string) ($form['placement'] ?? ''),
                     texts: array_values(array_filter($form, static fn (mixed $value, mixed $name): bool => \is_string($value) && str_starts_with((string) $name, 'body_'), ARRAY_FILTER_USE_BOTH)),
                 ), null, $options),
             ]);
         } catch (Throwable $e) {
-            Log::add('Page section: the variables, the reach and the checks could not be drawn again: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+            Log::add('Page section: the variables and the checks could not be drawn again: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
             echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED'), true);
         }
 
