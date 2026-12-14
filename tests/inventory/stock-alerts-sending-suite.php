@@ -215,8 +215,9 @@ IsolatedRun::components([
 
 // Two products without variants, tracked, out of stock (7 and 8), and one nobody waits for (9). Two requests wait for
 // 7, one was sent already, one waits for 8; the addresses are the test mailbox's, and nothing is sent to it.
-// Their names in English, the shop's one language: its table of the products' English texts, its name alone.
-$db->setQuery('CREATE TABLE `#__alfa_items_en_gb` (`id_item` INTEGER PRIMARY KEY, `name` TEXT)' . $run->options)->execute();
+// Their names in English, the shop's one language: its table of the products' English texts, the name and the web
+// address, which the e-mail's link to the product reads on a site.
+$db->setQuery('CREATE TABLE `#__alfa_items_en_gb` (`id_item` INTEGER PRIMARY KEY, `name` TEXT, `alias` VARCHAR(255) NOT NULL DEFAULT \'\')' . $run->options)->execute();
 
 foreach ([7, 8, 9] as $itemId) {
     $db->setQuery('INSERT INTO `#__alfa_items` (`id`, `state`, `manage_stock`, `stock`, `available_quantity`, `id_category_default`, `created`, `modified`)'
@@ -279,7 +280,7 @@ $told = [$tell(7, 5.0), $tell(7, 2.0), $tell(8, -1.0), $tell(9, 3.0)];
 if ($run->onSite) {
     $check('[SN1] ★ two rises of product 7 queue one job for it; a fall of 8 and a rise of 9, which nobody waits for, queue none', [$told, $work(StockAlertsJob::NAME)], [
         ['told', 'told', 'told', 'told'],
-        [['scope' => '7:0', 'state' => Tasks::STATE_PENDING, 'payload' => ['item' => 7, 'combination' => 0]]],
+        [['scope' => StockAlertsJob::NAME . ':7:0', 'state' => Tasks::STATE_PENDING, 'payload' => ['version' => 1, 'item' => 7, 'combination' => 0]]],
     ]);
 } else {
     $check('[SN1] ★ in memory: the rises of 7 ask for its job, whose write SQLite refuses; the stock change goes on, the line names product 7 and no address; 8 and 9 ask for none', [
