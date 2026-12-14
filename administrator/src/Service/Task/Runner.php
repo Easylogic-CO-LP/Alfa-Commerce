@@ -813,8 +813,8 @@ final class Runner
             Job\DisputeRemindJob::NAME => Job\DisputeRemindJob::class,
             // The back-in-stock e-mails of a product whose stock rose, once it can be bought.
             Job\StockAlertsJob::NAME => Job\StockAlertsJob::class,
-            // The back-in-stock requests sent longer ago than Options keep them, deleted once a day.
-            Job\StockAlertsTidyJob::NAME => Job\StockAlertsTidyJob::class,
+            // The back-in-stock requests once a day: the sent ones past their days deleted, the waiting ones owed.
+            Job\StockAlertsDailyJob::NAME => Job\StockAlertsDailyJob::class,
             // The names of the countries and regions in one content language, downloaded once.
             Job\PlaceNamesJob::NAME => Job\PlaceNamesJob::class,
             // A new version of the countries and regions list, brought to the regions of a country staff loaded.

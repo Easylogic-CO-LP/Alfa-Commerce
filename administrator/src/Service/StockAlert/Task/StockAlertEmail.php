@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\MailHandover;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\BuyableUnit;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlertMail;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskFailure;
@@ -31,8 +32,8 @@ use Throwable;
  * address to reply to), composed by {@see StockAlertMail} in the request's language, and the request marked sent.
  *
  * The request is a unit (alert:<id>): recorded sent, never sent again. A request deleted meanwhile (unsubscribed, or
- * deleted by staff) or already sent is owed nothing; a unit that can no longer be bought when the task runs is owed
- * nothing now, and the request waits for its next rise. Refused before or by the server: retried with backoff. Handed
+ * deleted by staff) or already sent is owed nothing; a unit its customer can no longer buy when the task runs is owed
+ * nothing now, and the request waits. Refused before or by the server: retried with backoff. Handed
  * over with no answer: held for staff (Resend). Sending mail switched off: failed at once, never retried by itself; the
  * request waits. No address is written to the task's history or a log: a failure's text has the address taken out.
  *
@@ -70,7 +71,8 @@ final class StockAlertEmail implements TaskHandler
      */
     public function run(TaskRun $run): void
     {
-        $alerts = new StockAlerts(Factory::getContainer()->get(DatabaseInterface::class));
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $alerts = new StockAlerts($db);
         $id = (int) ($run->payload()['alert'] ?? 0);
         $alert = $alerts->find(id: $id);
 
@@ -80,7 +82,7 @@ final class StockAlertEmail implements TaskHandler
 
         $unit = 'alert:' . $id;
 
-        if (!$run->shouldAttempt(unit: $unit) || !$alerts->sellable(itemId: (int) $alert->id_item, combinationId: (int) $alert->id_combination)) {
+        if (!$run->shouldAttempt(unit: $unit) || !(new BuyableUnit($db))->by(itemId: (int) $alert->id_item, combinationId: (int) $alert->id_combination, userId: (int) $alert->id_user)) {
             return;
         }
 

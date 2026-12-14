@@ -24,9 +24,16 @@
  *         was sent. A request already sent, or deleted, is owed nothing: nothing handed over.
  *   [SN5] ★ no address in any log line of the run, nor in the background work's records (the tasks' history, errors
  *         and data).
+ *   [SN7] ★ stock that came back while the product could not be bought: the rise while it is unpublished sends nothing,
+ *         nor does the daily run; published with no price, the unit is on sale and its customer still cannot buy it, so
+ *         nothing is sent; with a price, the daily run sends the request's e-mail once, and a second run sends nothing.
+ *         One customer's price is not another's: a price for one account's group sends to that account alone. A
+ *         request whose e-mail failed for good is with staff: no run writes it again. In memory the daily run's write
+ *         is asked for and refused by SQLite, and the e-mail is run by hand; the mailer is the suite's own, which
+ *         keeps the message and sends nothing.
  *   [SN6] ★ how a request ends: the e-mail's link deletes the request it was made for and no other, and says so; opened
  *         again, or with a secret nobody was sent, it deletes nothing and says the request is deleted already. The
- *         daily cleanup deletes the requests sent longer ago than Options keep them (30 days with nothing saved),
+ *         daily run deletes the requests sent longer ago than Options keep them (30 days with nothing saved),
  *         never one that waits, however old. A deleted account's requests go, those made with its address too; a
  *         removed variant's go, the product's others stay; a deleted product's go with its other records.
  *
@@ -104,22 +111,30 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\BuyableUnit;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\Task\StockAlertEmail;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsDailyJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsTidyJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskFailure;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Controller\StockalertController;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
+use Joomla\CMS\Mail\Mail;
+use Joomla\CMS\Mail\MailerFactoryInterface;
+use Joomla\CMS\Mail\MailerInterface;
 use Joomla\CMS\MVC\Controller\BaseController;
+use Joomla\DI\Container;
+use Joomla\DI\ContainerResource;
 use Joomla\Input\Input;
+use Joomla\Registry\Registry;
 
 $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zstockalert', settings: $settings);
 // The component's tables the arms reach: the requests, the products, the background work and what it reads (the
@@ -127,6 +142,14 @@ $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zstoc
 $run->componentTables(installSql: $installSql, tables: [
     'alfa_stock_alerts', 'alfa_items', 'alfa_item_combinations', 'alfa_tasks', 'alfa_work_declarations', 'alfa_task_slots',
     'alfa_inventory_integrity_holds', 'alfa_inventory_stock', 'alfa_inventory_locations', 'alfa_outbound_consumers', 'alfa_meta',
+    // What a price is read from, and who may see a product: the customer's half of "can be bought".
+    'alfa_currencies', 'alfa_items_prices', 'alfa_item_option_values', 'alfa_items_categories', 'alfa_items_manufacturers',
+    'alfa_items_users', 'alfa_items_usergroups', 'alfa_categories', 'alfa_categories_users', 'alfa_categories_usergroups',
+    'alfa_discounts', 'alfa_discount_categories', 'alfa_discount_items', 'alfa_discount_manufacturers', 'alfa_discount_places',
+    'alfa_discount_usergroups', 'alfa_discount_users', 'alfa_taxes', 'alfa_tax_categories', 'alfa_tax_items',
+    'alfa_discount_excluded_items',
+    'alfa_discount_excluded_categories',
+    'alfa_tax_manufacturers', 'alfa_tax_places', 'alfa_tax_usergroups', 'alfa_tax_users',
 ]);
 $db = $run->db;
 
@@ -152,6 +175,9 @@ if (!$run->onSite) {
     $values = static fn (array $given): array => array_map(static fn (mixed $value): mixed => $value === -1 ? 4294967295 : $value, $given);
     $connection->sqliteCreateFunction('LEAST', static fn (mixed ...$given): mixed => \in_array(null, $given, true) ? null : min($values($given)), -1);
     $connection->sqliteCreateFunction('GREATEST', static fn (mixed ...$given): mixed => \in_array(null, $given, true) ? null : max($values($given)), -1);
+    $db->setQuery('CREATE TABLE `#__user_usergroup_map` (`user_id` INTEGER, `group_id` INTEGER)' . $run->options)->execute();
+    $db->setQuery('CREATE TABLE `#__users` (`id` INTEGER PRIMARY KEY, `name` VARCHAR(400), `username` VARCHAR(150), `email` VARCHAR(100), `password` VARCHAR(100), `block` INTEGER, `sendEmail` INTEGER, `registerDate` DATETIME, `lastvisitDate` DATETIME, `activation` VARCHAR(100), `params` TEXT, `lastResetTime` DATETIME, `resetCount` INTEGER, `otpKey` VARCHAR(1000), `otep` VARCHAR(1000), `requireReset` INTEGER, `authProvider` VARCHAR(100))' . $run->options)->execute();
+    $db->setQuery('CREATE TABLE `#__usergroups` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `title` VARCHAR(100))' . $run->options)->execute();
     $db->setQuery('CREATE TABLE `#__template_styles` (`id` INTEGER PRIMARY KEY, `template` VARCHAR(50), `client_id` INTEGER, `home` VARCHAR(7), `title` VARCHAR(255), `inheritable` INTEGER, `parent` VARCHAR(50), `params` TEXT)' . $run->options)->execute();
 }
 
@@ -159,6 +185,9 @@ $run->siteTables();
 // The shop's one content language, English, in the run's languages (made empty on a site, by the suite in memory).
 $db->setQuery('INSERT INTO `#__languages` (`lang_id`, `asset_id`, `lang_code`, `title`, `title_native`, `sef`, `image`, `description`, `metakey`, `metadesc`, `sitename`, `published`, `access`, `ordering`)'
     . " VALUES (1, 0, 'en-GB', 'English', 'English', 'en', 'en_gb', '', '', '', '', 1, 1, 1)")->execute();
+// The group every visitor is in, and the shop's one currency.
+$db->setQuery("INSERT INTO `#__usergroups` (`id`, `parent_id`, `lft`, `rgt`, `title`) VALUES (1, 0, 1, 2, 'Public')")->execute();
+$db->setQuery("INSERT INTO `#__alfa_currencies` (`id`, `name`, `code`, `number`, `symbol`, `decimal_place`, `decimal_separator`, `thousand_separator`, `state`) VALUES (1, 'Euro', 'EUR', 978, 'EUR', 2, ',', '.', 1)")->execute();
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
@@ -193,6 +222,14 @@ foreach ([7, 8, 9] as $itemId) {
         . " VALUES ({$itemId}, 1, 1, 0, 0, 0, '2026-12-01 00:00:00', '2026-12-01 00:00:00')")->execute();
     $db->setQuery("INSERT INTO `#__alfa_items_en_gb` (`id_item`, `name`) VALUES ({$itemId}, 'Coat {$itemId}')")->execute();
 }
+
+// A price for everybody, for 7 and for 9; 8 has none yet.
+$price = static function (int $itemId) use ($db): void {
+    $db->setQuery('INSERT INTO `#__alfa_items_prices` (`item_id`, `value`, `currency_id`, `usergroup_id`, `user_id`, `country_id`, `state`)'
+        . " VALUES ({$itemId}, 10, 0, 0, 0, 0, 1)")->execute();
+};
+$price(7);
+$price(9);
 
 $alert = static function (int $itemId, string $email) use ($db): int {
     $row = (object) [
@@ -264,7 +301,8 @@ $emails = static fn (): array => array_map(
     static fn (array $row): int => (int) ($row['payload']['alert'] ?? 0),
     $work(StockAlertEmail::NAME),
 );
-$outOfStock = $alerts->sellable(itemId: 7, combinationId: 0);
+$unitNow = new BuyableUnit($db);
+$outOfStock = $unitNow->by(itemId: 7, combinationId: 0, userId: 0);
 $whileOut = $run->onSite ? [$step(), $emails()] : null;
 // Product 7 in stock: five on the shelf of the shop's one location, its figures saying so.
 $db->setQuery("INSERT INTO `#__alfa_inventory_locations` (`id`, `title`, `state`) VALUES (1, 'Shelf', 1)")->execute();
@@ -272,10 +310,10 @@ $db->setQuery('INSERT INTO `#__alfa_inventory_stock` (`item_id`, `combination_id
 $db->setQuery('UPDATE `#__alfa_items` SET `stock` = 5, `available_quantity` = 5 WHERE `id` = 7')->execute();
 $check('[SN2] ★ product 7 out of stock is not sellable, in stock it is; its waiting requests oldest first, not the one sent nor 8\'s', [
     $outOfStock,
-    $alerts->sellable(itemId: 7, combinationId: 0),
+    $unitNow->by(itemId: 7, combinationId: 0, userId: 0),
     $alerts->waitingAfter(itemId: 7, combinationId: 0, afterId: 0, limit: 50),
     $alerts->waitingAfter(itemId: 7, combinationId: 0, afterId: $first, limit: 50),
-], [false, true, [$first, $second], [$second]]);
+], [false, true, [$first => 0, $second => 0], [$second => 0]]);
 
 if ($run->onSite) {
     // Written outside a transaction, each e-mail runs as it is written, mail off: it fails, and the request waits.
@@ -409,16 +447,29 @@ $recent = $alert(7, 'test+recent@easylogic.gr');
 $db->setQuery('UPDATE `#__alfa_stock_alerts` SET `created` = ' . $db->quote($days(365)) . ' WHERE `id` = ' . $kept)->execute();
 $service->markSent(id: $old, now: $days(31));
 $service->markSent(id: $recent, now: $days(29));
-$tidy = new StockAlertsTidyJob();
-$bite = static fn (): JobRun => new JobRun(id: 0, handler: StockAlertsTidyJob::NAME, scopeKey: '', payload: [], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite');
-$first = [$tidy->total($bite()), StockAlerts::keepDays()];
-$chunk = $tidy->chunk($bite(), 1);
-$again = $tidy->chunk($bite(), 1);
-$check('[SN6] ★ the cleanup, with nothing saved in Options: the one sent 31 days ago goes, the one sent 29 days ago and the one that waits for a year stay; a full bite asks for another', [
-    $first, [$chunk->units, $chunk->finished], [$again->units, $again->finished], $ids(), $tidy->policy()->everyMinutes,
-], [[1, 30], [1, false], [0, true], [$kept, $recent], 1440]);
+$tidy = new StockAlertsDailyJob();
+// The daily run to its end, a bite of one a chunk, each from where the last one left: what it reports.
+$daily = static function () use ($tidy): array {
+    $checkpoint = null;
+
+    for ($chunks = 1; $chunks <= 20; $chunks++) {
+        $chunk = $tidy->chunk(new JobRun(id: 0, handler: StockAlertsDailyJob::NAME, scopeKey: StockAlertsDailyJob::NAME, payload: [], checkpoint: $checkpoint, doneUnits: 0, totalUnits: 0, trigger: 'suite'), 1);
+
+        if ($chunk->finished) {
+            return (array) json_decode((string) $chunk->result, true);
+        }
+
+        $checkpoint = $chunk->checkpoint;
+    }
+
+    return ['never finished' => true];
+};
+$total = $tidy->total(new JobRun(id: 0, handler: StockAlertsDailyJob::NAME, scopeKey: '', payload: [], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite'));
+$check('[SN6] ★ the daily run, with nothing saved in Options: the one sent 31 days ago goes, the one sent 29 days ago and the one that waits for a year stay; the unit that waits is looked at, out of stock, owed nothing', [
+    StockAlerts::keepDays(), $total, $daily(), $ids(), $tidy->policy()->everyMinutes,
+], [30, 2, ['deleted' => 1, 'looked' => 1, 'owed' => 0], [$kept, $recent], 1440]);
 ComponentHelper::getParams('com_alfa')->set('stock_alert_keep_days', 10);
-$check('[SN6] ★ kept the days Options say: with 10, the one sent 29 days ago goes', [StockAlerts::keepDays(), $tidy->chunk($bite(), 50)->units, $ids()], [10, 1, [$kept]]);
+$check('[SN6] ★ kept the days Options say: with 10, the one sent 29 days ago goes', [StockAlerts::keepDays(), $daily()['deleted'] ?? null, $ids()], [10, 1, [$kept]]);
 
 // An account's requests: one made signed in with another address, one made signed out with the account's, in capitals
 // as the account holds it; another customer's stays. A variant's: its own go, the product's own request stays.
@@ -444,8 +495,103 @@ $check('[SN6] the deletes ask for it: the account\'s, the product\'s with its ot
     str_contains($source('Service/Customer/AccountDeletion.php'), '->forgetCustomer(userId: $userId, email: $email)'),
     str_contains($source('Model/ItemModel.php'), "StockAlerts::TABLE => 'id_item',"),
     str_contains($source('Helper/ItemFieldsAdminHelper.php'), '->forgetCombinations(itemId: $itemId, combinationIds: $deletedIds)'),
-    ((new ReflectionMethod(Runner::class, 'coreHandlers'))->invoke(null)[StockAlertsTidyJob::NAME] ?? null) === StockAlertsTidyJob::class,
+    ((new ReflectionMethod(Runner::class, 'coreHandlers'))->invoke(null)[StockAlertsDailyJob::NAME] ?? null) === StockAlertsDailyJob::class,
 ], [true, true, true, true]);
+
+// ── SN7 ─────────────────────────────────────────────────────────────────────
+echo "SN7 stock that came back before the product could be bought\n";
+$db->setQuery('DELETE FROM `#__alfa_stock_alerts`')->execute();
+$db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE))->execute();
+// A mailer that takes every message and keeps how many it was given, its subject and recipients counted; nothing
+// leaves. It takes MailOff's place for these arms alone, as MailOff took Joomla's.
+$app->set('mailonline', true);
+$taken = new ArrayObject();
+$resources = new ReflectionProperty(Container::class, 'resources');
+$resources->setValue($container, [MailerFactoryInterface::class => new ContainerResource(
+    $container,
+    new class ($taken) implements MailerFactoryInterface {
+        public function __construct(private readonly ArrayObject $taken)
+        {
+        }
+
+        public function createMailer(?Registry $settings = null): MailerInterface
+        {
+            $mailer = new class (true) extends Mail {
+                public ?ArrayObject $taken = null;
+
+                public function Send()
+                {
+                    $this->taken?->append(\count($this->getAllRecipientAddresses()));
+
+                    return true;
+                }
+            };
+            $mailer->taken = $this->taken;
+
+            return $mailer;
+        }
+    },
+    ContainerResource::SHARE | ContainerResource::PROTECT,
+)] + $resources->getValue($container));
+
+$daily = new StockAlertsDailyJob();
+// One daily run to its end, the jobs it owed run after it as the runner would: how many units it owed, or in memory
+// how many asks SQLite refused (the write of the unit's job).
+$runDaily = static function () use ($daily, $db, $run, $job): string {
+    try {
+        $chunk = $daily->chunk(new JobRun(id: 0, handler: StockAlertsDailyJob::NAME, scopeKey: StockAlertsDailyJob::NAME, payload: [], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite'), 50);
+    } catch (Throwable $e) {
+        return !$run->onSite && str_contains($e->getTraceAsString(), 'StockAlertsJob::owe') ? 'owed' : $e::class . ': ' . $e->getMessage();
+    }
+
+    foreach ($db->setQuery('SELECT id, payload FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE handler = ' . $db->quote(StockAlertsJob::NAME) . ' AND state = ' . $db->quote(Tasks::STATE_PENDING))->loadObjectList() as $owed) {
+        $job->chunk(new JobRun(id: (int) $owed->id, handler: StockAlertsJob::NAME, scopeKey: '', payload: (array) json_decode((string) $owed->payload, true), checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite'), 50);
+        $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE id = ' . (int) $owed->id)->execute();
+    }
+
+    $result = (array) json_decode((string) $chunk->result, true);
+
+    return ($result['owed'] ?? 0) > 0 ? 'owed' : 'nothing owed';
+};
+$late = $alert(8, 'test@easylogic.gr');
+$guestCan = static fn (): array => [$unitNow->onSale(itemId: 8, combinationId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 0)];
+// The shelf filled while product 8 is unpublished: the rise is told as the stock's writer tells it.
+$db->setQuery('UPDATE `#__alfa_items` SET `state` = 0, `stock` = 3, `available_quantity` = 3 WHERE `id` = 8')->execute();
+$db->setQuery('INSERT INTO `#__alfa_inventory_stock` (`item_id`, `combination_id`, `location_id`, `quantity`, `reserved_quantity`) VALUES (8, 0, 1, 3, 0)')->execute();
+$tell(8, 3.0);
+$unpublished = [$guestCan(), $runDaily(), $ran($taskOf($late)), \count($taken)];
+$db->setQuery('UPDATE `#__alfa_items` SET `state` = 1 WHERE `id` = 8')->execute();
+$priceless = [$guestCan(), $ran($taskOf($late)), \count($taken)];
+$check('[SN7] ★ unpublished: not on sale, the daily run owes nothing, the e-mail sends nothing; published with no price: on sale, not for its customer, nothing sent', [$unpublished, $priceless], [
+    [[false, false], 'nothing owed', ['ended' => 'done', 'history' => []], 0],
+    [[true, false], ['ended' => 'done', 'history' => []], 0],
+]);
+$price(8);
+PriceDataLoader::forgetLoaded();
+$owedNow = $runDaily();
+$sentBy = $run->onSite ? null : $ran($taskOf($late));
+$after = $alerts->find(id: $late);
+$check('[SN7] ★ with a price: the daily run owes the unit, one e-mail goes to one recipient, the request sent; a second run owes nothing and sends nothing', [
+    $guestCan(), $owedNow, $sentBy === null || $sentBy === ['ended' => 'done', 'history' => [['alert:' . $late, TaskRun::DONE]]],
+    $after !== null && $after->waiting === null && $after->notified !== null, $taken->getArrayCopy(), $runDaily(), $taken->getArrayCopy(),
+], [[true, true], 'owed', true, true, [1], 'nothing owed', [1]]);
+
+// One account's price, its group's: the account buys, a guest does not.
+$db->setQuery('UPDATE `#__alfa_items_prices` SET `user_id` = 42 WHERE `item_id` = 8')->execute();
+PriceDataLoader::forgetLoaded();
+$db->setQuery("INSERT INTO `#__users` (`id`, `name`, `username`, `email`, `password`, `block`, `sendEmail`, `registerDate`, `params`) VALUES (42, 'Eleni', 'eleni', 'test+eleni@easylogic.gr', '', 0, 0, '2026-01-01 00:00:00', '{}')")->execute();
+$check('[SN7] ★ a price for one account: that account can buy the product, a guest and another account cannot', [
+    $unitNow->by(itemId: 8, combinationId: 0, userId: 42), $unitNow->by(itemId: 8, combinationId: 0, userId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 43),
+], [true, false, false]);
+
+// Two requests for 7: one whose e-mail failed for good, one new. The job leaves the first to staff.
+$withStaff = $alert(7, 'test+staff@easylogic.gr');
+$fresh = $alert(7, 'test+fresh@easylogic.gr');
+$failed = (object) ['type' => Tasks::TYPE_SINGLE, 'owner' => 'com_alfa', 'handler' => StockAlertEmail::NAME, 'subject_type' => 'item', 'subject_id' => 7,
+    'payload' => json_encode(['version' => 1, 'alert' => $withStaff]), 'state' => Tasks::STATE_FAILED, 'run_after' => '2026-12-14 10:00:00', 'created_at' => '2026-12-14 10:00:00', 'updated_at' => '2026-12-14 10:00:00'];
+$db->insertObject(Tasks::TABLE, $failed, 'id');
+$staff = (new ReflectionMethod(StockAlertsJob::class, 'withStaff'))->invoke(null, 7);
+$check('[SN7] ★ a request whose e-mail failed for good is with staff, the new one is not', [isset($staff[$withStaff]), isset($staff[$fresh]), \count($staff)], [true, false, 1]);
 
 echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

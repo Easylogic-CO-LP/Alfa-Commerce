@@ -13,7 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\StockAlert;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsDailyJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsJob;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Log\Log;
@@ -22,6 +22,7 @@ use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Exception\ExecutionFailureException;
 use Joomla\Database\ParameterType;
+use Joomla\Database\QueryInterface;
 use Throwable;
 
 /**
@@ -38,7 +39,9 @@ use Throwable;
  *
  * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail
  * ({@see self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought
- * ({@see StockAlertsJob}), and the e-mail marks it sent: notified, and no longer waiting, so it is sent once.
+ * ({@see StockAlertsJob}, {@see BuyableUnit}), and the e-mail marks it sent: notified, and no longer waiting, so it is
+ * sent once. A unit in stock that could not be bought at its rise (unpublished, no price) is looked at again once a day
+ * ({@see StockAlertsDailyJob}), which owes it to the same job.
  *
  * @since  2.3.0
  */
@@ -400,21 +403,22 @@ final class StockAlerts
     }
 
     /**
-     * The waiting requests of a unit after an id, oldest first: a bite of the job's walk.
+     * The waiting requests of a unit after an id, oldest first, with the account each was made with (0 for a guest): a
+     * bite of the job's walk.
      *
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      * @param int $afterId The last id of the bite before, 0 at the start.
      * @param int $limit How many.
      *
-     * @return list<int> The requests' ids.
+     * @return array<int, int> The account by the request's id.
      *
      * @since  2.3.0
      */
     public function waitingAfter(int $itemId, int $combinationId, int $afterId, int $limit): array
     {
         $query = $this->db->getQuery(true)
-            ->select($this->db->quoteName('id'))
+            ->select($this->db->quoteName(['id', 'id_user']))
             ->from($this->db->quoteName(self::TABLE))
             ->where($this->db->quoteName('id_item') . ' = :item')
             ->where($this->db->quoteName('id_combination') . ' = :combination')
@@ -425,7 +429,65 @@ final class StockAlerts
             ->bind(':combination', $combinationId, ParameterType::INTEGER)
             ->bind(':after', $afterId, ParameterType::INTEGER);
 
-        return array_map('intval', (array) $this->db->setQuery($query, 0, max(1, $limit))->loadColumn());
+        $waiting = [];
+
+        foreach ($this->db->setQuery($query, 0, max(1, $limit))->loadObjectList() ?: [] as $row) {
+            $waiting[(int) $row->id] = (int) $row->id_user;
+        }
+
+        return $waiting;
+    }
+
+    /**
+     * The units somebody waits for, after a unit, by product and variant: a bite of the daily walk.
+     *
+     * @param array{item: int, combination: int} $after The last unit of the bite before, zeros at the start.
+     * @param int $limit How many.
+     *
+     * @return list<array{item: int, combination: int}>
+     *
+     * @since  2.3.0
+     */
+    public function waitingUnits(array $after, int $limit): array
+    {
+        $query = $this->unitsAfter(after: $after)
+            ->order($this->db->quoteName('id_item') . ' ASC, ' . $this->db->quoteName('id_combination') . ' ASC');
+
+        return array_map(
+            static fn (object $row): array => ['item' => (int) $row->id_item, 'combination' => (int) $row->id_combination],
+            $this->db->setQuery($query, 0, max(1, $limit))->loadObjectList() ?: [],
+        );
+    }
+
+    /**
+     * How many units somebody waits for after a unit: what the daily walk has left.
+     *
+     * @param array{item: int, combination: int} $after The last unit looked at, zeros at the start.
+     *
+     * @since  2.3.0
+     */
+    public function countWaitingUnits(array $after): int
+    {
+        return \count($this->db->setQuery($this->unitsAfter(after: $after))->loadObjectList() ?: []);
+    }
+
+    /**
+     * The units somebody waits for after a unit, each once, unordered.
+     *
+     * @param array{item: int, combination: int} $after The unit.
+     *
+     * @since  2.3.0
+     */
+    private function unitsAfter(array $after): QueryInterface
+    {
+        $item = $this->db->quoteName('id_item');
+        $combination = $this->db->quoteName('id_combination');
+
+        return $this->db->getQuery(true)
+            ->select('DISTINCT ' . $item . ', ' . $combination)
+            ->from($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('waiting') . ' = 1')
+            ->where('(' . $item . ' > ' . $after['item'] . ' OR (' . $item . ' = ' . $after['item'] . ' AND ' . $combination . ' > ' . $after['combination'] . '))');
     }
 
     /**
@@ -448,39 +510,6 @@ final class StockAlerts
         $row = $this->db->setQuery($query)->loadObject();
 
         return \is_object($row) ? $row : null;
-    }
-
-    /**
-     * Whether a unit can be bought now: the product published and, for a variant, the variant published, and the
-     * shop's stock rule ({@see StockVisibilityPolicy::sellableExpression()} and
-     * {@see StockVisibilityPolicy::combinationSellableExpression()}, the rule the storefront hides and filters by).
-     *
-     * @param int $itemId The product.
-     * @param int $combinationId The variant, 0 for none.
-     *
-     * @since  2.3.0
-     */
-    public function sellable(int $itemId, int $combinationId): bool
-    {
-        $policy = new StockVisibilityPolicy();
-        $query = $this->db->getQuery(true)
-            ->select('1')
-            ->from($this->db->quoteName('#__alfa_items', 'a'))
-            ->where($this->db->quoteName('a.id') . ' = :item')
-            ->where($this->db->quoteName('a.state') . ' = 1')
-            ->bind(':item', $itemId, ParameterType::INTEGER);
-
-        if ($combinationId > 0) {
-            $query->join('INNER', $this->db->quoteName('#__alfa_item_combinations', 'c'), $this->db->quoteName('c.item_id') . ' = ' . $this->db->quoteName('a.id'))
-                ->where($this->db->quoteName('c.id') . ' = :combination')
-                ->where($this->db->quoteName('c.state') . ' = 1')
-                ->where($policy->combinationSellableExpression(combinationAlias: 'c', itemAlias: 'a'))
-                ->bind(':combination', $combinationId, ParameterType::INTEGER);
-        } else {
-            $query->where($policy->sellableExpression(alias: 'a'));
-        }
-
-        return (bool) $this->db->setQuery($query, 0, 1)->loadResult();
     }
 
     /**
