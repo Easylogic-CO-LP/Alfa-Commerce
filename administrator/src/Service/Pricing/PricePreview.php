@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Pricing;
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Site\Service\Pricing\UnsavedItem;
+use InvalidArgumentException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use RuntimeException;
@@ -42,7 +43,7 @@ final class PricePreview
      * @param int $itemId The product; 0 for one not saved yet.
      * @param array{currency_id: int, country_id: int, usergroup_id: int, user_id: int, quantity_start: string, quantity_end: string} $row The row's dimensions.
      * @param array{id_category_default: mixed, categories: mixed, manufacturers: mixed, discount_rules: mixed}|null $form
-     *                                                                                                                  The product as its form holds it.
+     *                                                                                                                     The product as its form holds it.
      * @param int $combinationId The variant whose row it is (its Studio); 0 for the product's own.
      * @param string|null $variantRules The variant's discount rules switch as its Studio holds it ('' as the product, '1',
      *                                  '0'); null for the one it stores.
@@ -50,7 +51,7 @@ final class PricePreview
      * @return array|RuntimeException The preview, or the refusal to answer.
      *
      * @throws RuntimeException When a stored product's preview is refused.
-     * @throws \InvalidArgumentException When the combination is not the product's, or the variant's choice is none of the three.
+     * @throws InvalidArgumentException When the combination is not the product's, or the variant's choice is none of the three.
      *
      * @since  3.0.0
      */

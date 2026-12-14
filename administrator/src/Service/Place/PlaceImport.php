@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Administrator\Service\Place;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;

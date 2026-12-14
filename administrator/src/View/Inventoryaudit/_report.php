@@ -176,7 +176,7 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
 };
 ?>
 <div class="inventory-audit audit-report">
-    <?php // Where the check stands, and the one action: the same job, queued again. ?>
+    <?php // Where the check stands, and the one action: the same job, queued again.?>
     <?php echo LayoutHelper::render('stored.state', [
         'status' => $status,
         'recheck' => Route::_(url: 'index.php?option=com_alfa&task=inventoryaudit.recheck', xhtml: false),
@@ -245,7 +245,7 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
         ?>
         <details class="card mb-4 audit-section" id="inventory-audit-section-<?php echo $this->escape(var: $category); ?>" data-audit-category="<?php echo $this->escape(var: $category); ?>"<?php echo $open ? ' open' : ''; ?>>
             <summary class="card-header">
-                <?php // The card header is a flex row; one block inside it keeps the description under the title. ?>
+                <?php // The card header is a flex row; one block inside it keeps the description under the title.?>
                 <div class="audit-summary">
                     <h2 class="h4 mb-1">
                         <span class="audit-caret icon-chevron-down" aria-hidden="true"></span>
@@ -273,7 +273,7 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
                     <template id="<?php echo $dialogId; ?>">
                         <div class="p-4">
                             <p class="mb-0"><?php echo Text::sprintf('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_CONFIRM', $repairAll); ?></p>
-                            <?php // The whole section runs in the background, by the same rule: the job walks the products itself. ?>
+                            <?php // The whole section runs in the background, by the same rule: the job walks the products itself.?>
                             <p class="mb-0 mt-2"><?php echo Text::_('COM_ALFA_INVENTORY_AUDIT_REPAIR_ALL_BACKGROUND'); ?></p>
                         </div>
 
@@ -606,7 +606,7 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
                     </tbody>
                 </table>
                 <?php if ($open && (int) $pageOf['total'] > (int) $pageOf['limit']) : ?>
-                    <?php // The pager of the section walked: Joomla's, over the stored rows, by limitstart. ?>
+                    <?php // The pager of the section walked: Joomla's, over the stored rows, by limitstart.?>
                     <div class="p-3 border-top">
                         <?php echo (new Pagination((int) $pageOf['total'], (int) $pageOf['start'], (int) $pageOf['limit']))->getPagesLinks(); ?>
                     </div>

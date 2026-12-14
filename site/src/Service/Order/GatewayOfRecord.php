@@ -110,9 +110,9 @@ final class GatewayOfRecord
      * @param OrderConfirmation $order The order, as the page read it.
      *
      * @return array{event: OrderCompleteViewEvent, unavailable: bool, block: array|null} The event (for its redirect);
-     *                                                                 unavailable when the gateway could not be asked
-     *                                                                 (the page says so in neutral words and draws no
-     *                                                                 block); the block it drew, or null.
+     *                                                                                    unavailable when the gateway could not be asked
+     *                                                                                    (the page says so in neutral words and draws no
+     *                                                                                    block); the block it drew, or null.
      *
      * @since  3.0.0
      */

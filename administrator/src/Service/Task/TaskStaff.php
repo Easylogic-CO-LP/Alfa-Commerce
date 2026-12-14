@@ -29,6 +29,7 @@ use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
+use LogicException;
 use Throwable;
 
 /**
@@ -253,14 +254,14 @@ final class TaskStaff
      *                                         keep their report in it ({@see self::CHECKPOINT_HANDLERS}).
      *
      * @return array{rows: list<array<string, mixed>>, users: array<int, string>} The rows, each with label (a
-     *                                        language key, '' for a handler this version does not have), labelText,
-     *                                        extension (its name, '' for core), covers (plain text, '' for a task),
-     *                                        work, driven, waits (why an extension's job waits, '' when it does not),
-     *                                        resultLines, reportLines, percent, history, units (unit => its last
-     *                                        recorded outcome), action (resend, rerun or ''), cancellable,
-     *                                        progressText and part (that it is one of the checks of the Dashboard's
-     *                                        last Update all, '' when not); and the names of the users the histories
-     *                                        name.
+     *                                                                            language key, '' for a handler this version does not have), labelText,
+     *                                                                            extension (its name, '' for core), covers (plain text, '' for a task),
+     *                                                                            work, driven, waits (why an extension's job waits, '' when it does not),
+     *                                                                            resultLines, reportLines, percent, history, units (unit => its last
+     *                                                                            recorded outcome), action (resend, rerun or ''), cancellable,
+     *                                                                            progressText and part (that it is one of the checks of the Dashboard's
+     *                                                                            last Update all, '' when not); and the names of the users the histories
+     *                                                                            name.
      *
      * @since  3.0.0
      */
@@ -1053,7 +1054,7 @@ final class TaskStaff
                     return ['text' => Text::sprintf('COM_ALFA_TASKS_CANCELLED', $id), 'task' => $id];
             }
 
-            throw new \LogicException('The Background screen has no action ' . $action . '.');
+            throw new LogicException('The Background screen has no action ' . $action . '.');
         } catch (Throwable $e) {
             if (!self::isRefusal(e: $e)) {
                 Tasks::log(entry: 'Background (' . $action . ') on task #' . $id . ' stopped with ' . $e::class . ': ' . ErrorText::of($e)

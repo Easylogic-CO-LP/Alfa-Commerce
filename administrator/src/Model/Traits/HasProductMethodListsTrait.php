@@ -46,7 +46,6 @@ trait HasProductMethodListsTrait
      * The products the last save of this model left with no published method on their lists
      * ({@see self::leftWithoutPublished()}).
      *
-     * @var int
      * @since 3.0.0
      */
     private int $leftWithout = 0;

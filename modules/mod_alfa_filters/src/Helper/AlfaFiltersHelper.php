@@ -302,8 +302,6 @@ class AlfaFiltersHelper
      * by the same items model as the facets, so it is the listing's own total. On the
      * listing's page the items model answers with the count the view already made for its
      * pagination, so the panel does not count the products a second time.
-     *
-     * @return int
      */
     public static function getResultCount(): int
     {
@@ -320,12 +318,12 @@ class AlfaFiltersHelper
      * @param Registry $params The module parameters.
      *
      * @return array{icon: string, turn: bool, search: int, length: int, lengths: array<string, int>}
-     *                            icon: the opener's icon (chevron, caret, plus or none); turn:
-     *                            whether it turns while its group is open; search: the fewest
-     *                            options a group holds to get a search box, 0 when no group gets
-     *                            one; length: how many options a group shows before Show more,
-     *                            0 for all; lengths: a group's own length by its section key, the
-     *                            number on its row in the sections composer ({@see FilterSections::decode()}).
+     *                                                                                                icon: the opener's icon (chevron, caret, plus or none); turn:
+     *                                                                                                whether it turns while its group is open; search: the fewest
+     *                                                                                                options a group holds to get a search box, 0 when no group gets
+     *                                                                                                one; length: how many options a group shows before Show more,
+     *                                                                                                0 for all; lengths: a group's own length by its section key, the
+     *                                                                                                number on its row in the sections composer ({@see FilterSections::decode()}).
      */
     public static function getGroupSettings(Registry $params): array
     {

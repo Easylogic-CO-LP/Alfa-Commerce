@@ -37,6 +37,7 @@ use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Exception;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeDeleteEvent;
@@ -739,7 +740,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return Table
      *
-     * @throws \Exception
+     * @throws Exception
      * @since  3.0.0
      */
     public function getTable($name = '', $prefix = '', $options = [])

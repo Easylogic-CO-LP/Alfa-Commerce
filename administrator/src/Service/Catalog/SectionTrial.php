@@ -314,7 +314,7 @@ final class SectionTrial
      *
      * @param DatabaseInterface $db The database.
      * @param array{category: int, users: array{from: string, ids: list<int>, admits: bool}, groups: array{from: string, ids: list<int>, admits: bool}}|null $audience
-     *        The product's audience for the visitor; null for a product that does not exist.
+     *                                                                                                                                                                 The product's audience for the visitor; null for a product that does not exist.
      * @param string $visitorName The visitor in words.
      * @param string $language The language tried, lower-snake: the main category's name is in it.
      *

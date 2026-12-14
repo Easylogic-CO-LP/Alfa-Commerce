@@ -37,8 +37,8 @@ final class MissingAddressesUpdate
      * @since  3.0.0
      */
     public const TABLES = [
-        '#__alfa_items'         => 'id_item',
-        '#__alfa_categories'    => 'id_category',
+        '#__alfa_items' => 'id_item',
+        '#__alfa_categories' => 'id_category',
         '#__alfa_manufacturers' => 'id_manufacturer',
     ];
 

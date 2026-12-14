@@ -27,6 +27,7 @@ use Joomla\Event\EventInterface;
 use Joomla\Event\SubscriberInterface;
 use Joomla\Registry\Registry;
 use LogicException;
+use ReflectionMethod;
 use Throwable;
 
 \defined('_JEXEC') or die;
@@ -797,7 +798,7 @@ final class AlfaPluginHelper
             return false;
         }
 
-        $declaring = (new \ReflectionMethod($plugin, $eventName))->getDeclaringClass();
+        $declaring = (new ReflectionMethod($plugin, $eventName))->getDeclaringClass();
 
         return $declaring->isAnonymous() || $declaring->getNamespaceName() !== __NAMESPACE__;
     }

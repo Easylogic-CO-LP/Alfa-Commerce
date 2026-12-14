@@ -49,7 +49,7 @@ final class OrderSummary
      * @param object $breakdown The order's totals as exact decimal texts (OrderTotalHelper::exactFromArrays()).
      * @param object[] $lines The order's lines, each with its frozen discount_amount_tax_incl.
      * @param object[] $shipments The order's active shipments, each with its shipping_cost_tax_incl, shipping_cost_tax_excl,
-     *                           shipping_tax_rate and shipping_tax_parts.
+     *                            shipping_tax_rate and shipping_tax_parts.
      * @param object[] $rules The order's frozen cart rules, in the order they were applied.
      * @param object[] $contributions The order's frozen contributions, in their sort order.
      * @param Currency $currency The order's currency at its frozen scale.

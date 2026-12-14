@@ -54,7 +54,6 @@ class JsonApiView extends BaseApiView
      * @param string $currency The currency of the prices.
      * @param bool $priced Whether the prices were read.
      *
-     * @return string
      *
      * @since  3.0.0
      */

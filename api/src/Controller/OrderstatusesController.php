@@ -148,7 +148,6 @@ class OrderstatusesController extends ApiController
      *
      * @param array $data The write's data.
      *
-     * @return array
      *
      * @since  3.0.0
      */

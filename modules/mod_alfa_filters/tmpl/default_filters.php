@@ -291,7 +291,7 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
     <fieldset class="<?= $groupClass ?>" data-af-group="<?= $esc($groupName) ?>"<?= $groupAttr ?>>
         <?php // The heading is the group's opener: a button inside the legend, so the group
               // keeps its name and the button says whether it is open. filters.js turns it
-              // and marks the group shut (data-af-closed); the stylesheet hides the body. ?>
+              // and marks the group shut (data-af-closed); the stylesheet hides the body.?>
         <div class="af-fieldset-header">
             <legend>
                 <button type="button" class="af-group-toggle" aria-expanded="true" aria-controls="<?= $esc($groupId . '-body') ?>">
@@ -305,7 +305,7 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
         <div class="af-group-body" id="<?= $esc($groupId . '-body') ?>">
             <?php // The search box narrows this group's options as the shopper types (filters.js
                   // marks what matches, the stylesheet hides the rest); it is no filter itself:
-                  // it has no name, so it never travels with the form. ?>
+                  // it has no name, so it never travels with the form.?>
             <?php if ($searchable && $groupSettings['search'] > 0 && $optionCount >= $groupSettings['search']): ?>
                 <div class="af-group-search">
                     <input type="search" class="af-group-search-input" id="<?= $esc($groupId . '-search') ?>"
@@ -323,7 +323,7 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
 
             <?php // One button shows the options past the group's length and hides them again;
                   // filters.js turns it and marks the group (data-af-expanded), the stylesheet
-                  // shows the marked options and the button's matching words. ?>
+                  // shows the marked options and the button's matching words.?>
             <?php if ($moreCount > 0): ?>
                 <button type="button" class="af-more" aria-expanded="false" aria-controls="<?= $esc($groupId . '-options') ?>" data-af-more-toggle>
                     <span class="af-more-show"><?= $esc(Text::sprintf('MOD_ALFAFILTERS_GROUP_SHOW_MORE', $moreCount)) ?></span>

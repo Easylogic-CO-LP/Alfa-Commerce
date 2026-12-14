@@ -372,7 +372,7 @@ final class ItemMethods
      * @param int[] $held The methods the unit's list holds now, [] for none.
      *
      * @return array<int, string> The ids it cannot take, each once, in the order given, with the reason
-     *                             (RecordPickerPolicy::MISSING for an id that is no method of the kind).
+     *                            (RecordPickerPolicy::MISSING for an id that is no method of the kind).
      *
      * @since  3.0.0
      */

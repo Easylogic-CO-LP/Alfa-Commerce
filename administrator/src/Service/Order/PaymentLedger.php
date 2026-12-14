@@ -10168,8 +10168,14 @@ final class PaymentLedger
 
                 // The fact's timeline entry and notice, and the reopened payment's edit entry, commit with the fact or
                 // not at all: a failure reaches the catch below and nothing is written.
-                self::afterFact(newId: (int) $newId, orderId: $orderId, amount: $amount, targetId: $rowId, kind: $kind === self::TYPE_REFUND ? 'refund_reversed' : 'chargeback_reversed',
-                    byHand: !isset($options['plugin']) && !isset($options['dispute']));
+                self::afterFact(
+                    newId: (int) $newId,
+                    orderId: $orderId,
+                    amount: $amount,
+                    targetId: $rowId,
+                    kind: $kind === self::TYPE_REFUND ? 'refund_reversed' : 'chargeback_reversed',
+                    byHand: !isset($options['plugin']) && !isset($options['dispute']),
+                );
 
                 if ($reopened) {
                     // A bookkeeping flip owes no single: only its edit entry.

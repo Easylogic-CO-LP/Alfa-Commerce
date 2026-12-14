@@ -135,7 +135,6 @@ class HtmlView extends BaseHtmlView
      * search reads, so the listing shows the first of them and says so; null when it found every match. Public: the
      * listing template, shipped or overridden, prints the note from it.
      *
-     * @var int|null
      * @since  3.0.0
      */
     public ?int $searchLimit = null;
@@ -790,7 +789,7 @@ class HtmlView extends BaseHtmlView
      * The alt of a card's image: the image's own description when the merchant wrote one, else the product's name
      * as the card shows it. No card image is nameless, for image search and for a browser that cannot draw it.
      *
-     * @param object $item  The listing row
+     * @param object $item The listing row
      * @param object $media One of the row's medias
      *
      * @since  3.0.0

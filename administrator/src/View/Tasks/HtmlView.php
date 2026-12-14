@@ -20,7 +20,6 @@ use Alfa\Component\Alfa\Administrator\Helper\ToolButton;
 use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
-use Alfa\Component\Alfa\Administrator\Model\OutboundModel;
 use Alfa\Component\Alfa\Administrator\Model\TasksModel;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginAction;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;

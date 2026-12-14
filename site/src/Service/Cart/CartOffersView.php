@@ -58,8 +58,8 @@ final class CartOffersView
      *                            keyed by method id.
      * @param array $shipmentViews The same for carriers.
      * @param array<string, list<string>> $needs By kind (shipment, payment), what the checkout has not given yet that
-     *                                          the list waits for, 'country' before 'postcode'
-     *                                          ({@see CartMethods::needs()}).
+     *                                           the list waits for, 'country' before 'postcode'
+     *                                           ({@see CartMethods::needs()}).
      * @param array<int, Money> $paymentFees The fee each offered payment method would add, tax included, keyed by
      *                                       method id; a method that adds none is not in it ({@see PaymentFee}).
      * @param array<string, array<int, string>> $refusals Why the cart's goods keep a method off the list, by kind
@@ -69,8 +69,8 @@ final class CartOffersView
      *                                                          answer, with the code of that refusal; empty when none
      *                                                          ({@see CartMethods::withdrawnChosen()}).
      * @param array<string, string> $notShared By kind (shipment, payment), the sentence naming the products whose own
-     *                                        lists leave no method for the cart; '' or absent when the list is empty
-     *                                        for another reason or not empty ({@see CartMethods::notSharedNotice()}).
+     *                                         lists leave no method for the cart; '' or absent when the list is empty
+     *                                         for another reason or not empty ({@see CartMethods::notSharedNotice()}).
      *
      * @since  2.0.0
      */

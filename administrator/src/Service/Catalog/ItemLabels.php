@@ -258,7 +258,7 @@ final class ItemLabels
      * @param array<int, mixed> $ticks The labels the product is given one by one, by label id.
      * @param list<int> $hidden The labels the product turns off.
      * @param array{categories: list<int>, with_subcategories: bool, excluded: list<int>}|null $scope The label's
-     *                                      categories; null for a label that names none.
+     *                                                                                                categories; null for a label that names none.
      * @param list<int> $categoryIds The product's categories.
      *
      * @since  3.0.0
@@ -348,7 +348,7 @@ final class ItemLabels
      * @param DatabaseInterface $db The database.
      * @param list<int> $labelIds The labels.
      * @param array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}> $scopes The
-     *                                      categories of those of them that name some, by label id.
+     *                                                                                                        categories of those of them that name some, by label id.
      * @param string $itemId The product's id, quoted (a.id).
      * @param string|null $within A statement that selects the category ids a product's categories are counted among
      *                            (the storefront's: those the visitor sees), or null for every category.
@@ -392,7 +392,7 @@ final class ItemLabels
      * @param DatabaseInterface $db The database.
      * @param list<int> $labelIds The labels.
      * @param array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}> $scopes The
-     *                                      categories of those of them that name some, by label id.
+     *                                                                                                        categories of those of them that name some, by label id.
      * @param string|null $within A statement that selects the category ids a product's categories are counted among,
      *                            or null for every category.
      *
@@ -768,7 +768,7 @@ final class ItemLabels
      * @param DatabaseInterface $db The database.
      * @param int[] $itemIds The products.
      * @param array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}> $rows By label id: the choice a new row
-     *                                                                             takes.
+     *                                                                                                     takes.
      *
      * @since  3.0.0
      */

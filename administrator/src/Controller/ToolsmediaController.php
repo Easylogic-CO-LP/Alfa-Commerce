@@ -127,8 +127,8 @@ class ToolsmediaController extends BaseController
                 done: $kind === 'untracked' ? 'COM_ALFA_TOOLSMEDIA_N_FILES_DELETED' : 'COM_ALFA_TOOLSMEDIA_N_DELETED',
                 none: match ($kind) {
                     'untracked' => 'COM_ALFA_TOOLSMEDIA_NONE_UNTRACKED_DELETED',
-                    'missing'   => 'COM_ALFA_TOOLSMEDIA_NONE_MISSING_DELETED',
-                    default     => 'COM_ALFA_TOOLSMEDIA_NONE_ORPHAN_DELETED',
+                    'missing' => 'COM_ALFA_TOOLSMEDIA_NONE_MISSING_DELETED',
+                    default => 'COM_ALFA_TOOLSMEDIA_NONE_ORPHAN_DELETED',
                 },
             );
         } catch (Throwable $e) {

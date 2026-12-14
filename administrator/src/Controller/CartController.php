@@ -673,7 +673,7 @@ class CartController extends BaseController
      * @param User $customer The cart's own customer.
      *
      * @return array{shipment: int, payment: int, withdrawn: array{id?: int, code?: string}} The methods, and the
-     *         chosen carrier the settle withdrew for its own answer (empty when none).
+     *                                                                                       chosen carrier the settle withdrew for its own answer (empty when none).
      *
      * @since  2.0.0
      */

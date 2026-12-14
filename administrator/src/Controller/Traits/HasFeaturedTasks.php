@@ -29,7 +29,6 @@ trait HasFeaturedTasks
     /**
      * Feature the selected records.
      *
-     * @return void
      *
      * @since  3.0.0
      */
@@ -41,7 +40,6 @@ trait HasFeaturedTasks
     /**
      * Take the selected records off the featured ones.
      *
-     * @return void
      *
      * @since  3.0.0
      */
@@ -56,7 +54,6 @@ trait HasFeaturedTasks
      *
      * @param int $value 1 to feature, 0 to take off.
      *
-     * @return void
      *
      * @since  3.0.0
      */

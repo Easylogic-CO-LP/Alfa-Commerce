@@ -181,8 +181,8 @@ class AlfaHelper
      * keys would miss them and serve a stale page. A filter that holds a list or a
      * nested structure is written as JSON, so it never turns into the text "Array".
      *
-     * @param string               $id     The id the model starts from
-     * @param array<string, mixed> $state  The model's state as toArray() gives it (literal dotted keys)
+     * @param string $id The id the model starts from
+     * @param array<string, mixed> $state The model's state as toArray() gives it (literal dotted keys)
      *
      * @return string The id with every filter appended, in key order
      *
@@ -223,11 +223,11 @@ class AlfaHelper
      * nature), then the names of the ancestors the page needs. Names come through the
      * per-language table when one is named, as the list itself reads them.
      *
-     * @param array<int, object> $items        The page's rows, each with id, parent_id and the name field
-     * @param string             $table        The tree table, with the #__ prefix
-     * @param string             $nameField    The row property and column holding the display name
-     * @param string|null        $langTable    The per-language table base (#__ prefix) when names are translated, else null
-     * @param string|null        $langPrimary  The per-language table's column pointing at the tree row
+     * @param array<int, object> $items The page's rows, each with id, parent_id and the name field
+     * @param string $table The tree table, with the #__ prefix
+     * @param string $nameField The row property and column holding the display name
+     * @param string|null $langTable The per-language table base (#__ prefix) when names are translated, else null
+     * @param string|null $langPrimary The per-language table's column pointing at the tree row
      *
      * @return array<int, object> The same rows, in the same order, each with depth (0 for a root) and path (names from the root, joined by " / ")
      *

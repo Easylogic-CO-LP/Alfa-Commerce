@@ -78,12 +78,12 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceAction;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
-use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExplicitPriceInstruction;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
+use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
 use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
 use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
@@ -3434,8 +3434,8 @@ class OrderModel extends AlfaAdminModel
      * @param ManualDiscountScope|null $manualDiscountScope The per-line tick stated, or null.
      *
      * @return array{columns: array<string, mixed>, display: array<string, string|bool>} The columns the save would
-     *               write (money and units as their exact texts, a rate or a percentage as its decimal text) and the
-     *               figures the line would show, formatted ({@see self::describeOrderItemPlan()}).
+     *                                                                                   write (money and units as their exact texts, a rate or a percentage as its decimal text) and the
+     *                                                                                   figures the line would show, formatted ({@see self::describeOrderItemPlan()}).
      *
      * @throws RuntimeException When the edit is refused; the message is for the operator.
      *
@@ -7293,8 +7293,8 @@ class OrderModel extends AlfaAdminModel
      * The history entries of the given events for an order, newest first, all of them: no display limit, for a reader
      * that wants every entry of those events and not the screen's newest few.
      *
-     * @param int      $orderId The order.
-     * @param string[] $events  Exact event names, for example order.status_changed.
+     * @param int $orderId The order.
+     * @param string[] $events Exact event names, for example order.status_changed.
      *
      * @since  3.0.0
      */

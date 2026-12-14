@@ -25,6 +25,7 @@ use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Locale;
 use RuntimeException;
 use SimpleXMLElement;
 use Throwable;
@@ -749,8 +750,8 @@ class MultilingualHelper
      * @param string $mainPrimaryColumn Main-table PK.
      *
      * @return array{refuse: string[], warn: string[], at: string} The messages, translated, and the JSON pointer of the
-     *                                                                first clash refused in a write's body
-     *                                                                (/translations/en_gb/alias; '' for none).
+     *                                                             first clash refused in a write's body
+     *                                                             (/translations/en_gb/alias; '' for none).
      *
      * @since  2.1.1
      */
@@ -1242,7 +1243,7 @@ class MultilingualHelper
     {
         $own = self::languageTitle(langCode: $langCode);
 
-        if (!class_exists(\Locale::class)) {
+        if (!class_exists(Locale::class)) {
             return $own;
         }
 
@@ -1252,7 +1253,7 @@ class MultilingualHelper
             return $own;
         }
 
-        $words = trim((string) \Locale::getDisplayLanguage(self::displayTag(tag: self::normaliseTag(tag: $langCode)), $screen));
+        $words = trim((string) Locale::getDisplayLanguage(self::displayTag(tag: self::normaliseTag(tag: $langCode)), $screen));
 
         // Its own name without a region it may carry in brackets: English (United Kingdom) is named English.
         $short = trim((string) preg_replace('/\s*\(.*\)\s*$/u', '', $own)) ?: $own;

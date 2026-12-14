@@ -17,6 +17,7 @@
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+
 ?>
 <ul class="tree">
     <?php foreach ($children as $node) : ?>

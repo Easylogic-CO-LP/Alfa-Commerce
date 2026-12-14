@@ -13,7 +13,6 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Site\Model\CategoriesModel;
 use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
-use Joomla\CMS\Factory;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;

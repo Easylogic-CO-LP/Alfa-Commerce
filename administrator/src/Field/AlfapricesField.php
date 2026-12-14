@@ -34,6 +34,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\User\User;
 use RuntimeException;
+use Throwable;
 
 /**
  * Compact price-matrix editor for #__alfa_items_prices rows.
@@ -365,7 +366,7 @@ class AlfapricesField extends FormField
             $currency ??= Currency::getDefault();
 
             return ['decimalSeparator' => $currency->getDecimalSeparator(), 'thousandSeparator' => $currency->getThousandSeparator()];
-        } catch (\Throwable) {
+        } catch (Throwable) {
             return ['decimalSeparator' => '.', 'thousandSeparator' => ''];
         }
     }

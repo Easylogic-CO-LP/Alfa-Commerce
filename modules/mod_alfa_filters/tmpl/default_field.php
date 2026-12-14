@@ -219,7 +219,7 @@ $chipInterior = static function (array $source) use ($fieldType): string {
                         value="<?= $valueId ?>"
                         <?= $isChecked ? 'checked' : '' ?>
                     >
-                    <?php // The count inside the label, so a screen reader reads it with the name. ?>
+                    <?php // The count inside the label, so a screen reader reads it with the name.?>
                     <label class="af-label" for="<?= $esc($inputId) ?>"><?= $esc($value['name'] ?? '') ?><?php if (!empty($value['count'])) : ?> <span class="af-count">(<?= (int) $value['count'] ?>)</span><?php endif; ?></label>
                 </div>
             </li>

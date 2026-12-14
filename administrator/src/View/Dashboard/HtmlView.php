@@ -14,20 +14,20 @@ namespace Alfa\Component\Alfa\Administrator\View\Dashboard;
 
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
-use Joomla\CMS\Log\Log;
-use Throwable;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Language\Text;
-use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Throwable;
 
 /**
  * The component's home screen (what opening "Commerce" lands on): the setup checklist
@@ -81,7 +81,6 @@ class HtmlView extends BaseHtmlView
      * Where the Dashboard's figures stand (DashboardFiguresStore::status()): when its job last computed them, whether
      * they are out of date, the run on. The cards read the kept figures.
      *
-     * @var array
      *
      * @since  3.0.0
      */

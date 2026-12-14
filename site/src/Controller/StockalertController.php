@@ -35,7 +35,6 @@ class StockalertController extends BaseController
      * A link opened from a mailbox, with no session and nobody signed in: the secret, made for that one request, is
      * what allows it. It carries no id and no address, and the only thing it can do is delete.
      *
-     * @return void
      *
      * @since  3.0.0
      */

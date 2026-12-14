@@ -46,7 +46,6 @@ trait JsonRefusalTrait
      * @param string $method Where the field is read: post (the default), get, or request (either).
      * @param bool $postOnly Whether only a POST may ask: an endpoint that changes something.
      *
-     * @return void
      *
      * @since  3.0.0
      */
@@ -73,7 +72,6 @@ trait JsonRefusalTrait
      * @param bool $allowed Whether the user may.
      * @param string $sentence The refusal in plain words, translated; '' for Joomla's own.
      *
-     * @return void
      *
      * @since  3.0.0
      */

@@ -36,7 +36,8 @@ final class StatedPrice
         public readonly string $amount,
         public readonly string $currency,
         public readonly ?string $before,
-    ) {}
+    ) {
+    }
 
     /**
      * Whether the visitor's price block prints the final price at all.

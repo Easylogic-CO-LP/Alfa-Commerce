@@ -118,7 +118,6 @@ class SeriesController extends ApiController
      *
      * @param array $data The body, and on a PATCH the stored columns it leaves out.
      *
-     * @return array
      *
      * @since  3.0.0
      */
@@ -136,7 +135,6 @@ class SeriesController extends ApiController
      *
      * @param array $data The body.
      *
-     * @return array
      *
      * @since  3.0.0
      */

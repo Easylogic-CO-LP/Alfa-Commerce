@@ -68,7 +68,6 @@ class ManufacturersModel extends UrlListModel
      * @param string|null $ordering Unused.
      * @param string|null $direction Unused.
      *
-     * @return void
      *
      * @since  3.0.0
      */
@@ -87,7 +86,6 @@ class ManufacturersModel extends UrlListModel
      *
      * @param Registry $params The page's options (the active menu item's over the component's).
      *
-     * @return bool
      *
      * @since  3.0.0
      */

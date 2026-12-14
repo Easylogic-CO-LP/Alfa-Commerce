@@ -232,7 +232,7 @@ trait ReadsCatalogBodies
      * @param string $pointer Where the unit stands in the request.
      *
      * @return array{0: array<string, mixed>, 1: list<Refusal>} The form's fields (none when nothing was sent), and the
-     *                                                         refusals.
+     *                                                          refusals.
      *
      * @since  3.0.0
      */

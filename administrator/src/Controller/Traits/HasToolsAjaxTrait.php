@@ -39,7 +39,6 @@ trait HasToolsAjaxTrait
      *
      * @param bool $postOnly Whether only a POST may ask.
      *
-     * @return void
      *
      * @since  2.0.0
      */

@@ -1493,9 +1493,9 @@ final class OrderChargeLines
      * @param bool $final Whether the credit takes the last goods the document has left.
      * @param Currency $currency The corrected document's currency.
      * @param array<int, array<string, int>> $shareParts For a rule held as its shares of the order lines, by its id:
-     *                                                  what the credited lines' shares come to at each rate, in minor
-     *                                                  units ({@see self::shareCredits()}); such a rule gives back
-     *                                                  that at each rate, never more than it has left there.
+     *                                                   what the credited lines' shares come to at each rate, in minor
+     *                                                   units ({@see self::shareCredits()}); such a rule gives back
+     *                                                   that at each rate, never more than it has left there.
      *
      * @return object{claims: list<array{0: object, 1: float, 2: array<string, int>}>, left: float} Each rule
      *                                                                                              that gives back money, in rule order: the rule, its gross claim (the sum of its parts, stated for a
@@ -3839,7 +3839,7 @@ final class OrderChargeLines
      * @param int $ruleId The #__alfa_order_cart_rule id.
      *
      * @return list<array{rate: float, vat_category: ?int, vat_exemption_code: ?string, incl: float, excl: float}>
-     *         Largest first; empty when the rule holds no shares of the document's goods.
+     *                                                                                                             Largest first; empty when the rule holds no shares of the document's goods.
      *
      * @since  3.0.0
      */

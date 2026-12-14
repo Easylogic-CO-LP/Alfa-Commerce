@@ -54,7 +54,6 @@ class PagesectionController extends FormController
      * jform[body_<language>]). Answers JSON {fields, checks}, the two as markup. The products the saved section shows
      * on are the toolbar's Reach.
      *
-     * @return void
      *
      * @since  3.0.0
      */
@@ -95,7 +94,6 @@ class PagesectionController extends FormController
      * was opened (trial_language, el_gr), the shop's default when none is posted. Answers JSON {trial}, the answer as
      * markup (the layout pagesection.trial).
      *
-     * @return void
      *
      * @since  3.0.0
      */

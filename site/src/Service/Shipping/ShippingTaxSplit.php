@@ -72,12 +72,12 @@ final class ShippingTaxSplit
      * @param ShippingTaxMode $mode How the method decides its tax.
      * @param AppliedTax[] $chain The method's own rates for this shipment, in the order they apply (read for Fixed only).
      * @param array<int, array{rate: string|int|float, name: string, net: Money}> $goods The goods the charge carries,
-     *                                                                                 one entry a line (shipped
-     *                                                                                 goods only): its rate in
-     *                                                                                 percent, the name of its tax
-     *                                                                                 rule, its net after its own
-     *                                                                                 discounts (read for Proportional
-     *                                                                                 and Highest only).
+     *                                                                                   one entry a line (shipped
+     *                                                                                   goods only): its rate in
+     *                                                                                   percent, the name of its tax
+     *                                                                                   rule, its net after its own
+     *                                                                                   discounts (read for Proportional
+     *                                                                                   and Highest only).
      *
      * @throws InvalidArgumentException When the price is negative, a line is not one, or a figure is larger than a split holds.
      *

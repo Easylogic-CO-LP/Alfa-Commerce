@@ -621,7 +621,7 @@ class EmailService
      *                          the recipient's e-mail has no parts: the screen shows its sentence, the REST API its
      *                          status at its pointer.
      * @throws \Joomla\CMS\Mail\Exception\MailDisabledException When the site's mail is off: the message was
-     *                          composed and the mailer refused it.
+     *                                                          composed and the mailer refused it.
      *
      * @since  1.0.0
      */
@@ -2292,7 +2292,7 @@ class EmailService
      * @param int $statusId The status.
      *
      * @return array{send: list<string>, skip: array<string, string>} The addresses sent to; the addresses not sent to,
-     *                                                                 each with its recipient's name.
+     *                                                                each with its recipient's name.
      *
      * @since  3.0.0
      */

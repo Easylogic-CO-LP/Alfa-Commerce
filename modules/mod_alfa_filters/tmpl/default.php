@@ -72,7 +72,7 @@ $updateFiltersAction = Route::_(
 $moduleId = $module->id;
 
 ?>
-<?php // The group opener's icon and whether it turns while open: the stylesheet reads both here. ?>
+<?php // The group opener's icon and whether it turns while open: the stylesheet reads both here.?>
 <div class="alfa-app mod-alfa-filters-wrapper mod-alfa-filters-<?= $moduleId ?> <?= $fixed ? 'filters-fixed ' . $fixed_pos :
  '' ?>" data-module-id="<?= $moduleId ?>" data-af-icon="<?= htmlspecialchars($groupSettings['icon'], ENT_QUOTES, 'UTF-8') ?>"<?= $groupSettings['turn'] ? ' data-af-icon-turn' : '' ?>>
     <button class="filters-offcanvas-toggler"
@@ -87,7 +87,7 @@ $moduleId = $module->id;
           // modal: the browser draws it in its top layer, placed against the screen, so a page header that
           // slides away with a transform cannot carry it off the screen, and the page behind it is inert.
           // Where it can be a column it is printed open, so the column holds its place from the first
-          // paint; the script closes it where the screen is narrower than the breakpoint. ?>
+          // paint; the script closes it where the screen is narrower than the breakpoint.?>
     <dialog class="filters-offcanvas-wrapper filters-offcanvas <?= $animation ?>"
             id="filters-offcanvas-<?=$moduleId?>"
             aria-labelledby="filters-toggler-<?=$moduleId?>"<?= $fixed ? '' : ' open' ?>>
@@ -97,7 +97,7 @@ $moduleId = $module->id;
                     <h2 class="filters-header-title"><?= $headerTxt ?></h2>
                 <?php endif; ?>
                 <button type="button" class="filters-close-btn" aria-label="<?= Text::_('MOD_ALFAFILTERS_CLOSE_BTN_LABEL') ?>">
-					<?php // The button's name says Close; its picture, whichever it is, is hidden from screen readers. ?>
+					<?php // The button's name says Close; its picture, whichever it is, is hidden from screen readers.?>
 					<?php if ($imageType === 'image'):?>
                         <img src="<?=htmlspecialchars($imageFile, ENT_QUOTES, 'UTF-8')?>" alt="">
 					<?php elseif ($imageType === 'svg' && !empty($svg_close_button)):?>
@@ -134,9 +134,9 @@ $moduleId = $module->id;
         <?php // The panel's status line, which a screen reader says; the focus stays on the control the shopper is
               // on. Applied live, the script writes the results' name (their count) here after each swap; applied on
               // submit, the count the panel's foot offers after each refresh. Inside the dialog, so it is heard while
-              // the panel lies over the page too. ?>
+              // the panel lies over the page too.?>
         <p class="af-results-status" role="status" data-af-results-status></p>
-        <?php // Inside the dialog, so it shows over the panel in the top layer too. ?>
+        <?php // Inside the dialog, so it shows over the panel in the top layer too.?>
         <div class="filters-loading-overlay" aria-hidden="true">
             <?php if ($loadingImg === 'image'): ?>
                 <div class="af-loading-anim">

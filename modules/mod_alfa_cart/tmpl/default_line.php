@@ -36,7 +36,7 @@ $picture = (string) ($pictures[(int) $cartItem->id] ?? '');
 $surfaces = $cartItem->surfaces[CartSurface::Main->value] ?? [];
 ?>
 <li class="cart-item-outer<?php echo $unavailable ? ' cart-item-unavailable' : ''; ?>" data-item-id="<?php echo (int) $cartItem->id_item; ?>" data-line-id="<?php echo (int) $cartItem->id; ?>">
-    <?php // The picture says nothing the name beside it does not: it is not read out, and it is no second link. ?>
+    <?php // The picture says nothing the name beside it does not: it is not read out, and it is no second link.?>
     <?php if ($picture !== ''): ?>
     <img class="cart-item-thumb" src="<?php echo htmlspecialchars($picture, ENT_QUOTES, 'UTF-8'); ?>" alt="" width="64" height="64" loading="lazy" decoding="async">
     <?php else: ?>
@@ -66,7 +66,7 @@ $surfaces = $cartItem->surfaces[CartSurface::Main->value] ?? [];
                 <span class="cart-item-quantity-static"><?php echo (int) $cartItem->quantity; ?></span>
                 <?php else: ?>
                 <?php // The stepper and the remove button are the shop's own, as on the cart page: the line's
-                      // smallest sale, step and canonical maximum in whole units, as the hydrator states them. ?>
+                      // smallest sale, step and canonical maximum in whole units, as the hydrator states them.?>
                 <?php echo Layout::render('cart.stepper', [
                     'line' => true,
                     'name' => $name,

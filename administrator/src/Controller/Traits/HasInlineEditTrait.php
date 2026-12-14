@@ -42,7 +42,6 @@ trait HasInlineEditTrait
      * section (items, categories or manufacturers, from `view_item`), else refused through JsonRefusalTrait, which
      * every controller using this trait uses too: status 403 and the sentence in JSON, before anything is read.
      *
-     * @return void
      *
      * @since  2.0.0
      */

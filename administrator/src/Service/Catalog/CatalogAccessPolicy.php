@@ -386,8 +386,8 @@ final class CatalogAccessPolicy
      * @param int $itemId The product.
      *
      * @return array{category: int, users: array{from: string, ids: list<int>, admits: bool}, groups: array{from: string, ids: list<int>, admits: bool}}|null
-     *         from is own, category or none; category is the default category, 0 for none. Null for a product that
-     *         does not exist.
+     *                                                                                                                                                        from is own, category or none; category is the default category, 0 for none. Null for a product that
+     *                                                                                                                                                        does not exist.
      *
      * @since  3.0.0
      */
@@ -442,8 +442,8 @@ final class CatalogAccessPolicy
      * @param int[] $ids The records.
      *
      * @return array<int, array{category: int, users: array{from: string, ids: list<int>}, groups: array{from: string, ids: list<int>}}>
-     *         By record; from is own, category or none, ids ascending; category is the main category a list comes
-     *         from, 0 when none does. Every record asked has an entry.
+     *                                                                                                                                   By record; from is own, category or none, ids ascending; category is the main category a list comes
+     *                                                                                                                                   from, 0 when none does. Every record asked has an entry.
      *
      * @since  3.0.0
      */
@@ -588,7 +588,7 @@ final class CatalogAccessPolicy
      * @param DatabaseInterface $db The database.
      * @param string $key Quoted column holding the product id.
      * @param array{open: array<int, true>, closed: array<int, true>} $reach Which categories open
-     *                                                                         ({@see CategoryAncestry::reach()}).
+     *                                                                       ({@see CategoryAncestry::reach()}).
      *
      * @since  3.0.0
      */

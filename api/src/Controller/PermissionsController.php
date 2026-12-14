@@ -20,6 +20,7 @@ use Joomla\CMS\Helper\UserGroupsHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\Database\DatabaseInterface;
+use stdClass;
 use Throwable;
 
 /**
@@ -88,7 +89,7 @@ class PermissionsController extends ApiController
 
         return $this->answer(data: [
             'id' => 1,
-            'rules' => \is_array($stored) && $stored !== [] ? $stored : new \stdClass(),
+            'rules' => \is_array($stored) && $stored !== [] ? $stored : new stdClass(),
             'permissions' => $permissions,
             'groups' => array_map(static function (object $group) use ($permissions, $assetId): array {
                 $superUsers = (bool) Access::checkGroup((int) $group->id, 'core.admin');

@@ -13,6 +13,7 @@ use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\Mysql\MysqlDriver;
+use RuntimeException;
 
 \defined('_JEXEC') or die;
 
@@ -54,9 +55,8 @@ final class SchemaChange
      * @param string $statement The statement, its table names with the #__ prefix.
      * @param int $lockWait The longest wait for the tables, in seconds (at least 1).
      *
-     * @return void
      *
-     * @throws \RuntimeException The database's failure.
+     * @throws RuntimeException The database's failure.
      *
      * @since  3.0.0
      */
@@ -80,7 +80,7 @@ final class SchemaChange
      *
      * @return DatabaseDriver The connection, not shared with anything else.
      *
-     * @throws \RuntimeException When the connection cannot be made.
+     * @throws RuntimeException When the connection cannot be made.
      *
      * @since  3.0.0
      */
@@ -128,7 +128,7 @@ final class SchemaChange
         $db = (new DatabaseFactory())->getDriver($type, $options);
 
         if (!$db instanceof DatabaseDriver) {
-            throw new \RuntimeException('The database connection for a schema change could not be made.');
+            throw new RuntimeException('The database connection for a schema change could not be made.');
         }
 
         $db->connect();

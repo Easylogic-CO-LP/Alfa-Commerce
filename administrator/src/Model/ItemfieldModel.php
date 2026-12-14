@@ -29,6 +29,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use SimpleXMLElement;
 use Throwable;
 
 /**
@@ -220,7 +221,7 @@ class ItemfieldModel extends AlfaAdminModel
      * {@see self::serviceFields()}.
      *
      * @param array{id: int, code: ?string, state: int, params: array, translations: array<string, array{name: string, alias: string}>} $value
-     *        A value as {@see ItemFieldValueService::read()} gives it.
+     *                                                                                                                                         A value as {@see ItemFieldValueService::read()} gives it.
      *
      * @return array{id: int, name: array<string, string>, code: string, state: int, valueparams: array}
      *
@@ -314,7 +315,7 @@ class ItemfieldModel extends AlfaAdminModel
 
         $file = simplexml_load_file($folder . '/params/value.xml');
 
-        if (!$file instanceof \SimpleXMLElement) {
+        if (!$file instanceof SimpleXMLElement) {
             return;
         }
 
@@ -394,7 +395,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @param int $fieldId The field; 0 for one not saved yet, for the write's judgement only.
      * @param list<array> $rows The subform's rows: id (0 for a new one), name ({language: name}), code, state,
-     *        valueparams.
+     *                          valueparams.
      * @param list<int> $storedIds The field's values, in their order.
      *
      * @since  3.0.0

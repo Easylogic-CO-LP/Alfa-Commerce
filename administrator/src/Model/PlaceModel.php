@@ -670,7 +670,7 @@ class PlaceModel extends AlfaAdminModel
      * @param bool $html Whether the sentences are for a page: the names are escaped.
      *
      * @return array{places: array<int, list<array{text: string, type: string}>>, pending: string} Each place's
-     *               sentences with their kind (message, warning, error), and the languages' sentence ('' for none).
+     *                                                                                             sentences with their kind (message, warning, error), and the languages' sentence ('' for none).
      *
      * @since  3.0.0
      */

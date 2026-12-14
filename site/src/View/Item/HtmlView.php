@@ -293,8 +293,8 @@ class HtmlView extends BaseHtmlView
             output: $output,
             item:   $item,
             block:  static fn (string $variable): string => Layout::render('item.methods', [
-                'item'    => $item,
-                'kind'    => $variable === TextTokens::SHIPPING ? 'shipment' : 'payment',
+                'item' => $item,
+                'kind' => $variable === TextTokens::SHIPPING ? 'shipment' : 'payment',
                 'heading' => true,
             ]),
         );

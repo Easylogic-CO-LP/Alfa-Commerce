@@ -281,7 +281,7 @@ final class StockRepairJob implements JobHandler
      * @param array<string, mixed> $row The job's row: its checkpoint and result as read.
      *
      * @return array{total: int, checked: int, repaired: int, corrected: int, released: int, refused: array{item: int, gone: bool, reason: string}|null}|null
-     *                                  Null before its first step.
+     *                                                                                                                                                        Null before its first step.
      *
      * @since  3.0.0
      */

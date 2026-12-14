@@ -50,8 +50,8 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldActions;
-use Alfa\Component\Alfa\Administrator\Service\Pricing\PricePreview;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PricePreview;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\View\Item\HtmlView as ItemHtmlView;
@@ -69,6 +69,8 @@ use Joomla\CMS\Versioning\VersionableControllerTrait;
 use Joomla\Database\Exception\ConnectionFailureException;
 use Joomla\Database\Exception\ExecutionFailureException;
 use Joomla\Database\ParameterType;
+use mysqli_sql_exception;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -1090,17 +1092,17 @@ class ItemController extends FormController
 
             // What changed, in words: the count of variants and of locations, else why nothing did.
             $said = match (true) {
-                $result['variants'] > 0  => Text::plural('COM_ALFA_COMBI_BULK_STOCK_DONE', $result['variants'], Text::plural('COM_ALFA_COMBI_BULK_STOCK_AT', $result['locations'])),
+                $result['variants'] > 0 => Text::plural('COM_ALFA_COMBI_BULK_STOCK_DONE', $result['variants'], Text::plural('COM_ALFA_COMBI_BULK_STOCK_AT', $result['locations'])),
                 $result['figures'] === 0 => Text::_('COM_ALFA_COMBI_BULK_STOCK_EMPTY'),
                 $result['untracked'] === [] && $result['notApplied'] === [] => Text::_('COM_ALFA_COMBI_BULK_STOCK_SAME'),
-                default                  => '',
+                default => '',
             };
 
             echo new \Joomla\CMS\Response\JsonResponse($result + [
                 'said' => $said,
                 'passed' => $result['untracked'] === [] ? '' : Text::sprintf('COM_ALFA_COMBI_BULK_STOCK_UNTRACKED', implode(', ', $result['untracked'])),
             ]);
-        } catch (ExecutionFailureException | ConnectionFailureException | \mysqli_sql_exception | \PDOException $e) {
+        } catch (ExecutionFailureException | ConnectionFailureException | mysqli_sql_exception | PDOException $e) {
             // The driver's own exceptions are runtime ones too: caught first, so their text never reaches the answer.
             echo $this->databaseRefused(endpoint: 'bulkStock', itemId: $itemId, failure: $e);
         } catch (RuntimeException $e) {
@@ -1744,7 +1746,6 @@ class ItemController extends FormController
      * stock that moved since the window read it is refused whole (stock_state). Then back to the window, which sends the
      * list the product's Stock and Available cells.
      *
-     * @return void
      *
      * @since  3.0.0
      */

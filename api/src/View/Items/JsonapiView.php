@@ -163,7 +163,7 @@ class JsonApiView extends ApiItemView
      * answer's other warnings: {code: search_partial or search_cut, detail, parameter: filter[search]}.
      *
      * @param array|null $items The items, prepared; read from the model when null (with their translations when the
-     *                         request asks for them).
+     *                          request asks for them).
      *
      * @return string The document.
      *

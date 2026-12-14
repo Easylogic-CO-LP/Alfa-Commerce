@@ -142,7 +142,7 @@ if ($rows === [] && $lineTotal === '' && empty($settings['price_breakdown_show']
     <dl class="cart-line-figures">
         <?php foreach ($rows as $figure => $row): ?>
         <div class="cart-line-row cart-line-<?php echo $figure; ?>">
-            <?php // A label its setting hides is still read out, so the amount is never a bare number. ?>
+            <?php // A label its setting hides is still read out, so the amount is never a bare number.?>
             <dt<?php echo $row['shown'] ? '' : ' class="cart-line-sr"'; ?>><?php echo $escape($row['label']); ?></dt>
             <dd>
                 <?php if ($row['was'] !== ''): ?>
@@ -167,9 +167,9 @@ if ($rows === [] && $lineTotal === '' && empty($settings['price_breakdown_show']
             <?php foreach ($price->getBreakdown()->toArray()['steps'] ?? [] as $step): ?>
             <?php
             $operation = (string) ($step['operation'] ?? 'set');
-            $amount = (string) ($step['amount']['formatted'] ?? '');
-            $sign = $amount === '' ? '' : ($operation === 'subtract' ? "\u{2212}" : ($operation === 'add' ? '+' : ''));
-            ?>
+                $amount = (string) ($step['amount']['formatted'] ?? '');
+                $sign = $amount === '' ? '' : ($operation === 'subtract' ? "\u{2212}" : ($operation === 'add' ? '+' : ''));
+                ?>
             <li><span><?php echo $escape((string) ($step['description'] ?? '')); ?></span> <span><?php echo $sign . $amount; ?></span></li>
             <?php endforeach; ?>
         </ol>

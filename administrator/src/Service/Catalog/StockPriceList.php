@@ -77,9 +77,9 @@ final class StockPriceList
      * @param string|null $changedSince Only the units of products changed at or after this UTC time (CommerceChange::bound()).
      *
      * @return array{rows: list<stdClass>, next: string|null, currency: string, priced: bool} The units in key order;
-     *         the key of the last one when the page is full (the next page starts after it); the currency of the prices;
-     *         whether the prices were read (false while the price index is built after an update, or when no pricing
-     *         context is prepared).
+     *                                                                                        the key of the last one when the page is full (the next page starts after it); the currency of the prices;
+     *                                                                                        whether the prices were read (false while the price index is built after an update, or when no pricing
+     *                                                                                        context is prepared).
      *
      * @since  3.0.0
      */

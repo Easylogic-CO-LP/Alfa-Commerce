@@ -50,7 +50,7 @@ $loadingImageInline = $params->get('loadingImageInline', '');
                    placeholder="<?php echo Text::_('MOD_ALFA_SEARCH_SEARCHBAR_PLACEHOLDER'); ?>">
 
 
-            <?php // A picture while the search runs; the status line below says the outcome. ?>
+            <?php // A picture while the search runs; the status line below says the outcome.?>
             <div class="loading-img" id="search-container-loading-img-<?php echo (int) $module->id; ?>" aria-hidden="true">
                 <?php if ($loadingImageType == '0' && !empty($loadingImageFile)) {
                     echo HtmlHelper::image($loadingImageFile, '');
@@ -78,6 +78,6 @@ $loadingImageInline = $params->get('loadingImageInline', '');
     <div class="searchbar-popup" id="search-container-popup-<?php echo (int) $module->id; ?>" tabindex="-1" role="region"
          aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_RESULTS_LABEL'), ENT_QUOTES, 'UTF-8'); ?>">
     </div>
-    <?php // What a search found, in words a screen reader says: the count, or that nothing matched. ?>
+    <?php // What a search found, in words a screen reader says: the count, or that nothing matched.?>
     <p class="search-status" role="status" data-search-status></p>
 </div>

@@ -29,8 +29,8 @@ final class ItemIdRanges
      * before it. A range is its first id and the size - 1 ids after it; the caller's statement covers that span, and
      * no product is in two ranges.
      *
-     * @param DatabaseInterface $db   The connection the caller's statements run on.
-     * @param int               $size The ids a range spans, at least 1.
+     * @param DatabaseInterface $db The connection the caller's statements run on.
+     * @param int $size The ids a range spans, at least 1.
      *
      * @return Generator<int, int> The ranges' first ids.
      *
@@ -50,8 +50,8 @@ final class ItemIdRanges
     /**
      * The first id there is at or after an id, read on the key: 0 when there is none.
      *
-     * @param DatabaseInterface $db   The connection.
-     * @param int               $from The id to start from.
+     * @param DatabaseInterface $db The connection.
+     * @param int $from The id to start from.
      *
      * @return int The id, or 0.
      *

@@ -20,8 +20,8 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
@@ -140,11 +140,11 @@ class HtmlView extends FormView
      * and, while somebody waits for it, the requests waiting, counted on the button. Grids that already page, sort
      * and filter; nothing is read here.
      *
-     * @param int $itemId  The product.
+     * @param int $itemId The product.
      * @param int $waiting The requests waiting for it ({@see self::$stockAlertsWaiting}).
      *
      * @return list<array{id: string, icon: string, text: string, desc: string, url: string}> Each button: the window's
-     *         id, the icon of the menu's it shows, its words, its title's language key and the grid's address.
+     *                                                                                        id, the icon of the menu's it shows, its words, its title's language key and the grid's address.
      *
      * @since  3.0.0
      */
@@ -340,8 +340,8 @@ class HtmlView extends FormView
                 $own = (ItemMethods::forItems($methodsDb, $kind, [$itemId])[$itemId] ?? null)?->combinations[$combinationId] ?? null;
 
                 $this->studioMethods[$kind->value] = [
-                    'choice'  => ItemMethods::combinationChoice($own),
-                    'ids'     => array_map('intval', $own ?? []),
+                    'choice' => ItemMethods::combinationChoice($own),
+                    'ids' => array_map('intval', $own ?? []),
                     'methods' => ItemMethods::listed($methodsDb, $kind, $own ?? []),
                 ];
             }
@@ -353,7 +353,6 @@ class HtmlView extends FormView
      * to the rows stored or, after a refused save, to the rows it posted; its variants as PriceWindow gives them; the
      * page shown in the shared action frame (actions.js).
      *
-     * @return void
      *
      * @since  3.0.0
      */
@@ -388,7 +387,6 @@ class HtmlView extends FormView
      * product form draws it (the total of its variants for a product with variants); its variants as StockWindow gives
      * them; the page shown in the shared action frame (actions.js).
      *
-     * @return void
      *
      * @since  3.0.0
      */

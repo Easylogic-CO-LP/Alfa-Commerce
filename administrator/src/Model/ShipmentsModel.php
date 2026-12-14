@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Exception;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -77,7 +78,7 @@ class ShipmentsModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws \Exception
+     * @throws Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')

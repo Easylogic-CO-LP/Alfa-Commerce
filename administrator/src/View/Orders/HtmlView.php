@@ -49,7 +49,6 @@ class HtmlView extends BaseHtmlView
      * Where the reconciliation check stands (ReconciliationStore::status()) while one of its two filters is on: the
      * orders they list are those the check kept. Null while neither is on.
      *
-     * @var array|null
      *
      * @since  3.0.0
      */

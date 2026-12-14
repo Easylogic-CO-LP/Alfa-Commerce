@@ -75,7 +75,6 @@ class HtmlView extends BaseHtmlView
      * Whether the list is in the tree order: each country by its name followed by the places inside it, at every depth
      * (the order the list opens in, once the language's order is built, {@see PlaceOrder}).
      *
-     * @var bool
      * @since  3.0.0
      */
     public bool $treeOrder = false;

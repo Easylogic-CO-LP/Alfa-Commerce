@@ -363,7 +363,6 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
             new Route(['DELETE'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId', 'webhookdeliveries.delete', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/webhooks/:id/deliveries/:deliveryId/retry', 'webhookdeliveries.trynow', ['id' => '\d+', 'deliveryId' => '\d+'], $defaults),
 
-
             // The product form's Save as Copy (Products: Create) and the variants grid's Generate (Products: Edit).
             new Route(['POST'], 'v1/alfa/items/:id/copy', 'items.copy', ['id' => '\d+'], $defaults),
             new Route(['POST'], 'v1/alfa/items/:id/combinations/generate', 'combinations.generate', ['id' => '\d+'], $defaults),

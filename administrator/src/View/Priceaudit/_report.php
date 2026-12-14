@@ -101,7 +101,7 @@ $stateClass = match ($state) {
 };
 ?>
 <div class="price-audit audit-report">
-    <?php // Where the check stands, and the one action: the same job, queued again. ?>
+    <?php // Where the check stands, and the one action: the same job, queued again.?>
     <div class="alert <?php echo $stateClass; ?> d-flex flex-wrap align-items-center gap-3" role="status" data-audit-state="<?php echo $this->escape(var: $state); ?>">
         <div class="flex-grow-1">
             <?php echo match ($state) {
@@ -124,14 +124,14 @@ $stateClass = match ($state) {
         </div>
         <form method="post" action="<?php echo Route::_('index.php?option=com_alfa&task=priceaudit.recheck'); ?>" class="mb-0">
             <input type="hidden" name="<?php echo Session::getFormToken(); ?>" value="1">
-            <?php // A check waiting for a start ahead is started now by the same action: its job, joined, becomes due now. ?>
+            <?php // A check waiting for a start ahead is started now by the same action: its job, joined, becomes due now.?>
             <button type="submit" class="btn btn-sm btn-secondary"><?php echo Text::_($startsAt !== null ? 'COM_ALFA_STORED_CHECK_NOW' : 'COM_ALFA_PRICE_AUDIT_RECHECK'); ?></button>
         </form>
     </div>
 
     <?php if ($status['job'] !== null) : ?>
         <?php // The job, followed while the page is open (one waiting for a start ahead, from that start); it loads the
-              // page again when the job ends. ?>
+              // page again when the job ends.?>
         <?php echo LayoutHelper::render('tasks.progress', ['job' => $status['job'], 'missing' => false, 'id' => (int) $status['job']['id'], 'startsAt' => (string) $startsAt], null, ['component' => 'com_alfa', 'client' => 1]); ?>
     <?php endif; ?>
 
@@ -182,7 +182,7 @@ $findings = array_sum(array_map(static fn (array $section): int => (int) ($secti
         ?>
         <details class="card mb-4 audit-section" id="price-audit-<?php echo $this->escape(var: $key); ?>" data-audit-section="<?php echo $this->escape(var: $key); ?>"<?php echo $open ? ' open' : ''; ?>>
             <summary class="card-header">
-                <?php // The card header is a flex row; one block inside it keeps the description under the title. ?>
+                <?php // The card header is a flex row; one block inside it keeps the description under the title.?>
                 <div class="audit-summary">
                     <h2 class="h4 mb-1">
                         <span class="audit-caret icon-chevron-down" aria-hidden="true"></span>
@@ -262,7 +262,7 @@ $findings = array_sum(array_map(static fn (array $section): int => (int) ($secti
                         </tbody>
                     </table>
                     <?php if ($open && (int) $pageOf['total'] > (int) $pageOf['limit']) : ?>
-                        <?php // The pager of the section walked: Joomla's, over the stored rows, by limitstart. ?>
+                        <?php // The pager of the section walked: Joomla's, over the stored rows, by limitstart.?>
                         <div class="p-3 border-top">
                             <?php echo (new Pagination((int) $pageOf['total'], (int) $pageOf['start'], (int) $pageOf['limit']))->getPagesLinks(); ?>
                         </div>
@@ -272,7 +272,7 @@ $findings = array_sum(array_map(static fn (array $section): int => (int) ($secti
         </details>
     <?php endforeach; ?>
 
-    <?php // The price index: the counters of its check, the context this report read, and what to run when a figure is off. ?>
+    <?php // The price index: the counters of its check, the context this report read, and what to run when a figure is off.?>
     <details class="card mb-4 audit-section" id="price-audit-<?php echo PriceAudit::SECTION_INDEX; ?>" data-audit-section="<?php echo PriceAudit::SECTION_INDEX; ?>" <?php echo $index['complete'] ? '' : 'open'; ?>>
         <summary class="card-header">
             <div class="audit-summary">
@@ -312,9 +312,9 @@ $findings = array_sum(array_map(static fn (array $section): int => (int) ($secti
                         // the line never says less than the total before it. The product list has no filter by a
                         // set of ids to link them to.
                         $leftOut = array_map('intval', $index['left_out']);
-                        $leftOutNamed = \array_slice($leftOut, 0, 20);
-                        $leftOutMore = \count($leftOut) - \count($leftOutNamed);
-                        ?>
+$leftOutNamed = \array_slice($leftOut, 0, 20);
+$leftOutMore = \count($leftOut) - \count($leftOutNamed);
+?>
                         <?php echo \count($leftOut); ?>
                         <?php if ($leftOut !== []) : ?>
                             <span class="text-muted">(#<?php echo implode(', #', $leftOutNamed); ?><?php echo $leftOutMore > 0 ? Text::sprintf('COM_ALFA_PRICE_AUDIT_INDEX_LEFT_OUT_MORE', $leftOutMore) : ''; ?>)</span>

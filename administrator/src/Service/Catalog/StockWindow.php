@@ -104,14 +104,14 @@ final class StockWindow
      * @param mixed $tracking Its own tracking setting (manage_stock), a variant's when it has none of its own.
      * @param bool $perLocation Whether the shop has several enabled locations: a variant's stock is edited at each.
      * @param list<array{id: int, title: string, enabled: bool}> $locations The locations a variant's stock is edited at
-     *                                                                       on such a shop: every enabled one, then each
-     *                                                                       disabled one a variant still holds stock at.
+     *                                                                      on such a shop: every enabled one, then each
+     *                                                                      disabled one a variant still holds stock at.
      * @param string $variants VARIANTS_NONE, VARIANTS_GRID or VARIANTS_LIST.
      * @param int $editableVariants The most variants the window edits: CELLS over the locations they are edited at.
      * @param int $variantCount Its current variants.
      * @param array $combinations The variants shown: every one for the grid, the first LISTED_VARIANTS for the list.
      * @param array<int, array<int, array{physical: float, reserved: float}>> $stockByCombination The shown variants'
-     *                                                                                             stock by location.
+     *                                                                                            stock by location.
      * @param int[] $enabledLocationIds The enabled locations.
      * @param array<int, string> $locationTitles Location titles by id.
      * @param string $sku The product's own SKU, what a variant's empty SKU box shows.

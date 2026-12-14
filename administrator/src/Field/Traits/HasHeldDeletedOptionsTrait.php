@@ -33,7 +33,6 @@ trait HasHeldDeletedOptionsTrait
      * @param callable|null $nameOf Answers the name of a held value that still exists though it is not offered, or
      *                              null when it does not exist; omitted, every held value not offered is deleted.
      *
-     * @return array
      *
      * @since  3.0.0
      */

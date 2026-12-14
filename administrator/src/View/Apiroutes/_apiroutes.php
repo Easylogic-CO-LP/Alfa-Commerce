@@ -276,7 +276,7 @@ $endpoints = function (array $addresses, string $id, string $source) use ($permi
                 <?php echo HTMLHelper::_('uitab.endTab'); ?>
                 <?php echo HTMLHelper::_('uitab.addTab', 'alfaApiInternalsTabs', 'alfaApiInternalsFormats', Text::_('COM_ALFA_TOOLS_API_ROUTES_FORMATS_TITLE')); ?>
                 <p><?php echo Text::_('COM_ALFA_TOOLS_API_ROUTES_FORMATS_CORE'); ?></p>
-                <?php // Every address shown, Alfa Commerce's own first, then each extension's, so the two read side by side. ?>
+                <?php // Every address shown, Alfa Commerce's own first, then each extension's, so the two read side by side.?>
                 <?php $formats = array_values($routes['shown']); ?>
                 <?php if ($formats !== []) : ?>
                     <div class="table-responsive">
@@ -299,7 +299,7 @@ $endpoints = function (array $addresses, string $id, string $source) use ($permi
                                         <td><code><?php echo $this->escape($address->address); ?></code></td>
                                         <td>
                                             <code><?php echo $this->escape($address->mediaType); ?></code>
-                                            <?php // An extension's route that names no format takes Joomla's default: said, so a mix reads as meant. ?>
+                                            <?php // An extension's route that names no format takes Joomla's default: said, so a mix reads as meant.?>
                                             <?php if ($address->defaultFormat) : ?>
                                                 <div class="small text-muted"><?php echo Text::_('COM_ALFA_TOOLS_API_ROUTES_FORMAT_DEFAULT'); ?></div>
                                             <?php endif; ?>

@@ -165,8 +165,8 @@ final class SubmitAuthority
      * parks a hidden field's inputs before the next pass reads the DOM.
      *
      * @param array<int|string, string> $addresses Every active field of the section: its name => its number, the
-     *                                              prefix of its address in a rule (a product's field is named by its
-     *                                              number).
+     *                                             prefix of its address in a rule (a product's field is named by its
+     *                                             number).
      * @param array $rules Field name => rule tree, for the fields that carry one.
      * @param array $values The section's posted values, by field name.
      * @param array $extra Non-field surfaces of the same scope, by the name a rule addresses them with.

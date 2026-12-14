@@ -279,9 +279,9 @@ final class WordMatcher
         $own = MultilingualHelper::hasLanguageTable(tableName: '#__alfa_items', langTag: $language);
         $fallback = $default !== $language && MultilingualHelper::hasLanguageTable(tableName: '#__alfa_items', langTag: $default);
         $name = match (true) {
-            $own && $fallback => "COALESCE(NULLIF(" . $db->quoteName('l.name') . ", ''), " . $db->quoteName('d.name') . ", '')",
-            $own => "COALESCE(" . $db->quoteName('l.name') . ", '')",
-            $fallback => "COALESCE(" . $db->quoteName('d.name') . ", '')",
+            $own && $fallback => 'COALESCE(NULLIF(' . $db->quoteName('l.name') . ", ''), " . $db->quoteName('d.name') . ", '')",
+            $own => 'COALESCE(' . $db->quoteName('l.name') . ", '')",
+            $fallback => 'COALESCE(' . $db->quoteName('d.name') . ", '')",
             default => "''",
         };
         $each = [];

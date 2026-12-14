@@ -1361,7 +1361,6 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @param string $fieldName The column.
      *
-     * @return void
      *
      * @throws RuntimeException The database's failure; the column stays.
      *

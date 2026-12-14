@@ -26,6 +26,7 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\Database\DatabaseQuery;
+use UnexpectedValueException;
 
 /**
  * The shared list model behind every panel: a native {@see ListModel}, so search,
@@ -293,7 +294,7 @@ class PanelModel extends ListModel
      *
      * @return DatabaseQuery The query the plugin built; the one PanelListQueryEvent::getQuery() hands it.
      *
-     * @throws \UnexpectedValueException When the database driver builds no DatabaseQuery (every Joomla driver does).
+     * @throws UnexpectedValueException When the database driver builds no DatabaseQuery (every Joomla driver does).
      *
      * @since  2.0.0
      */
@@ -303,7 +304,7 @@ class PanelModel extends ListModel
         $query = $db->getQuery(true);
 
         if (!$query instanceof DatabaseQuery) {
-            throw new \UnexpectedValueException('A panel list is built on a DatabaseQuery; the database driver gave ' . get_debug_type($query) . '.');
+            throw new UnexpectedValueException('A panel list is built on a DatabaseQuery; the database driver gave ' . get_debug_type($query) . '.');
         }
 
         $identity = $this->getIdentity();
