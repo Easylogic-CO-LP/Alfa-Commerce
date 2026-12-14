@@ -49,6 +49,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Joomla\CMS\Factory;
@@ -181,11 +182,11 @@ check('1. a catalogue tax name is 255 characters wide', $catalogueWidth, 255);
 check('   the order line keeps the name whole, and the plugin declares its copy as wide as the catalogue and the clamp',
     [$lineType, $pluginWidth, OrderCreator::TAX_NAME_MAX], ['text', $catalogueWidth, $catalogueWidth]);
 
-// The live table, on a connection of its own.
-$observer = (new DatabaseFactory())->getDriver($app->get('dbtype'), [
+// The live table, on a connection of its own, watched by the default seal as every connection of a run's.
+$observer = DefaultSeal::watched((new DatabaseFactory())->getDriver($app->get('dbtype'), [
     'host' => $app->get('host'), 'user' => $app->get('user'), 'password' => $app->get('password'),
     'database' => $app->get('db'), 'prefix' => $app->get('dbprefix'),
-]);
+]));
 $liveType = strtolower((string) ($observer->setQuery(
     "SHOW COLUMNS FROM `{$p}plg_alfa_subscriptions` LIKE 'tax_name'",
 )->loadAssoc()['Type'] ?? ''));
@@ -542,8 +543,14 @@ try {
     // The real post-placement entry point, on the real order row.
     $activate = static function (int $orderId) use ($db, $p): array {
         $order = $db->setQuery("SELECT * FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadObject();
-        $engine = new \Alfa\Plugin\Alfa\Subscriptions\Engine\SubscriptionEngine();
-        $activated = $engine->activateForOrder($order);
+        // The plugin's engine, by its name: the plugin is not part of this package.
+        $engineClass = 'Alfa\\Plugin\\Alfa\\Subscriptions\\Engine\\SubscriptionEngine';
+
+        if (!class_exists($engineClass)) {
+            throw new \RuntimeException('the Subscriptions plugin holds no ' . $engineClass);
+        }
+
+        $activated = (new $engineClass())->activateForOrder($order);
         $subscription = $db->setQuery(
             "SELECT id, tax_name FROM `{$p}plg_alfa_subscriptions` WHERE id_origin_order = {$orderId}",
         )->loadObject();
@@ -610,6 +617,6 @@ try {
     $teardown();
 }
 
-echo "\nsubscription tax name: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
+echo "\nsubscription tax name: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 
 exit($fail === 0 ? 0 : 1);

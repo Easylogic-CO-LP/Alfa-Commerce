@@ -25,7 +25,8 @@
  *         250.00) and over REST (3000: 375.00)
  *   [LA7] refused before anything is written, in the sentence that says why: a line stating half a pair, a line that
  *         states no total, money that is not an OrderLineMoney
- *   [LA8] the order read over REST (GET v1/alfa/orders/:id): every field of its line is a column of the line's row, so
+ *   [LA8] the order read over REST (GET v1/alfa/orders/:id): every field of its line is a column of the line's row, but
+ *         its choices, read by LineChoices from what the line stores of them, so
  *         none is always empty
  *   [census] every table of the shop holds the rows it held, and no statement of the run named one
  *
@@ -148,14 +149,14 @@ try {
         $k->check('[LA3] ★ its quantity changed over REST: 200, rescaled from its own money', [$byRest($orderA, $lineA, 4), $money($row($lineA))], [[200, ''], $expected($afterModel, 4)]);
     }
 
-    // [LA8] The order read over REST: every field of a line is read from a column of its row.
+    // [LA8] The order read over REST: every field of a line is read from a column of its row, but the customer's choices.
     if ($lineA > 0) {
         $read = $api->request('GET', "v1/alfa/orders/{$orderA}", null, raw: true);
         $lines = (array) ($read['json']['data']['attributes']['lines'] ?? []);
-        $k->check('[LA8] the order read over REST: every field of its line is a column of the line\'s row', [
+        $k->check('[LA8] the order read over REST: every field of its line is a column of the line\'s row, but its choices', [
             (int) $read['status'], \count($lines),
             array_values(array_diff(array_keys((array) ($lines[0] ?? [])), array_keys($db->getTableColumns('#__alfa_order_items')))),
-        ], [200, 1, []]);
+        ], [200, 1, ['choices']]);
     }
 
     // [LA4] A renewal's line: the Subscriptions plugin's own draft when it is installed, else one of the same keys.
