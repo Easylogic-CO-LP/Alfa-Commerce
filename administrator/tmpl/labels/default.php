@@ -146,7 +146,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                                     'with_subcategories' => (int) ($item->with_subcategories ?? 1),
                                     'excluded' => (array) ($item->excluded_categories ?? []),
                                     'none' => Text::_('COM_ALFA_LABELS_GIVEN_ONLY'),
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
                             <?php echo Columns::cells($columnsByAnchor, 'categories', $item); ?>
                             <td class="text-center d-none d-md-table-cell">

@@ -169,7 +169,7 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                     'with_subcategories' => (int) ($item->with_subcategories ?? 1),
                                     'excluded' => (array) ($item->excluded_categories ?? []),
                                     'none' => Text::_('COM_ALFA_PAGESECTIONS_ALL_PRODUCTS'),
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
                             <?php echo Columns::cells($columnsByAnchor, 'categories', $item); ?>
                             <td class="d-none d-lg-table-cell">
