@@ -30,6 +30,14 @@
  *         draw them through the component's cart.stepper and cart.line_remove, with no copy of their own; drawn, each
  *         control is named with the product's name, escaped, its buttons are buttons (not a form's submit) and its icon
  *         is hidden from screen readers; no button of the module's drawer or the cart page's lines is left unnamed.
+ *   [SL5] ★ the drawer's Complete Order keeps its own words in every state: a template colours links on hover, focus
+ *         and visited (a:hover, a:focus, which outrank the button's one class; the owner's demo turned them navy on the
+ *         button's dark background), so the module names the button's colour and no underline for those states, one
+ *         class and one state, still inside :where(). And the footer sits at the panel's one inner spacing, as the
+ *         rows do. Measured in headless Chrome under such a template's link colours, light, dark, and light with the
+ *         shop's own dark button: hovered by the mouse and focused, the words keep their colour, read on the button
+ *         at a contrast of at least 4.5 to 1 and are not underlined; the footer's padding is the rows' on every side,
+ *         and the button starts where a row's content does.
  * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, the rest of each arm
  * still runs, and the suite's last line says "skipped: environment" with the checks not measured, exit 2 (skipped,
  * never passed), unless a check failed (exit 1). Nothing is written but the measured pages, in the system temp
@@ -598,6 +606,101 @@ $check('[SL4] ★ no button of the cart module\'s drawer or the cart page\'s lin
     'cart module' => $unnamed($cartTmpl . '/default_items.php'),
     'cart page' => array_intersect_key($unnamed($siteTmpl . '/cart/default_cart_items.php'), ['unnamed' => 0, 'icons' => 0]),
 ], ['cart module' => ['unnamed' => 0, 'icons' => 0, 'buttons' => 1], 'cart page' => ['unnamed' => 0, 'icons' => 0]]);
+
+// SL5
+echo "SL5 the cart's Complete Order keeps its words in every state, and the footer lines up with the rows\n";
+$check('[SL5] ★ the button names its colour and no underline for every state a template colours links in, one class and one state inside :where(); the rows, the header\'s sides and the footer keep the panel\'s one inner spacing', [
+    $rule($cart, ':where(.mod-alfa-cart) .cart-checkout:is(:hover, :focus, :visited, :active)'),
+    str_contains($rule($cart, ':where(.mod-alfa-cart)'), '--alfa-cart-inset:'),
+    str_contains($rule($cart, ':where(.mod-alfa-cart) .cart-item-outer'), 'padding: var(--alfa-cart-inset);'),
+    str_contains($rule($cart, ':where(.mod-alfa-cart) .cart-header'), 'padding: 30px var(--alfa-cart-inset);'),
+    str_contains($rule($cart, ':where(.mod-alfa-cart) .cart-footer'), 'padding: var(--alfa-cart-inset);'),
+], ['color: var(--alfa-cart-cta-color); text-decoration: none;', true, true, true, true]);
+
+if ($browser === '') {
+    $noBrowser('[SL5]');
+} else {
+    /** The contrast of two colours as Chrome computes them (rgb(), rgba() or color(srgb ...)), as WCAG counts it. */
+    $contrast = static function (string $a, string $b): float {
+        $luminance = static function (string $colour): float {
+            if (preg_match('/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/', $colour, $m) === 1) {
+                $rgb = [(float) $m[1], (float) $m[2], (float) $m[3]];
+            } elseif (preg_match('/rgba?\((\d+), (\d+), (\d+)/', $colour, $m) === 1) {
+                $rgb = [(int) $m[1] / 255, (int) $m[2] / 255, (int) $m[3] / 255];
+            } else {
+                return -1.0;
+            }
+
+            $linear = array_map(static fn (float $c): float => $c <= 0.04045 ? $c / 12.92 : (($c + 0.055) / 1.055) ** 2.4, $rgb);
+
+            return 0.2126 * $linear[0] + 0.7152 * $linear[1] + 0.0722 * $linear[2];
+        };
+        [$x, $y] = [$luminance($a), $luminance($b)];
+
+        return $x < 0 || $y < 0 ? 0.0 : (max($x, $y) + 0.05) / (min($x, $y) + 0.05);
+    };
+    // A template's links as Chameleon colours them: its own colours, light and dark (a light blue on the dark scheme,
+    // the owner's second case on the light grey button), and an underline on hover and focus.
+    $template = '<style>:root { --tpl-link-color: rgb(37, 99, 235); --tpl-link-hover-color: rgb(30, 58, 138); }'
+        . ' :root[data-theme="dark"] { --tpl-link-color: rgb(147, 197, 253); --tpl-link-hover-color: rgb(191, 219, 254); }'
+        . ' a, a:visited { color: var(--tpl-link-color); } a:hover, a:focus { color: var(--tpl-link-hover-color); text-decoration: underline; }</style>';
+    $read = <<<'JS'
+(() => {
+    const button = document.querySelector('.cart-checkout');
+    const style = getComputedStyle(button);
+    return JSON.stringify({hover: button.matches(':hover'), focus: button.matches(':focus'), colour: style.color, background: style.backgroundColor, underline: style.textDecorationLine});
+})()
+JS;
+    $lines = <<<'JS'
+(() => {
+    const pad = (selector) => { const s = getComputedStyle(document.querySelector(selector)); return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft]; };
+    const left = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().left);
+    return JSON.stringify({footer: pad('.cart-footer'), row: pad('.cart-item-outer'), button: left('.cart-checkout'), content: left('.cart-item-details')});
+})()
+JS;
+    $states = [];
+
+    foreach (['light' => ['light', ''], 'dark' => ['dark', ''], 'light, the shop\'s own dark button' => ['light', ' style="--mod-alfa-cart-checkout-color: rgb(31, 41, 55);"']] as $case => [$theme, $style]) {
+        $html = $page(
+            $sheetLink($shopMedia . '/css/site/tokens.min.css') . $template . $sheetLink($cartSheet),
+            '<div class="alfa-app mod-alfa-cart fromRight"' . $style . '>'
+            . '<dialog class="mod-alfa-cart-data cart--visible"><div class="mod-alfa-cart-data-inner">'
+            . '<div class="cart-header"><span>Cart</span><button class="close-btn" aria-label="Close">x</button></div>'
+            . '<div class="cart-body"><ul class="cart-list"><li class="cart-item-outer"><div class="cart-item-details"><span class="cart-item-name">A product</span></div></li></ul></div>'
+            . '<div class="cart-footer"><div class="totals-row"><span>Total</span><span>10.00</span></div><a class="cart-checkout" href="#checkout">Complete Order</a></div>'
+            . '</div></dialog></div>',
+            "document.documentElement.setAttribute('data-theme', '{$theme}');",
+        );
+        $states[$case] = HeadlessChrome::session($html, static function (HeadlessChromeTab $tab) use ($read, $lines, $contrast): array {
+            // Opened as the module opens it, nothing focused and the mouse away: the button at rest.
+            $tab->evaluate("document.querySelector('dialog').showModal(); document.activeElement && document.activeElement.blur(); true");
+            $rest = json_decode((string) $tab->evaluate($read), true);
+            $box = json_decode((string) $tab->evaluate("JSON.stringify(document.querySelector('.cart-checkout').getBoundingClientRect())"), true);
+            $tab->call('Input.dispatchMouseEvent', ['type' => 'mouseMoved', 'x' => $box['x'] + $box['width'] / 2, 'y' => $box['y'] + $box['height'] / 2]);
+            $tab->wait(50);
+            $hovered = json_decode((string) $tab->evaluate($read), true);
+            $tab->call('Input.dispatchMouseEvent', ['type' => 'mouseMoved', 'x' => 1, 'y' => 1]);
+            $tab->evaluate("document.querySelector('.cart-checkout').focus(); true");
+            $tab->wait(50);
+            $focused = json_decode((string) $tab->evaluate($read), true);
+            $sides = json_decode((string) $tab->evaluate($lines), true);
+            $state = static fn (array $now, string $which): array => [
+                $now[$which], $now['colour'] === $rest['colour'], $contrast($now['colour'], $now['background']) >= 4.5, $now['underline'],
+            ];
+
+            return [
+                'hovered' => $state($hovered, 'hover'),
+                'focused' => $state($focused, 'focus'),
+                'footer' => [$sides['footer'] === $sides['row'], $sides['button'] === $sides['content']],
+            ];
+        }, $theme) ?? 'not measured';
+    }
+
+    $want = ['hovered' => [true, true, true, 'none'], 'focused' => [true, true, true, 'none'], 'footer' => [true, true]];
+    $check('[SL5] ★ measured under a template\'s link colours: hovered and focused, the button keeps its words\' colour, readable on it (4.5 to 1) and not underlined; the footer\'s padding is the rows\' on every side and the button starts where a row\'s content does; light, dark, and light with the shop\'s own dark button', $states, [
+        'light' => $want, 'dark' => $want, 'light, the shop\'s own dark button' => $want,
+    ]);
+}
 
 echo "\nstorefront look: {$pass} passed, {$fail} failed\n";
 exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

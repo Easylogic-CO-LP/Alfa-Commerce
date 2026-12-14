@@ -23,6 +23,9 @@
     --alfa-cart-radius: var(--alfa-radius, 4px);
     --alfa-cart-radius-panel: var(--alfa-radius-panel, 4px);
     --alfa-cart-radius-sm: calc(var(--alfa-cart-radius) * 0.75);
+    /* The panel's inner spacing: the rows, the header's sides and the footer keep this distance from the panel's
+       edges, so the names, the total and the button line up. One value, as the radius. */
+    --alfa-cart-inset: 15px;
 }
 
 /* While the panel is open the page behind it does not scroll: the script marks the page's root, <html>, so the rule
@@ -33,7 +36,7 @@ html.mod-alfa-cart-no-scroll {
 
 /* header */
 :where(.mod-alfa-cart) .cart-header{
-    padding: 30px 15px;
+    padding: 30px var(--alfa-cart-inset);
     background-color: var(--alfa-cart-raised);
     border-bottom: 1px solid var(--alfa-cart-hairline);
     /* The panel owns the corner radius (each opening sets which corners are round, the Corner radius their size); the
@@ -91,7 +94,7 @@ html.mod-alfa-cart-no-scroll {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 15px;
+    padding: var(--alfa-cart-inset);
     border-bottom: 1px solid var(--alfa-cart-hairline);
 }
 :where(.mod-alfa-cart) .cart-item-details{
@@ -165,6 +168,15 @@ html.mod-alfa-cart-no-scroll {
     transition: filter 0.15s ease;
 }
 
+/* The button keeps its words' colour in every state. A template colours links on hover, focus and visited
+   (a:hover, a:focus), and an element with one state outranks the button's one class: on a dark button the words took
+   the template's link colour and could not be read. The states are named here, one class and one state, still inside
+   :where(), so a template that styles the button on purpose can. */
+:where(.mod-alfa-cart) .cart-checkout:is(:hover, :focus, :visited, :active) {
+    color: var(--alfa-cart-cta-color);
+    text-decoration: none;
+}
+
 :where(.mod-alfa-cart) .cart-checkout:hover {
     filter: brightness(0.9);
 }
@@ -178,7 +190,8 @@ html.mod-alfa-cart-no-scroll {
 /* footer */
 :where(.mod-alfa-cart) .cart-footer{
     box-shadow: 0 -5px 10px #00000029;
-    padding: 30px 40px;
+    /* The panel's inner spacing, as the rows: the total and the button line up with the lines above. */
+    padding: var(--alfa-cart-inset);
     background-color: var(--alfa-cart-raised);
     border-end-start-radius: inherit;
     border-end-end-radius: inherit;
