@@ -4028,6 +4028,10 @@ class com_alfaInstallerScript extends InstallerScript
             // Joomla runs every update file it finds with a newer number, and this one only makes the table when it
             // is missing.
             'administrator/components/com_alfa/sql/updates/mysql/2.2.2.sql' => ['2143dee67a7c8f6ec2f2555ab36fbc9ba94b83feb868fddaaff2cf9586769c9a'],
+            // The order money field's own layout: the decimal field's layout draws it (form/field/decimal.php), with
+            // the step of the order's currency. The one copy every release since 2.0.0 and every build of 2.3.0
+            // installed (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/layouts/form/field/ordermoney.php' => ['2b06e495e668d091bc787316ffb577539fa719a3852b46023581aa1585da2e2c'],
         ],
     ];
 
