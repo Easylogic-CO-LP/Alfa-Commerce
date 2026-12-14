@@ -104,6 +104,7 @@ require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRetention;
+use Alfa\Component\Alfa\Administrator\Service\Customer\AccountDeletion;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Service\Cart\RecognizeKey;
@@ -393,6 +394,50 @@ $kept = static fn (): array => [
     (array) $db->setQuery('SELECT customer_name, customer_email FROM `#__alfa_customer_credit_accounts` WHERE id_user = 42 AND holder_deleted IS NOT NULL')->loadAssoc(),
     $count('alfa_customer_credit_transactions', 'id_user = 42'),
 ];
+
+// An order placed at the moment an address is deleted, after the shop looked for the orders that name it.
+$meanwhile = static function (int $address, int $orderId, Closure $act) use ($shop, $order): void {
+    $monitor = new class () implements \Joomla\Database\QueryMonitorInterface {
+        public ?Closure $place = null;
+
+        public function startQuery(string $sql, ?array $boundParams = null): void
+        {
+            if ($this->place !== null && preg_match('/^\s*DELETE FROM \S*alfa_user_info\b/', $sql) === 1) {
+                [$place, $this->place] = [$this->place, null];
+                $place();
+            }
+        }
+
+        public function stopQuery(): void
+        {
+        }
+    };
+    // On a site the order is written on the same connection, whose waiting statement is put back.
+    $statement = new ReflectionProperty(\Joomla\Database\DatabaseDriver::class, 'statement');
+    $monitor->place = static function () use ($shop, $order, $statement, $address, $orderId): void {
+        $waiting = $statement->getValue($shop);
+        $order($orderId, ['id_user' => null, 'customer_name' => 'Meanwhile', 'customer_email' => 'test+meanwhile@easylogic.gr', 'id_address_delivery' => $address, 'id_address_invoice' => $address]);
+        $statement->setValue($shop, $waiting);
+    };
+    $shop->setMonitor($monitor);
+
+    try {
+        $act();
+    } finally {
+        $shop->setMonitor(null);
+    }
+};
+$address = static fn (int $id): ?array => $db->setQuery('SELECT name, id_user FROM `#__alfa_user_info` WHERE id = ' . $id)->loadRow();
+$wanted = 'test+wanted@easylogic.gr';
+$add('alfa_user_info', ['id' => 8, 'id_user' => 44, 'name' => 'Of an account', 'email' => $wanted]);
+$add('alfa_user_info', ['id' => 9, 'id_user' => 0, 'name' => 'Of a guest', 'email' => $wanted]);
+$meanwhile(8, 108, static fn (): array => AccountDeletion::forget(userId: 44, name: 'Wanted', email: 'test+none@easylogic.gr', db: $shop));
+$meanwhile(9, 109, static fn (): array => AccountDeletion::forget(userId: 0, name: '', email: $wanted, db: $shop));
+$check('[PV5] ★ an address an order takes at the moment of its deletion stays, as that order\'s record: an account\'s, no longer the account\'s, and a guest\'s', [
+    array_map('strval', $address(8) ?? []), array_map('strval', $address(9) ?? []), $count('alfa_orders', 'id IN (108, 109)'),
+], [['Of an account', '0'], ['Of a guest', '0'], 2]);
+$db->setQuery('DELETE FROM `#__alfa_orders` WHERE id IN (108, 109)')->execute();
+$db->setQuery('DELETE FROM `#__alfa_user_info` WHERE id IN (8, 9)')->execute();
 
 $after = [0, 0, 1, [703], [713], [16], 0, [803], ['id_user' => null, 'customer_name' => 'Eleni', 'customer_email' => $email], ['customer_name' => 'Eleni', 'customer_email' => $email], 1];
 $remove($customer(), $email);

@@ -20,8 +20,8 @@ use Joomla\Database\DatabaseDriver;
  *
  * A record of #__alfa_user_info with no account lives as long as an order or a cart names it: nobody can open it, pick
  * it or delete it otherwise. This is the one rule of what uses it, and the one place such a record is deleted: with its
- * cart, with its order, when an order is given another address, and by the shop's own cleanup for the records left
- * behind before it looked for them.
+ * cart, with its order, when an order is given another address, when the person is to be forgotten
+ * ({@see AccountDeletion}), and by the shop's own cleanup for the records left behind before it looked for them.
  *
  * An account's own addresses are never among these. The test is made in the statement that deletes, so a record an
  * order or a cart takes meanwhile stays.
@@ -51,12 +51,13 @@ final class UnusedGuestDetails
      *
      * @param array $ids The records, 0 and repeats left out.
      * @param int[] $besideOrders Orders that do not count as using one: those being deleted with it.
+     * @param bool $besideCarts No cart counts as using one: the person they are of is to be forgotten.
      *
      * @return int How many were deleted.
      *
      * @since  2.3.0
      */
-    public function delete(array $ids, array $besideOrders = []): int
+    public function delete(array $ids, array $besideOrders = [], bool $besideCarts = false): int
     {
         $ids = self::ids(ids: $ids);
 
@@ -66,7 +67,7 @@ final class UnusedGuestDetails
 
         // Read first: most carts and orders name an account's address or one still used, and lock nothing here.
         $what = ' FROM ' . $this->db->quoteName(self::TABLE) . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . implode(',', $ids) . ')'
-            . ' AND ' . $this->unused(besideOrders: self::ids(ids: $besideOrders));
+            . ' AND ' . $this->unused(besideOrders: self::ids(ids: $besideOrders), besideCarts: $besideCarts);
 
         if ((int) $this->db->setQuery('SELECT COUNT(*)' . $what)->loadResult() === 0) {
             return 0;
@@ -138,15 +139,21 @@ final class UnusedGuestDetails
      * lookup a column, each by its own key.
      *
      * @param list<int> $besideOrders Orders that do not count.
+     * @param bool $besideCarts No cart counts.
      *
      * @since  2.3.0
      */
-    private function unused(array $besideOrders = []): string
+    private function unused(array $besideOrders = [], bool $besideCarts = false): string
     {
         $own = $this->db->quoteName(self::TABLE . '.id');
         $parts = [$this->db->quoteName(self::TABLE . '.id_user') . ' = 0'];
+        $uses = [['#__alfa_orders', 'id_address_delivery'], ['#__alfa_orders', 'id_address_invoice']];
 
-        foreach ([['#__alfa_orders', 'id_address_delivery'], ['#__alfa_orders', 'id_address_invoice'], ['#__alfa_cart', 'id_user_info_delivery'], ['#__alfa_cart', 'id_user_info_invoice']] as [$table, $column]) {
+        if (!$besideCarts) {
+            array_push($uses, ['#__alfa_cart', 'id_user_info_delivery'], ['#__alfa_cart', 'id_user_info_invoice']);
+        }
+
+        foreach ($uses as [$table, $column]) {
             $parts[] = 'NOT EXISTS (SELECT 1 FROM ' . $this->db->quoteName($table, 'u') . ' WHERE ' . $this->db->quoteName('u.' . $column) . ' = ' . $own
                 . ($table === '#__alfa_orders' && $besideOrders !== [] ? ' AND ' . $this->db->quoteName('u.id') . ' NOT IN (' . implode(',', $besideOrders) . ')' : '') . ')';
         }
