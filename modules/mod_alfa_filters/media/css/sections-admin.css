@@ -51,9 +51,10 @@
     cursor: grab;
 }
 
+/* The name takes the free space and never less than a few words: it says which group the row is. */
 :where(.afx-sections) .afx-section-name {
     flex: 1 1 auto;
-    min-width: 0;
+    min-width: 6rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -67,9 +68,17 @@
     color: var(--secondary-color, #6c757d);
 }
 
-:where(.afx-sections) .afx-section-length {
-    flex: 0 0 auto;
+/*
+ * A group's own number: a small box of its own width, which neither grows nor shrinks. Atum gives every
+ * .form-control the whole width of its parent (width: 100%), and in this row that took the name's place and pushed
+ * the eye out of view: the box's size is set with the classes it carries, so it holds whatever order the stylesheets
+ * load in.
+ */
+:where(.afx-sections) .afx-section > .afx-section-length.form-control {
+    flex: 0 0 5rem;
     width: 5rem;
+    min-width: 5rem;
+    max-width: 5rem;
 }
 
 :where(.afx-sections) .afx-section-eye {
