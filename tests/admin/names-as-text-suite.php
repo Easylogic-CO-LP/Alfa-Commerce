@@ -369,10 +369,24 @@ $check('[NT1] ★ a sentence made for a page keeps a link to a screen of the com
     Refusal::fromMarkup(code: 'x', markup: '<a href="javascript:hit()">A<a href="index.php?option=com_users">B')->markup(),
 ], ['A & B 5 < 6', 'A &amp; B<br><a href="index.php?option=com_alfa&amp;view=orders">5 &lt; 6</a>', $name, true, '&lt;a href=&quot;javascript:hit()&quot;&gt;A&lt;a href=&quot;index.php?option=com_users&quot;&gt;B']);
 
+$link = $result['link'] ?? 'no order';
+
+foreach ($result['held'] ?? ['a variant an order relies on' => [true, '', '']] as $what => [$saved, $page, $words]) {
+    $text = strip_tags($page);
+    $check("[NT11] ★ {$what}: refused, the order a link on the page, its names whole", [$saved, substr_count($page, $link), substr_count($page, '<'), $holds(html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $named('Red'))], [false, 1, 2, $whole(1)]);
+    $check("[NT11] ★ {$what}: the sentence of the REST API is the words alone, the same the page reads", [$words, str_contains($words, '<a '), $holds($words, $named('Red'))], [html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'), false, $whole(1)]);
+}
+
 // [NT12]
-$check('[NT12] ★ a model\'s error as text: a refusal, a refused delete, another failure, a sentence, none', array_map(RefusedException::textOf(...), [
-    RefusedException::ofModel(refusal: $refusal), new DeleteRefusedException($refusal->markup(), $name), new RuntimeException($refusal->markup()), $refusal->markup(), false,
-]), [$name, $name, $name, $name, '']);
+try {
+    $words = array_map(RefusedException::textOf(...), [
+        RefusedException::ofModel(refusal: $refusal), new DeleteRefusedException($refusal->markup(), $name), new RuntimeException($refusal->markup()), $refusal->markup(), false,
+    ]);
+} catch (Throwable $e) {
+    $words = $e->getMessage();
+}
+
+$check('[NT12] ★ a model\'s error as text: a refusal, a refused delete, another failure, a sentence, none', $words, [$name, $name, $name, $name, '']);
 $check('[NT12] ★ a SKU in use, thrown to the list\'s quick edit, which shows text', (new SkuInUseException(refusal: $refusal))->getMessage(), $name);
 $form = new Form('names-as-text');
 $form->load('<form><field name="size" type="text" disabled="true" translateLabel="false" label="' . htmlspecialchars('A & B "Q" \'s', ENT_QUOTES | ENT_XML1, 'UTF-8') . '" /></form>');
@@ -387,14 +401,6 @@ try {
 $check('[NT12] ★ a field the form disables: Joomla\'s sentence and the refusal\'s are one, its label with an ampersand and quotation marks, at the field', [
     array_map(static fn (Refusal $one): array => [$one->sentence === $thrown, $one->pointer], FormRefusals::of(form: $form, data: ['size' => '1'])), str_contains($thrown, 'A & B "Q" \'s'),
 ], [[[true, '/size']], true]);
-
-$link = $result['link'] ?? 'no order';
-
-foreach ($result['held'] ?? ['a variant an order relies on' => [true, '', '']] as $what => [$saved, $page, $words]) {
-    $text = strip_tags($page);
-    $check("[NT11] ★ {$what}: refused, the order a link on the page, its names whole", [$saved, substr_count($page, $link), substr_count($page, '<'), $holds(html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $named('Red'))], [false, 1, 2, $whole(1)]);
-    $check("[NT11] ★ {$what}: the sentence of the REST API is the words alone, the same the page reads", [$words, str_contains($words, '<a '), $holds($words, $named('Red'))], [html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'), false, $whole(1)]);
-}
 
 // [NT7] Printed as the two places print them: the dialog's paragraph, and Joomla's message layout, whose copy for a
 // page without scripts stands in <noscript>.
