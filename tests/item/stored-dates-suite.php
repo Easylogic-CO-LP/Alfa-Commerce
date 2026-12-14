@@ -24,9 +24,10 @@
  *         through it.
  *   [T1]  every table holds exactly the rows it held, read on a second connection; no row of the shop's changed.
  *
- * Fixtures: one product per language of the run's own, written in this process's copies of the catalogue (harness
- * HeldCatalogue), the work sealed. The d-m-Y language is the process's own English with Greek's two date formats, so
- * the suite needs no second language installed.
+ * Fixtures: one product per language of the run's own, and one stock location, the only one enabled, written in this
+ * process's copies of the catalogue and the inventory (harness HeldCatalogue), the work sealed: the shop's own stock
+ * locations, one or several, decide nothing. The d-m-Y language is the process's own English with Greek's two date
+ * formats, so the suite needs no second language installed.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/stored-dates-suite.php
  *
@@ -140,6 +141,13 @@ $dates = static fn (): array => [
 $result = [];
 
 HeldCatalogue::engage($db);
+// One enabled stock location, the run's own, in this process's copy: the plain stock figure written below stands for
+// one location, and is refused on a product of a shop that keeps stock at several.
+$db->setQuery("UPDATE `{$p}alfa_inventory_locations` SET state = 0, is_default = 0")->execute();
+$location = ProcessSeam::insert('alfa_inventory_locations', [
+    'title' => 'SD location ' . $run, 'location_type' => 'physical', 'capabilities' => 'storage,fulfillment', 'kind' => 'warehouse',
+    'is_default' => 1, 'state' => 1, 'ordering' => 1, 'created' => gmdate('Y-m-d H:i:s'),
+]);
 ProcessSeam::seal();
 
 try {
@@ -205,6 +213,7 @@ try {
         $answers['figures'] = [
             (float) $db->setQuery("SELECT value FROM `{$p}alfa_items_prices` WHERE item_id = {$id}")->loadResult(),
             (float) $db->setQuery("SELECT stock FROM `{$p}alfa_items` WHERE id = {$id}")->loadResult(),
+            array_map('floatval', $db->setQuery("SELECT location_id, quantity FROM `{$p}alfa_inventory_stock` WHERE item_id = {$id}")->loadAssocList('location_id', 'quantity') ?: []),
         ];
 
         // The edit screen's form after it: a moment typed in the operator's order, in the form and in a subform's row.
@@ -295,7 +304,7 @@ try {
 
 foreach ($result as $order => $answers) {
     echo "\n{$order}\n";
-    $check("[SD1] ★ {$order}: the price, the stock figure and the publishing date are saved", [$answers['price'], $answers['stock'], $answers['date'], $answers['moment'], $answers['figures']], ['saved', 'saved', 'saved', 'saved', [26.5, 7.0]]);
+    $check("[SD1] ★ {$order}: the price, the stock figure and the publishing date are saved", [$answers['price'], $answers['stock'], $answers['date'], $answers['moment'], $answers['figures']], ['saved', 'saved', 'saved', 'saved', [26.5, 7.0, [$location => 7.0]]]);
     $check("[SD1] ★ {$order}: a date given with no offset is the user's time, one with Z that moment", [$answers['date dates']['publish_down'], $answers['moment dates']['publish_down']], ['2027-02-10 10:00:00', '2027-02-11 12:00:00']);
     $check("[SD2] ★ {$order}: after the price and after the stock every stored date is as it was", [$answers['price dates'], $answers['stock dates']], [$dates(), $dates()]);
     $check("[SD2] ★ {$order}: after a write of one date the others are as they were", array_diff_key($answers['moment dates'], ['publish_down' => 0]), array_diff_key($dates(), ['publish_down' => 0]));
