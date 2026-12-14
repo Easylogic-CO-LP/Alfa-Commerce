@@ -4062,16 +4062,6 @@ class com_alfaInstallerScript extends InstallerScript
                 'a5b6d1e74c0c94da3417b669756b74057328d12effbacd9f6bd951d4371f42e9',
                 'cec754b2169ec2bb2951d915172ecdb382ec96a1ec9c7b46c041c2c5a12a21cc',
             ],
-            // The page section form's live reach field and its layout: the toolbar's Reach lists the products a
-            // section reaches (e1c59fa8f).
-            'administrator/components/com_alfa/src/Field/SectionreachField.php' => [
-                '5e3b56d83a764c5dd6b78768265e1b9671205023dc50bb5ca5a17238b7b1640d',
-                '2c0def29801b5d6c789a27f760ee4e5c35785b9e8d3d13e956bfad3b168689a7',
-            ],
-            'administrator/components/com_alfa/layouts/pagesection/reach.php' => [
-                '03b0b98ed79710a739d26e4848ae4ac3b4e21cd89c034c5a23035ea24c258b7c',
-                '2cadd663caeebee73b384b406ed71135e9e2371f96449648f6e17545d87f5667',
-            ],
             // The order money field's own layout: the decimal field's layout draws it (form/field/decimal.php), with
             // the step of the order's currency. The one copy every release since 2.0.0 and every build of 2.3.0
             // installed (PackageHelper::contentHash()).
