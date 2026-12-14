@@ -1362,9 +1362,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_link_values` (
 -- The shop's labels (Labels, the Labels screen): a badge a product ticks on its Labels tab, with its name per language in
 -- the language tables, its colours, an extra class, where it shows on a card and on the product page, its corner of the
 -- image, whether the storefront filters offer it, and whether its categories (#__alfa_label_categories) reach their
--- subcategories: a label with categories shows by itself on the products of those categories. The order of the rows is the order the labels stand in on a
--- product. The automatic New label is set in the Options, and a product shows it as the shop, always or never (new_label);
--- a product's own labels are kept on the product (label_settings).
+-- subcategories: a label with categories shows by itself on the products of those categories. The order of the rows is
+-- the order the labels stand in on a product. The automatic New label is set in the Options, and a product shows it as
+-- the shop, always or never (new_label); a product's own labels are kept on the product (label_settings).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
@@ -1399,8 +1399,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
 --
 -- The labels a product ticks (ItemLabels): a row per label, with a corner, a place of the card and a place of the
 -- product page of its own when they were chosen; or a row marked hidden, by which the product does not show a label
--- its categories would show it. The item delete removes a deleted product's rows (ItemModel::delete()); the label delete
--- removes a deleted label's rows (LabelModel::delete()).
+-- its categories would show it. The item delete removes a deleted product's rows (ItemModel::delete()); the label
+-- delete removes a deleted label's rows (LabelModel::delete()).
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (

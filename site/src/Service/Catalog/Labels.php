@@ -27,15 +27,15 @@ use Joomla\Database\DatabaseInterface;
  *
  * Three kinds come from here, in this order: the automatic New label (its look set once in Options > General >
  * Products, next to the days), shown on a product as the product chose (its new_label column): while NewProducts says
- * it is new (until its own date, else for the shop's days), always, or never, in its own
- * corner or one of the product's; the shop's labels (the Labels screen,
- * `#__alfa_labels`) the product ticks, each in the corner and at the places of the card and of the product page the
- * product chose for it or the label's own, and those whose categories reach the product, which the product did not turn
- * off, at the label's own places (ItemLabels::shows()); and the product's own labels, each between its dates. The fourth kind, a discount's sale tag,
- * comes from the product's applied discounts, and {@see self::contribute()} puts all four on the product's surface
- * slots: one item.labels descriptor per slot, per corner in the image slot, so the labels of one corner stack one under
- * the other and a template keeps rendering its slots as before. A label set to Not shown automatically in a context is
- * drawn on no slot there and stays in the product's labels ({@see self::carried()}), for a template override to print.
+ * it is new (until its own date, else for the shop's days), always, or never, in its own corner or one of the
+ * product's; the shop's labels (the Labels screen, `#__alfa_labels`) the product ticks, each in the corner and at the
+ * places of the card and of the product page the product chose for it or the label's own, and those whose categories
+ * reach the product, which the product did not turn off, at the label's own places (ItemLabels::shows()); and the
+ * product's own labels, each between its dates. The fourth kind, a discount's sale tag, comes from the product's
+ * applied discounts, and {@see self::contribute()} puts all four on the product's surface slots: one item.labels
+ * descriptor per slot, per corner in the image slot, so the labels of one corner stack one under the other and a
+ * template keeps rendering its slots as before. A label set to Not shown automatically in a context is drawn on no slot
+ * there and stays in the product's labels ({@see self::carried()}), for a template override to print.
  *
  * What the catalogue list pays: one query for the page's products' rows ({@see self::warm()}, ItemLabels::rowsOf()),
  * and once a request one for the shop's published labels and two for their categories ({@see self::predefined()}) and,
@@ -283,13 +283,13 @@ final class Labels
 
     /**
      * The labels a product carries, in order: the New label, the shop's labels it ticks or its categories reach and it
-     * does not turn off ({@see ItemLabels::shows()}), its own labels; the same on its page and on its cards. A label that is not shown automatically in a context (Not shown automatically, no
-     * slot there) is among them: it is drawn nowhere by itself there, and a template override prints it where it wants
-     * from the product's labels, which the storefront models fill from here: $this->item->labels on the product page
-     * (tmpl/item/default.php) and on a card of the shop's listings (tmpl/items/default_item.php), and $item->labels on
-     * a card drawn from the items model's products by any other extension. Each label has its name, colours (bg,
-     * color) and class, and {@see Label::shownOn()} says whether it is drawn by itself, on the product page (false) or
-     * on a card (true):
+     * does not turn off ({@see ItemLabels::shows()}), its own labels; the same on its page and on its cards. A label
+     * that is not shown automatically in a context (Not shown automatically, no slot there) is among them: it is drawn
+     * nowhere by itself there, and a template override prints it where it wants from the product's labels, which the
+     * storefront models fill from here: $this->item->labels on the product page (tmpl/item/default.php) and on a card
+     * of the shop's listings (tmpl/items/default_item.php), and $item->labels on a card drawn from the items model's
+     * products by any other extension. Each label has its name, colours (bg, color) and class, and
+     * {@see Label::shownOn()} says whether it is drawn by itself, on the product page (false) or on a card (true):
      *
      *   foreach ($this->item->labels as $label) { if (!$label->shownOn(false)) { echo $label->name; } }
      *
@@ -347,8 +347,8 @@ final class Labels
     /**
      * Put the product's labels and its sale tags on its surface slots, for the templates' Surface::render(): one
      * item.labels descriptor per slot, and per corner in the image slot, in which the labels stand in order: the sale
-     * tags of the applied discounts with a slot in the context, then {@see self::of()}. The item's surfaces are read-only
-     * once handed out: the labels join a new map of them, made only when a label is added.
+     * tags of the applied discounts with a slot in the context, then {@see self::of()}. The item's surfaces are
+     * read-only once handed out: the labels join a new map of them, made only when a label is added.
      *
      * @param object $item The rendered item (carries ->price and ->surfaces).
      * @param bool $isListing True for a catalogue card (ItemListSurface slots), false for the product page (ItemSurface).

@@ -170,8 +170,8 @@ class LabelModel extends AlfaAdminModel
         MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_labels', primaryColumnName: 'id_label', data: $data);
 
         // ONE TRANSACTION for the label's row, its name per language and its categories: a save that ends between them
-        // leaves none of it, never a label without a name. onAlfaAdminAfterSave and onContentAfterSave wait for its commit, so a
-        // listener reads the label as saved, name included.
+        // leaves none of it, never a label without a name. onAlfaAdminAfterSave and onContentAfterSave wait for its
+        // commit, so a listener reads the label as saved, name included.
         $db = $this->alfaDriver();
         $db->transactionStart(true);
 
