@@ -495,8 +495,8 @@ namespace {
     is_same('[FS7] ★ every filter the items model applies is a facet state, so the stored counts and the facet sub-models follow it (Only featured included)', [array_values(array_diff(array_unique($read[1]), $facetStates[1])), \in_array('filter.featured', $facetStates[1], true)], [[], true]);
 
     $featuredTrait = $core('administrator/src/Model/Traits/HasFeaturedTrait.php', 'administrator/components/com_alfa/src/Model/Traits/HasFeaturedTrait.php');
-    is_same('[FS7] ★ the Featured and Unfeatured actions (and the star) move the catalogue revision after their commit, in the transaction that writes the flag, only when a record changed', [
-        (bool) preg_match('/if \(\$changing !== \[\]\) \{.*?\$this->featuredChanged\(ids: \$changing\);\s*(?:\/\/[^\n]*\n\s*)*CatalogueRevision::changedFor\(entity: \$this->alfaEntity, db: \$db\);\s*\}\s*TransactionState::commitLevel\(db: \$db\);/s', $featuredTrait),
+    is_same('[FS7] ★ the Featured and Unfeatured actions (and the star) move the catalogue revision after their commit and tell who listens to a record\'s change, in the transaction that writes the flag, only when a record changed', [
+        (bool) preg_match('/if \(\$changing !== \[\]\) \{.*?\$this->featuredChanged\(ids: \$changing\);\s*(?:\/\/[^\n]*\n\s*)*CatalogueRevision::changedFor\(entity: \$this->alfaEntity, db: \$db\);\s*RecordChange::tell\(entity: \$this->alfaEntity, ids: \$changing, db: \$db\);\s*\}\s*TransactionState::commitLevel\(db: \$db\);/s', $featuredTrait),
         str_contains($revisionFile, 'public static function changedFor(string $entity, ?DatabaseDriver $db = null): void'),
     ], [true, true]);
 
