@@ -83,8 +83,10 @@ if ($installed) {
 
 // The code the arms read and run: the repository's, or the installed copies this suite belongs to.
 $sources = $installed
-    ? ['admin' => $component, 'site' => JPATH_SITE . '/components/com_alfa', 'module' => JPATH_SITE . '/modules/mod_alfa_cart']
-    : ['admin' => $component . '/administrator', 'site' => $component . '/site', 'module' => $component . '/modules/mod_alfa_cart'];
+    ? ['admin' => $component, 'site' => JPATH_SITE . '/components/com_alfa', 'module' => JPATH_SITE . '/modules/mod_alfa_cart',
+        'script' => JPATH_ROOT . '/media/mod_alfa_cart/js/cart.js']
+    : ['admin' => $component . '/administrator', 'site' => $component . '/site', 'module' => $component . '/modules/mod_alfa_cart',
+        'script' => $component . '/modules/mod_alfa_cart/media/js/cart.js'];
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $sources['admin'] . '/src');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $sources['site'] . '/src');
 \JLoader::registerNamespace('Alfa\\Module\\AlfaCart\\Site', $sources['module'] . '/src');
@@ -163,7 +165,7 @@ $check('[CM2] ★ an own 0 or 1 goes over the inherited display; an empty, null 
     $merged['discount_amount_show'], $merged['price_breakdown_show'], array_keys($merged) === PriceSettings::FIELDS,
 ], [1, 1, 0, 0, 1, 1, true]);
 $helper = (string) file_get_contents($sources['module'] . '/src/Helper/AlfaCartHelper.php');
-$script = (string) file_get_contents($sources['module'] . '/media/js/cart.js');
+$script = (string) file_get_contents($sources['script']);
 $root = (string) file_get_contents($sources['module'] . '/tmpl/default.php');
 $check('[CM2] ★ the module\'s settings are that rule over the visitor\'s display, in one place; no builder of its own', [
     substr_count($helper, 'PriceSettings::merge(own: $params->toArray(), base: PriceSettings::get())'),
@@ -449,17 +451,24 @@ try {
     $app->loadIdentity(new User(0));
 }
 
+// A display is a map: its settings by name, in whatever order each was made.
+$map = static function (array $display): array {
+    ksort($display);
+
+    return $display;
+};
+
 if (isset($result['error'])) {
     $check('[CM3] the run reached its arms', $result['error'], 'no Throwable');
 } else {
-    $check('[CM3] ★ a guest sees the guest group\'s display in the module, every setting left to the group', $result['guest'], $guestDisplay);
-    $check('[CM3] ★ settings saved as "As the visitor\'s user group" (empty) follow the group', $result['guestEmpty'], $guestDisplay);
-    $check('[CM3] ★ an instance\'s own Hide and Show go over the group for those settings alone', $result['guestOwn'],
-        ['tax_amount_show' => 0, 'final_price_show_label' => 1] + $guestDisplay);
-    $check('[CM3] ★ a signed-in customer of Registered sees Registered\'s display', $result['member'], $memberDisplay);
-    $check('[CM3] ★ and the instance\'s own Show over it', $result['memberOwn'], ['final_price_show' => 1] + $memberDisplay);
-    $check('[CM3] ★ two instances on one page, each read by its id as its AJAX answer reads it, keep their own', [$result['firstAsked'], $result['secondAsked']],
-        [$guestDisplay, ['final_price_show' => 0, 'tax_amount_show' => 1] + $guestDisplay]);
+    $check('[CM3] ★ a guest sees the guest group\'s display in the module, every setting left to the group', $map($result['guest']), $map($guestDisplay));
+    $check('[CM3] ★ settings saved as "As the visitor\'s user group" (empty) follow the group', $map($result['guestEmpty']), $map($guestDisplay));
+    $check('[CM3] ★ an instance\'s own Hide and Show go over the group for those settings alone', $map($result['guestOwn']),
+        $map(['tax_amount_show' => 0, 'final_price_show_label' => 1] + $guestDisplay));
+    $check('[CM3] ★ a signed-in customer of Registered sees Registered\'s display', $map($result['member']), $map($memberDisplay));
+    $check('[CM3] ★ and the instance\'s own Show over it', $map($result['memberOwn']), $map(['final_price_show' => 1] + $memberDisplay));
+    $check('[CM3] ★ two instances on one page, each read by its id as its AJAX answer reads it, keep their own', [$map($result['firstAsked']), $map($result['secondAsked'])],
+        [$map($guestDisplay), $map(['final_price_show' => 0, 'tax_amount_show' => 1] + $guestDisplay)]);
 }
 
 $check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
