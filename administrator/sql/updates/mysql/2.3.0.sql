@@ -902,9 +902,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   KEY `idx_user` (`id_user`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Back-in-stock alerts: a request to be told by e-mail when a product, or a variant of it, can be bought again';
 
--- On a shop that already holds the table its addresses were compared as the database compares names.
-
-ALTER TABLE `#__alfa_stock_alerts` MODIFY `email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s';
+-- A table made by an earlier build of this version compared its addresses as the database compares names: script.php
+-- gives the column this definition (exactAlertAddresses()), on a shop already at this version too.
 
 -- What a customer typed or composed for a plugin's field, in the words that plugin says for it: kept with the cart's
 -- line, and frozen in the order's value_text, which an order line always had.

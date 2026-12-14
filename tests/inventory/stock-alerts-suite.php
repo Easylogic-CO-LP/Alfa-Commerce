@@ -200,7 +200,7 @@ namespace {
             str_contains($made, 'UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`)'),
             str_contains($made, 'UNIQUE KEY `idx_token` (`token`)'),
             preg_match('/`email` varchar\(254\) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin [^\n]*(?=,\n)/', $made, $address) === 1
-                && str_contains($update, 'ALTER TABLE `#__alfa_stock_alerts` MODIFY ' . $address[0] . ';'),
+                && $address[0] === '`email` ' . (new \ReflectionClassConstant('com_alfaInstallerScript', 'EXACT_ALERT_ADDRESS'))->getValue(),
             \in_array('#__alfa_stock_alerts', (new \ReflectionClassConstant('com_alfaInstallerScript', 'NEW_TABLES'))->getValue(), true),
         ];
     }), [true, true, true, true, true, true]);
