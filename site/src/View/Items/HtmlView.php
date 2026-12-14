@@ -31,6 +31,7 @@ use Alfa\Component\Alfa\Site\Helper\ResultAttributes;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\Service\Facet\NarrowingFilters;
+use Alfa\Component\Alfa\Site\Service\Head\PageHead;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Application\CMSApplication;
@@ -102,6 +103,18 @@ class HtmlView extends BaseHtmlView
      *           has text or an image
      */
     protected bool $showCategoryDescription = false;
+
+    /**
+     * The page's title without the site's name, its description and its canonical address, as its head states them
+     * ({@see self::addMetaTags()}, {@see self::addCanonicalUrl()}).
+     *
+     * @since  2.3.0
+     */
+    private string $headTitle = '';
+
+    private string $headDescription = '';
+
+    private string $canonical = '';
 
     /**
      * @var bool Whether the page opens on its results: a later page reached by its link, or a
@@ -821,6 +834,18 @@ class HtmlView extends BaseHtmlView
         $this->addMetaTags();
         $this->addCanonicalUrl();
         $this->addRobotsMeta();
+
+        // What a category's page says to search engines and to the services that show a shared link: its breadcrumb
+        // trail and its share tags, on a page with a head.
+        if (!empty($this->category->id) && \in_array(RequestScalar::cmd($this->app->getInput(), 'tmpl', ''), ['', 'index', 'offline'], true)) {
+            PageHead::ofCategory(
+                app: $this->app,
+                category: $this->category,
+                title: $this->headTitle,
+                description: $this->headDescription,
+                address: $this->canonical,
+            );
+        }
     }
 
     /**
@@ -977,6 +1002,8 @@ class HtmlView extends BaseHtmlView
             $metaTitle = $this->category->name;
         }
 
+        $this->headTitle = (string) $metaTitle;
+
         // Add site name to title
         $siteNamePosition = $this->app->get('sitename_pagetitles', 0);
         $siteName = $this->app->get('sitename');
@@ -998,6 +1025,7 @@ class HtmlView extends BaseHtmlView
             $metaDescription = $fromText;
         }
 
+        $this->headDescription = (string) $metaDescription;
         $document->setTitle($metaTitle);
         $document->setDescription($metaDescription);
     }
@@ -1027,6 +1055,7 @@ class HtmlView extends BaseHtmlView
         // IDENTICAL href; whichever is added last silently overwrites the other.
         // A custom tag renders independently, so canonical and self-alternate
         // coexist (the correct SEO pair).
+        $this->canonical = $canonical;
         $this->htmlDocument()->addCustomTag('<link href="' . htmlspecialchars($canonical) . '" rel="canonical">');
     }
 

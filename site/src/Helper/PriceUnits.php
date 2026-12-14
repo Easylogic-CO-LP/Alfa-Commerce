@@ -180,6 +180,26 @@ final class PriceUnits
     }
 
     /**
+     * One page figure as a plain decimal, digit for digit what {@see self::page()} prints: 1.234,50 € is 1234.50. For
+     * data that must say what the page says (the product's data for search engines); the exact value behind the figure,
+     * which the page may round, is {@see self::exact()}.
+     *
+     * @param PriceResult $price The priced result at the page's quantity.
+     * @param string $figure One of FIGURES.
+     *
+     * @since  2.3.0
+     */
+    public static function plain(PriceResult $price, string $figure): string
+    {
+        $currency = $price->getCurrency();
+
+        return strtr(self::page(price: $price, figures: [$figure], includeSymbol: false)[$figure], [
+            $currency->getThousandSeparator() => '',
+            $currency->getDecimalSeparator() => '.',
+        ]);
+    }
+
+    /**
      * The exact value behind one page figure, as a plain decimal: the stated unit or the payable unit where the
      * figure is that unit, the exact unit after the discounts for a discounted figure, otherwise the line per piece
      * at the fewest decimals that give the line back.

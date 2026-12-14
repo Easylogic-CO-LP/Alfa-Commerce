@@ -204,6 +204,34 @@
 
         </fieldset>
 
+        <!-- What the product and category pages say of themselves in their head, beside Joomla's title, description and
+             the canonical address (PageHead): the data search engines read, and the tags of a shared link. -->
+        <fieldset name="general_head" label="COM_ALFA_CONFIG_FIELDSET_HEAD">
+            <field
+                    name="structured_data"
+                    type="radio"
+                    default="1"
+                    layout="joomla.form.field.radio.switcher"
+                    label="COM_ALFA_CONFIG_STRUCTURED_DATA"
+                    description="COM_ALFA_CONFIG_STRUCTURED_DATA_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+
+            <field
+                    name="share_tags"
+                    type="radio"
+                    default="1"
+                    layout="joomla.form.field.radio.switcher"
+                    label="COM_ALFA_CONFIG_SHARE_TAGS"
+                    description="COM_ALFA_CONFIG_SHARE_TAGS_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+        </fieldset>
+
         <!-- Products: what makes a product new (NewProducts), for the storefront's label and the discount rules
              that leave new products out. -->
         <fieldset name="general_products" label="COM_ALFA_CONFIG_FIELDSET_PRODUCTS">
