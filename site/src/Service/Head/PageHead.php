@@ -21,8 +21,8 @@ use Joomla\Event\Priority;
 use Throwable;
 
 /**
- * What a product's and a category's page says of itself in its head, beside Joomla's title, description and the
- * canonical address: the data search engines read ({@see ProductData}, {@see BreadcrumbData}; the Option
+ * What a product's page, a category's and the shop's list of every product say of themselves in their head, beside
+ * Joomla's title, description and the canonical address: the data search engines read ({@see ProductData}, {@see BreadcrumbData}; the Option
  * structured_data) and the tags a service that shows a shared link reads ({@see ShareTags}; the Option share_tags).
  *
  * NOTHING TWICE. It is written once the whole page is drawn (onAfterRender, after every other listener), because only
@@ -83,17 +83,17 @@ final class PageHead
     }
 
     /**
-     * Describe a category's page.
+     * Describe a page that lists products: a category's, or the shop's list of every product.
      *
      * @param CMSApplication $app The application.
-     * @param object $category The category (its medias).
+     * @param array $medias The category's pictures, none for a list of every product.
      * @param string $title The page's title, without the site's name.
      * @param string $description The page's description.
      * @param string $address The page's canonical address, absolute.
      *
      * @since  3.0.0
      */
-    public static function ofCategory(CMSApplication $app, object $category, string $title, string $description, string $address): void
+    public static function ofList(CMSApplication $app, array $medias, string $title, string $description, string $address): void
     {
         self::describe(
             app: $app,
@@ -104,7 +104,7 @@ final class PageHead
                 description: $description,
                 address: $address,
                 siteName: (string) $app->get('sitename'),
-                medias: (array) ($category->medias ?? []),
+                medias: $medias,
             ),
         );
     }

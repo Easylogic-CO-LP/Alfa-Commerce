@@ -834,12 +834,12 @@ class HtmlView extends BaseHtmlView
         $this->addCanonicalUrl();
         $this->addRobotsMeta();
 
-        // What a category's page says to search engines and to the services that show a shared link: its breadcrumb
-        // trail and its share tags, on a page with a head.
-        if (!empty($this->category->id) && \in_array(RequestScalar::cmd($this->app->getInput(), 'tmpl', ''), ['', 'index', 'offline'], true)) {
-            PageHead::ofCategory(
+        // What the page says to search engines and to the services that show a shared link: its breadcrumb trail and
+        // its share tags, on a page with a head. A list of every product has no category, and no picture to share.
+        if (\in_array(RequestScalar::cmd($this->app->getInput(), 'tmpl', ''), ['', 'index', 'offline'], true)) {
+            PageHead::ofList(
                 app: $this->app,
-                category: $this->category,
+                medias: (array) ($this->category->medias ?? []),
                 title: $this->headTitle,
                 description: $this->headDescription,
                 address: $this->canonical,

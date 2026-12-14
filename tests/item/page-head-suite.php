@@ -30,6 +30,8 @@
  *   [PH12] ★ the breadcrumb trail: none of Alfa's on a page where Joomla's Breadcrumbs module prints its own, the same
  *          trail where it does not, of a product's and of a category's page, one inside another category. Every
  *          address is whole in Joomla's data and in Alfa's, the same in both, and the link beside the words goes there.
+ *   [PH18] ★ the shop's list of every product: the share tags a category's page has, from the page's title, description and
+ *          address, and no picture; none with the Option off, and a title the page holds stays.
  *   [PH13] ★ a share tag the page holds already stays, with the tags that belong to it; one in a comment is no tag.
  *   [PH14] the buy form's reload and a page without a head get nothing.
  *   [PH15] ★ twelve variants are told with the queries two are: none is read by itself.
@@ -549,6 +551,23 @@ try {
     $said = $says($page);
     $check('[PH12] ★ a category\'s page: its trail and its share tags, no product and no price', [array_keys($said['data']), $said['tags']['og:type'] ?? null, $said['tags']['og:title'] ?? null, isset($said['tags']['product:price:amount']), preg_match('#^https?://#', $said['tags']['og:url'] ?? '')],
         [['BreadcrumbList'], 'website', $categoryName, false, 1]);
+
+    // [PH18] The list of every product, as the menu item that shows it titles and describes it.
+    $shown = $app->getParams('com_alfa');
+    $shown->set('page_title', 'PH all & more');
+    $shown->set('menu-meta_description', 'PH everything');
+    [$page] = $draw('Items', []);
+    $list = $says($page)['tags'];
+    $options->set('share_tags', 0);
+    $off = $says($draw('Items', [])[0])['tags'];
+    $options->set('share_tags', 1);
+    $held = $says($draw('Items', [], '<meta property="og:title" content="Mine">')[0])['tags'];
+    $check('[PH18] ★ the list of every product says what a category\'s page does, and has no picture', $list, [
+        'og:type' => 'website', 'og:title' => 'PH all & more', 'og:description' => 'PH everything', 'og:url' => $origin . '/', 'og:site_name' => $siteName,
+    ]);
+    $check('[PH18] ★ none with the Option off, and a title the page holds stays', [$off, $held['og:title'] ?? null, $held['og:type'] ?? null], [[], 'Mine', 'website']);
+    $shown->set('page_title', '');
+    $shown->set('menu-meta_description', '');
 
     // [PH13] What the page holds already stays.
     [$page] = $item($simple, head: '<meta content="Mine" property="og:title"><meta name="og:image" content="https://shop.test/mine.jpg"><!-- <meta property="og:url" content="old"> --><meta property=\'product:price:amount\' content="1">');

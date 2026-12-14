@@ -12,7 +12,7 @@ namespace Alfa\Component\Alfa\Site\Service\Head;
 \defined('_JEXEC') or die;
 
 /**
- * The Open Graph tags of a product's or a category's page (ogp.me): what a service that shows a shared link reads of
+ * The Open Graph tags of a product's page or of a list of products (ogp.me): what a service that shows a shared link reads of
  * it. The price is the one the page shows ({@see StatedPrice}), in the product:price tags those services document; none
  * where the page shows none. Several tags that only mean something together (a picture and its size, a price and
  * its currency) go out together or not at all.
@@ -24,7 +24,7 @@ final class ShareTags
     /**
      * The tags, in groups: each group's properties with their content, the first the one the others belong to.
      *
-     * @param string $type product for a product's page, website for a category's.
+     * @param string $type product for a product's page, website for a list's.
      * @param string $title The page's title, without the site's name.
      * @param string $description The page's description.
      * @param string $address The page's canonical address, absolute.
