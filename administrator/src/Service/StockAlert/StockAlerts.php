@@ -37,13 +37,13 @@ use Throwable;
  * says whether an address had asked. No address is ever written to a log, by this class or its callers: a request is
  * named by its id.
  *
- * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail ({@see
- * self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought ({@see StockAlertsJob},
- * {@see BuyableUnit}). A request waits until its e-mail is written ({@see self::written()}), and the e-mail marks it
- * sent: from then on what becomes of the e-mail is its own task's and, when it does not go, the staff's, and no later
- * rise writes another for the request. A request whose e-mail was written and which is not marked sent is one that
- * did not go. A unit in stock that could not be bought at its rise (unpublished, no price) is looked at again once a
- * day ({@see StockAlertsDailyJob}), which owes it to the same job.
+ * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail
+ * ({@see self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought
+ * ({@see StockAlertsJob}, {@see BuyableUnit}). A request waits until its e-mail is written ({@see self::written()}),
+ * and the e-mail marks it sent: from then on what becomes of the e-mail is its own task's and, when it does not go,
+ * the staff's, and no later rise writes another for the request. A request whose e-mail was written and which is not
+ * marked sent is one that did not go. A unit in stock that could not be bought at its rise (unpublished, no price) is
+ * looked at again once a day ({@see StockAlertsDailyJob}), which owes it to the same job.
  *
  * @since  2.3.0
  */

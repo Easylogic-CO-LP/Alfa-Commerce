@@ -590,6 +590,20 @@ $check('[SN7] ★ a price for one account: that account can buy the product, a g
     $unitNow->by(itemId: 8, combinationId: 0, userId: 42, placeId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 0, placeId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 43, placeId: 0),
 ], [true, false, false]);
 
+// The account blocked by staff, or not activated yet: Joomla keeps both blocked, and lets neither sign in.
+$db->setQuery("INSERT INTO `#__users` (`id`, `name`, `username`, `email`, `password`, `block`, `sendEmail`, `registerDate`, `activation`, `params`) VALUES (44, 'Nikos', 'nikos', 'test+nikos@easylogic.gr', '', 1, 0, '2026-01-01 00:00:00', 'token', '{}'), (45, 'Maria', 'maria', 'test+maria@easylogic.gr', '', 0, 0, '2026-01-01 00:00:00', 'reset', '{}')")->execute();
+$db->setQuery('UPDATE `#__alfa_items_prices` SET `user_id` = 0 WHERE `item_id` = 8')->execute();
+PriceDataLoader::forgetLoaded();
+$blocked = $alert(8, 'test+nikos@easylogic.gr');
+$db->setQuery('UPDATE `#__alfa_stock_alerts` SET `id_user` = 44 WHERE `id` = ' . $blocked)->execute();
+$before = \count($taken);
+$check('[SN7] ★ a price for everybody: an account blocked or not activated, and one that is gone, get no e-mail and their request waits; one that asked to change its password does, as a guest does', [
+    $unitNow->by(itemId: 8, combinationId: 0, userId: 44, placeId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 43, placeId: 0),
+    $unitNow->by(itemId: 8, combinationId: 0, userId: 45, placeId: 0), $unitNow->by(itemId: 8, combinationId: 0, userId: 0, placeId: 0),
+    $ran($taskOf($blocked)), \count($taken) - $before, (int) ($service->find(id: $blocked)->waiting ?? 0),
+], [false, false, true, true, ['ended' => 'done', 'history' => []], 0, 1]);
+$service->delete(ids: [$blocked]);
+
 // A price for one place: a request made on a page priced for it can be bought, one with no place known or another's
 // cannot.
 $db->setQuery('UPDATE `#__alfa_items_prices` SET `user_id` = 0, `country_id` = 85 WHERE `item_id` = 8')->execute();
