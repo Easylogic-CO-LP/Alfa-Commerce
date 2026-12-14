@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.customers",
-    "version": 6,
+    "version": 7,
     "title": "COM_ALFA_GUIDEDTOUR_CUSTOMERS_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_CUSTOMERS_DESC",
     "extensions": [

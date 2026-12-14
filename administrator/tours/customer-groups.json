@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.customer-groups",
-    "version": 6,
+    "version": 7,
     "title": "COM_ALFA_GUIDEDTOUR_CUSTOMER_GROUPS_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_CUSTOMER_GROUPS_DESC",
     "extensions": [

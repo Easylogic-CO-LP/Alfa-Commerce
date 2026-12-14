@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.orders",
-    "version": 8,
+    "version": 9,
     "title": "COM_ALFA_GUIDEDTOUR_ORDERS_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_ORDERS_DESC",
     "extensions": [

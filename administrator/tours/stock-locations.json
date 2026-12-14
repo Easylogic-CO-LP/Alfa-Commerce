@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.stock-locations",
-    "version": 12,
+    "version": 13,
     "title": "COM_ALFA_GUIDEDTOUR_STOCK_LOCATIONS_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_STOCK_LOCATIONS_DESC",
     "extensions": [
