@@ -11,9 +11,10 @@
  *   [E1] ★ the title on top with the key beside it, as an article's Title and Alias (the owner's later ruling, G53: the
  *        key had moved to the Publishing options tab).
  *   [E2] ★ the tab Section: the placement (with Joomla's note for Not shown automatically, the section's note and its
- *        checks), the categories, With subcategories, Except in and the count in the column; beside it, as a module's
- *        edit screen has it (the owner's ruling of 14 Dec), everything about publishing: state, access, the dates,
- *        then the record's facts (created by, modified by, modified, ID). No tab of its own holds them.
+ *        checks), the categories, With subcategories and Except in in the column, and no count of its own (the
+ *        owner's ruling of 14 Dec: the toolbar's Reach lists the products, one way as everywhere else); beside it, as
+ *        a module's edit screen has it (the owner's ruling of 14 Dec), everything about publishing: state, access, the
+ *        dates, then the record's facts (created by, modified by, modified, ID). No tab of its own holds them.
  *   [E3] ★ With subcategories shows only once a category is chosen (showon categories!:): without one the section is
  *        on every product and the switch changes nothing.
  *   [E4] ★ the tab Content right after Section: Try on a product above the editor, the editor with its language tabs
@@ -29,7 +30,7 @@
  *   [E7] ★ every help text on the screen is plain and general, saying what the field does with no example case (the
  *        owner's later ruling of 4 Dec, G71: the one worked example of each is gone): Title, Key, Placement,
  *        Categories, With subcategories, Except in, Access, the dates, Content, the Variables panel's intro, Start
- *        from, the count's note and the trial's, its Language list's among them; the key's says it is never a number
+ *        from and the trial's, its Language list's among them; the key's says it is never a number
  *        alone, so it never matches a section's ID.
  *   [E8] the minified script is made from its source; the words are in the language file.
  *
@@ -121,7 +122,7 @@ $check('[E1] ★ on top: the title and the key', $drawn($top), ['title', 'sectio
 echo "\nE2 the tab Section\n";
 $column = substr($sectionTab, (int) strpos($sectionTab, 'col-lg-9'), (int) strpos($sectionTab, 'col-lg-3') - (int) strpos($sectionTab, 'col-lg-9'));
 $sidebar = substr($sectionTab, (int) strpos($sectionTab, 'col-lg-3'));
-$check('[E2] ★ the column: placement, the note for Not shown automatically, the section\'s note, its checks, categories, With subcategories, Except in, the count', $drawn($column), ['placement', 'manual_note', 'record_note', 'checks', 'categories', 'with_subcategories', 'excluded_categories', 'reach']);
+$check('[E2] ★ the column: placement, the note for Not shown automatically, the section\'s note, its checks, categories, With subcategories, Except in; no count of its own (the toolbar\'s Reach lists the products)', $drawn($column), ['placement', 'manual_note', 'record_note', 'checks', 'categories', 'with_subcategories', 'excluded_categories']);
 $check('[E2] ★ beside it, as a module\'s edit screen: state, access, the dates, then the record\'s facts', $drawn($sidebar), ['state', 'access', 'publish_up', 'publish_down', 'created_by', 'modified_by', 'modified', 'id']);
 
 echo "\nE3 With subcategories\n";
@@ -186,7 +187,7 @@ $check('[E7] ★ the key\'s help: a name for search, made from the title, never 
 $helps = [
     'COM_ALFA_FORM_DESC_PAGESECTION_TITLE', 'COM_ALFA_FORM_DESC_PAGESECTION_KEY', 'COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT',
     'COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES', 'COM_ALFA_FORM_DESC_PAGESECTION_WITH_SUBCATEGORIES', 'COM_ALFA_FORM_DESC_PAGESECTION_EXCLUDED_CATEGORIES',
-    'COM_ALFA_PAGESECTION_REACH_NOTE', 'COM_ALFA_FORM_DESC_PAGESECTION_ACCESS', 'COM_ALFA_FORM_DESC_PAGESECTION_BODY', 'COM_ALFA_PAGESECTION_VARIABLES_HELP',
+    'COM_ALFA_FORM_DESC_PAGESECTION_ACCESS', 'COM_ALFA_FORM_DESC_PAGESECTION_BODY', 'COM_ALFA_PAGESECTION_VARIABLES_HELP',
     'COM_ALFA_PAGESECTION_START_HELP', 'COM_ALFA_PAGESECTION_TRIAL_HELP', 'COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_ITEM', 'COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_VISITOR',
     'COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE',
     'COM_ALFA_FORM_DESC_PAGESECTION_PUBLISH_UP', 'COM_ALFA_FORM_DESC_PAGESECTION_PUBLISH_DOWN',

@@ -24,8 +24,8 @@
  *         not shown in.
  *   [PR7] ★ the reach: a section saved with no word reaches the subcategories; Except in is stored; a section of a
  *         category with its subcategories reaches a product only in a subcategory, without them it does not; a
- *         product of an excluded category's subcategory is kept out whatever its other categories; the count the
- *         form shows and the products list's filter Shown with page section are the same products.
+ *         product of an excluded category's subcategory is kept out whatever its other categories; the products
+ *         list's filter Shown with page section, which the section's Reach lists, gives the products it reaches.
  *   [PR8] ★ the one rule behind every free name (FreeName::after: section keys, aliases, checkout field columns,
  *         uploaded files) answers within its limit, counted in characters, never cutting inside one: a free name of
  *         300 Greek letters is cut to 255, a taken one to 253 with -2; a name of 255 letters of two bytes each is
@@ -310,8 +310,8 @@ try {
 
         return array_map(static fn (object $row): int => (int) $row->id, $list->getItems() ?: []);
     };
-    $check('[PR7] ★ the count the form shows and the products list\'s filter are the same products', [
-        PageSectionRecords::reachCount(db: $db, sectionId: $notGifts['id'], categories: [$clothes], withSubcategories: true, excluded: [$gifts]) === \count($reached($notGifts['id'])),
+    $check('[PR7] ★ the products list\'s filter, which the section\'s Reach lists, gives the products the section reaches', [
+        $ofRun($listed($notGifts['id'])) === $ofRun($reached($notGifts['id'])),
         $ofRun($listed($notGifts['id'])),
     ], [true, [$products['clothes']]]);
 

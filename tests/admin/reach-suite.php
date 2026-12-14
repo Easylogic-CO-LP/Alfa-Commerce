@@ -16,15 +16,15 @@
  *         of each kind says 2345, the total the pages are made of; the database is asked for one count, the list's
  *         own, over the list's own condition; with a search the heading says how many match.
  *   [RC3] ★ a page section's products are those its page shows it on, run on SQLite with the real conditions: a
- *         product that hides it is left out of the form's count and of the Reach list, one whose row replaces it with
- *         its own text stays, a new section counts them all; the section's Try on a product (PageSections::section())
+ *         product that hides it is left out of the Reach list, one whose row replaces it with its own text stays, and
+ *         another section's hide leaves them as they are; the section's Try on a product (PageSections::section())
  *         says hidden for exactly the products left out.
- *   [RC4] ★ what is not shown automatically says so: a page section placed so applies to its products and shows only
- *         where its code {asection 9} or its call is put; a label with no card position, no page position or neither
- *         says where a template override prints it; on the section's form both sentences are drawn and the form's own
- *         stylesheet rule shows the one the Placement asks for; an own row of a product placed so says it shows only
- *         where it is printed, in Joomla's note on the row's own showon, and its note gives its ID, its code
- *         {asection own-5} and the call, with no stylesheet rule of its own.
+ *   [RC4] ★ what is not shown automatically says so, in the Reach's window: a page section placed so applies to its
+ *         products and shows only where its code {asection 9} or its call is put; a label with no card position, no
+ *         page position or neither says where a template override prints it. The section's form has no count of its
+ *         own, its toolbar's Reach lists them (the owner's ruling of 14 Dec, one way as everywhere else); an own row of
+ *         a product placed so says it shows only where it is printed, in Joomla's note on the row's own showon, and its
+ *         note gives its ID, its code {asection own-5} and the call, with no stylesheet rule of its own.
  *   [RC5] the words of the Reach and of the forms are in the administrator's language file, plain: no dash, no ano
  *         teleia, no example.
  *
@@ -134,7 +134,6 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
-use Alfa\Component\Alfa\Administrator\Field\SectionreachField;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
@@ -447,14 +446,8 @@ $listedOn = static fn (int $sectionId): array => array_map('intval', $lite->setQ
     . PageSectionRecords::reachSql(db: $lite, sectionId: $sectionId, categories: [3], withSubcategories: true, excluded: [], itemId: '`a`.`id`')
     . ' ORDER BY `a`.`id`',
 )->loadColumn() ?: []);
-$check('[RC3] ★ the Reach list and the form\'s count leave out the product that hides it, and keep the one that replaces it with its own text', [
-    $listedOn(9),
-    PageSectionRecords::reachCount(db: $lite, sectionId: 9, categories: [3], withSubcategories: true, excluded: []),
-], [[1, 3, 6], 3]);
-$check('[RC3] a section not saved yet, which no product can hide, counts them all; another section\'s hide leaves this one\'s products as they are', [
-    PageSectionRecords::reachCount(db: $lite, sectionId: 0, categories: [3], withSubcategories: true, excluded: []),
-    $listedOn(10),
-], [4, [1, 2, 3]]);
+$check('[RC3] ★ the Reach list leaves out the product that hides it, and keeps the one that replaces it with its own text', $listedOn(9), [1, 3, 6]);
+$check('[RC3] another section\'s hide leaves this one\'s products as they are', $listedOn(10), [1, 2, 3]);
 
 // What the section's Try on a product decides for each of the products in its categories (SectionTrial::judge():
 // PageSections::section() null is "this product hides it").
@@ -501,24 +494,17 @@ $check('[RC4] ★ a label says where it is not shown automatically and that a te
 $database->records = ['#__alfa_labels' => (object) ['state' => 0, 'list_slot' => 'image', 'item_slot' => 'image', 'publish_up' => null, 'publish_down' => '2020-01-01 00:00:00']];
 $check('[RC4] a label not published says no product shows it', str_contains($drawList('label', 4)['html'], 'The label is not published, so no product shows it.'), true);
 
-// The section's form: both sentences, and the form's own rule shows the one its Placement asks for.
+// The section's form has no count of its own: its toolbar's Reach lists the products, as the discount rule's and the
+// label's do.
 $wa = $app->getDocument()->getWebAssetManager();
 $sectionForm = new Form('com_alfa.pagesection.reach', ['control' => 'jform']);
 $sectionForm->loadFile($formsDir . '/pagesection.xml');
-$sectionForm->bind(['id' => 9, 'placement' => 'manual', 'categories' => [3]]);
-$database->total = 12;
-$live = $dom((string) $sectionForm->getField('reach')->input);
+$sectionView = (string) file_get_contents($adminSrc . '/View/Pagesection/HtmlView.php');
 $inline = static fn (string $name): string => $wa->assetExists('style', $name) ? (string) $wa->getAsset('style', $name)->getOption('content') : '';
-$check('[RC4] ★ on the section\'s form both sentences are drawn, the form\'s own rule showing the one the Placement asks for', [
-    $text($live, '//*[@data-reach-shown]'),
-    $text($live, '//*[@data-reach-applies]'),
-    $inline('com_alfa.inline.section-reach'),
-], [
-    'Shown on 12 products.',
-    'Applies to 12 products, but it is not shown automatically: it shows only where its code is put.',
-    'form:has(select[name="jform[placement]"] option[value="manual"]:checked) [data-reach-shown], form:not(:has(select[name="jform[placement]"] option[value="manual"]:checked)) [data-reach-applies] { display: none; }',
-]);
-$check('[RC4] the section\'s form no longer links to the products list: the toolbar\'s Reach lists them', $live->query('//a')->length, 0);
+$check('[RC4] ★ the section\'s form has no count of its own; its toolbar has the Reach, of the kind section, as the discount rule\'s and the label\'s', [
+    $sectionForm->getField('reach'),
+    str_contains($sectionView, 'ReachButton::add(toolbar: $this->htmlDocument()->getToolbar(), kind: Reach::SECTION, id: (int) $this->item->id);'),
+], [false, true]);
 
 // An own row of a product: Joomla's note that it shows only where it is printed, by the row's own showon, and its
 // note, drawn as Joomla draws a note, with no stylesheet rule of its own.
@@ -556,7 +542,7 @@ $keys = [];
 
 foreach ([
     ($installed ? $component . '/tmpl' : $component . '/administrator/tmpl') . '/items/reach.php',
-    $adminSrc . '/Toolbar/ReachButton.php', $adminLayouts . '/pagesection/reach.php', $adminSrc . '/Field/RecordnoteField.php',
+    $adminSrc . '/Toolbar/ReachButton.php', $adminSrc . '/Field/RecordnoteField.php',
 ] as $file) {
     preg_match_all('/\'(COM_ALFA_[A-Z0-9_]+)\'/', (string) file_get_contents($file), $found);
     $keys = array_merge($keys, $found[1]);
@@ -565,7 +551,7 @@ foreach ([
 $plural = ['COM_ALFA_DISCOUNT_REACH_PRODUCTS', 'COM_ALFA_REACH_FILTERED', 'COM_ALFA_REACH_SECTION_PRODUCTS', 'COM_ALFA_REACH_SECTION_APPLIES', 'COM_ALFA_REACH_LABEL_PRODUCTS'];
 $missing = array_values(array_filter(array_unique($keys), static fn (string $key): bool => !isset($english[$key]) && !(\in_array($key, $plural, true) && isset($english[$key . '_MORE'], $english[$key . '_1'], $english[$key . '_0']))));
 $check('[RC5] every key of the Reach list, the button and the forms\' sentences is in the language file', $missing, []);
-$said = array_filter($english, static fn (string $text, string $key): bool => str_starts_with($key, 'COM_ALFA_REACH') || str_starts_with($key, 'COM_ALFA_PAGESECTION_REACH') || str_starts_with($key, 'COM_ALFA_RECORD_NOTE') || str_ends_with($key, '_MANUAL_NOTE'), ARRAY_FILTER_USE_BOTH);
+$said = array_filter($english, static fn (string $text, string $key): bool => str_starts_with($key, 'COM_ALFA_REACH') || str_starts_with($key, 'COM_ALFA_RECORD_NOTE') || str_ends_with($key, '_MANUAL_NOTE'), ARRAY_FILTER_USE_BOTH);
 $check('[RC5] in plain words: no dash, no ano teleia, no example', array_keys(array_filter($said, static fn (string $text): bool => preg_match('/\x{2014}|\x{2013}| -- |\x{00B7}|\x{0387}|for example|e\.g\./u', $text) === 1)), []);
 
 echo "\nreach: {$pass} passed, {$fail} failed\n";

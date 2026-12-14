@@ -153,7 +153,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="row">
         <div class="col-lg-9">
             <?php // Where the page shows it, with what the product pages would leave out of it, then which products show
-                  // it, with how many that is. ?>
+                  // it (the toolbar's Reach lists them). ?>
             <fieldset class="adminform">
                 <?php echo $this->form->renderField('placement'); ?>
                 <?php echo $this->form->renderField('manual_note'); ?>
@@ -162,7 +162,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 <?php echo $this->form->renderField('categories'); ?>
                 <?php echo $this->form->renderField('with_subcategories'); ?>
                 <?php echo $this->form->renderField('excluded_categories'); ?>
-                <?php echo $this->form->renderField('reach'); ?>
             </fieldset>
         </div>
         <div class="col-lg-3">
