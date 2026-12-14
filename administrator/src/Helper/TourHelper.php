@@ -67,6 +67,7 @@ final class TourHelper
         'usergroups' => 'com_alfa.customer-groups',
         'inventorymovements' => 'com_alfa.stock-movements',
         'reservations' => 'com_alfa.stock-reservations',
+        'stockalerts' => 'com_alfa.stock-alerts',
         'places' => 'com_alfa.places',
         'notifications' => 'com_alfa.notifications',
         'tools' => 'com_alfa.tools',

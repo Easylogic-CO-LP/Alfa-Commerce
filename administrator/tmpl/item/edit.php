@@ -78,30 +78,14 @@
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'logistics', Text::_('COM_ALFA_TAB_ITEM_LOGISTICS')); ?>
-    <?php // Where this product's stock came from and where it went. Both are links
-          // into grids that already page, sort and filter; nothing is queried here,
-          // and no count is shown, because a count is a query per page load. ?>
+    <?php // Where this product's stock came from and where it went, and who waits for it:
+          // links into grids that already page, sort and filter. The one count shown is
+          // of the requests waiting for the product (one read on the table's key, in the
+          // view); its button is drawn only when somebody waits. ?>
     <?php if ((int) $this->item->id > 0) : ?>
         <?php
             $alfaRoot = \Joomla\CMS\Uri\Uri::root(true);
-            $alfaPanels = [
-                [
-                    'id'   => 'alfaItemMovementsModal',
-                    'icon' => 'inventory.svg',
-                    'text' => 'COM_ALFA_ITEM_SHOW_MOVEMENTS',
-                    'desc' => 'COM_ALFA_ITEM_SHOW_MOVEMENTS_DESC',
-                    'url'  => 'index.php?option=com_alfa&view=inventorymovements&tmpl=component&modal=1'
-                        . '&filter[search]=id:' . (int) $this->item->id,
-                ],
-                [
-                    'id'   => 'alfaItemOrdersModal',
-                    'icon' => 'orders.svg',
-                    'text' => 'COM_ALFA_ITEM_SHOW_ORDERS',
-                    'desc' => 'COM_ALFA_ITEM_SHOW_ORDERS_DESC',
-                    'url'  => 'index.php?option=com_alfa&view=orders&tmpl=component&modal=1'
-                        . '&filter[item_id]=' . (int) $this->item->id,
-                ],
-            ];
+            $alfaPanels = $this::logisticsPanels(itemId: (int) $this->item->id, waiting: $this->stockAlertsWaiting);
         ?>
         <div class="d-flex flex-wrap gap-2 mb-3">
             <?php foreach ($alfaPanels as $alfaPanel) : ?>
@@ -110,7 +94,7 @@
                         title="<?php echo $this->escape(Text::_($alfaPanel['desc'])); ?>">
                     <span class="icon" aria-hidden="true"
                           style="--alfa-icon:url('<?php echo $alfaRoot; ?>/media/com_alfa/images/admin/menu/<?php echo $alfaPanel['icon']; ?>')"></span>
-                    <?php echo Text::_($alfaPanel['text']); ?>
+                    <?php echo $this->escape($alfaPanel['text']); ?>
                 </button>
             <?php endforeach; ?>
         </div>
@@ -119,7 +103,7 @@
               // grid behind each button is queried when it is asked for, never on page load. ?>
         <?php foreach ($alfaPanels as $alfaPanel) : ?>
             <?php echo HTMLHelper::_('bootstrap.renderModal', $alfaPanel['id'], [
-                'title'      => Text::_($alfaPanel['text']),
+                'title'      => $this->escape($alfaPanel['text']),
                 'url'        => Route::_($alfaPanel['url']),
                 'height'     => '100%',
                 'width'      => '100%',

@@ -1,0 +1,67 @@
+{
+    "uid": "com_alfa.stock-alerts",
+    "version": 1,
+    "title": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_TITLE",
+    "description": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_DESC",
+    "extensions": [
+        "com_alfa"
+    ],
+    "url": "administrator/index.php?option=com_alfa&view=stockalerts",
+    "autostart": false,
+    "steps": [
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_1_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_1_DESC",
+            "position": "right",
+            "target": "#sidebarmenu a[href*=\"option=com_alfa\"][href*=\"view=stockalerts\"]",
+            "type": 2,
+            "interactive_type": 1,
+            "url": "administrator/index.php?option=com_alfa&view=stockalerts"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_2_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_2_DESC",
+            "position": "top",
+            "target": "#stockalertsList, #adminForm",
+            "type": 2,
+            "interactive_type": 3,
+            "url": "administrator/index.php?option=com_alfa&view=stockalerts"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_3_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_3_DESC",
+            "position": "top",
+            "target": "#stockalertsList, #adminForm",
+            "type": 2,
+            "interactive_type": 3,
+            "url": "administrator/index.php?option=com_alfa&view=stockalerts"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_4_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_4_DESC",
+            "position": "bottom",
+            "target": ".js-stools-container-bar, #adminForm",
+            "type": 2,
+            "interactive_type": 3,
+            "url": "administrator/index.php?option=com_alfa&view=stockalerts"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_5_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_STEP_5_DESC",
+            "position": "bottom",
+            "target": "#toolbar-delete, #toolbar",
+            "type": 2,
+            "interactive_type": 3,
+            "url": "administrator/index.php?option=com_alfa&view=stockalerts"
+        },
+        {
+            "title": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_END_TITLE",
+            "description": "COM_ALFA_GUIDEDTOUR_STOCK_ALERTS_END_DESC",
+            "position": "center",
+            "target": "",
+            "type": 0,
+            "url": "administrator/index.php?option=com_alfa&view=stockalerts"
+        }
+    ],
+    "ordering": 225
+}

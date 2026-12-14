@@ -547,4 +547,49 @@ final class StockAlerts
 
         $this->db->setQuery($query)->execute();
     }
+
+    /**
+     * The requests waiting for a product, for any of its variants: the count its Stock tab shows.
+     *
+     * @param int $itemId The product.
+     *
+     * @since  2.3.0
+     */
+    public function waitingForProduct(int $itemId): int
+    {
+        $query = $this->db->getQuery(true)
+            ->select('COUNT(*)')
+            ->from($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('id_item') . ' = :item')
+            ->where($this->db->quoteName('waiting') . ' = 1')
+            ->bind(':item', $itemId, ParameterType::INTEGER);
+
+        return (int) $this->db->setQuery($query)->loadResult();
+    }
+
+    /**
+     * Delete requests, waiting or sent: the address and everything kept with it go.
+     *
+     * @param list<int> $ids The requests.
+     *
+     * @return int How many were deleted.
+     *
+     * @since  2.3.0
+     */
+    public function delete(array $ids): int
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+
+        if ($ids === []) {
+            return 0;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->delete($this->db->quoteName(self::TABLE))
+            ->whereIn($this->db->quoteName('id'), $ids);
+
+        $this->db->setQuery($query)->execute();
+
+        return $this->db->getAffectedRows();
+    }
 }

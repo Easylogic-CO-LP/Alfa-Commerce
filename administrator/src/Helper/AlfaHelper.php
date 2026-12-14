@@ -978,8 +978,8 @@ class AlfaHelper
      * `view_item`) and the plural list name (`view_list`, a menu view).
      *
      * A screen with no section of its own borrows the one it is managed from: document types
-     * and series from Documents, field groups from Form Fields, reservations from Inventory
-     * Movements, item downloads from Items. One map serves the dispatcher, the controllers,
+     * and series from Documents, field groups from Form Fields, reservations and stock alerts
+     * from Inventory Movements, item downloads from Items. One map serves the dispatcher, the controllers,
      * the models, the toolbars and the API, so a screen can never be guarded by one section
      * and drawn by another.
      *
@@ -1022,6 +1022,8 @@ class AlfaHelper
         'inventorymovements' => 'inventorymovements',
         'reservation' => 'inventorymovements',
         'reservations' => 'inventorymovements',
+        'stockalert' => 'inventorymovements',
+        'stockalerts' => 'inventorymovements',
         'place' => 'places',
         'places' => 'places',
         'currency' => 'currencies',
@@ -1179,7 +1181,7 @@ class AlfaHelper
         'items', 'categories', 'manufacturers', 'labels', 'pagesections', 'itemfields',
         'orders', 'documents', 'documentseries', 'documenttypes', 'carts',
         'cartrules', 'discounts',
-        'locations', 'inventorymovements', 'reservations',
+        'locations', 'inventorymovements', 'reservations', 'stockalerts',
         'places', 'currencies', 'taxes',
         'payments', 'shipments', 'formfields', 'formfieldgroups', 'orderstatuses',
         'users', 'usergroups', 'webhooks', 'webhookdeliveries',
@@ -1296,6 +1298,9 @@ class AlfaHelper
         'itemdownloads.delete' => ['items', 'edit'],
         'item.executefieldaction' => ['items', 'edit'],
         'notifications.panel' => ['notifications', 'view'],
+        // The Stock alerts list is opened with the stock screens' view; its requests are deleted with the delete of
+        // the Stock group's records, Stock locations.
+        'stockalerts.delete' => ['locations', 'delete'],
         'webhook.test' => ['webhooks', 'edit'],
         'webhook.newsecret' => ['webhooks', 'edit'],
         'webhook.endoverlap' => ['webhooks', 'edit'],

@@ -62,6 +62,7 @@
 
     <item id="locations"         section="COM_ALFA_MENU_INVENTORY" view="locations"         title="COM_ALFA_TITLE_LOCATIONS"         icon="media/com_alfa/images/admin/menu/locations.svg"     ordering="100"/>
     <item id="inventorymovements" section="COM_ALFA_MENU_INVENTORY" view="inventorymovements" title="COM_ALFA_TITLE_INVENTORYMOVEMENTS" icon="media/com_alfa/images/admin/menu/inventory.svg"  ordering="200"/>
+    <item id="stockalerts"       section="COM_ALFA_MENU_INVENTORY" view="stockalerts"       title="COM_ALFA_TITLE_STOCKALERTS"       icon="media/com_alfa/images/admin/menu/stockalerts.svg"   ordering="300" access="alfa.inventorymovements.view"/>
 
     <item id="places"            section="COM_ALFA_MENU_MARKET"    view="places"            title="COM_ALFA_TITLE_PLACES"            icon="media/com_alfa/images/admin/menu/places.svg"        ordering="100"/>
     <item id="currencies"        section="COM_ALFA_MENU_MARKET"    view="currencies"        title="COM_ALFA_TITLE_CURRENCIES"        icon="media/com_alfa/images/admin/menu/currencies.svg"    ordering="200"/>
