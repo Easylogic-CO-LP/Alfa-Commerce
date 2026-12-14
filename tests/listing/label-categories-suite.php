@@ -45,6 +45,9 @@
  *          SQLite for a guest) carries only the categories the visitor sees, as the listed card and the product page
  *          do: a label reached only through an unpublished category, or through one open to a user group alone, never
  *          shows on it.
+ *   [LC13] ★ the Labels list has a Categories column like the Sections list's: one layout (list.categories) draws
+ *          both, and the plugin columns may stand after it; a label that names no category says it shows only on the
+ *          products given it, a section that names none that it is on every product.
  *
  * Joomla is not booted. The component's files are loaded from the repository, or from an installed site; the shop's
  * languages come from a stand-in of MultilingualHelper that joins the language tables as the real one does, the clock
@@ -930,6 +933,35 @@ namespace {
         109 => $redrawn(109),
         101 => $redrawn(101),
     ], [108 => ['30', []], 109 => ['30', []], 101 => ['3', ['1', '2']]]);
+
+    // ── LC13 ────────────────────────────────────────────────────────────────
+    echo "LC13 the Labels list's Categories column\n";
+    $lists = ['labels' => $read('administrator/tmpl/labels/default.php'), 'pagesections' => $read('administrator/tmpl/pagesections/default.php')];
+    $check('[LC13] ★ both lists draw the column with the one layout, the Labels list after where the label shows, a plugin column free to stand after it', [
+        array_map(static fn (string $list): int => substr_count($list, "LayoutHelper::render('list.categories', ["), $lists),
+        array_map(static fn (string $list): bool => str_contains($list, 'COM_ALFA_PAGESECTIONS_EXCEPT') || str_contains($list, 'COM_ALFA_LIST_CATEGORIES_EXCEPT'), $lists),
+        str_contains($lists['labels'], "Columns::prepare(\$this->pluginColumns ?? [], ['categories', 'item_count'])")
+            && str_contains($lists['labels'], "Columns::heads(\$columnsByAnchor, 'categories')") && str_contains($lists['labels'], "Columns::cells(\$columnsByAnchor, 'categories', \$item)"),
+        (int) strpos($lists['labels'], "COM_ALFA_FORM_LBL_LABEL_CATEGORIES") > (int) strpos($lists['labels'], "COM_ALFA_LABELS_SHOWN_ON"),
+    ], [['labels' => 1, 'pagesections' => 1], ['labels' => false, 'pagesections' => false], true, true]);
+    $column = static function (array $displayData) use ($path, $english): string {
+        \Joomla\CMS\Language\Text::$strings = $english;
+        ob_start();
+
+        try {
+            include $path('administrator/layouts/list/categories.php');
+        } finally {
+            \Joomla\CMS\Language\Text::$strings = [];
+        }
+
+        return trim((string) preg_replace('/\s+/', ' ', strip_tags((string) ob_get_clean())));
+    };
+    $check('[LC13] ★ the column says the categories, their subcategories and the categories it is not shown in, else what the list gives for none', $try(static fn (): array => [
+        $column(['categories' => [['id' => 3, 'name' => 'Clothes']], 'with_subcategories' => 1, 'excluded' => [['id' => 20, 'name' => 'Gift cards']], 'none' => $english['COM_ALFA_LABELS_GIVEN_ONLY'] ?? '']),
+        $column(['categories' => [(object) ['id' => 3, 'name' => 'Clothes']], 'with_subcategories' => 0, 'excluded' => [], 'none' => '']),
+        $column(['categories' => [], 'with_subcategories' => 1, 'excluded' => [], 'none' => $english['COM_ALFA_LABELS_GIVEN_ONLY'] ?? '']),
+        $column(['categories' => [], 'with_subcategories' => 1, 'excluded' => [], 'none' => $english['COM_ALFA_PAGESECTIONS_ALL_PRODUCTS'] ?? '']),
+    ]), ['Clothes and their subcategories Except in Gift cards', 'Clothes', 'Only the products given it', 'Every product']);
 
     echo "\nlabel categories: {$pass} passed, {$fail} failed\n";
     exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

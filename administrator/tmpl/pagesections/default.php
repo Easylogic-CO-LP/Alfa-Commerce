@@ -164,17 +164,12 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                 </div>
                             </td>
                             <td class="d-none d-md-table-cell">
-                                <?php if ((array) $item->categories === []) : ?>
-                                    <span class="text-muted"><?php echo Text::_('COM_ALFA_PAGESECTIONS_ALL_PRODUCTS'); ?></span>
-                                <?php else : ?>
-                                    <?php echo $this->escape(implode(', ', array_column((array) $item->categories, 'name'))); ?>
-                                    <?php if ((int) ($item->with_subcategories ?? 1) === 1) : ?>
-                                        <div class="small text-muted"><?php echo Text::_('COM_ALFA_PAGESECTIONS_WITH_SUBCATEGORIES'); ?></div>
-                                    <?php endif; ?>
-                                <?php endif; ?>
-                                <?php if ((array) ($item->excluded_categories ?? []) !== []) : ?>
-                                    <div class="small text-muted"><?php echo Text::sprintf('COM_ALFA_PAGESECTIONS_EXCEPT', $this->escape(implode(', ', array_column((array) $item->excluded_categories, 'name')))); ?></div>
-                                <?php endif; ?>
+                                <?php echo LayoutHelper::render('list.categories', [
+                                    'categories' => (array) $item->categories,
+                                    'with_subcategories' => (int) ($item->with_subcategories ?? 1),
+                                    'excluded' => (array) ($item->excluded_categories ?? []),
+                                    'none' => Text::_('COM_ALFA_PAGESECTIONS_ALL_PRODUCTS'),
+                                ]); ?>
                             </td>
                             <?php echo Columns::cells($columnsByAnchor, 'categories', $item); ?>
                             <td class="d-none d-lg-table-cell">
