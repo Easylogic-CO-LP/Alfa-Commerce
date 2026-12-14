@@ -21,7 +21,7 @@ use Throwable;
  *
  * Since 2.2.1 a new shop's checkout asks for the delivery address: the install SQL seeds the form fields Address, City
  * and Postcode (#__alfa_form_fields, with their roles and their en-GB names) and their #__alfa_user_info columns. A
- * shop that began on 2.2.0 has none of them, and no update added them. The update from a version below 2.3.0 adds each
+ * shop that began on 2.2.0 has none of them, and no update added them. The update from 2.2.1 or earlier adds each
  * one such a shop lacks, exactly as a new shop has it: its row (type, settings, where it shows and where it is
  * required, its place in the form, its role), published, its en-GB name, and its column, after the columns a new shop
  * has before it. The names in the other content languages are the language sync's, as for every seeded field
@@ -31,7 +31,7 @@ use Throwable;
  * no #__alfa_user_info column of its name: a shop's own field or column of that name stays as it is, and nothing is
  * added beside it.
  *
- * ONCE. The installer asks it on the update from a version below 2.3.0 only, so a field that staff unpublish or delete
+ * ONCE. The installer asks it on the update from 2.2.1 or earlier only, so a field that staff unpublish or delete
  * afterwards never comes back with a later installation or update. A shop that began on 2.2.1 or later has the fields
  * from its own installation, and nothing is added to it.
  *

@@ -92,6 +92,49 @@ jobs:
       - name: Run the settings defaults gate
         run: php scripts/settings-defaults/settings-defaults-gate.php
 
+  run-twice:
+    name: Update file run twice (${{ matrix.database }})
+    # The newest update file may run again on a shop that has run it, and changes nothing there: run on a database of
+    # each kind Alfa supports, in a container that ends with the job (the rules are in the gate's docblock).
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: MariaDB 10.6
+            image: mariadb:10.6.28@sha256:c7d726a1c0d29e486a1ab4ef0c76c75431a11428e76c50e99ba32106cea04114
+          - database: MySQL 8.0
+            image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.3"
+          extensions: pdo_mysql
+
+      - name: Run the run twice gate
+        run: |
+          git fetch --no-tags --depth=1 origin $(php scripts/schema-drift/schema-drift-gate.php --commits)
+          php scripts/schema-drift/run-twice-gate.php host=127.0.0.1 port=3306
+
   phpstan:
     name: PHPStan
     runs-on: ubuntu-latest

@@ -38,11 +38,13 @@
  *        the install SQL's NULL, and a shop at 2.3.0 kept the 0. Its other differences (the demo, build 57: key names of
  *        before 2.0.0 over the same columns, a default of 0 on decimal columns every writer sets, the coupons tables of
  *        2024 that nothing reads) change nothing it does, and are cleaned on that shop by hand.
- *        A step script.php makes once, on the update from below a version (addAddressFields(), from below 2.3.0), is
- *        made on such a shop only by the build's own script.php, on its update from a release: this tree's runs it
- *        from the version the shop holds, which is not below. A shop made by a build before the step (FIRST_BUILD,
+ *        A step script.php makes once, on the update from the line before (addAddressFields(), from 2.2.1 or earlier),
+ *        is made on such a shop only by the build's own script.php, on its update from a release: this tree's runs it
+ *        from the version the shop holds, which is of this line. A shop made by a build before the step (FIRST_BUILD,
  *        the demo) lacks the address, city and postcode columns of the addresses, and SD4 names exactly them for it:
- *        they are added on that shop by hand, by AddressFieldsUpdate run there, as an update from below 2.3.0 does.
+ *        they are added on that shop by hand, by AddressFieldsUpdate run there, as an update from 2.2.1 does.
+ *   SD5  no step of script.php is measured against a version later than the last release: a shop that holds a build of
+ *        this tree's version would take it again when the version is named anew
  *
  * Not compared: comments, character sets, collations and the order of the columns. A shop installed from a
  * development build before 2.0.0 is not a release and is not rebuilt here: tests/setup/schema-parity-suite.php
@@ -64,16 +66,7 @@
 
 PHP_SAPI === 'cli' or exit;
 
-/** The releases a shop may be installed from, each with the commit it was made from, oldest first. */
-const RELEASES = [
-    '2.0.0' => 'be2a7d76cb02ed175a8178ec5721521ff90d6660',
-    '2.0.1' => '03f5c01fb868c07d63d544e5e3fc9ccdcfc793d2',
-    '2.1.0' => '8e34b002b39cb8a2990608b272540343f226e580',
-    '2.1.1' => '6ee3d24086c83056e19d9d7021e561578a64a662',
-    '2.1.4' => '991e6941dc1782b5fc5ab17cab0973e7627c77f5',
-    '2.2.0' => 'e2b67e343eb03f30f0ea3ba658f82f0ef28ad434',
-    '2.2.1' => '5f03dca9b650b3fdbd7d67765c68fcdbe5e8bf83',
-];
+require_once __DIR__ . '/releases.php';
 
 /**
  * The first build of the version this tree makes, by its schema version: the commit that made its update file. A shop
@@ -100,14 +93,11 @@ const SHOP_BUILDS = [
 ];
 
 /**
- * The commit that brought script.php's address step (addAddressFields(), run once on the update from below 2.3.0). A
- * shop made by a build before it lacks the address, city and postcode columns until they are added there by hand; the
+ * The commit that brought script.php's address step (addAddressFields(), run once on the update from the line before).
+ * A shop made by a build before it lacks the address, city and postcode columns until they are added there by hand; the
  * demo is such a shop. A build after it makes them, so an arm of such a build never names the demo (SD4).
  */
 const ADDRESS_STEP = '870f70d1aa4ba16d39dbee7ed6b2952bee6f3d7c';
-
-const INSTALL_SQL = 'administrator/sql/install.mysql.utf8.sql';
-const UPDATES = 'administrator/sql/updates/mysql';
 
 if (in_array('--commits', $argv, true)) {
     echo implode(' ', [...array_values(RELEASES), ...array_values(FIRST_BUILD), ...array_merge([], ...array_map('array_keys', array_values(SHOP_BUILDS))), ADDRESS_STEP]), "\n";
@@ -115,92 +105,6 @@ if (in_array('--commits', $argv, true)) {
 }
 
 $root = dirname(__DIR__, 2);
-
-/** A file of a commit, or of this tree when $commit is null; null when it is not there. */
-function readAt(string $root, ?string $commit, string $path): ?string
-{
-    if ($commit === null) {
-        return is_file($root . '/' . $path) ? (string) file_get_contents($root . '/' . $path) : null;
-    }
-
-    exec('git -C ' . escapeshellarg($root) . ' show ' . escapeshellarg($commit . ':' . $path) . ' 2>/dev/null', $lines, $code);
-
-    return $code === 0 ? implode("\n", $lines) . "\n" : null;
-}
-
-/** The update files of a commit, or of this tree: version => SQL, in version order. */
-function updatesAt(string $root, ?string $commit): array
-{
-    $names = [];
-
-    if ($commit === null) {
-        $names = array_map('basename', glob($root . '/' . UPDATES . '/*.sql') ?: []);
-    } else {
-        exec('git -C ' . escapeshellarg($root) . ' ls-tree --name-only ' . escapeshellarg($commit) . ' ' . escapeshellarg(UPDATES . '/') . ' 2>/dev/null', $lines);
-        $names = array_map('basename', array_filter($lines, static fn (string $line): bool => str_ends_with($line, '.sql')));
-    }
-
-    $files = [];
-
-    foreach ($names as $name) {
-        $files[basename($name, '.sql')] = (string) readAt($root, $commit, UPDATES . '/' . $name);
-    }
-
-    uksort($files, 'version_compare');
-
-    return $files;
-}
-
-/** The statements of an SQL file, its comments left out (a CAN FAIL marker is a comment). */
-function statements(string $sql): array
-{
-    $out = [];
-    $current = '';
-    $quote = null;
-    $length = strlen($sql);
-
-    for ($i = 0; $i < $length; $i++) {
-        $char = $sql[$i];
-
-        if ($quote !== null) {
-            $current .= $char;
-
-            if ($char === '\\' && $quote !== '`') {
-                $current .= $sql[++$i] ?? '';
-            } elseif ($char === $quote) {
-                if (($sql[$i + 1] ?? '') === $quote) {
-                    $current .= $sql[++$i];
-                } else {
-                    $quote = null;
-                }
-            }
-
-            continue;
-        }
-
-        if ($char === '-' && preg_match('/\G--(\s|$)/', $sql, $m, 0, $i) === 1 || $char === '#') {
-            $end = strpos($sql, "\n", $i);
-            $i = $end === false ? $length : $end;
-            $current .= "\n";
-        } elseif ($char === '/' && ($sql[$i + 1] ?? '') === '*') {
-            $end = strpos($sql, '*/', $i + 2);
-            $i = $end === false ? $length : $end + 1;
-            $current .= ' ';
-        } elseif ($char === "'" || $char === '"' || $char === '`') {
-            $quote = $char;
-            $current .= $char;
-        } elseif ($char === ';') {
-            trim($current) === '' || $out[] = trim($current);
-            $current = '';
-        } else {
-            $current .= $char;
-        }
-    }
-
-    trim($current) === '' || $out[] = trim($current);
-
-    return $out;
-}
 
 /** The parts of a list split at its commas outside brackets and quotes. */
 function splitTop(string $text): array
@@ -429,13 +333,19 @@ function run(array $tables, string $sql): array
 
 /**
  * Whether a script.php makes addAddressFields() (AddressFieldsUpdate) on an update from $before: read from the
- * condition script.php puts on it (once, on the update from below a version), on every update when it has none, never
- * when it has no such step.
+ * condition script.php puts on it (once, on the update from the line before: from PREVIOUS_LINE_RELEASE or earlier; in
+ * an earlier build, from below a version), on every update when it has none, never when it has no such step.
  */
 function addressStepRuns(string $script, string $before): bool
 {
     if (!str_contains($script, '$this->addAddressFields();')) {
         return false;
+    }
+
+    if (preg_match('/if \(\$this->comesFromLineBefore\(type: \$type\)\)\s*\{[^}]*\$this->addAddressFields\(\);/', $script) === 1
+        && preg_match("/public const PREVIOUS_LINE_RELEASE = '([0-9.]+)';/", $script, $m) === 1
+        && str_contains($script, "version_compare(\$this->versionBefore, self::PREVIOUS_LINE_RELEASE, '<=')")) {
+        return version_compare($before, $m[1], '<=');
     }
 
     if (preg_match('/version_compare\(\$this->versionBefore, \'([0-9.]+)\', \'<\'\)\)\s*\{\s*\$this->addAddressFields\(\);/', $script, $m) !== 1) {
@@ -569,7 +479,8 @@ function scriptSteps(array $tables, array $fresh, string $script, string $before
 
     unset($tables['#__alfa_price_group_sets']['cols']['prepared_at']);
 
-    // addAddressFields() (AddressFieldsUpdate), only where script.php makes it: once, on the update from below 2.3.0.
+    // addAddressFields() (AddressFieldsUpdate), only where script.php makes it: once, on the update from 2.2.1 or
+    // earlier.
     if (addressStepRuns($script, $before)) {
         $tables = addressStep($tables, $fresh);
     }
@@ -775,6 +686,16 @@ $left = (string) preg_replace('/(`#__alfa_orders_statuses_en_gb` \(\s*`id_orders
 $check('[SD0] a language column an earlier release made and no form translates is dropped by the sync on the updated shop', [$planted, drift($fresh, updatedShop($root, $last, from: $left) ?? [])], [1, []]);
 $script = (string) readAt($root, null, 'script.php');
 $check('[SD0] the address step runs on an update from a release, not on one from this tree\'s version', [addressStepRuns($script, $last), addressStepRuns($script, (string) array_key_last(updatesAt($root, null)))], [true, false]);
+
+preg_match_all("/version_compare\(\\\$this->versionBefore, ('[0-9.]+'|self::PREVIOUS_LINE_RELEASE)/", $script, $gates);
+preg_match("/public const PREVIOUS_LINE_RELEASE = '([0-9.]+)';/", $script, $line);
+$check('[SD5] no step of script.php is measured against a version later than the last release', [
+    $gates[1] !== [],
+    array_values(array_filter(
+        str_replace('self::PREVIOUS_LINE_RELEASE', $line[1] ?? '?', array_map(static fn (string $gate): string => trim($gate, "'"), $gates[1])),
+        static fn (string $gate): bool => !isset(RELEASES[$gate]),
+    )),
+], [true, []]);
 
 // SD4: what a shop made by a build lacks when that build's script.php had no address step (added there by hand).
 $byHand = static function (string $commit) use ($root, $fresh, $last): array {

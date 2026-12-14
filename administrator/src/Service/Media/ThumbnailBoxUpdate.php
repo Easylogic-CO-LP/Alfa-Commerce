@@ -23,7 +23,7 @@ use RuntimeException;
  * makes the smaller ones again at it (the update's message says so). A site that stores no box, or one of 500 or more a
  * side, is left as it is.
  *
- * The installer asks it on an update from an earlier version, where a box a site stored while the default was
+ * The installer asks it on the update from 2.2.1 or earlier, where a box a site stored while the default was
  * 200 x 200 was kept by ComponentOptions, so the default of 500 never reached it.
  *
  * @since  2.3.0
