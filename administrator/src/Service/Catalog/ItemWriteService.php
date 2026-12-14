@@ -17,8 +17,6 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Form\Field\SubformField;
-use Joomla\CMS\Form\FormField;
 use RuntimeException;
 use Throwable;
 
@@ -633,53 +631,18 @@ final class ItemWriteService
             return false;
         }
 
+        // No screen typed these: the dates laid back are the table's, the others what the code gives.
+        $model->readsStoredDates(laidBack: $laidBack);
         $valid = $model->validate($form, $data);
 
         if ($valid === false) {
             return false;
         }
 
-        foreach (array_unique($laidBack) as $key) {
-            if (\array_key_exists($key, $valid) && self::holdsUtcDates(field: $form->getField($key))) {
-                $valid[$key] = $data[$key];
-            }
-        }
-
         $this->data = $valid;
         $this->form = $data;
 
         return true;
-    }
-
-    /**
-     * Whether a field of the item form holds a date its filter reads as the user's or the server's local time and turns
-     * into UTC (user_utc, server_utc): itself, or a field of its subform's rows, at any depth.
-     *
-     * @param FormField|false $field The field, false for a name the form has not.
-     *
-     * @since  3.0.0
-     */
-    private static function holdsUtcDates(FormField|false $field): bool
-    {
-        if ($field === false) {
-            return false;
-        }
-
-        if (\in_array(strtoupper((string) $field->getAttribute('filter')), ['USER_UTC', 'SERVER_UTC'], true)) {
-            return true;
-        }
-
-        if (!$field instanceof SubformField) {
-            return false;
-        }
-
-        foreach ($field->loadSubForm()->getFieldset() as $inner) {
-            if (self::holdsUtcDates(field: $inner)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**

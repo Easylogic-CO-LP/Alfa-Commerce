@@ -28,6 +28,7 @@ use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StoredDates;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
@@ -40,7 +41,6 @@ use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeDeleteEvent;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Form\Field\SubformField;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -563,32 +563,27 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
-     * The publish dates of a form, and a product's New until, as the REST API reads them: Joomla's Date parsing, never
-     * the date order of the operator's language (a calendar's translateformat), in the form and in every subform it
-     * holds, whose rows are filtered by a form of their own (a product's own labels and their periods).
+     * The fields that hold a stored record's values, in data this model validates that was written by code rather than
+     * typed on its edit screen ({@see self::readsStoredDates()}); null for a screen's post.
      *
-     * @param Form $form The form.
+     * @var string[]|null
+     * @since  3.0.0
+     */
+    private ?array $alfaLaidBack = null;
+
+    /**
+     * Say that the data this model validates is not its edit screen's: code gives it, or lays a record's stored values
+     * back. Its dates are then never read in the date order of the operator's language, and a field laid back keeps
+     * the moment the record holds ({@see StoredDates}). A form the REST API loads reads dates so with nothing said;
+     * its writes say which fields they laid back.
+     *
+     * @param string[] $laidBack The fields that hold the stored record's values.
      *
      * @since  3.0.0
      */
-    private static function apiPublishDates(Form $form): void
+    public function readsStoredDates(array $laidBack = []): void
     {
-        foreach (['publish_up', 'publish_down', 'new_until'] as $name) {
-            if ($form->getFieldAttribute($name, 'translateformat') === 'true') {
-                $form->setFieldAttribute($name, 'translateformat', 'false');
-            }
-        }
-
-        $subforms = $form->getXml()->xpath("//field[translate(@type, 'SUBFORM', 'subform') = 'subform']") ?: [];
-
-        foreach ($subforms as $element) {
-            $groups = array_map('strval', $element->xpath('ancestor::fields[@name]/@name') ?: []);
-            $field = $form->getField((string) $element['name'], $groups === [] ? null : implode('.', $groups));
-
-            if ($field instanceof SubformField) {
-                self::apiPublishDates(form: $field->loadSubForm());
-            }
-        }
+        $this->alfaLaidBack = array_values(array_unique(array_merge($this->alfaLaidBack ?? [], $laidBack)));
     }
 
     /**
@@ -630,13 +625,6 @@ abstract class AlfaAdminModel extends AdminModel
             }
         }
 
-        // The edit screen's publish calendars follow the operator's language. The REST API has no screen: its publish
-        // dates keep Joomla's Date parsing (text with an offset or Z is that moment, text without one is read in the
-        // API user's time zone), so the bodies the API takes do not change with the shop's language.
-        if (Factory::getApplication()->isClient('api')) {
-            self::apiPublishDates(form: $form);
-        }
-
         // SCHEMA FIRST. A field must exist before a value can be bound to it, and loadForm() binds
         // immediately after this method returns.
         if ($this->alfaDispatches(AdminFormEvent::NAME)) {
@@ -652,6 +640,14 @@ abstract class AlfaAdminModel extends AdminModel
                 isNew: $isNew,
                 data: $values,
             )));
+        }
+
+        // The edit screen's calendars follow the operator's language. The REST API has no screen: every date of its
+        // bodies, and every stored one a PATCH lays back, keeps Joomla's Date parsing (text with an offset or Z is that
+        // moment, text without one is read in the API user's time zone), so what it takes does not change with the
+        // shop's language. After the event, so a contributor's calendar is read so too.
+        if (Factory::getApplication()->isClient('api')) {
+            StoredDates::always(form: $form);
         }
 
         // LAST, so a translatable field a contributor just added through the form event gets its
@@ -785,6 +781,9 @@ abstract class AlfaAdminModel extends AdminModel
      * Plugins are asked only once the component's own rules have passed: there is nothing useful
      * to say about data that is already invalid.
      *
+     * A write built in code has no screen ({@see self::readsStoredDates()}): its dates are read as the REST API's are,
+     * whose forms are loaded so ({@see self::preprocessForm()}), and the fields laid back keep what the record holds.
+     *
      * @param Form $form The form to validate against.
      * @param array $data The data to validate.
      * @param string $group The name of the field group to validate.
@@ -795,7 +794,12 @@ abstract class AlfaAdminModel extends AdminModel
      */
     public function validate($form, $data, $group = null)
     {
-        $validated = parent::validate($form, $data, $group);
+        $validate = fn (): array|bool => parent::validate($form, $data, $group);
+        $validated = $this->alfaLaidBack !== null ? StoredDates::read(form: $form, work: $validate) : $validate();
+
+        if (\is_array($validated) && (array) $this->alfaLaidBack !== []) {
+            $validated = StoredDates::putBack(form: $form, valid: $validated, stored: (array) $data, laidBack: (array) $this->alfaLaidBack);
+        }
 
         if (!\is_array($validated) || !$this->alfaDispatches(AdminValidateEvent::NAME)) {
             return $validated;

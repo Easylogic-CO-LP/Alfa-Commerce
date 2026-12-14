@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
@@ -1229,9 +1230,19 @@ trait HasApiGuards
             return $data;
         }
 
+        $laidBack = [];
+
         foreach ($missing as $key) {
             if (isset($current->$key)) {
                 $data[$key] = $current->$key;
+                $laidBack[] = $key;
+            }
+        }
+
+        // Core puts back the stored dates it fills itself; a list laid back here has its own (a label's period).
+        foreach ($this->alfaModelsOfSave ?? [] as $model) {
+            if ($model instanceof AlfaAdminModel) {
+                $model->readsStoredDates(laidBack: $laidBack);
             }
         }
 

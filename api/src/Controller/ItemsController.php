@@ -310,6 +310,8 @@ class ItemsController extends ApiController
             throw new Save(Text::_('JLIB_APPLICATION_ERROR_FORM_CREATE'), 500);
         }
 
+        // The product as stored: its dates are UTC already.
+        $writer->readsStoredDates(laidBack: array_keys($data));
         $valid = $writer->validate($form, $data);
 
         if ($valid === false) {
