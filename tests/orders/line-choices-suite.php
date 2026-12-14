@@ -1,0 +1,262 @@
+<?php
+
+/**
+ * WHAT A CUSTOMER CHOSE ON A LINE OF THE ORDER: EACH FIELD KEEPS ITS OWN CHOICE AND ITS OWN PART OF THE PRICE.
+ *
+ *   [LC1] ★ two fields that both change the price of one line each keep their own parts, with their own sum, whatever
+ *         the order the parts are charged in; a field that adds to the price with nothing typed in it keeps its part on
+ *         a row of its own; an option from a list keeps its own amount beside them.
+ *   [LC2] ★ the line opened again by staff reads the stored choices as they were made, the row of a field with nothing
+ *         chosen left out.
+ *
+ * The plugin of the two fields is the run's own. The run is on tables of its own (harness IsolatedRun): SQLite in
+ * memory in the repository, the site's MySQL under a prefix of its own on an installed copy; the component's tables
+ * from its install SQL, dropped at its end.
+ *
+ *   php tests/orders/line-choices-suite.php joomla=<docroot>     (from the repository)
+ *   cd <docroot> && php administrator/components/com_alfa/tests/orders/line-choices-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+$options = [];
+
+foreach (\array_slice($argv, 1) as $argument) {
+    [$name, $value] = explode('=', $argument, 2) + [1 => ''];
+    $options[ltrim($name, '-')] = $value;
+}
+
+$docroot = rtrim((string) ($options['joomla'] ?? getcwd()), '/');
+$component = \dirname(__DIR__, 2);
+$installed = !is_dir($component . '/administrator/src');
+$admin = $installed ? $component : $component . '/administrator';
+$siteSrc = $installed ? $docroot . '/components/com_alfa/src' : $component . '/site/src';
+
+if (!is_file($docroot . '/libraries/bootstrap.php')) {
+    fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
+    exit(2);
+}
+
+$pass = 0;
+$fail = 0;
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+        echo "  ok    {$label}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+        . "\n        want " . json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+};
+
+echo "The choices of an order's line\n" . str_repeat('=', 70) . "\n";
+
+$settings = ['secret' => 'line-choices-suite', 'live_site' => '', 'debug' => false, 'session_handler' => 'none', 'lifetime' => 15,
+    'offset' => 'UTC', 'caching' => 0, 'cache_handler' => 'file', 'error_reporting' => 'default', 'sitename' => 'Shop', 'access' => 1,
+    'session_metadata' => false];
+
+$_SERVER['HTTP_HOST'] = 'shop.example';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php?option=com_alfa';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
+$_SERVER['PHP_SELF'] = '/administrator/index.php';
+
+define('_JEXEC', 1);
+define('JPATH_BASE', $docroot . '/administrator');
+require $docroot . '/administrator/includes/defines.php';
+require JPATH_LIBRARIES . '/bootstrap.php';
+define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $admin . '/src');
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
+require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\CalculateItemPriceEvent;
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\PrepareForCartEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\ItemFieldsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
+use Alfa\Component\Alfa\Site\Helper\VariantHelper;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
+use Joomla\CMS\Component\ComponentRecord;
+use Joomla\CMS\Extension\ExtensionHelper;
+use Joomla\CMS\Extension\PluginInterface;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Plugin\PluginHelper;
+use Joomla\CMS\User\User;
+use Joomla\Registry\Registry;
+
+$run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zchoices', settings: $settings);
+$db = $run->db;
+
+if (!$db instanceof \Joomla\Database\DatabaseDriver) {
+    fwrite(STDERR, "The run's database is not one of Joomla's drivers.\n");
+    exit(2);
+}
+
+$container = Factory::getContainer();
+$run->componentTables(installSql: $admin . '/sql/install.mysql.utf8.sql');
+$own = $run->options;
+
+foreach ([
+    'CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `asset_id` INTEGER, `lang_code` VARCHAR(7), `title` VARCHAR(50), `title_native` VARCHAR(50), `sef` VARCHAR(50), `image` VARCHAR(50), `description` VARCHAR(512), `metakey` TEXT, `metadesc` TEXT, `sitename` VARCHAR(1024), `published` INTEGER, `access` INTEGER, `ordering` INTEGER)' . $own,
+    'CREATE TABLE `#__extensions` (`extension_id` INTEGER PRIMARY KEY, `package_id` INTEGER, `name` VARCHAR(100), `type` VARCHAR(20), `element` VARCHAR(100), `changelogurl` TEXT, `folder` VARCHAR(100), `client_id` INTEGER, `enabled` INTEGER, `access` INTEGER, `protected` INTEGER, `locked` INTEGER, `manifest_cache` TEXT, `params` TEXT, `custom_data` TEXT, `checked_out` INTEGER, `checked_out_time` DATETIME, `ordering` INTEGER, `state` INTEGER, `note` VARCHAR(255))' . $own,
+    'CREATE TABLE `#__usergroups` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `title` VARCHAR(100))' . $own,
+    'CREATE TABLE `#__viewlevels` (`id` INTEGER PRIMARY KEY, `title` VARCHAR(100), `ordering` INTEGER, `rules` VARCHAR(5120))' . $own,
+    'CREATE TABLE `#__users` (`id` INTEGER PRIMARY KEY, `name` VARCHAR(400), `username` VARCHAR(150), `email` VARCHAR(100), `block` INTEGER, `params` TEXT)' . $own,
+    'CREATE TABLE `#__user_usergroup_map` (`user_id` INTEGER, `group_id` INTEGER)' . $own,
+    'CREATE TABLE `#__assets` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `level` INTEGER, `name` VARCHAR(50), `title` VARCHAR(100), `rules` VARCHAR(5120))' . $own,
+    'INSERT INTO `#__assets` VALUES (1, 0, 0, 3, 0, \'root.1\', \'Root Asset\', \'{"core.admin":{"8":1}}\'), (2, 1, 1, 2, 1, \'com_alfa\', \'com_alfa\', \'{}\')',
+    "INSERT INTO `#__languages` VALUES (1, 0, 'en-GB', 'English', 'English', 'en', 'en_gb', '', '', '', '', 1, 1, 1), (2, 0, 'el-GR', 'Greek', 'Ελληνικά', 'el', 'el_gr', '', '', '', '', 1, 1, 2)",
+    "INSERT INTO `#__usergroups` VALUES (1, 0, 1, 6, 'Public'), (9, 1, 2, 3, 'Guest'), (8, 1, 4, 5, 'Super Users')",
+    "INSERT INTO `#__users` VALUES (42, 'Staff', 'staff', 'staff@shop.example', 0, '{}')",
+    'INSERT INTO `#__user_usergroup_map` VALUES (42, 8)',
+    "INSERT INTO `#__viewlevels` VALUES (1, 'Public', 0, '[1]')",
+] as $statement) {
+    $db->setQuery($statement)->execute();
+}
+
+$run->siteTables();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
+    ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadIdentity(new User(42));
+$app->loadLanguage();
+// A docroot of Joomla's sources alone may hold no metadata of its language: English, as the run's one language is.
+$metadata = new ReflectionProperty(\Joomla\Language\Language::class, 'metadata');
+
+if ($metadata->getValue($app->getLanguage()) === null) {
+    $metadata->setValue($app->getLanguage(), ['name' => 'English', 'nativeName' => 'English', 'tag' => 'en-GB', 'rtl' => 0, 'locale' => 'en_GB', 'firstDay' => 0, 'weekEnd' => '0,6']);
+}
+
+IsolatedRun::components([
+    'com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']),
+    'com_languages' => new ComponentRecord(['id' => 3, 'option' => 'com_languages', 'enabled' => 1, 'params' => json_encode(['site' => 'en-GB', 'administrator' => 'en-GB'])]),
+]);
+
+/** The run's field plugin: the customer types a text, and each one adds its own amount to the price. */
+final class LineChoicesText extends ItemFieldsPlugin
+{
+    public function onPrepareForCart(PrepareForCartEvent $event): void
+    {
+        $event->setStoredPayload(['text' => $event->getPayload()]);
+    }
+
+    public function onCalculateItemPrice($event): void
+    {
+        if (!$event instanceof CalculateItemPriceEvent) {
+            return;
+        }
+
+        foreach ((array) $event->getConfig()->get('parts', []) as [$label, $amount, $order]) {
+            $event->contribution('text.' . $label)->label($label)->add($amount)->onNet()->sortOrder($order);
+        }
+    }
+}
+
+$insert = static function (string $table, array $row) use ($db): int {
+    $object = (object) $row;
+    $db->insertObject('#__' . $table, $object, 'id');
+
+    return (int) ($object->id ?? 0);
+};
+
+$insert('extensions', ['extension_id' => 901, 'package_id' => 0, 'name' => 'Text', 'type' => 'plugin', 'element' => 'linetext', 'folder' => 'alfa-item-fields', 'client_id' => 0, 'enabled' => 1, 'access' => 1, 'params' => '{}', 'ordering' => 0, 'state' => 0]);
+ExtensionHelper::$extensions[PluginInterface::class]['linetext:alfa-item-fields'] = new LineChoicesText(['name' => 'linetext', 'type' => 'alfa-item-fields', 'params' => '{}']);
+(new ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
+
+$insert('alfa_currencies', ['id' => 1, 'name' => 'Euro', 'code' => 'EUR', 'number' => 978, 'symbol' => 'EUR', 'decimal_place' => 2, 'decimal_separator' => ',', 'thousand_separator' => '.', 'format_pattern' => '{number} {symbol}', 'state' => 1]);
+$insert('alfa_items_prices', ['id' => 1, 'value' => '10.00000000', 'item_id' => 7, 'state' => 1]);
+
+// The fields of the product and their values, by name in both languages.
+$names = [
+    'alfa_item_fields' => ['id_item_field', [1 => ['Engraving', 'Χάραξη'], 2 => ['Card', 'Κάρτα'], 3 => ['Box', 'Κουτί'], 4 => ['Packing', 'Συσκευασία']]],
+    'alfa_item_field_values' => ['id_item_field_value', [31 => ['Wooden', 'Ξύλινο']]],
+];
+
+foreach ($names as $table => [$key, $texts]) {
+    foreach (['en_gb', 'el_gr'] as $at => $tag) {
+        $db->setQuery("DROP TABLE IF EXISTS `#__{$table}_{$tag}`")->execute();
+        $db->setQuery("CREATE TABLE `#__{$table}_{$tag}` (`{$key}` INTEGER PRIMARY KEY, `name` VARCHAR(255))" . $own)->execute();
+
+        foreach ($texts as $id => $text) {
+            $db->setQuery("INSERT INTO `#__{$table}_{$tag}` VALUES ({$id}, " . $db->quote($text[$at]) . ')')->execute();
+        }
+    }
+}
+
+$field = static fn (int $id, string $type, string $name, array $parts = [], array $values = []): object => (object) [
+    'id' => $id, 'type' => $type, 'display_name' => $name, 'values' => $values, 'params_decoded' => [], 'params' => '{}',
+    'config' => new Registry(['parts' => $parts]),
+];
+$product = static fn (array $fields): object => (object) ['id' => 7, 'name' => 'Ring', 'combinations' => [], 'fields' => $fields];
+$insert('alfa_items', ['id' => 7, 'id_category_default' => 0, 'state' => 1, 'manage_stock' => 0, 'modified' => '2026-12-14 10:00:00', 'created' => '2026-12-14 10:00:00']);
+
+$context = PriceContext::forIndex(currencyId: 1, placeId: 0, usergroupId: 1);
+$currency = Currency::loadById(1);
+// One line of an order, from the product's form to the stored rows, as a sale and as staff's line save write them.
+$freeze = static function (int $lineId, object $item, array $typed, array $options = []) use ($context, $currency): array {
+    $request = ItemConfigurationHelper::preparePayloads(item: $item, request: ['selection' => [], 'optionValueIds' => $options, 'payloads' => $typed], fullPayloads: [], files: []);
+    $variant = VariantHelper::resolve(item: $item, selection: [], optionValueIds: array_values($options), payloads: $request['payloads'], context: $context);
+    $breakdown = (new PriceCalculator())->breakdownVariant(7, 1, $variant, $context);
+    ItemFieldsSnapshot::freezeSelection(orderItemId: $lineId, orderId: 900, rows: ItemConfigurationHelper::buildRows(item: $item, request: $request), item: $item, breakdown: $breakdown, currency: $currency, replace: true);
+
+    return $request;
+};
+$stored = static fn (int $lineId): array => array_map(static fn (array $row): array => [
+    (int) $row['id_item_field'],
+    array_map(static fn (array $part): array => [$part['label'], (float) $part['price_impact_tax_excl']], (array) json_decode((string) $row['breakdown'], true)),
+    (float) $row['price_impact_tax_excl'],
+], $db->setQuery('SELECT * FROM `#__alfa_order_item_fields` WHERE `id_order_item` = ' . $lineId . ' ORDER BY `id`')->loadAssocList() ?: []);
+$stopped = static function (string $arm, Throwable $e) use (&$fail): void {
+    $fail++;
+    echo "  FAIL  [{$arm}] stopped: " . $e::class . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ")\n";
+};
+
+// ── LC1 ─────────────────────────────────────────────────────────────────────
+echo "LC1 each field its own part of the price\n";
+
+try {
+    $engraving = $field(1, 'linetext', 'Engraving', [['3 letters', 3.0, 1], ['Gold letters', 7.0, 4]]);
+    $card = $field(2, 'linetext', 'Card', [['Card', 2.0, 2]]);
+    $freeze(501, $product([$engraving, $card]), [1 => 'Ada', 2 => 'With love']);
+    $check('[LC1] ★ two fields that change the price: each its own parts and its own sum', $stored(501), [
+        [1, [['3 letters', 3.0], ['Gold letters', 7.0]], 10.0], [2, [['Card', 2.0]], 2.0],
+    ]);
+    $freeze(502, $product([$card, $engraving]), [2 => 'With love', 1 => 'Ada']);
+    $check('[LC1] ★ the same with the fields the other way round', $stored(502), [
+        [2, [['Card', 2.0]], 2.0], [1, [['3 letters', 3.0], ['Gold letters', 7.0]], 10.0],
+    ]);
+
+    $insert('alfa_item_option_values', ['id' => 1, 'item_id' => 7, 'value_id' => 31, 'operation' => '+', 'amount' => '4.00000000', 'apply_on' => 'start']);
+    $box = $field(3, 'choice', 'Box', [], [(object) ['id' => 31, 'display_name' => 'Wooden']]);
+    $packing = $field(4, 'linetext', 'Packing', [['Packing', 1.5, 3]]);
+    $product1 = $product([$box, $engraving, $packing, $card]);
+    $freeze(503, $product1, [1 => 'Ada', 2 => 'With love'], [3 => 31]);
+    $check('[LC1] ★ beside an option from a list, which keeps its own amount, and a field that adds to the price with nothing typed in it, on a row of its own', $stored(503), [
+        [3, [], 4.0], [1, [['3 letters', 3.0], ['Gold letters', 7.0]], 10.0], [2, [['Card', 2.0]], 2.0], [4, [['Packing', 1.5]], 1.5],
+    ]);
+
+    $seed = ItemFieldsSnapshot::lineSelection(orderItemId: 503, item: $product1);
+    $check('[LC2] ★ opened again by staff: the option and the two texts, and nothing for the field with nothing typed in it', $seed, [
+        'selection' => [], 'optionValueIds' => [3 => 31], 'payloads' => [1 => '{"text":"Ada"}', 2 => '{"text":"With love"}'],
+    ]);
+} catch (Throwable $e) {
+    $stopped('LC1', $e);
+}
+
+echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
+exit($fail === 0 ? 0 : 1);

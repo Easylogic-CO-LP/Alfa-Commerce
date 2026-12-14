@@ -18,7 +18,7 @@
  *          prepares) onAlfaPricesChanged has the cause of a price period beginning (PricesChangedEvent::CAUSE_WINDOW,
  *          window) and of a prepared generation's switch (CAUSE_SET, set).
  *   [DC2]  ★ PriceContributionBuilder::suppliesBase() is public and chains; PriceContribution carries suppliesBase,
- *          false by default, and withSource() keeps it.
+ *          false by default, and withSource() keeps it and names the field the line is of.
  *   [DC3]  ★ (changelog: price builder names, former synonyms refused) PriceSettings::ALIASES is gone;
  *          PriceSettings::make()->show() and hide() take each figure's one name and refuse a former synonym, or a name
  *          written with capitals, spaces or hyphens, with an InvalidArgumentException that lists the seven names.
@@ -240,11 +240,13 @@ namespace {
     $check('[DC2] PriceContributionBuilder::suppliesBase() is public and chains (static)', $method($builder, 'suppliesBase'), ['public', false, 'static']);
     $made = new $contribution(code: 'run', label: 'Run', operation: 'add', amount: 1.0);
     $whole = new $contribution(code: 'run', label: 'Run', operation: 'add', amount: 1.0, suppliesBase: true);
-    $check('[DC2] a PriceContribution supplies no base unless told, and withSource() keeps suppliesBase', [
+    $check('[DC2] a PriceContribution supplies no base unless told, and withSource() keeps suppliesBase and names the field', [
         $made->suppliesBase,
+        $made->fieldId,
         $whole->withSource('plg_alfa-item-fields_run')->suppliesBase,
-        $whole->withSource('plg_alfa-item-fields_run')->source,
-    ], [false, true, 'plg_alfa-item-fields_run']);
+        $whole->withSource('plg_alfa-item-fields_run', 5)->source,
+        $whole->withSource('plg_alfa-item-fields_run', 5)->fieldId,
+    ], [false, 0, true, 'plg_alfa-item-fields_run', 5]);
 
     // == [DC3] the price builder's names =====================================================================
     $settings = $site . 'Helper\\PriceSettings';
