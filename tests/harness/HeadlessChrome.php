@@ -22,8 +22,14 @@
  *                                               $tab->wait($ms) lets the page run.
  *
  * Chrome lays out --dump-dom and --screenshot in windows of different heights, so a picture is read for itself, never
- * with the geometry of a DOM read. Each page is written to a folder of its own in the system temp folder, removed
- * after; Chrome runs with a profile of its own there and is stopped after the run, never left running.
+ * with the geometry of a DOM read. Each page is written to a folder of its own in the system temp folder, where Chrome
+ * keeps the run's profile (160 MB).
+ *
+ * NOTHING IS LEFT. A read ends its Chrome and removes its folder (end()). A suite that stops while a page is open (an
+ * exit, a fatal error, memory exhausted, a closed pipe, its time run out, a signal) does it as it ends (harness
+ * ProcessEnd). Only a kill PHP does not see leaves them (SIGKILL, and a command line's time limit, perl's alarm, whose
+ * signal is PHP's own time limit on some systems): the folder's name holds the process that made it, and the next
+ * process that opens a page ends the Chrome and removes the folder of each one that no longer lives (sweep()).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -31,8 +37,25 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
+require_once __DIR__ . '/ProcessEnd.php';
+
 final class HeadlessChrome
 {
+    /** Where a page's folder is, after the temp folder: this, the process that made it, a dash, eight hex digits. */
+    private const FOLDER = '/alfa-chrome-';
+
+    /** Seconds a Chrome asked to end has for it: it removes what it keeps outside its profile. Then it is killed. */
+    private const GRACE = 5;
+
+    /** Seconds after which a folder is a dead process's whatever its name says: no suite runs so long. */
+    private const DAY = 86400;
+
+    /** @var array<string, resource|null> The folders of this process's open pages, each with its Chrome once started. */
+    private static array $open = [];
+
+    /** The process the open pages are of, whose end ends them: a forked one has none of its parent's. */
+    private static int $pid = 0;
+
     /**
      * The flags every run of Chrome takes: headless, one pixel a point, nothing of the user's.
      *
@@ -143,14 +166,11 @@ final class HeadlessChrome
     public static function session(string $html, callable $steps, string $scheme = 'light'): mixed
     {
         $folder = self::folder($html);
-        $process = proc_open(
-            [self::binary(), ...self::FLAGS, '--window-size=1280,800', '--remote-debugging-port=0', '--user-data-dir=' . $folder . '/profile', 'about:blank'],
-            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-            $pipes,
-        );
         $tab = null;
 
         try {
+            self::start($folder, ['--window-size=1280,800', '--remote-debugging-port=0', 'about:blank']);
+
             // Chrome writes the port it listens on into its profile.
             $deadline = microtime(true) + 30;
             $port = 0;
@@ -176,9 +196,7 @@ final class HeadlessChrome
             return null;
         } finally {
             $tab?->close();
-            \is_resource($process) && proc_terminate($process);
-            \is_resource($process) && proc_close($process);
-            exec('rm -rf ' . escapeshellarg($folder));
+            self::end($folder);
         }
     }
 
@@ -192,29 +210,137 @@ final class HeadlessChrome
         $folder = self::folder($html);
 
         try {
-            $flags = [
-                ...self::FLAGS, '--window-size=' . $width . ',800', '--virtual-time-budget=2000', '--user-data-dir=' . $folder . '/profile',
-                $picture ? '--screenshot=' . $folder . '/page.png' : '--dump-dom',
-            ];
-            $output = [];
-            exec('perl -e ' . escapeshellarg('alarm 60; exec @ARGV') . ' ' . escapeshellarg(self::binary()) . ' '
-                . implode(' ', array_map('escapeshellarg', $flags)) . ' ' . escapeshellarg('file://' . $folder . '/page.html') . ' 2>/dev/null', $output);
+            self::start($folder, [
+                '--window-size=' . $width . ',800', '--virtual-time-budget=2000',
+                $picture ? '--screenshot=' . $folder . '/page.png' : '--dump-dom', 'file://' . $folder . '/page.html',
+            ]);
+            $until = microtime(true) + 60;
 
-            if (!$picture) {
-                return $output === [] ? null : implode("\n", $output);
+            // Watched, not waited on, so a signal to the suite is answered meanwhile.
+            while (proc_get_status(self::$open[$folder])['running'] && microtime(true) < $until) {
+                usleep(20000);
             }
 
-            return is_file($folder . '/page.png') ? (imagecreatefrompng($folder . '/page.png') ?: null) : null;
+            if ($picture) {
+                return is_file($folder . '/page.png') ? (imagecreatefrompng($folder . '/page.png') ?: null) : null;
+            }
+
+            $dom = rtrim((string) @file_get_contents($folder . '/said'));
+
+            return $dom === '' ? null : implode("\n", array_map(rtrim(...), explode("\n", $dom)));
         } finally {
-            exec('rm -rf ' . escapeshellarg($folder));
+            self::end($folder);
         }
     }
 
-    /** A folder of the run's own with the page in it. */
+    /**
+     * Chrome started on a page's folder, with no shell between: its profile is there, and what it prints, in "said".
+     *
+     * @param string[] $arguments The flags of this run and the address.
+     */
+    private static function start(string $folder, array $arguments): void
+    {
+        $process = proc_open(
+            [self::binary(), ...self::FLAGS, '--user-data-dir=' . $folder . '/profile', ...$arguments],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $folder . '/said', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+
+        if ($process === false) {
+            throw new \RuntimeException('Chrome was not started');
+        }
+
+        self::$open[$folder] = $process;
+    }
+
+    /**
+     * End a page: its Chrome asked to end, killed with its helpers when it has not within GRACE, and the folder removed.
+     * The Chrome of a dead process is no child of this one: it is found by the profile its command names.
+     */
+    private static function end(string $folder): void
+    {
+        $process = self::$open[$folder] ?? null;
+        unset(self::$open[$folder]);
+        $profile = '--user-data-dir=' . $folder . '/profile';
+
+        if (\is_resource($process)) {
+            proc_terminate($process);
+        } elseif (self::told('pgrep', '-f', '--', $profile)) {
+            self::told('pkill', '-TERM', '-o', '-f', '--', $profile);
+        }
+
+        $until = microtime(true) + self::GRACE;
+
+        while ((\is_resource($process) && proc_get_status($process)['running']) || self::told('pgrep', '-f', '--', $profile)) {
+            if (microtime(true) > $until) {
+                self::told('pkill', '-KILL', '-f', '--', $profile);
+
+                break;
+            }
+
+            usleep(20000);
+        }
+
+        \is_resource($process) && proc_close($process);
+
+        // A helper on its way out may still write a file as the folder goes.
+        for ($turn = 0; $turn < 50 && is_dir($folder); $turn++) {
+            $turn > 0 && usleep(100000);
+            self::told('rm', '-rf', '--', $folder);
+            clearstatcache();
+        }
+    }
+
+    /** A command run with no shell, whose words would hold the profile it looks for; whether it answered 0. */
+    private static function told(string ...$command): bool
+    {
+        $process = @proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+
+        return \is_resource($process) && proc_close($process) === 0;
+    }
+
+    /**
+     * End what a process that was killed left: its Chrome and its folder. A folder of a process that lives is its own.
+     */
+    private static function sweep(): void
+    {
+        foreach (glob(sys_get_temp_dir() . self::FOLDER . '*', GLOB_ONLYDIR) ?: [] as $folder) {
+            // Another user's is not this one's to remove.
+            if (preg_match('~' . self::FOLDER . '(?:(\d+)-)?[0-9a-f]{8}$~', $folder, $named) !== 1 || !is_writable($folder)) {
+                continue;
+            }
+
+            $age = time() - (int) @filemtime($folder);
+
+            // A name with no process is of before the names held it: an hour is more than a suite's time.
+            if ($age > self::DAY || (isset($named[1]) ? !self::lives((int) $named[1]) : $age > 3600)) {
+                self::end($folder);
+            }
+        }
+    }
+
+    /** Whether a process lives. */
+    private static function lives(int $pid): bool
+    {
+        // 1: it is there, and another user's.
+        return \function_exists('posix_kill') ? posix_kill($pid, 0) || posix_get_last_error() === 1 : self::told('ps', '-p', (string) $pid);
+    }
+
+    /** A folder of the run's own with the page in it, ended with this process if it is open then. */
     private static function folder(string $html): string
     {
-        $folder = sys_get_temp_dir() . '/alfa-chrome-' . bin2hex(random_bytes(4));
+        if (self::$pid !== getmypid()) {
+            self::$pid = (int) getmypid();
+            self::$open = [];
+            ProcessEnd::last(what: 'a page of headless Chrome', work: static function (): void {
+                array_map(self::end(...), array_keys(self::$open));
+            });
+            self::sweep();
+        }
+
+        $folder = sys_get_temp_dir() . self::FOLDER . self::$pid . '-' . bin2hex(random_bytes(4));
         mkdir($folder, 0700, true);
+        self::$open[$folder] = null;
         file_put_contents($folder . '/page.html', $html);
 
         return $folder;
@@ -244,7 +370,7 @@ final class HeadlessChromeTab
      */
     public static function connect(int $port): ?self
     {
-        $targets = json_decode((string) @file_get_contents('http://127.0.0.1:' . $port . '/json/list', false, stream_context_create(['http' => ['timeout' => 10]])), true) ?: [];
+        $targets = json_decode(self::list($port), true) ?: [];
         $target = (string) (array_values(array_filter($targets, static fn (array $one): bool => ($one['type'] ?? '') === 'page'))[0]['webSocketDebuggerUrl'] ?? '');
         $socket = $target === '' ? false : @stream_socket_client('tcp://127.0.0.1:' . $port, $errorNumber, $errorText, 10);
 
@@ -268,6 +394,32 @@ final class HeadlessChromeTab
         }
 
         return new self($socket);
+    }
+
+    /**
+     * Chrome's list of its pages, as JSON, '' when it answers none. Read to the length it states: Chrome keeps the
+     * connection open, and a read to its end waits the whole time limit.
+     */
+    private static function list(int $port): string
+    {
+        $socket = @stream_socket_client('tcp://127.0.0.1:' . $port, $errorNumber, $errorText, 10);
+
+        if (!$socket) {
+            return '';
+        }
+
+        stream_set_timeout($socket, 10);
+        fwrite($socket, "GET /json/list HTTP/1.1\r\nHost: 127.0.0.1:{$port}\r\n\r\n");
+        $length = 0;
+
+        while (($line = fgets($socket)) !== false && trim($line) !== '') {
+            $length = preg_match('~^Content-Length:\s*(\d+)~i', $line, $stated) === 1 ? (int) $stated[1] : $length;
+        }
+
+        $list = $length > 0 ? (string) stream_get_contents($socket, $length) : '';
+        fclose($socket);
+
+        return $list;
     }
 
     /**
@@ -365,15 +517,29 @@ final class HeadlessChromeTab
     private function exactly(int $length): string
     {
         $data = '';
+        $silent = microtime(true) + 30;
 
         while (\strlen($data) < $length) {
+            $ready = [$this->socket];
+            $none = null;
+
+            // Waited for a little at a time: PHP answers a signal between two waits, not inside one.
+            if (!@stream_select($ready, $none, $none, 0, 200000)) {
+                if (microtime(true) > $silent) {
+                    throw new \RuntimeException('Chrome keeps silent on the DevTools connection');
+                }
+
+                continue;
+            }
+
             $chunk = fread($this->socket, $length - \strlen($data));
 
-            if ($chunk === false || ($chunk === '' && (feof($this->socket) || stream_get_meta_data($this->socket)['timed_out']))) {
+            if ($chunk === false || ($chunk === '' && feof($this->socket))) {
                 throw new \RuntimeException('Chrome closed the DevTools connection');
             }
 
             $data .= $chunk;
+            $silent = microtime(true) + 30;
         }
 
         return $data;
