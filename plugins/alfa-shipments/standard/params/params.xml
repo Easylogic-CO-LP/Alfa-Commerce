@@ -87,13 +87,17 @@
         cost rows below).
 
             <field name="cost" type="decimal" min="0" step="any"
+                   validate="decimal" required="true"
                    addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                   addruleprefix="Alfa\Component\Alfa\Administrator\Rule"
                    label="..."/>
 
         Joomla's number field reads step="any" as no step, and the browser
         then takes only whole steps of 1 from the minimum: from min="0.01" it
         refuses 0, 5 and 5.25 alike. This one takes every number from the
-        minimum up.
+        minimum up. validate="decimal" checks it on the server as well, where
+        a REST call has no browser to: a text that is no number, 5,25 with a
+        comma too, and a number under the minimum are refused.
 
     And from Joomla, the ones worth knowing
 
@@ -157,7 +161,8 @@
                             layout="joomla.form.field.subform.repeatable-table"
                     >
 
-                        <form>
+                        <!-- A limit of 0 is no limit. A cost is always typed, so 0 is free only where staff wrote it. -->
+                        <form addruleprefix="Alfa\Component\Alfa\Administrator\Rule">
                             <field
                                     name="zip-start"
                                     type="text"
@@ -180,6 +185,7 @@
                                     addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                                     min="0"
                                     step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_WEIGHT_MAX"
@@ -191,6 +197,7 @@
                                     addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                                     min="0"
                                     step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_WIDTH_MAX"
@@ -202,6 +209,7 @@
                                     addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                                     min="0"
                                     step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_HEIGHT_MAX"
@@ -213,6 +221,7 @@
                                     addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                                     min="0"
                                     step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_DEPTH_MAX"
@@ -224,6 +233,7 @@
                                     addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                                     min="0"
                                     step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_AMOUNT_START"
@@ -235,6 +245,7 @@
                                     addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                                     min="0"
                                     step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_AMOUNT_END"
@@ -246,7 +257,8 @@
                                     addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                                     min="0"
                                     step="any"
-                                    default="0"
+                                    validate="decimal"
+                                    required="true"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_COST"
                             />
