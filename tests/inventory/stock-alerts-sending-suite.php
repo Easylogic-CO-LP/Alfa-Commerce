@@ -279,7 +279,8 @@ $told = [$tell(7, 5.0), $tell(7, 2.0), $tell(8, -1.0), $tell(9, 3.0)];
 if ($run->onSite) {
     $check('[SN1] ★ two rises of product 7 queue one job for it; a fall of 8 and a rise of 9, which nobody waits for, queue none', [$told, $work(StockAlertsJob::NAME)], [
         ['told', 'told', 'told', 'told'],
-        [['scope' => '7:0', 'state' => Tasks::STATE_PENDING, 'payload' => ['item' => 7, 'combination' => 0]]],
+        // As the task system writes a job: its scope after its name, its payload after its version.
+        [['scope' => StockAlertsJob::NAME . ':7:0', 'state' => Tasks::STATE_PENDING, 'payload' => ['version' => (new StockAlertsJob())->policy()->version, 'item' => 7, 'combination' => 0]]],
     ]);
 } else {
     $check('[SN1] ★ in memory: the rises of 7 ask for its job, whose write SQLite refuses; the stock change goes on, the line names product 7 and no address; 8 and 9 ask for none', [
@@ -294,7 +295,7 @@ echo "SN2 the job: the unit, its requests, one e-mail each\n";
 $alerts = new StockAlerts($db);
 $job = new StockAlertsJob();
 $step = static function () use ($job): array {
-    $chunk = $job->chunk(run: new JobRun(id: 0, handler: StockAlertsJob::NAME, scopeKey: '7:0', payload: ['item' => 7, 'combination' => 0], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite'), units: 50);
+    $chunk = $job->chunk(run: new JobRun(id: 0, handler: StockAlertsJob::NAME, scopeKey: StockAlertsJob::NAME . ':7:0', payload: ['item' => 7, 'combination' => 0], checkpoint: null, doneUnits: 0, totalUnits: 0, trigger: 'suite'), units: 50);
 
     return ['finished' => $chunk->finished, 'result' => json_decode((string) $chunk->result, true)];
 };

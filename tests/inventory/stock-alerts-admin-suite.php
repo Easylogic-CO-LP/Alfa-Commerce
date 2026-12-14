@@ -89,7 +89,9 @@ $settings = ['secret' => 'stock-alerts-admin-suite', 'live_site' => '', 'debug' 
     'sitename' => 'Shop', 'access' => 1, 'session_metadata' => false, 'mailfrom' => 'test@easylogic.gr', 'fromname' => 'Shop'];
 
 $_SERVER['HTTP_HOST'] = 'shop.example';
-$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+// The administrator's own address: on the command line Joomla 6 takes the site's folder from it as it stands, and an
+// index.php in it would count as a folder; earlier Joomla takes it from the script's name.
+$_SERVER['REQUEST_URI'] = '/administrator/';
 $_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
 $_SERVER['PHP_SELF'] = '/administrator/index.php';
 $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -156,6 +158,13 @@ $container->alias('session', 'session.cli')
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
+// A docroot of Joomla's sources alone may hold no metadata of its language: English, as the administrator's is here.
+$metadata = new ReflectionProperty(\Joomla\Language\Language::class, 'metadata');
+
+if ($metadata->getValue($app->getLanguage()) === null) {
+    $metadata->setValue($app->getLanguage(), ['name' => 'English', 'nativeName' => 'English', 'tag' => 'en-GB', 'rtl' => 0, 'locale' => 'en_GB', 'firstDay' => 0, 'weekEnd' => '0,6']);
+}
+
 $strings = new ReflectionProperty(Language::class, 'strings');
 $strings->setValue($app->getLanguage(), array_map(
     static fn (string $text): string => str_replace('\\"', '"', $text),
