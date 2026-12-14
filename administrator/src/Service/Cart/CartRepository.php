@@ -1625,7 +1625,7 @@ class CartRepository
      *
      * @param int $lineId The line whose selections are wanted.
      *
-     * @return object[] id_item_field, id_item_field_value, payload.
+     * @return object[] id_item_field, id_item_field_value, payload, value_text.
      *
      * @throws CartPersistenceException When the read fails.
      *
@@ -1642,6 +1642,7 @@ class CartRepository
                         $db->quoteName('id_item_field'),
                         $db->quoteName('id_item_field_value'),
                         $db->quoteName('payload'),
+                        $db->quoteName('value_text'),
                     ])
                     ->from($db->quoteName('#__alfa_cart_item_fields'))
                     ->where($db->quoteName('id_cart_item') . ' = ' . $lineId),
@@ -1756,7 +1757,7 @@ class CartRepository
      * The rows that say how a line was configured.
      *
      * @param int $lineId The line they describe.
-     * @param array $rows fieldId => ['value_id' => ?int, 'payload' => ?string].
+     * @param array $rows fieldId => ['value_id' => ?int, 'payload' => ?string, 'words' => ?string].
      *
      *
      * @since  2.0.0
@@ -1771,6 +1772,7 @@ class CartRepository
             $entry->id_item_field = (int) $fieldId;
             $entry->id_item_field_value = $row['value_id'];
             $entry->payload = $row['payload'];
+            $entry->value_text = $row['words'] ?? null;
 
             $db->insertObject('#__alfa_cart_item_fields', $entry);
         }

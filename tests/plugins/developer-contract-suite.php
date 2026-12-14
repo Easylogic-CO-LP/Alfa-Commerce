@@ -93,6 +93,10 @@
  *          AlfaPluginHelper::draws(), which asks the plugin's own implementation (this suite stands the helper in for
  *          [DC20]: what implementsOwn() answers is proven by item/method-surfaces-suite.php [MS6]); a place an event
  *          does not offer stays out of a plugin's reach.
+ *   [DC22] ★ (changelog: PrepareForCartEvent::setWords()) a field's plugin says in words what the customer chose where
+ *          it prepares the composition for the cart: setWords() takes one text or a text by language tag, and
+ *          getWords() gives them by the tag the order keeps. What the pages print of them is proven by
+ *          orders/line-choices-suite.php.
  *
  * It runs in the repository and on a site alike: in the repository the classes are beside it, on a site in the
  * component's folders. A part it cannot find stops the run with one line naming it.
@@ -679,6 +683,18 @@ namespace {
         method_exists(\Alfa\Component\Alfa\Administrator\Event\Payments\ItemViewEvent::class, 'buyForm'),
         method_exists(\Alfa\Component\Alfa\Administrator\Event\Shipments\ItemViewEvent::class, 'sections'),
     ], [true, false, false]);
+
+    // == [DC22] the customer's choice in words ================================================================
+    $prepare = new \Alfa\Component\Alfa\Administrator\Event\ItemFields\PrepareForCartEvent('onPrepareForCart', ['item' => new stdClass(), 'field' => new stdClass(), 'payload' => '{}']);
+    $unsaid = $prepare->getWords();
+    $prepare->setWords(['en-GB' => ' 3 letters ', 'el_gr' => '3 γράμματα', 'fr-FR' => '']);
+    $bySaid = $prepare->getWords();
+    $prepare->setWords(['en-GB' => '<b>Ada</b>']);
+    $taken = explode('|', (string) (new ReflectionMethod($prepare, 'setWords'))->getParameters()[0]->getType());
+    sort($taken);
+    $check('[DC22] ★ PrepareForCartEvent::setWords() takes one text or a text by language and getWords() gives them by the tag the order keeps, as they were typed; said again, they replace what was said; none until the plugin says some', [
+        $unsaid, $bySaid, $prepare->getWords(), $taken,
+    ], [[], ['en_gb' => '3 letters', 'el_gr' => '3 γράμματα'], ['en_gb' => '<b>Ada</b>'], ['array', 'string']]);
 
     echo "\ndeveloper contract: {$pass} passed, {$fail} failed\n";
 

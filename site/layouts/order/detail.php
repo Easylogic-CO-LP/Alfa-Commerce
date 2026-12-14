@@ -175,7 +175,7 @@ $columns = [
                     <?php if ($line->options !== []) : ?>
                     <ul class="order-item-options">
                         <?php foreach ($line->options as $option) : ?>
-                        <li><?php echo $this->escape($option->label); ?>: <?php echo $this->escape($option->value); ?></li>
+                        <li><?php echo $this->escape($option->label . ($option->value !== '' ? ': ' . $option->value : '')); ?></li>
                         <?php endforeach; ?>
                     </ul>
                     <?php endif; ?>

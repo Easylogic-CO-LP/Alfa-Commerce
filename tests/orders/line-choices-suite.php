@@ -9,6 +9,13 @@
  *   [LC2] ★ the line opened again by staff reads the stored choices as they were made, the row of a field with nothing
  *         chosen left out.
  *
+ *   [LC3] ★ a plugin says in words what was typed (PrepareForCartEvent::setWords()), one text or one a language: the
+ *         cart keeps them with the line and prints them where the plugin draws nothing of its own, and "Custom" only
+ *         for a field whose plugin says nothing; the order builder's list reads the same.
+ *   [LC4] ★ the order freezes the words as they were said; the order's page, the staff's list and the customer's export
+ *         read them in the language of the reader; a field with no words prints its name alone.
+ *   [LC5] ★ hostile text typed by a customer is kept as typed and printed escaped everywhere.
+ *
  * The plugin of the two fields is the run's own. The run is on tables of its own (harness IsolatedRun): SQLite in
  * memory in the repository, the site's MySQL under a prefix of its own on an installed copy; the component's tables
  * from its install SQL, dropped at its end.
@@ -35,7 +42,7 @@ $docroot = rtrim((string) ($options['joomla'] ?? getcwd()), '/');
 $component = \dirname(__DIR__, 2);
 $installed = !is_dir($component . '/administrator/src');
 $admin = $installed ? $component : $component . '/administrator';
-$siteSrc = $installed ? $docroot . '/components/com_alfa/src' : $component . '/site/src';
+$site = $installed ? $docroot . '/components/com_alfa' : $component . '/site';
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
@@ -76,15 +83,21 @@ define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
 define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $admin . '/src');
-\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $site . '/src');
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\CalculateItemPriceEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\PrepareForCartEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\ItemFieldsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
+use Alfa\Component\Alfa\Site\Service\Cart\CartLineConfiguration;
+use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
@@ -92,6 +105,9 @@ use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Language;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\User\User;
 use Joomla\Registry\Registry;
@@ -142,6 +158,15 @@ if ($metadata->getValue($app->getLanguage()) === null) {
     $metadata->setValue($app->getLanguage(), ['name' => 'English', 'nativeName' => 'English', 'tag' => 'en-GB', 'rtl' => 0, 'locale' => 'en_GB', 'firstDay' => 0, 'weekEnd' => '0,6']);
 }
 
+// The component's English words, the site's and the administrator's.
+$words = [];
+
+foreach ($installed ? [$docroot . '/language/en-GB', $docroot . '/administrator/language/en-GB'] : [$component . '/site/languages/en-GB', $component . '/administrator/languages/en-GB'] as $folder) {
+    $words += array_map(static fn (string $text): string => str_replace('\\"', '"', $text), parse_ini_file($folder . '/com_alfa.ini', false, INI_SCANNER_RAW) ?: []);
+}
+
+$strings = new ReflectionProperty(Language::class, 'strings');
+$strings->setValue($app->getLanguage(), $words + $strings->getValue($app->getLanguage()));
 IsolatedRun::components([
     'com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']),
     'com_languages' => new ComponentRecord(['id' => 3, 'option' => 'com_languages', 'enabled' => 1, 'params' => json_encode(['site' => 'en-GB', 'administrator' => 'en-GB'])]),
@@ -152,7 +177,14 @@ final class LineChoicesText extends ItemFieldsPlugin
 {
     public function onPrepareForCart(PrepareForCartEvent $event): void
     {
-        $event->setStoredPayload(['text' => $event->getPayload()]);
+        $text = $event->getPayload();
+        $event->setStoredPayload(['text' => $text]);
+
+        match ($event->getConfig()->get('says', 'text')) {
+            'text' => $event->setWords($text),
+            'languages' => $event->setWords(['en-GB' => 'Letters: ' . $text, 'el_gr' => 'Γράμματα: ' . $text]),
+            default => null,
+        };
     }
 
     public function onCalculateItemPrice($event): void
@@ -198,9 +230,9 @@ foreach ($names as $table => [$key, $texts]) {
     }
 }
 
-$field = static fn (int $id, string $type, string $name, array $parts = [], array $values = []): object => (object) [
+$field = static fn (int $id, string $type, string $name, array $parts = [], array $values = [], string $says = 'text'): object => (object) [
     'id' => $id, 'type' => $type, 'display_name' => $name, 'values' => $values, 'params_decoded' => [], 'params' => '{}',
-    'config' => new Registry(['parts' => $parts]),
+    'config' => new Registry(['parts' => $parts, 'says' => $says]),
 ];
 $product = static fn (array $fields): object => (object) ['id' => 7, 'name' => 'Ring', 'combinations' => [], 'fields' => $fields];
 $insert('alfa_items', ['id' => 7, 'id_category_default' => 0, 'state' => 1, 'manage_stock' => 0, 'modified' => '2026-12-14 10:00:00', 'created' => '2026-12-14 10:00:00']);
@@ -257,6 +289,118 @@ try {
 } catch (Throwable $e) {
     $stopped('LC1', $e);
 }
+
+// ── LC3 ─────────────────────────────────────────────────────────────────────
+echo "LC3 the words in the cart\n";
+$hostile = '<script>alert("1")</script> <b>\'&amp;\' Ada</b>';
+$said = [
+    $field(1, 'linetext', 'Engraving', [['3 letters', 3.0, 1]], says: 'languages'),
+    $field(2, 'linetext', 'Card'),
+    $field(4, 'linetext', 'Packing', says: 'nothing'),
+    $field(3, 'choice', 'Box', [], [(object) ['id' => 31, 'display_name' => 'Wooden']]),
+];
+$ring = $product($said);
+$typed = [1 => 'Ada', 2 => $hostile, 4 => 'ribbon'];
+// The text of a drawn layout, its tags read out and its spaces one.
+$textOf = static fn (string $html): string => trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(str_replace('</li>', ' / ', $html)), ENT_QUOTES | ENT_HTML5, 'UTF-8')), ' /');
+$inLanguage = static function (string $tag, callable $read): mixed {
+    MultilingualHelper::setContentLanguage($tag);
+
+    try {
+        return $read();
+    } finally {
+        MultilingualHelper::setContentLanguage(null);
+    }
+};
+
+try {
+    $app->loadDocument();
+    SiteTemplate::pin($app);
+    $assets = $app->getDocument()->getWebAssetManager();
+    $assets->getRegistry()->add('style', new \Joomla\CMS\WebAsset\WebAssetItem('com_alfa.cart-field', ''));
+    $repository = new CartRepository($db);
+    $configuration = new CartLineConfiguration($repository);
+    $request = $configuration->prepare($ring, ['selection' => [], 'optionValueIds' => [3 => 31], 'payloads' => $typed], [], []);
+    $lineId = $repository->insertLine(1, 7, null, 1, ItemConfigurationHelper::buildRows(item: $ring, request: $request));
+    $summary = static fn (): array => array_map(static fn (object $choice): array => [$choice->field, $choice->value, $choice->has_payload], $configuration->of($ring, $lineId)[3]);
+    $check('[LC3] ★ the cart keeps the words with the line and reads them in the reader\'s language; a field whose plugin says nothing has none', [$inLanguage('en-GB', $summary), $inLanguage('el-GR', $summary)], [
+        [['Box', 'Wooden', false], ['Engraving', 'Letters: Ada', true], ['Card', $hostile, true], ['Packing', '', true]],
+        [['Box', 'Wooden', false], ['Engraving', 'Γράμματα: Ada', true], ['Card', $hostile, true], ['Packing', '', true]],
+    ]);
+
+    $drawn = array_map(static fn (array $choice): string => (new FileLayout('cart.field', $site . '/layouts'))->render(['label' => $choice[0], 'value' => $choice[1], 'has_payload' => $choice[2]]), $inLanguage('en-GB', $summary));
+    $custom = Text::_('COM_ALFA_CART_FIELD_CUSTOM');
+    $check('[LC3] ★ the cart prints them, and Custom only where nothing was said', array_map($textOf, $drawn), ['Box: Wooden', 'Engraving: Letters: Ada', 'Card: ' . $hostile, 'Packing: ' . $custom]);
+
+    $selections = array_map(static fn (object $row): object => (object) ['field_label' => 'F' . $row->id_item_field, 'value_name' => MultilingualHelper::resolveLangMap($row->value_text)], $repository->loadSelectionRows($lineId));
+    $listed = (new FileLayout('cart.line_selection', $admin . '/layouts'))->render(['selections' => $selections]);
+} catch (Throwable $e) {
+    $stopped('LC3', $e);
+}
+
+try {
+    if (!class_exists('com_alfaInstallerScript', false)) {
+        require_once $installed ? $admin . '/script.php' : $component . '/script.php';
+    }
+
+    [$definition, $after] = (new ReflectionClassConstant('com_alfaInstallerScript', 'NEW_COLUMNS'))->getValue()['#__alfa_cart_item_fields']['value_text'];
+    preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_cart_item_fields` \((.*?)\n\) ENGINE/s', (string) file_get_contents($admin . '/sql/install.mysql.utf8.sql'), $create);
+    $updates = implode("\n", array_map(static fn (string $file): string => (string) file_get_contents($file), glob($admin . '/sql/updates/mysql/*.sql') ?: []));
+    $check('[LC3] ★ a new shop, an updated one and one already on this release get the same column', [
+        $after, str_contains($create[1] ?? '', '  `value_text` ' . $definition . ','),
+        str_contains($updates, 'ALTER TABLE `#__alfa_cart_item_fields` ADD COLUMN `value_text` ' . $definition . ' AFTER `payload` /** CAN FAIL **/;'),
+    ], ['payload', true, true]);
+} catch (Throwable $e) {
+    $stopped('LC3', $e);
+}
+
+// ── LC4 ─────────────────────────────────────────────────────────────────────
+echo "LC4 the words on the order\n";
+
+try {
+    $freeze(504, $ring, $typed, [3 => 31]);
+    $kept = $db->setQuery('SELECT `id_item_field`, `value_text` FROM `#__alfa_order_item_fields` WHERE `id_order_item` = 504 ORDER BY `id_item_field`')->loadObjectList('id_item_field');
+    $check('[LC4] ★ frozen as they were said, by language; the value\'s name for a choice from a list, nothing for a field with no words', array_map(static fn (object $row): mixed => json_decode((string) $row->value_text, true), $kept), [
+        1 => ['en_gb' => 'Letters: Ada', 'el_gr' => 'Γράμματα: Ada'], 2 => ['en_gb' => $hostile], 3 => ['en_gb' => 'Wooden', 'el_gr' => 'Ξύλινο'], 4 => null,
+    ]);
+    $read = static function (): array {
+        $line = (object) ['id' => 504];
+        OrderHelper::attachOrderItemFields([$line]);
+
+        return array_map(static fn (object $choice): array => [$choice->label, $choice->value], $line->fields);
+    };
+    $insert('alfa_orders', ['id' => 900, 'id_currency' => 1, 'currency_scale' => 2, 'id_order_status' => 1, 'created' => '2026-12-14 10:00:00', 'modified' => '2026-12-14 10:00:00']);
+    $insert('alfa_order_items', ['id' => 504, 'id_item' => 7, 'id_order' => 900, 'id_shipment_method' => 0, 'name' => '{"en_gb":"Ring","el_gr":"Δαχτυλίδι"}', 'quantity' => 1, 'total_price_tax_incl' => '20.00000000', 'total_price_tax_excl' => '20.00000000', 'unit_price_tax_incl' => '20.00000000', 'unit_price_tax_excl' => '20.00000000', 'base_total_tax_excl' => '20.00000000', 'base_total_tax_incl' => '20.00000000', 'added' => '2026-12-14 10:00:00']);
+    $page = static fn (): string => (new FileLayout('order.detail', $site . '/layouts'))->render(['order' => OrderConfirmation::read(900)]);
+    $listOf = static function (string $html, string $from, string $to) use ($textOf): string {
+        $start = strpos($html, $from);
+
+        return $start === false ? 'not drawn' : $textOf(substr($html, $start, (int) strpos($html, $to, $start) - $start));
+    };
+    $check('[LC4] ★ the customer\'s order page prints them under the product\'s name, and a field with no words by its name alone', [
+        $inLanguage('en-GB', static fn (): string => $listOf($page(), '<ul class="order-item-options">', '</ul>')), $inLanguage('el-GR', static fn (): string => $listOf($page(), '<ul class="order-item-options">', '</ul>')),
+    ], ['Box: Wooden / Engraving: Letters: Ada / Card: ' . $hostile . ' / Packing', 'Κουτί: Ξύλινο / Χάραξη: Γράμματα: Ada / Κάρτα: ' . $hostile . ' / Συσκευασία']);
+    $check('[LC4] ★ read in the language of the reader', [$inLanguage('en-GB', $read), $inLanguage('el-GR', $read)], [
+        [['Box', 'Wooden'], ['Engraving', 'Letters: Ada'], ['Card', $hostile], ['Packing', '']],
+        [['Κουτί', 'Ξύλινο'], ['Χάραξη', 'Γράμματα: Ada'], ['Κάρτα', $hostile], ['Συσκευασία', '']],
+    ]);
+} catch (Throwable $e) {
+    $stopped('LC4', $e);
+}
+
+// ── LC5 ─────────────────────────────────────────────────────────────────────
+echo "LC5 hostile text\n";
+$raw = static fn (string $html): bool => str_contains($html, '<script') || str_contains($html, '<b>');
+$ordered = isset($page) ? $page() : '<script';
+$check('[LC5] ★ the cart, the order builder and the customer\'s order page print it escaped', [
+    $raw(implode('', $drawn ?? ['<script'])), $raw($listed ?? '<script'), str_contains($listed ?? '', '&lt;script&gt;'), $raw($ordered), str_contains($ordered, '&lt;script&gt;'),
+], [false, false, true, false, true]);
+$list = (string) file_get_contents($admin . '/tmpl/order/edit_order_items.php');
+$popup = (string) file_get_contents($admin . '/tmpl/order/edit_order_item.php');
+$check('[LC5] ★ the staff\'s list and the line\'s window escape every name and word they print', [
+    preg_match_all('/echo\s+(?!" |\$this->escape)[^;]*\$configField->(?:label|value)/', $list), str_contains($list, '$this->escape($configField->value)'),
+    preg_match_all('/echo\s+(?!\$this->escape|\$soldField->value !== \'\')[^;]*\$soldField/', $popup), str_contains($popup, "\$soldField->value !== '' ? ': ' . \$this->escape(\$soldField->value)"),
+], [0, true, 0, true]);
 
 echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

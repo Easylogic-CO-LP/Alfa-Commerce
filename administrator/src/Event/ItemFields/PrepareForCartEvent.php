@@ -28,7 +28,12 @@
  *           $payload['images'][$slot] = $this->store($file);  // -> path
  *       }
  *       $event->setStoredPayload($payload);
+ *       $event->setWords($payload['text']);               // what the customer chose, in words
  *   }
+ *
+ * The words are what the cart, the order's pages, its e-mails and its documents
+ * print for the choice. A composition stored without them is printed by the
+ * field's name alone: the shop never reads a payload.
  *
  * @since  2.0.0
  */
@@ -36,6 +41,7 @@
 namespace Alfa\Component\Alfa\Administrator\Event\ItemFields;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\Concern\HasSelections;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Event\AbstractImmutableEvent;
 use Joomla\Registry\Registry;
 
@@ -44,6 +50,15 @@ defined('_JEXEC') or die;
 class PrepareForCartEvent extends AbstractImmutableEvent
 {
     use HasSelections;
+
+    /**
+     * The customer's choice in words, by language tag.
+     *
+     * @var array<string, string>
+     *
+     * @since  2.3.0
+     */
+    private array $words = [];
 
     /**
      * The item being added to the cart.
@@ -149,5 +164,38 @@ class PrepareForCartEvent extends AbstractImmutableEvent
     public function getStoredPayload(): string
     {
         return (string) ($this->arguments['storedPayloadResult'] ?? $this->getPayload());
+    }
+
+    /**
+     * Say in words what the customer chose: plain text, kept with the cart's line and frozen with the order. One text
+     * is the same in every language; a map gives one a language, as the catalogue's names are kept
+     * (['en-GB' => '3 letters', 'el-GR' => '3 γράμματα']), and a language it does not hold reads the default
+     * language's. The text is printed as it is, never as HTML. Calling it again replaces what was said.
+     *
+     * @param string|array<string, string> $words The text, or a text by language tag.
+     *
+     * @since  2.3.0
+     */
+    public function setWords(string|array $words): void
+    {
+        $this->words = [];
+
+        foreach (\is_string($words) ? [MultilingualHelper::getDefaultLanguageTag() => $words] : $words as $language => $text) {
+            if (trim((string) $text) !== '') {
+                $this->words[MultilingualHelper::normaliseTag(tag: (string) $language)] = trim((string) $text);
+            }
+        }
+    }
+
+    /**
+     * What the customer chose in words, by language tag (en_gb); empty when the plugin said nothing.
+     *
+     * @return array<string, string>
+     *
+     * @since  2.3.0
+     */
+    public function getWords(): array
+    {
+        return $this->words;
     }
 }

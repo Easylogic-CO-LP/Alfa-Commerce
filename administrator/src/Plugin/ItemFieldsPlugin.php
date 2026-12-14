@@ -236,7 +236,9 @@ abstract class ItemFieldsPlugin extends Plugin
 
     /**
      * Validate the posted configuration: accept it, or refuse it with the
-     * reason the shopper reads. The snapshot is stored by onPrepareForCart.
+     * reason the shopper reads. The snapshot is stored by onPrepareForCart,
+     * which also says in words what was chosen (PrepareForCartEvent::setWords()):
+     * the cart, the order's pages and its e-mails print those words.
      *
      * @param object $event ValidateCartAddEvent (type-guard before acting)
      *

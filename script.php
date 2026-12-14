@@ -268,6 +268,9 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.2.1
      */
     private const NEW_COLUMNS = [
+        '#__alfa_cart_item_fields' => [
+            'value_text' => ["longtext DEFAULT NULL COMMENT 'What the field''s plugin says was typed or composed, {lang:text} map; NULL = a plain selection, or it said nothing'", 'payload'],
+        ],
         '#__alfa_customer_credit_accounts' => [
             'customer_name' => ["varchar(400) NOT NULL DEFAULT '' COMMENT 'The holder''s name when the holder''s account was deleted, as an order keeps its customer; empty while the account exists'", 'modified'],
             'customer_email' => ["varchar(254) NOT NULL DEFAULT '' COMMENT 'The holder''s e-mail address when the holder''s account was deleted; empty while the account exists'", 'customer_name'],
@@ -4044,16 +4047,6 @@ class com_alfaInstallerScript extends InstallerScript
             // Joomla runs every update file it finds with a newer number, and this one only makes the table when it
             // is missing.
             'administrator/components/com_alfa/sql/updates/mysql/2.2.2.sql' => ['2143dee67a7c8f6ec2f2555ab36fbc9ba94b83feb868fddaaff2cf9586769c9a'],
-            // The page section form's live reach field and its layout: the toolbar's Reach lists the products a
-            // section reaches (e1c59fa8f).
-            'administrator/components/com_alfa/src/Field/SectionreachField.php' => [
-                '5e3b56d83a764c5dd6b78768265e1b9671205023dc50bb5ca5a17238b7b1640d',
-                '2c0def29801b5d6c789a27f760ee4e5c35785b9e8d3d13e956bfad3b168689a7',
-            ],
-            'administrator/components/com_alfa/layouts/pagesection/reach.php' => [
-                '03b0b98ed79710a739d26e4848ae4ac3b4e21cd89c034c5a23035ea24c258b7c',
-                '2cadd663caeebee73b384b406ed71135e9e2371f96449648f6e17545d87f5667',
-            ],
             // The order money field's own layout: the decimal field's layout draws it (form/field/decimal.php), with
             // the step of the order's currency. The one copy every release since 2.0.0 and every build of 2.3.0
             // installed (PackageHelper::contentHash()).

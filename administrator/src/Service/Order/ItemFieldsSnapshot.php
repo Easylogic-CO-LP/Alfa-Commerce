@@ -57,7 +57,8 @@ class ItemFieldsSnapshot
      *
      * Per selected field: snapshots the field label and value name as
      * {lang: text} maps (readable in any admin/customer language, immune to
-     * later renames/deletes of the definitions), copies the opaque plugin
+     * later renames/deletes of the definitions), or the words the field's
+     * plugin said for what was typed or composed, copies the opaque plugin
      * payload verbatim, and, when a price breakdown is supplied, freezes the
      * delta rule (operation/amount/apply_on) plus the exact resolved impacts
      * in the given currency (precision follows the coin, never a hardcoded
@@ -67,7 +68,8 @@ class ItemFieldsSnapshot
      *
      * @param int $orderItemId The #__alfa_order_items row id.
      * @param int $orderId The #__alfa_orders row id (denormalized for reporting).
-     * @param array $rows Selection keyed by field id: ['value_id' => int|null, 'payload' => string|null].
+     * @param array $rows Selection keyed by field id: ['value_id' => int|null, 'payload' => string|null,
+     *                    'words' => string|null].
      * @param object $item The configured item (fields + value pool) for fallback labels.
      * @param array|null $breakdown Analytical price breakdown (tax_factor + lines), or null to freeze without prices.
      * @param Currency|null $currency The order's currency for impact amounts (null degrades to 6dp, logged).
@@ -118,7 +120,7 @@ class ItemFieldsSnapshot
         }
 
         // Nothing was chosen in a field whose plugin adds to the price all the same: a row of its own holds its lines.
-        $rows += array_fill_keys(array_keys($fieldLines), ['value_id' => null, 'payload' => null]);
+        $rows += array_fill_keys(array_keys($fieldLines), ['value_id' => null, 'payload' => null, 'words' => null]);
         $fieldLabelMaps = ItemFieldDisplayResolver::fieldLabelMaps(array_map('intval', array_keys($rows)));
         $valueTextMaps = ItemFieldDisplayResolver::valueTextMaps($valueIds);
 
@@ -169,7 +171,7 @@ class ItemFieldsSnapshot
             $fieldRow->id_item_field = $fieldId ?: null;
             $fieldRow->id_item_field_value = $valueId;
             $fieldRow->field_label = json_encode($labelMap, $flags);
-            $fieldRow->value_text = $valueId !== null ? json_encode($valueMap, $flags) : null;
+            $fieldRow->value_text = $row['words'] ?? ($valueId !== null ? json_encode($valueMap, $flags) : null);
             $fieldRow->payload = $row['payload'];
 
             // What the choice adds to the price: an option's own step and the lines of its field's plugin, each net

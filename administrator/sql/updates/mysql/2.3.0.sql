@@ -901,3 +901,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   KEY `idx_notified` (`notified`),
   KEY `idx_user` (`id_user`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Back-in-stock alerts: a request to be told by e-mail when a product, or a variant of it, can be bought again';
+
+-- What a customer typed or composed for a plugin's field, in the words that plugin says for it: kept with the cart's
+-- line, and frozen in the order's value_text, which an order line always had.
+
+ALTER TABLE `#__alfa_cart_item_fields` ADD COLUMN `value_text` longtext DEFAULT NULL COMMENT 'What the field''s plugin says was typed or composed, {lang:text} map; NULL = a plain selection, or it said nothing' AFTER `payload` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_order_item_fields` MODIFY `value_text` longtext DEFAULT NULL COMMENT 'Frozen value name, {lang:text} map across all content languages; for a plugin''s field the words it said for the choice';
