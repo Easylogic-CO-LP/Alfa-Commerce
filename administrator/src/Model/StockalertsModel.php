@@ -134,6 +134,8 @@ class StockalertsModel extends AlfaListModel
             $query->where($db->quoteName('a.waiting') . ' = 1');
         } elseif ($state === 'sent') {
             $query->where($db->quoteName('a.notified') . ' IS NOT NULL');
+        } elseif ($state === 'not_sent') {
+            $query->where($db->quoteName('a.waiting') . ' IS NULL')->where($db->quoteName('a.notified') . ' IS NULL');
         }
 
         $search = trim((string) $this->getState('filter.search', ''));

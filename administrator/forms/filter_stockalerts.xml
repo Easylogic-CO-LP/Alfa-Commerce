@@ -27,6 +27,7 @@
             <option value="">COM_ALFA_STOCKALERTS_FILTER_STATE</option>
             <option value="waiting">COM_ALFA_STOCKALERTS_STATE_WAITING</option>
             <option value="sent">COM_ALFA_STOCKALERTS_STATE_SENT</option>
+            <option value="not_sent">COM_ALFA_STOCKALERTS_STATE_NOT_SENT</option>
         </field>
     </fields>
 

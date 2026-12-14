@@ -322,7 +322,7 @@ $form = $try(static function () use ($list, $docroot): array {
 $check('[AD2] ★ search, product (only those somebody asked about, by name) and status; Joomla\'s own sort keys, opening newest first; Joomla\'s page size', $form, [
     'fields' => ['filter_search', 'filter_item_id', 'filter_state'],
     'products' => [['', '- Product -'], ['8', 'Boot'], ['7', 'Coat']],
-    'states' => ['', 'waiting', 'sent'],
+    'states' => ['', 'waiting', 'sent', 'not_sent'],
     'sorts' => ['a.id ASC', 'a.id DESC', 'a.created ASC', 'a.created DESC', 'name ASC', 'name DESC', 'a.language ASC', 'a.language DESC', 'a.notified ASC', 'a.notified DESC'],
     'joomla' => [],
     'default' => 'a.id DESC',
@@ -515,6 +515,11 @@ $check('[AD6] ★ a sent request of a customer for a variant, and a guest\'s wai
     ['', 'Boot M / Red B-8', 'test+eleni@easylogic.gr', 'Eleni', 'English', '2026-12-11 09:00', 'Sent', '2026-12-13 10:00', (string) $sentCustomer],
     ['', 'Coat C-7', 'test@easylogic.gr', 'Guest', 'Ελληνικά', '2026-12-10 09:00', 'Waiting', '', (string) $waitingGuest],
 ]);
+$alerts->written(ids: [$waitingGuest]);
+$stuck = $try(static fn (): array => $drawn(true, true, false));
+$check('[AD6] ★ a request whose e-mail was written and has not gone: Not sent, no date, found by its status, not among the waiting nor the sent', [
+    $stuck['rows'][1] ?? $stuck, $ids($list(['state' => 'not_sent'])), $ids($list(['state' => 'waiting'])), $ids($list(['state' => 'sent'])),
+], [['', 'Coat C-7', 'test@easylogic.gr', 'Guest', 'Ελληνικά', '2026-12-10 09:00', 'Not sent', '', (string) $waitingGuest], [$waitingGuest], [], [$sentCustomer]]);
 $check('[AD6] ★ the customer\'s name a link to the customer\'s record, for a user who may edit customers; two boxes and the one that chooses all', [
     $full['links'] ?? $full, $full['boxes'] ?? null, $full['action'] ?? null,
 ], [[['Eleni', '/administrator/index.php?option=com_alfa&task=user.edit&id=5']], 3, '/administrator/index.php?option=com_alfa&view=stockalerts']);

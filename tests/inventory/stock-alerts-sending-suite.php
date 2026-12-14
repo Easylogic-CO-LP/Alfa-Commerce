@@ -318,10 +318,12 @@ $check('[SN2] ★ product 7 out of stock is not sellable, in stock it is; its wa
 ], [false, true, [$first => $nobody, $second => $nobody], [$second => $nobody]]);
 
 if ($run->onSite) {
-    // Written outside a transaction, each e-mail runs as it is written, mail off: it fails, and the request waits.
-    $check('[SN2] ★ the job: out of stock, nothing written; in stock, one e-mail for each of the two waiting requests', [$whileOut, $step(), $emails()], [
+    // Written outside a transaction, each e-mail runs as it is written, mail off: it fails and is with staff.
+    $check('[SN2] ★ the job: out of stock, nothing written; in stock, one e-mail for each of the two waiting requests, which wait no more; run again, none', [$whileOut, $step(), $emails(), $step(), $emails()], [
         [['finished' => true, 'result' => ['written' => 0, 'sellable' => false]], []],
         ['finished' => true, 'result' => ['written' => 2, 'sellable' => true]],
+        [$first, $second],
+        ['finished' => true, 'result' => ['written' => 0, 'sellable' => true]],
         [$first, $second],
     ]);
 } else {
@@ -372,10 +374,12 @@ $ran = static function (TaskRun $task): array {
     }
 };
 $waiting = static fn (): array => array_map('intval', (array) $db->setQuery('SELECT id FROM `#__alfa_stock_alerts` WHERE `waiting` = 1 ORDER BY id')->loadColumn());
-$check('[SN3] ★ mail off: the unit failed, the task failed for good, nothing handed to the mailer, the request waits', [$ran($taskOf($first)), MailOff::refused(), \in_array($first, $waiting(), true)], [
+// The job has written both e-mails, as its step does on a site.
+$alerts->written(ids: [$first, $second]);
+$check('[SN3] ★ mail off: the unit failed, the task failed for good, nothing handed to the mailer; the request is with staff, not waiting', [$ran($taskOf($first)), MailOff::refused(), \in_array($first, $waiting(), true)], [
     ['ended' => TaskFailure::FAILED, 'history' => [['alert:' . $first, TaskRun::FAILED]]],
     [],
-    true,
+    false,
 ]);
 
 // ── SN4 ─────────────────────────────────────────────────────────────────────
@@ -384,18 +388,18 @@ echo "SN4 the e-mail, mail on: handed to the mailer once\n";
 // with mail off, and keeps its subject and how many it was addressed to.
 $app->set('mailonline', true);
 $handed = $ran($taskOf($first));
-$check('[SN4] ★ one message handed over for the request, to one recipient, its subject the product\'s name on a site; refused by the mailer, so retried, the request still waiting', [
+$check('[SN4] ★ one message handed over for the request, to one recipient, its subject the product\'s name on a site; refused by the mailer, so retried by its own task, the request not sent and not waiting', [
     $handed,
     \count(MailOff::refused()),
     // Its subject in the request's language: the component's words, which Joomla reads from the site's language folder,
     // so on a site; in memory the docroot's folder holds whatever copy it holds, or none, and only the recipients count.
     (bool) preg_match($run->onSite ? "/: 'Available again: Coat 7' to 1 recipients/" : "/' to 1 recipients/", (string) (MailOff::refused()[0] ?? '')),
-    \in_array($first, $waiting(), true),
+    \in_array($first, $waiting(), true), $alerts->find(id: $first)?->notified,
 ], [
     ['ended' => TaskFailure::RETRY, 'history' => [['alert:' . $first, TaskRun::FAILED]]],
     1,
     true,
-    true,
+    false, null,
 ]);
 $check('[SN4] ★ the unsubscribe secret is kept as its hash before the e-mail goes', (string) $db->setQuery('SELECT token FROM `#__alfa_stock_alerts` WHERE id = ' . $first)->loadResult(), StockAlerts::tokenOf(StockAlerts::unsubscribeSecret(id: $first, secret: 'stock-alerts-sending-suite')));
 $db->setQuery('DELETE FROM `#__alfa_stock_alerts` WHERE `id` = ' . $second)->execute();
@@ -602,14 +606,28 @@ $check('[SN7] ★ a price for one place: the request made on a page priced for i
     $ran($taskOf($here))['history'], $ran($taskOf($nowhere))['history'], \count($taken) - $before,
 ], [true, false, false, [$here => ['user' => 0, 'place' => 85], $nowhere => ['user' => 0, 'place' => 0]], [['alert:' . $here, TaskRun::DONE]], [], 1]);
 
-// Two requests for 7: one whose e-mail failed for good, one new. The job leaves the first to staff.
+// Two requests for 7: one whose e-mail failed for good and whose task staff settled a month ago, gone since; one new.
+$db->setQuery('DELETE FROM `#__alfa_stock_alerts`')->execute();
+$db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE))->execute();
 $withStaff = $alert(7, 'test+staff@easylogic.gr');
+$service->written(ids: [$withStaff]);
+$alone = [$service->waitingFor(itemId: 7, combinationId: 0), $service->waitingUnits(after: ['item' => 0, 'combination' => 0], limit: 10), $runDaily()];
 $fresh = $alert(7, 'test+fresh@easylogic.gr');
-$failed = (object) ['type' => Tasks::TYPE_SINGLE, 'owner' => 'com_alfa', 'handler' => StockAlertEmail::NAME, 'subject_type' => 'item', 'subject_id' => 7,
-    'payload' => json_encode(['version' => 1, 'alert' => $withStaff]), 'state' => Tasks::STATE_FAILED, 'run_after' => '2026-12-14 10:00:00', 'created_at' => '2026-12-14 10:00:00', 'updated_at' => '2026-12-14 10:00:00'];
-$db->insertObject(Tasks::TABLE, $failed, 'id');
-$staff = (new ReflectionMethod(StockAlertsJob::class, 'withStaff'))->invoke(null, 7);
-$check('[SN7] ★ a request whose e-mail failed for good is with staff, the new one is not', [isset($staff[$withStaff]), isset($staff[$fresh]), \count($staff)], [true, false, 1]);
+$check('[SN7] ★ a request whose e-mail was written and did not go is never written another, its task settled and gone: not for a rise, not by the daily run; a new request is', [
+    $alone, $service->waitingAfter(itemId: 7, combinationId: 0, afterId: 0, limit: 10),
+], [[0, [], 'nothing owed'], [$fresh => ['user' => 0, 'place' => 0]]]);
+
+// The unit sold out, or its price gone, before the e-mail ran: the request waits for it again. Where the address has
+// asked anew meanwhile, the newer request is the one that waits.
+$db->setQuery('UPDATE `#__alfa_items` SET `state` = 0 WHERE `id` = 7')->execute();
+$nothing = $ran($taskOf($withStaff));
+$again = (int) ($service->find(id: $withStaff)->waiting ?? 0);
+$service->written(ids: [$withStaff]);
+$newer = $alert(7, 'test+staff@easylogic.gr');
+$ran($taskOf($withStaff));
+$check('[SN7] ★ its customer cannot buy the product when the e-mail runs: nothing sent, the request waits again; asked anew meanwhile, the newer one waits and the older goes', [
+    $nothing, $again, $service->find(id: $withStaff), (int) ($service->find(id: $newer)->waiting ?? 0),
+], [['ended' => 'done', 'history' => []], 1, null, 1]);
 
 echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

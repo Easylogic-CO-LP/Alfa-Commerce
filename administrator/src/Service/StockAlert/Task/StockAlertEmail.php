@@ -33,9 +33,10 @@ use Throwable;
  *
  * The request is a unit (alert:<id>): recorded sent, never sent again. A request deleted meanwhile (unsubscribed, or
  * deleted by staff) or already sent is owed nothing; a unit its customer can no longer buy when the task runs is owed
- * nothing now, and the request waits. Refused before or by the server: retried with backoff. Handed
- * over with no answer: held for staff (Resend). Sending mail switched off: failed at once, never retried by itself; the
- * request waits. No address is written to the task's history or a log: a failure's text has the address taken out.
+ * nothing now, and the request waits again ({@see StockAlerts::waitAgain()}). Refused before or by the server:
+ * retried with backoff. Handed over with no answer: held for staff (Resend). Sending mail switched off: failed at
+ * once, never retried by itself. A request whose e-mail did not go waits no more: it goes by this task alone. No
+ * address is written to the task's history or a log: a failure's text has the address taken out.
  *
  * @since  2.3.0
  */
@@ -76,7 +77,7 @@ final class StockAlertEmail implements TaskHandler
         $id = (int) ($run->payload()['alert'] ?? 0);
         $alert = $alerts->find(id: $id);
 
-        if ($alert === null || $alert->waiting === null) {
+        if ($alert === null || $alert->notified !== null) {
             return;
         }
 
@@ -89,7 +90,13 @@ final class StockAlertEmail implements TaskHandler
             placeId: (int) $alert->id_place,
         );
 
-        if (!$buyable || !$run->shouldAttempt(unit: $unit)) {
+        if (!$buyable) {
+            $alerts->waitAgain(alert: $alert);
+
+            return;
+        }
+
+        if (!$run->shouldAttempt(unit: $unit)) {
             return;
         }
 

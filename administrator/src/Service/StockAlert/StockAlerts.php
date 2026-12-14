@@ -37,11 +37,13 @@ use Throwable;
  * says whether an address had asked. No address is ever written to a log, by this class or its callers: a request is
  * named by its id.
  *
- * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail
- * ({@see self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought
- * ({@see StockAlertsJob}, {@see BuyableUnit}), and the e-mail marks it sent: notified, and no longer waiting, so it is
- * sent once. A unit in stock that could not be bought at its rise (unpublished, no price) is looked at again once a day
- * ({@see StockAlertsDailyJob}), which owes it to the same job.
+ * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail ({@see
+ * self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought ({@see StockAlertsJob},
+ * {@see BuyableUnit}). A request waits until its e-mail is written ({@see self::written()}), and the e-mail marks it
+ * sent: from then on what becomes of the e-mail is its own task's and, when it does not go, the staff's, and no later
+ * rise writes another for the request. A request whose e-mail was written and which is not marked sent is one that
+ * did not go. A unit in stock that could not be bought at its rise (unpublished, no price) is looked at again once a
+ * day ({@see StockAlertsDailyJob}), which owes it to the same job.
  *
  * @since  2.3.0
  */
@@ -563,6 +565,71 @@ final class StockAlerts
             ->bind(':id', $id, ParameterType::INTEGER);
 
         $this->db->setQuery($query)->execute();
+    }
+
+    /**
+     * The e-mails of these requests are written: they wait no longer, so each gets one e-mail whatever becomes of it,
+     * also once its task is gone, and the address may ask for the unit anew. Called in the transaction that writes the
+     * e-mails' tasks.
+     *
+     * @param list<int> $ids The requests.
+     *
+     * @since  2.3.0
+     */
+    public function written(array $ids): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('waiting') . ' = NULL')
+            ->whereIn($this->db->quoteName('id'), $ids);
+
+        $this->db->setQuery($query)->execute();
+    }
+
+    /**
+     * A request whose e-mail was written and not sent, as its customer could not buy the unit when it ran, waits for
+     * the unit again. Where the address has asked for the unit anew meanwhile, that newer request is the one that waits
+     * and this one goes.
+     *
+     * @param object $alert The request ({@see self::find()}).
+     *
+     * @since  2.3.0
+     */
+    public function waitAgain(object $alert): void
+    {
+        if ($alert->waiting !== null || $alert->notified !== null) {
+            return;
+        }
+
+        $id = (int) $alert->id;
+        $anew = fn (): bool => $this->waits(itemId: (int) $alert->id_item, combinationId: (int) $alert->id_combination, email: (string) $alert->email);
+
+        if ($anew()) {
+            $this->delete(ids: [$id]);
+
+            return;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('waiting') . ' = 1')
+            ->where($this->db->quoteName('id') . ' = :id')
+            ->bind(':id', $id, ParameterType::INTEGER);
+
+        try {
+            $this->db->setQuery($query)->execute();
+        } catch (ExecutionFailureException $e) {
+            // Asked anew at the same moment: the unique key kept the newer one.
+            if (!$anew()) {
+                throw $e;
+            }
+
+            $this->delete(ids: [$id]);
+        }
     }
 
     /**
