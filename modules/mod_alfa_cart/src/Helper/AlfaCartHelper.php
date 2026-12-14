@@ -21,6 +21,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Session\Session;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
 
@@ -35,14 +36,13 @@ class AlfaCartHelper
 
     public static function reloadAjax()
     {
-        if (!$module = ModuleHelper::getModule('mod_alfa_cart')) {
+        $app = Factory::getApplication();
+
+        if (!$params = self::instanceParams($app->getInput())) {
             return;
         }
 
         self::refuseInCatalogueOnly();
-
-        $app = Factory::getApplication();
-        $params = new Registry($module->params);
 
         $priceSettings = self::buildPriceSettings($params);
 
@@ -84,14 +84,14 @@ class AlfaCartHelper
      */
     public static function setQuantityAjax()
     {
-        if (!$module = ModuleHelper::getModule('mod_alfa_cart')) {
+        $app = WebApp::of(Factory::getApplication());
+        $input = $app->getInput();
+
+        if (!$params = self::instanceParams($input)) {
             return;
         }
 
         self::refuseInCatalogueOnly();
-
-        $app = WebApp::of(Factory::getApplication());
-        $input = $app->getInput();
 
         // CSRF: this mutates the cart, so a forged cross-site request must be rejected.
         if (!Session::checkToken('post')) {
@@ -99,8 +99,6 @@ class AlfaCartHelper
             echo new JsonResponse(null, Text::_('JINVALID_TOKEN_NOTICE'), true);
             $app->close();
         }
-
-        $params = new Registry($module->params);
 
         $lang = $app->getLanguage();
         $lang->load('mod_alfa_cart');
@@ -173,65 +171,60 @@ class AlfaCartHelper
     }
 
     /**
-     * Build the price-display settings array from the module parameters, toggling each price component
-     * (and its label) according to the corresponding _show / _show_label params.
+     * The prices this instance shows: what the visitor's user group sees on the product page (PriceSettings::get()),
+     * with the instance's own Show or Hide over it, setting by setting, by the shop's one rule for putting own choices
+     * over a display (PriceSettings::merge()). A setting left at "As the visitor's user group" is stored empty and
+     * follows the group.
      *
-     * @param Registry $params The module parameters.
+     * @param Registry $params The instance's settings.
      *
-     * @return array The resolved price settings for the cart layout.
+     * @return array Every price setting, each 0 or 1.
      * @since  1.0.0
      */
     public static function buildPriceSettings(Registry $params): array
     {
-        $builder = PriceSettings::make();
+        return PriceSettings::merge(own: $params->toArray(), base: PriceSettings::get());
+    }
 
-        if ($params->get('base_price_show', 0)) {
-            $builder->show(
-                'base_price',
-                (bool) $params->get('base_price_show_label', 1),
-            );
+    /**
+     * The settings of the instance that asked: an AJAX answer redraws the drawer of the instance whose script sent it
+     * (module_id), so two instances on one page each keep their own prices. Read by its id among the published cart
+     * modules this visitor may see, whatever page they are assigned to (an AJAX request names no page); a request that
+     * names none, or one that is not such a module, is answered for the first cart module, as before.
+     *
+     * @param Input $input The request.
+     *
+     * @return Registry|null The settings, or null when no cart module is published.
+     *
+     * @since  2.3.0
+     */
+    public static function instanceParams(Input $input): ?Registry
+    {
+        $id = \is_array($input->get('module_id', null, 'raw')) ? 0 : $input->getInt('module_id', 0);
+
+        if ($id > 0) {
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $levels = Factory::getApplication()->getIdentity()->getAuthorisedViewLevels();
+            $query = $db->getQuery(true)
+                ->select($db->quoteName('params'))
+                ->from($db->quoteName('#__modules'))
+                ->where([
+                    $db->quoteName('id') . ' = ' . $id,
+                    $db->quoteName('module') . ' = ' . $db->quote('mod_alfa_cart'),
+                    $db->quoteName('published') . ' = 1',
+                    $db->quoteName('client_id') . ' = 0',
+                ])
+                ->whereIn($db->quoteName('access'), array_map('intval', $levels));
+            $params = $db->setQuery($query)->loadResult();
+
+            if (\is_string($params)) {
+                return new Registry($params);
+            }
         }
 
-        if ($params->get('discount_amount_show', 0)) {
-            $builder->show(
-                'discount_amount',
-                (bool) $params->get('discount_amount_show_label', 1),
-            );
-        }
+        $module = ModuleHelper::getModule('mod_alfa_cart');
 
-        if ($params->get('base_price_with_discounts_show', 0)) {
-            $builder->show(
-                'base_price_with_discounts',
-                (bool) $params->get('base_price_with_discounts_show_label', 1),
-            );
-        }
-
-        if ($params->get('tax_amount_show', 0)) {
-            $builder->show(
-                'tax_amount',
-                (bool) $params->get('tax_amount_show_label', 1),
-            );
-        }
-
-        if ($params->get('base_price_with_tax_show', 0)) {
-            $builder->show(
-                'base_price_with_tax',
-                (bool) $params->get('base_price_with_tax_show_label', 1),
-            );
-        }
-
-        if ($params->get('final_price_show', 1)) {
-            $builder->show(
-                'final_price',
-                (bool) $params->get('final_price_show_label', 0),
-            );
-        }
-
-        if ($params->get('price_breakdown_show', 0)) {
-            $builder->show('price_breakdown');
-        }
-
-        return $builder->get();
+        return $module && $module->id ? new Registry($module->params) : null;
     }
 
     /**

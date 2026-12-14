@@ -100,7 +100,7 @@
     "media/js/site/tabs.js": ["354ed2b58ca962f5aa7826cb2f61a90c21d0ff36689a188f76a89de6f842d4c2", "b4752970c7e07dab60a339d595e622dd6c5a69a1c6e10d024c15632243ef6615"],
     "media/js/site/validate/validate-engine.js": ["276d6deb589eb9832d22273f5a7d6515155b26d9c758f45b3cb0b96d7fc3248d", "5fee371f0bd0e084fe983e23ab2bf540fb1939bb93c142862efd635dd3b83f22"],
     "modules/mod_alfa_cart/media/css/cart.css": ["aa2ba4ae5f45c21d2cbc85a86822ae9b0fdda1581998eaf3636520d14734b91f", "44da7936a01a1610cd0e68083708eecb2b90c2324160781b383b3e1102fdbe31"],
-    "modules/mod_alfa_cart/media/js/cart.js": ["d7b004ce9ec6c068f604bd31c6c7f2cd25cab316b6d0751cb3fece0f77ae6661", "8de193d3e227a7669c1b5cb5a2496fbc9ae4bbcedec7b1c86ec2c5ac147816af"],
+    "modules/mod_alfa_cart/media/js/cart.js": ["22592fe6ab621e27931654e5416323c474fdb773615341668fe1022061e6022a", "85b6173d14c2cd819bf52976c2d67ae41055a563903bb052b9976d04d8978781"],
     "modules/mod_alfa_catalog/media/css/catalog.css": ["c4ef2e92f60154baf5276ce03638a9edc76e307294d9fdb3ccd050d1b030f710", "e886d0008a164e83f216afcf3992318b6f46e7788c093e91ad211b42f1c9b7d2"],
     "modules/mod_alfa_catalog/media/css/look-editor.css": ["6aeb0555b460fdc5e5feed04d0e0cd8abbf31ea92aee1b1ea7df49d31d803fc3", "98a4c7e2658d41e70021574e7ff0ea9804002ca25eff01adc5f26e2cc1cd6b4b"],
     "modules/mod_alfa_catalog/media/js/catalog.js": ["dfed7c826982df8decc6a4f23c5b28bbb070f4a6ecd469d9673877c8e74bd02c", "4be9b6d82c8667b89af7e3e737743df0633ff32335a8434d91d4a5c8de0a08ef"],

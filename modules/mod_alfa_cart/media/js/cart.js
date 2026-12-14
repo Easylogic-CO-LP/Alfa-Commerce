@@ -19,6 +19,8 @@ function setUpCart(cartOuter) {
     // The drawer announces alfa:cart:changed under this name and ignores its own
     // announcement; another cart module's, under the same name, it re-reads for.
     const CART_CHANGED_SOURCE = 'cart-module';
+    // The instance this drawer is: its AJAX answers are drawn with its own settings.
+    const moduleId = encodeURIComponent(cartOuter.dataset.moduleId || '0');
     let announcing = false;
 
     // A newer re-read supersedes an older one, so the last answer is the one shown.
@@ -205,7 +207,7 @@ function setUpCart(cartOuter) {
         params.append('quantity', quantity);
 
         const basePath = Joomla.getOptions('system.paths').base || '';
-        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=setQuantity&format=json';
+        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=setQuantity&format=json&module_id=' + moduleId;
 
         try {
             const response = await fetch(url, {
@@ -263,7 +265,7 @@ function setUpCart(cartOuter) {
         reloadController = new AbortController();
 
         const basePath = Joomla.getOptions('system.paths').base || '';
-        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=reload&format=json';
+        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=reload&format=json&module_id=' + moduleId;
 
         try {
             const response = await fetch(url, { signal: reloadController.signal });
