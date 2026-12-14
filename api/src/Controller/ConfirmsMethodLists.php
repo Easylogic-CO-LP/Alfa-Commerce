@@ -36,7 +36,7 @@ trait ConfirmsMethodLists
     /**
      * The method models this request made, for the answer's warnings.
      *
-     * @var KeepsProductMethodLists[]
+     * @var \Alfa\Component\Alfa\Administrator\Model\KeepsProductMethodLists[]
      * @since 3.0.0
      */
     private array $methodModels = [];
