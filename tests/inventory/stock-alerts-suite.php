@@ -537,7 +537,7 @@ namespace {
     $unmeasured = [];
 
     if (HeadlessChrome::binary() === '') {
-        $unmeasured[] = 'SA6';
+        $unmeasured[] = '[SA6]';
         echo "  skip  [SA6] not measured: no Chrome here\n";
     } else {
         $forget();
@@ -654,9 +654,5 @@ namespace {
 
     echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";
 
-    if ($unmeasured !== []) {
-        echo 'skipped: environment (' . implode(', ', $unmeasured) . " not measured)\n";
-    }
-
-    exit(HeadlessChrome::exitCode($fail, $unmeasured));
+    exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));
 }

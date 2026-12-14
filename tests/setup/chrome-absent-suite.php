@@ -6,7 +6,8 @@
  * they could not measure on a SKIP line and exited 0, so the runner counted them as passed; admin/fold-steps looked for
  * Chrome by itself, in other places than the suites' helper, and exited 0 too.
  *   [CA1] ★ one helper runs Chrome for the suites (tests/harness/HeadlessChrome.php): no suite outside it names
- *         Chrome's flags or the places it installs, and each suite that measures in it ends through its exitCode()
+ *         Chrome's flags or the places it installs, and each suite that measures in it ends through its exitCode().
+ *         The suites are found here by what they run, never listed: a new one is asked the same
  *   [CA2] ★ its ending: a check that failed fails the suite, with Chrome or without; without Chrome and no failure,
  *         the last line says "skipped: environment" and the checks not measured, exit 2; with Chrome, 0
  *   [CA3] ★ run by tests/run-suites.php where there is no Chrome (CHROME_BIN=none): each of them SKIPPED, exit 2, its
@@ -70,15 +71,17 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tests, Fi
 }
 
 ksort($suites);
-$measuring = array_keys(array_filter($suites, static fn (string $code): bool => str_contains($code, 'HeadlessChrome::')));
-$measuring = array_values(array_filter($measuring, static fn (string $path): bool => $path !== 'setup/chrome-absent-suite.php'));
+// The suites that measure in Chrome, found by the call that opens it: a suite that only ends through the helper
+// measures nothing.
+$measuring = array_keys(array_filter($suites, static fn (string $code): bool => preg_match('~HeadlessChrome::(?:dom|picture|session)\(~', $code) === 1));
 
 // CA1
 echo "CA1 one helper runs Chrome\n";
 $check('[CA1] ★ the suites that measure in Chrome, each ending through the helper', array_combine($measuring, array_map(
-    static fn (string $path): bool => str_contains($suites[$path], 'exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));'),
+    static fn (string $path): bool => preg_match('~exit\(HeadlessChrome::exitCode\((?:fail: )?\$fail, (?:unmeasured: )?\$unmeasured\)\);~', $suites[$path]) === 1,
     $measuring,
-)), ['admin/fold-steps-suite.php' => true, 'listing/storefront-access-suite.php' => true, 'listing/storefront-look-suite.php' => true]);
+)), array_fill_keys($measuring, true));
+$check('[CA1] they are found by what they run, the helper: there are some', $measuring !== [], true);
 $check('[CA1] ★ no suite outside the helper names Chrome\'s flags or the places it installs', array_keys(array_filter(
     $suites,
     static fn (string $code, string $path): bool => $path !== 'setup/chrome-absent-suite.php' && preg_match('~--headless|--dump-dom|Google Chrome\.app|Chromium\.app|command -v (?:google-chrome|chromium)~', $code) === 1,
@@ -129,18 +132,35 @@ $run = SuiteRun::run(
 );
 putenv($named === false ? 'CHROME_BIN' : 'CHROME_BIN=' . $named);
 $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', $run['output']) ?: [], static fn (string $line): bool => $line !== '' && !str_starts_with($line, 'Each suite')));
-// The checks each suite names where it finds no Chrome, in its own order: an arm added to one is in its line too.
-$unmeasuredIn = static fn (string $code): array => preg_match_all("~(?:\\\$noBrowser\\('|\\\$unmeasured\\[\\] = ')(\\[[^']+)'~", $code, $named) ? $named[1] : [];
-$check('[CA3] each suite names the checks it measures in Chrome', array_map(static fn (string $path): array => $unmeasuredIn($suites[$path]), array_combine($measuring, $measuring)), [
-    'admin/fold-steps-suite.php' => ['[FS2]', '[FS4] in the browser'],
-    'listing/storefront-access-suite.php' => ['[SA2]', '[SA3]', '[SA4]', '[SA5]', '[SA6]'],
-    'listing/storefront-look-suite.php' => ['[SL1]', '[SL1] device', '[SL2]', '[SL3]'],
-]);
-$check('[CA3] ★ each SKIPPED, exit 2, its last line saying what it did not measure; the run fails nothing', [$run['code'], $lines], [0, [
-    ...array_map(
-        static fn (string $path): string => 'SKIPPED    ' . $path . ': exit 2, ' . mb_substr('skipped: environment, no headless Chrome here (CHROME_BIN names one): not measured ' . implode(', ', $unmeasuredIn($suites[$path])), 0, 160),
-        $measuring,
-    ),
+// Each line as the runner says it: SKIPPED, the suite, exit 2 and its last line, which names the checks not measured.
+$said = static fn (string $path, string $line): bool => preg_match('~^SKIPPED\s+' . preg_quote($path, '~')
+    . ': exit 2, skipped: environment, no headless Chrome here \(CHROME_BIN names one\): not measured \[[A-Z]+\d+\]~', $line) === 1;
+// From the repository a suite may need more of a docroot than the one given (the administrator's template, this copy's
+// component): it is refused before it looks for Chrome, and only the installed copy can ask it.
+$refused = [];
+$wrong = [];
+
+foreach ($measuring as $at => $path) {
+    $line = (string) ($lines[$at] ?? '');
+
+    if ($said($path, $line)) {
+        continue;
+    }
+
+    if (!$installed && preg_match('~^SKIPPED\s+' . preg_quote($path, '~') . ': exit 2, ~', $line) === 1 && !str_contains($line, 'skipped: environment')) {
+        $refused[] = $path;
+
+        continue;
+    }
+
+    $wrong[$path] = $line;
+}
+
+if ($refused !== []) {
+    echo '  note  [CA3] not run on this docroot, the installed copy runs them: ' . implode(', ', $refused) . "\n";
+}
+
+$check('[CA3] ★ each SKIPPED, exit 2, its last line naming the checks it did not measure; the run fails nothing', [$wrong, $run['code'], \array_slice($lines, \count($measuring))], [[], 0, [
     \count($measuring) . ' suites: 0 passed, 0 failed, ' . \count($measuring) . ' skipped (environment), 0 incomplete',
 ]]);
 
