@@ -369,6 +369,19 @@ try {
         }
     }
 
+    // A customer group, which Joomla makes and the component keeps a row of.
+    echo "\nusergroups\n";
+    $groupRow = (int) $db->setQuery("SELECT id FROM `{$p}alfa_usergroups` WHERE usergroup_id = {$manager}")->loadResult();
+    $enabled = 1;
+
+    foreach ($calls as $who => $call) {
+        $was = $facts('alfa_usergroups', $groupRow, []);
+        $answer = $call->request('PATCH', 'v1/alfa/usergroups/' . $groupRow, ['prices_enable' => $enabled], raw: true);
+        $now = $changes($was, $facts('alfa_usergroups', $groupRow, []));
+        $check("[UF1] ★ usergroups: {$who} changes prices_enable alone", [$answer['status'], ApiCall::errorTitle($answer), array_keys($now), $answer['log']], [200, '', ['alfa_usergroups[0].prices_enable'], []]);
+        $enabled = 0;
+    }
+
     // A product with every list and text of its own, made by the Super User.
     echo "\nproducts\n";
     $category = $post('categories', $named('UF category') + ['parent_id' => 0, 'state' => 1]);
