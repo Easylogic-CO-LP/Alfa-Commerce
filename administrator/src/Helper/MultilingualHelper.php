@@ -2863,14 +2863,11 @@ class MultilingualHelper
     private static function languageTablesOf(string $tableName): array
     {
         $db = self::getDb();
-        $base = $db->replacePrefix($tableName);
-        $pattern = '/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,4}$/';
-        // A content language's tag may have another form than xx-XX.
-        $published = array_map(static fn (string $tag): string => $base . '_' . $tag, self::getLanguageTags());
+        $pattern = '/^' . preg_quote($db->replacePrefix($tableName), '/') . '_[a-z]{2,3}_[a-z]{2,4}$/';
 
         return array_values(array_filter(
             array_map('strval', self::fetchTableList(db: $db)),
-            static fn (string $table): bool => preg_match($pattern, $table) === 1 || \in_array($table, $published, true),
+            static fn (string $table): bool => preg_match($pattern, $table) === 1,
         ));
     }
 
@@ -4696,7 +4693,9 @@ class MultilingualHelper
         }
 
         $db = self::getDb();
-        $langTables = self::languageTablesOf(tableName: $tableName);
+        // A published language's table with them, whatever the form of its tag.
+        $published = array_map(static fn (string $tag): string => $db->replacePrefix($tableName . '_' . $tag), self::getLanguageTags());
+        $langTables = array_unique([...self::languageTablesOf(tableName: $tableName), ...array_intersect($published, self::fetchTableList(db: $db))]);
 
         // Same contract as above: savepoint-aware, or the caller's open
         // transaction is implicitly committed out from under it.
