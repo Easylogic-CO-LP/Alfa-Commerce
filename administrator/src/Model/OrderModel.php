@@ -1075,16 +1075,22 @@ class OrderModel extends AlfaAdminModel
         if (!$isNew && $this->keepsOmittedDetails()) {
             $data = $this->withStoredDetails(data: $data, orderId: (int) ($data['id'] ?? 0), visibilityId: $visibilityId);
 
+            $laidOver = [];
+
             // A choice laid over from the stored record is not judged again: the rule asks what the submission
             // sends, so a value stored before its option was renamed or removed does not refuse a write that never
             // named the field.
             foreach ($sent as $section => $names) {
                 foreach (array_diff(array_map('strval', array_keys((array) ($data[$section] ?? []))), $names) as $name) {
+                    $laidOver[] = $section . '.' . $name;
+
                     if ($form->getFieldAttribute($name, 'validate', '', $section) === 'choice') {
                         $form->setFieldAttribute($name, 'validate', '', $section);
                     }
                 }
             }
+
+            $this->takesStoredValues(laidBack: $laidOver);
         }
 
         // The invoice choice as the delivery details' display rules read it: as sent, or, on an API update that does not

@@ -350,13 +350,19 @@ class UsersController extends ApiController
             return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: 'send fields, an object of the address\'s fields by their names.', pointer: '/fields')]);
         }
 
-        if ($existingId !== null) {
-            // The tab opens on the address's own values and posts them all: a field not sent keeps its value.
-            $fields += array_diff_key((array) UserInfoHelper::getRow(userId: $userId, id: $existingId), ['id' => true, 'id_user' => true]);
-        }
-
+        // The tab opens on the address's own values and posts them all: a field not sent keeps its value, as it is.
+        $unsent = $existingId === null ? [] : array_diff_key(
+            (array) UserInfoHelper::getRow(userId: $userId, id: $existingId),
+            ['id' => true, 'id_user' => true],
+            $fields,
+        );
         $errors = [];
-        $values = UserInfoHelper::adminValues(userId: $userId, posted: [FieldsHelper::FIELDS_KEY => $fields], errors: $errors);
+        $values = UserInfoHelper::adminValues(
+            userId:   $userId,
+            posted:   [FieldsHelper::FIELDS_KEY => $fields + $unsent],
+            errors:   $errors,
+            laidBack: array_map('strval', array_keys($unsent)),
+        );
 
         if ($errors !== [] || $values === []) {
             return $this->refuse(refusals: array_map(

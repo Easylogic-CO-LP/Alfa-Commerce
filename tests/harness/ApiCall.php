@@ -57,7 +57,7 @@ final class ApiCall
     public const MARK = "\n@@ALFA-API-CALL@@";
 
     /**
-     * @param int $userId The run's own Super User the requests run as.
+     * @param int $userId The run's own account the requests run as.
      * @param string $token The API token (never printed).
      *
      * @since  2.2.1
@@ -80,7 +80,20 @@ final class ApiCall
      */
     public static function open(DatabaseInterface $db, string $secret): self
     {
-        $userId = OwnShop::superUser($db, 'api');
+        return self::signedIn(db: $db, secret: $secret, userId: OwnShop::superUser($db, 'api'));
+    }
+
+    /**
+     * An account of the run's own (OwnShop::account()), given an API token of its own.
+     *
+     * @param DatabaseInterface $db The site's database.
+     * @param string $secret The site's secret (the token's key).
+     * @param int $userId The account.
+     *
+     * @since  3.0.0
+     */
+    public static function signedIn(DatabaseInterface $db, string $secret, int $userId): self
+    {
         $seed = base64_encode(random_bytes(32));
         $rows = [
             ['user_id' => $userId, 'profile_key' => 'joomlatoken.token', 'profile_value' => $seed, 'ordering' => 1],

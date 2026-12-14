@@ -1748,12 +1748,13 @@ class ItemModel extends AlfaAdminModel
         // Inventory POLICY columns (config, not quantities), written explicitly
         // after the save. The backorder action is stored in the one normalised
         // form every reader resolves: an action, '' to follow the shop, or NULL for
-        // anything else. An empty safety stock persists as NULL (the global default).
+        // anything else (a product that has none, saved by a write that does not name it, keeps NULL). An empty
+        // safety stock persists as NULL (the global default).
         $policyValues = null;
 
         if (\array_key_exists('backorder', $data) || \array_key_exists('min_qty', $data)) {
             $policyValues = [
-                'backorder' => BackorderPolicy::normaliseStoredValue(value: $data['backorder'] ?? ''),
+                'backorder' => $pk > 0 && !isset($data['backorder']) ? null : BackorderPolicy::normaliseStoredValue(value: $data['backorder'] ?? ''),
                 'min_qty' => trim((string) ($data['min_qty'] ?? '')) === '' ? null : (float) $data['min_qty'],
             ];
         }

@@ -377,14 +377,17 @@ class WebhooksController extends ApiController
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
         }
 
-        $data = [
+        $stored = [
             'id' => $id,
             'name' => (string) $item->name,
             'url' => (string) $item->url,
             'state' => (string) $item->state,
             'batch_size' => (string) $item->batch_size,
             'topics' => (array) $item->topics,
-        ] + $asked;
+        ];
+        $data = $stored + $asked;
+        // The button sends what it adds alone: the rest is saved as stored.
+        $model->takesStoredValues(laidBack: array_keys($stored));
 
         $form = $this->webhookForm(model: $model, data: $data);
         $valid = $model->validate($form, $data);

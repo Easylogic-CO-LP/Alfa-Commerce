@@ -49,7 +49,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\StoredDates;
+use Alfa\Component\Alfa\Administrator\Helper\StoredValues;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasDateRangeFilterTrait;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
@@ -249,9 +249,9 @@ try {
             // A write by code, laying the record's dates back: the form's other rules may refuse it, never a date. Then
             // the form as the REST API loads it, its refusals named. Nothing is saved.
             $data = array_fill_keys($calendars, '2026-12-14 10:00:00');
-            $kindModel->readsStoredDates(laidBack: $calendars);
+            $kindModel->takesStoredValues(laidBack: $calendars);
             $kindModel->validate($form, $data);
-            StoredDates::always(form: $form);
+            StoredValues::always(form: $form);
             $refusals = FormRefusals::of(form: $form, data: $data);
             $api[$kind] = [$calendars !== [], array_values(array_filter($refusals, static fn ($refusal): bool => \in_array(ltrim($refusal->pointer, '/'), $calendars, true)))];
         } catch (Throwable $e) {
@@ -334,15 +334,15 @@ foreach ([$root, JPATH_ROOT . '/api/components/com_alfa/src', JPATH_ROOT . '/com
     }
 }
 
-$check('[SD5] ★ one class turns a calendar\'s order', $turns, ['StoredDates.php']);
+$check('[SD5] ★ one class turns a calendar\'s order', $turns, ['StoredValues.php']);
 $writer = (string) file_get_contents($root . '/Service/Catalog/ItemWriteService.php');
 $apiRoot = JPATH_ROOT . '/api/components/com_alfa/src/Controller/';
 $check('[SD5] the REST API\'s writes, its copy of a product and the lists it lays back say so too', [
-    preg_match("/isClient\\('api'\\)\\) \\{\\s*StoredDates::always\\(form: \\\$form\\);/", (string) file_get_contents($root . '/Model/AlfaAdminModel.php')),
-    preg_match('/readsStoredDates\(laidBack: array_keys\(\$data\)\);\s*\$valid = \$writer->validate\(/', (string) file_get_contents($apiRoot . 'ItemsController.php')),
-    preg_match('/\$model->readsStoredDates\(laidBack: \$laidBack\);/', (string) file_get_contents($apiRoot . 'HasApiGuards.php')),
+    preg_match("/isClient\\('api'\\)\\) \\{\\s*StoredValues::always\\(form: \\\$form\\);/", (string) file_get_contents($root . '/Model/AlfaAdminModel.php')),
+    preg_match('/takesStoredValues\(laidBack: array_keys\(\$data\)\);\s*\$valid = \$writer->validate\(/', (string) file_get_contents($apiRoot . 'ItemsController.php')),
+    preg_match('/\$model->takesStoredValues\(laidBack: \$fields\);/', (string) file_get_contents($apiRoot . 'HasApiGuards.php')),
 ], [1, 1, 1]);
-$check('[SD5] the product\'s write by code says its dates are stored ones before it validates', preg_match('/readsStoredDates\(laidBack: \$laidBack\);\s*\$valid = \$model->validate\(/', $writer), 1);
+$check('[SD5] the product\'s write by code says its dates are stored ones before it validates', preg_match('/takesStoredValues\(laidBack: \$laidBack\);\s*\$valid = \$model->validate\(/', $writer), 1);
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

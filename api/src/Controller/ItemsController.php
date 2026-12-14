@@ -311,8 +311,8 @@ class ItemsController extends ApiController
             throw new Save(Text::_('JLIB_APPLICATION_ERROR_FORM_CREATE'), 500);
         }
 
-        // The product as stored: its dates are UTC already.
-        $writer->readsStoredDates(laidBack: array_keys($data));
+        // Nobody sent any of it: the copy has the product's values as stored, its texts and its dates.
+        $writer->takesStoredValues(laidBack: array_keys($data));
         $valid = $writer->validate($form, $data);
 
         if ($valid === false) {

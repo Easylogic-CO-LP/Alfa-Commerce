@@ -593,8 +593,9 @@ class FormfieldModel extends AlfaAdminModel
             $data['formfieldsparams']['sql_type'] = $storedSqlType;
         }
 
-        // Assign plugin field params to our params variable in the database
-        $data['params'] = (isset($data['formfieldsparams']) && is_array($data['formfieldsparams']))
+        // Assign plugin field params to our params variable in the database; a field stored without any, saved with
+        // none, stays without.
+        $data['params'] = (isset($data['formfieldsparams']) && is_array($data['formfieldsparams']) && ($data['formfieldsparams'] !== [] || $stored === null || $stored->params !== null))
             ? (json_encode($data['formfieldsparams'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: null) : null;
 
         // Validate BEFORE any schema change: a too-long value must abort without

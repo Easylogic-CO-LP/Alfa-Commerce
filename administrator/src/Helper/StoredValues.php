@@ -14,29 +14,37 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 use DateTimeImmutable;
 use Joomla\CMS\Form\Field\SubformField;
 use Joomla\CMS\Form\Form;
-use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Language\Text;
 use SimpleXMLElement;
 
 /**
- * A form reads dates that no one typed on a screen: a record's stored values laid back, what code gives, a REST body.
+ * A form takes values nobody typed on a screen: a record's stored values laid back, what code gives, a REST body.
  *
- * A calendar of an edit form is drawn and typed in the date order of the operator's language (translateformat): 25-03-2031
- * 10:00:00 in Greek. Joomla's calendar field then reads every value in that order, whoever sends it, and throws on a
- * stored 2031-03-25 10:00:00. In English the two orders are the same. {@see self::read()} runs a step in which the form,
- * and every form its subforms hold, reads a date as Joomla's Date does, in any language, and leaves the form as it was:
- * a subform's form is one of the whole request's, and a screen drawn or read after keeps the operator's order. The REST
- * API has no screen: a form it loads reads dates so from then on ({@see self::always()}).
+ * A FIELD LAID BACK is one the one who saves did not send: the write takes it from the record, so the save has it
+ * whole. Joomla's text filters judge what a person sends, by that person's groups; this value was judged when it was
+ * written, and judging it again would cut what a Super User wrote (a video in a product's section) when a Manager
+ * changes a price, cut a name at its "<", and give an empty text its field's default. So after the form's filter and
+ * rules it holds what the record holds ({@see self::putBack()}). A field the person did send stays as that person's
+ * filter left it, also beside fields laid back in the same save.
  *
- * THE TIME is the filter's: a field that says so (user_utc, server_utc) reads a value with no offset in the user's or
- * the site's time zone and turns it into UTC, what a body of the REST API means by one. A stored value is UTC already, so
- * reading it moves it by the zone's hours: {@see self::putBack()} gives the fields laid back what they held.
+ * ITS DATES. A calendar of an edit form is drawn and typed in the date order of the operator's language
+ * (translateformat): 25-03-2031 10:00:00 in Greek. Joomla's calendar field then reads every value in that order,
+ * whoever sends it, and throws on a stored 2031-03-25 10:00:00. In English the two orders are the same.
+ * {@see self::read()} runs a step in which the form, and every form its subforms hold, reads a date as Joomla's Date
+ * does, in any language, and leaves the form as it was: a subform's form is one of the whole request's, and a screen
+ * drawn or read after keeps the operator's order. The REST API has no screen: a form it loads reads dates so from then
+ * on ({@see self::always()}).
  *
- *     $valid = StoredDates::read(form: $form, work: fn (): array|bool => $form->process($data));
+ * The time is the filter's: a field that says so (user_utc, server_utc) reads a value with no offset in the user's or
+ * the site's time zone and turns it into UTC, what a body of the REST API means by one. A stored value is UTC already:
+ * putting it back leaves it there.
+ *
+ *     $valid = StoredValues::read(form: $form, work: fn (): array|bool => $form->process($data));
+ *     $valid = StoredValues::putBack(form: $form, valid: $valid, stored: $data, laidBack: ['name_en_gb', 'sections']);
  *
  * @since  3.0.0
  */
-final class StoredDates
+final class StoredValues
 {
     /**
      * Run a step with the form's calendars reading stored dates.
@@ -69,9 +77,9 @@ final class StoredDates
     }
 
     /**
-     * A date a screen's calendar posted where no form filters it (a list's date filter), in the one order every language
-     * reads: 25-03-2031 posted in Greek is 2031-03-25. Text that is not in the operator's order (a link's, a bookmark's)
-     * is answered as it came.
+     * A date a screen's calendar posted where no form filters it (a list's date filter), in the one order every
+     * language reads: 25-03-2031 posted in Greek is 2031-03-25. Text that is not in the operator's order (a link's, a
+     * bookmark's) is answered as it came.
      *
      * @param string $posted The text posted.
      * @param bool $time Whether the calendar shows a time.
@@ -101,13 +109,15 @@ final class StoredDates
     }
 
     /**
-     * The validated data with the fields laid back from a stored record as the record holds them, where the form's
-     * filter reads a date into UTC: the field itself, or a field of its subform's rows, at any depth.
+     * The validated data with every field laid back from a stored record as the record holds it, in the shape a form's
+     * data has (rows as arrays). A field the form drops on purpose (filter="unset") stays dropped, and one the form's
+     * filter left out stays out.
      *
      * @param Form $form The form.
      * @param array<string, mixed> $valid The data as the form's filter gave it.
      * @param array<string, mixed> $stored The data before it.
-     * @param string[] $laidBack The fields that hold a stored value.
+     * @param string[] $laidBack The fields that hold a stored value, one of a group after the group's name
+     *                           (alfa_form_fields.city).
      *
      * @return array<string, mixed>
      *
@@ -115,9 +125,29 @@ final class StoredDates
      */
     public static function putBack(Form $form, array $valid, array $stored, array $laidBack): array
     {
-        foreach (array_unique($laidBack) as $key) {
-            if (\array_key_exists($key, $valid) && \array_key_exists($key, $stored) && self::holdsUtcDates(field: $form->getField($key))) {
-                $valid[$key] = $stored[$key];
+        foreach (array_unique($laidBack) as $field) {
+            $groups = explode('.', $field);
+            $name = (string) array_pop($groups);
+
+            if (strtolower((string) $form->getFieldAttribute($name, 'filter', '', $groups === [] ? null : implode('.', $groups))) === 'unset') {
+                continue;
+            }
+
+            $held = $stored;
+            unset($goesOn);
+            $goesOn = &$valid;
+
+            foreach ($groups as $group) {
+                if (!\is_array($goesOn[$group] ?? null) || !\is_array($held[$group] ?? null)) {
+                    continue 2;
+                }
+
+                $goesOn = &$goesOn[$group];
+                $held = $held[$group];
+            }
+
+            if (\array_key_exists($name, $goesOn) && \array_key_exists($name, $held)) {
+                $goesOn[$name] = self::asArrays(value: $held[$name]);
             }
         }
 
@@ -125,34 +155,19 @@ final class StoredDates
     }
 
     /**
-     * Whether a field holds a date its filter reads as the user's or the server's local time and turns into UTC
-     * (user_utc, server_utc): itself, or a field of its subform's rows, at any depth.
+     * A value with the records inside it as arrays, what a form's data holds; every text and number as it is.
      *
-     * @param FormField|false $field The field, false for a name the form has not.
+     * @param mixed $value The value.
      *
      * @since  3.0.0
      */
-    private static function holdsUtcDates(FormField|false $field): bool
+    private static function asArrays(mixed $value): mixed
     {
-        if ($field === false) {
-            return false;
+        if (\is_object($value)) {
+            $value = get_object_vars($value);
         }
 
-        if (\in_array(strtoupper((string) $field->getAttribute('filter')), ['USER_UTC', 'SERVER_UTC'], true)) {
-            return true;
-        }
-
-        if (!$field instanceof SubformField) {
-            return false;
-        }
-
-        foreach ($field->loadSubForm()->getFieldset() as $inner) {
-            if (self::holdsUtcDates(field: $inner)) {
-                return true;
-            }
-        }
-
-        return false;
+        return \is_array($value) ? array_map(self::asArrays(...), $value) : $value;
     }
 
     /**

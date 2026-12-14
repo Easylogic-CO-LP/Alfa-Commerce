@@ -927,6 +927,7 @@ trait HasApiGuards
      */
     protected function preprocessSaveData(array $data): array
     {
+        $this->keepFilledColumns($data);
         $data = $this->preserveAbsentRelations($data);
         $data = $this->mergePatchedMaps($data);
         $data = $this->withScreenDefaults($data);
@@ -1240,14 +1241,61 @@ trait HasApiGuards
             }
         }
 
-        // Core puts back the stored dates it fills itself; a list laid back here has its own (a label's period).
-        foreach ($this->alfaModelsOfSave ?? [] as $model) {
-            if ($model instanceof AlfaAdminModel) {
-                $model->readsStoredDates(laidBack: $laidBack);
-            }
-        }
+        $this->keepAsStored(fields: $laidBack);
 
         return $data;
+    }
+
+    /**
+     * Have the record's columns a PATCH leaves out saved as the record holds them.
+     *
+     * Core fills each with its stored value before the form's filter reads the data (ApiController::save()), and puts
+     * back only the dates after it: a text would be filtered by the groups of the one who calls, and an empty one
+     * take its field's default. A column is named here only while the data still holds what the table does: a value a
+     * resource made of something the body sent is the caller's, and is filtered.
+     *
+     * @param array $data The incoming save data, as core filled it.
+     *
+     * @since  3.0.0
+     */
+    private function keepFilledColumns(array $data): void
+    {
+        $recordId = (int) ($data['id'] ?? 0);
+
+        if ($recordId <= 0 || strtoupper((string) $this->input->getMethod()) !== 'PATCH') {
+            return;
+        }
+
+        $model = $this->getModel(InflectorFactory::create()->build()->singularize($this->contentType));
+        $table = $model instanceof AdminModel ? $model->getTable() : null;
+
+        if ($table === null || !$table->load($recordId)) {
+            return;
+        }
+
+        $body = $this->requestBody();
+        $filled = array_filter(
+            array_map('strval', array_keys($table->getFields())),
+            static fn (string $column): bool => \array_key_exists($column, $data) && !\array_key_exists($column, $body) && $data[$column] === $table->$column,
+        );
+        $this->keepAsStored(fields: array_values($filled));
+    }
+
+    /**
+     * Tell the model of this save which fields hold the record's own values, nobody having sent them: they are saved as
+     * they are, whoever calls ({@see AlfaAdminModel::takesStoredValues()}).
+     *
+     * @param string[] $fields The fields, by the form's names.
+     *
+     * @since  3.0.0
+     */
+    private function keepAsStored(array $fields): void
+    {
+        foreach ($this->alfaModelsOfSave ?? [] as $model) {
+            if ($model instanceof AlfaAdminModel) {
+                $model->takesStoredValues(laidBack: $fields);
+            }
+        }
     }
 
     /**
@@ -1413,6 +1461,7 @@ trait HasApiGuards
         }
 
         $languages = MultilingualHelper::getLanguageTags();
+        $laidBack = [];
 
         // The fields stored in language tables of their own, read off the form's definition: no field is set up here.
         foreach ($form->getXml()->xpath('//field[@multilingual_table and @multilingual_pk]') ?: [] as $element) {
@@ -1440,9 +1489,12 @@ trait HasApiGuards
             foreach ($keys as $key) {
                 if (\array_key_exists($key, $stored)) {
                     $data[$key] = $stored[$key];
+                    $laidBack[] = $key;
                 }
             }
         }
+
+        $this->keepAsStored(fields: $laidBack);
 
         return $data;
     }
