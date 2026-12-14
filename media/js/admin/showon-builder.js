@@ -245,9 +245,11 @@
         return i;
     }
 
+    // A range's bounds take any number, decimals included: without a step the browser takes whole numbers only.
     function numberInput(role, val) {
         var i = document.createElement('input');
         i.type = 'number';
+        i.step = 'any';
         i.className = 'aso-input';
         i.setAttribute('data-aso', role);
         i.value = (val === null || val === undefined) ? '' : val;

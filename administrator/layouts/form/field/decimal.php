@@ -8,13 +8,12 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
- * An amount of an order's money (OrderMoneyField): Joomla's number input, its
- * value printed as the exact text it was bound with. Joomla's own layout casts
- * the value to a float, which prints fourteen digits: 81474912.58707305 would
- * show as 81474912.587073, and a Save that changed nothing else would write
- * that back. A value that is not a number is left out, as Joomla's does.
+ * A number with decimals (DecimalField, and OrderMoneyField built on it): Joomla's number input, asking a phone for
+ * the keyboard with a decimal point, its value printed as the exact text it was bound with. Joomla's own layout casts
+ * the value to a float, which prints fourteen digits: 81474912.58707305 would show as 81474912.587073, and a Save
+ * that changed nothing else would write that back. A value that is not a number is left out, as Joomla's does.
  *
- * Receives Joomla's number layout data; $step is the order's smallest unit.
+ * Receives Joomla's number layout data; $step is the field's own: "any", or the step it was given.
  */
 
 defined('_JEXEC') or die;
