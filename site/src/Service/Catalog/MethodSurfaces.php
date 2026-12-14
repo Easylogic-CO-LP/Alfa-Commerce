@@ -25,8 +25,8 @@ use Closure;
  * the title, next to add to cart), each where the page draws it. One loop for both kinds: the same rows, the same
  * event, the same places.
  *
- * Core always draws the row, so the method's image, title and description show wherever the block shows; a plugin
- * adds to it, never in place of it (the owner's decision 1 of 11 Dec, e and the ruling G2).
+ * Core always draws the row, so the method's image, title and description show wherever the block shows, also when
+ * its plugin draws nothing or is switched off; a plugin adds to it, never in place of it.
  *
  * @since  2.3.0
  */
