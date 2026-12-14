@@ -77,7 +77,7 @@
              money and the render map prints an em dash for them. -->
         <field
                 name="total_tax_incl"
-                type="number"
+                type="ordermoney"
                 label="COM_ALFA_DOCUMENTS_HEADING_TOTAL"
                 readonly="true"
         />

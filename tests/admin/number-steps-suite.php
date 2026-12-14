@@ -20,8 +20,14 @@
  *         decimal field draws step="any" and takes it, with the keyboard with a decimal point on a phone.
  *   [NS4] ★ the sweep: in every form of the package (the component's forms and settings, the package's modules and
  *         plugins, as its manifest lists them) no number field says step="any", none has a decimal minimum without a
- *         step, and every field typed for money or a measure that is not read only takes decimals.
+ *         step, and every field for money or a measure, read only or not, is the decimal field without a step of its
+ *         own or an order's money (its step the order currency's): a step of a cent (0.01) on money fails. No box a
+ *         template or layout writes takes a cent as its step, but the percents and sizes named, and the filters
+ *         module's price boxes take any amount.
  *   [NS5] the show-on builder's range boxes take decimals.
+ *   [NS6] ★ a currency with three decimals: the cart rule's amounts, the discount's value, the products' price
+ *         filters and a shipment's weight take 12.345 and 0.0125, a negative is refused; a stored amount is shown
+ *         without its trailing zeros, nothing of it lost.
  *
  * Joomla is not booted: its forms load the fields from the package's XML files as a site does (their own
  * addfieldprefix), each field's own layout draws it; the words are their keys (a stand-in of Text). Nothing is written
@@ -134,7 +140,7 @@ namespace {
     // The fields of a form, drawn as Joomla draws them: the form loads its XML (its addfieldprefix included), each
     // field is made by its type and drawn by its own layout, Joomla's or the component's. $inner names a subform whose
     // rows are the form (the price rows): its <form>, as Joomla's subform loads it.
-    $draw = static function (string $source, array $names, ?string $inner = null) use ($docroot, $path): array {
+    $draw = static function (string $source, array $names, ?string $inner = null, ?string $group = null, array $values = []) use ($docroot, $path): array {
         $xml = new SimpleXMLElement(is_file($source) ? (string) file_get_contents($source) : $source);
 
         // A subform's rows: its <form> as a document of its own, as Joomla's subform loads it (a form never finds a
@@ -147,10 +153,11 @@ namespace {
         $form = new Form('number-steps-' . md5($source . $inner));
         $form->setCurrentUser(new \Joomla\CMS\User\User());
         $form->load($xml);
+        $form->bind($values);
         $drawn = [];
 
         foreach ($names as $name) {
-            $field = $form->getField($name);
+            $field = $form->getField($name, $group);
 
             if (!$field instanceof FormField) {
                 $drawn[$name] = ['class' => 'none', 'html' => ''];
@@ -176,13 +183,19 @@ namespace {
     $shipping = $draw($path('plugins/alfa-shipments/standard/params/params.xml'), ['cost', 'amount-start', 'amount-end', 'weight-max', 'width-max', 'height-max', 'depth-max'], 'costs');
     $payment = $draw($path('administrator/forms/payment.xml'), ['fee_amount', 'fee_percent']);
     $item = $draw($path('administrator/forms/item.xml'), ['width', 'height', 'depth', 'weight']);
+    $cartrule = $draw($path('administrator/forms/cartrule.xml'), ['action_value', 'max_discount_amount', 'min_amount']);
+    $discount = $draw($path('administrator/forms/discount.xml'), ['value']);
+    $filter = $draw($path('site/forms/filter_items.xml'), ['price_min', 'price_max', 'discount_amount_min'], null, 'filter');
+    $shipment = $draw($path('administrator/forms/order_shipments.xml'), ['weight']);
     $why = $draw('<form><field name="joomla" type="number" min="0" step="any"/>'
         . '<field name="decimal" type="decimal" min="0" step="any" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"/></form>', ['joomla', 'decimal']);
 
     // One page: every field in a form the shop's validate engine guards, as the edit screens' forms are.
     $boxes = '';
 
-    foreach (['shipping' => $shipping, 'payment' => $payment, 'item' => $item, 'why' => $why] as $group => $fields) {
+    $groups = ['shipping' => $shipping, 'payment' => $payment, 'item' => $item, 'cartrule' => $cartrule, 'discount' => $discount, 'filter' => $filter, 'shipment' => $shipment, 'why' => $why];
+
+    foreach ($groups as $group => $fields) {
         foreach ($fields as $name => $field) {
             $boxes .= '<div data-box="' . $group . ':' . $name . '">' . $field['html'] . "</div>\n";
         }
@@ -197,7 +210,7 @@ namespace {
         (() => { try {
             const form = document.getElementById('number-steps');
             const engine = form.__alfaValidateEngine;
-            const values = ['0', '5', '50', '5.25', '0.5', '2.50', '100', '101', '-1'];
+            const values = ['0', '5', '50', '5.25', '0.5', '2.50', '100', '101', '-1', '12.345', '0.0125'];
             const out = { engine: !!engine, boxes: {}, attributes: {} };
 
             if (!engine) {
@@ -322,9 +335,82 @@ namespace {
         && $field['min'] !== null && is_numeric($field['min']) && floor((float) $field['min']) !== (float) $field['min'] && !$numericStep($field['step'])), 'where'), []);
     // Named for money or a measure, but whole numbers: a share in percent, a picture's pixels, a tree's levels.
     $whole = ['price_audit_large_share', 'media_thumbnail_width', 'media_thumbnail_height', 'subcatecory_depth'];
-    $check('[NS4] ★ every field for money or a measure that is not read only takes decimals: the decimal field, an order\'s money, or a step of a decimal', array_column(array_filter($numbers, static fn (array $field): bool => !$field['readonly']
-        && preg_match('/(^|[_-])(cost|amount|price|fee|weight|width|height|depth)([_-]|$)/', $field['name']) === 1 && !\in_array($field['name'], $whole, true)
-        && $field['type'] === 'number' && !($numericStep($field['step']) && floor((float) $field['step']) !== (float) $field['step'])), 'where'), []);
+    // Money its name does not say: an amount or a percent, by the record's kind.
+    $moneyByForm = ['forms/discount.xml value', 'forms/cartrule.xml action_value'];
+    $forMoneyOrMeasure = static fn (array $field): bool => !\in_array($field['name'], $whole, true)
+        && (preg_match('/(^|[_-])(cost|amount|price|fee|total_tax|weight|width|height|depth)([_-]|$)/', $field['name']) === 1 || \in_array($field['where'], $moneyByForm, true));
+    $check('[NS4] ★ every field for money or a measure, read only or not, is the decimal field without a step of its own, or an order\'s money: a step of a cent fails', array_column(array_filter($numbers, static fn (array $field): bool => $forMoneyOrMeasure($field)
+        && !($field['type'] === 'ordermoney' || ($field['type'] === 'decimal' && !$numericStep($field['step'])))), 'where'), []);
+    $check('[NS4] the money the fields name is found: the cart rule\'s, the discount\'s, the order lines\', the price filters\'', array_values(array_intersect(
+        ['forms/cartrule.xml action_value', 'forms/cartrule.xml min_amount', 'forms/discount.xml value', 'forms/order_items.xml unit_price_tax_excl', 'forms/filter_items.xml price_min', 'forms/order_shipments.xml weight'],
+        array_column(array_filter($numbers, $forMoneyOrMeasure), 'where'),
+    )), ['forms/cartrule.xml action_value', 'forms/cartrule.xml min_amount', 'forms/discount.xml value', 'forms/order_items.xml unit_price_tax_excl', 'forms/filter_items.xml price_min', 'forms/order_shipments.xml weight']);
+
+    // The boxes templates and layouts write by hand: a cent as the step is left only where the box is a percent or a
+    // size; the filters module's price boxes take any amount.
+    $cents = [];
+    $templates = [$path('administrator/tmpl'), $path('administrator/layouts'), $path('site/tmpl'), $path('site/layouts')];
+
+    foreach (InstallCompare::ownExtensions(root: $installed ? $docroot : $root, repository: !$installed) as $extension) {
+        $templates[] = $extension['folder'];
+    }
+
+    foreach ($templates as $folder) {
+        if (!is_dir($folder)) {
+            continue;
+        }
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() === 'php' && substr_count($source = (string) file_get_contents($file->getPathname()), 'step="0.01"') > 0) {
+                $cents[basename($folder) . '/' . substr($file->getPathname(), \strlen($folder) + 1)] = substr_count($source, 'step="0.01"');
+            }
+        }
+    }
+
+    ksort($cents);
+    $filtersBoxes = (string) file_get_contents($path('modules/mod_alfa_filters/tmpl/default_form_content.php'));
+    $check('[NS4] ★ no hand-written box takes a cent as its step but a line\'s discount percent, a price row\'s sale percent and a card\'s size; the filters module\'s price boxes take any amount', [
+        $cents,
+        preg_match_all('/<input type="number" class="af-price-(?:min|max)"(?:(?!<input).)*?step="any" inputmode="decimal">/s', $filtersBoxes),
+    ], [['layouts/prices/row.php' => 1, 'mod_alfa_catalog/layouts/field/cardlook.php' => 1, 'mod_easy_articles/layouts/field/cardlook.php' => 1, 'tmpl/order/edit_order_item.php' => 1], 2]);
+
+    echo "\nNS6 a currency with three decimals\n";
+
+    if ($measured === null) {
+        $unmeasured[] = '[NS6]: no Chrome';
+    } else {
+        $classes = [];
+
+        foreach (['cartrule' => $cartrule, 'discount' => $discount, 'filter' => $filter, 'shipment' => $shipment] as $group => $fields) {
+            foreach ($fields as $name => $field) {
+                $classes[$group . ':' . $name] = $field['class'];
+            }
+        }
+
+        $check('[NS6] ★ each is the component\'s decimal field', $classes, array_fill_keys(['cartrule:action_value', 'cartrule:max_discount_amount', 'cartrule:min_amount', 'discount:value', 'filter:price_min', 'filter:price_max', 'filter:discount_amount_min', 'shipment:weight'], 'Alfa\\Component\\Alfa\\Administrator\\Field\\DecimalField'));
+        $taken = ['0' => true, '5' => true, '12.345' => true, '0.0125' => true, '-1' => false];
+        $check('[NS6] ★ the cart rule\'s amounts, the discount\'s value, the price filters and a shipment\'s weight take 12.345 and 0.0125, a negative is refused', [
+            $boxesOf('cartrule', array_keys($taken)),
+            $boxesOf('discount', array_keys($taken)),
+            $boxesOf('filter', array_keys($taken)),
+            $boxesOf('shipment', array_keys($taken)),
+        ], [
+            $all(['action_value', 'max_discount_amount', 'min_amount'], $taken),
+            ['value' => $taken],
+            $all(['price_min', 'price_max', 'discount_amount_min'], $taken),
+            ['weight' => $taken],
+        ]);
+    }
+
+    // The amount as the database keeps it, drawn by the decimal field's layout: its value, read from the box.
+    $shown = static function (mixed $value) use ($draw): ?string {
+        $html = $draw('<form><field name="amount" type="decimal" min="0" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"/></form>', ['amount'], null, null, ['amount' => $value])['amount']['html'] ?? '';
+
+        return preg_match('/ value="([^"]*)"/', $html, $match) === 1 ? $match[1] : null;
+    };
+    $check('[NS6] a stored amount is shown without its trailing zeros, nothing of it lost; a float as its text', [
+        $shown('12.34500000'), $shown('50.00000000'), $shown('81474912.58707305'), $shown('0.00000000'), $shown(2.5), $shown(7), $shown('abc'),
+    ], ['12.345', '50', '81474912.58707305', '0', '2.5', '7', '']);
 
     echo "\nNS5 the show-on builder\n";
     $builder = (string) file_get_contents($path('media/js/admin/showon-builder.js'));
