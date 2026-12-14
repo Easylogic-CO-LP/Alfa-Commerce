@@ -360,6 +360,10 @@ try {
     $written = '<p>Soft wool {afield ' . $colourId . '} jumper{afield ' . $colourId . ' item=' . $other . '}.</p>'
         . '<p>{loadmodule mod_custom,Promo}{loadmoduleid 5} {loadposition banner}{emailcloak=off}</p>';
     $check('[AF6] ★ a meta description made from a text keeps its words and drops every plugin token and the markup', AlfaHelper::metaDescription(text: $written), 'Soft wool jumper.');
+    $check('[AF6] ★ what the editor wrote as an entity reads as its letter, every sign stays but < and >, and no script nor comment leaves a word', [
+        AlfaHelper::metaDescription(text: '<p>300&nbsp;ml, &euro;5 (20%) &amp; &quot;warm&quot;&hellip;</p><script>var x = 1;</script><!-- note --><p>Στο <b>χέρι</b>.</p>'),
+        AlfaHelper::metaDescription(text: '<p>a &lt;script&gt;alert(1)&lt;/script&gt; b</p>'),
+    ], ["300 ml, \u{20AC}5 (20%) & \"warm\"\u{2026} Στο χέρι.", 'a script alert(1) /script b']);
     $check('[AF6] a text of tokens only makes none, so the menu item\'s stays', AlfaHelper::metaDescription(text: '<p>{afield ' . $colourId . '}</p>{loadposition banner}'), '');
 
     // The product page itself: the own product has no meta description of its own, and the tokens in its short
@@ -449,7 +453,7 @@ try {
             PlainText::fromHtml('<p>Sizes {S M} {afield ' . $colourId . ' show=value}</p>'),
             AlfaHelper::metaDescription(text: '<p>Sizes {S M}{emailcloak=off}</p>'),
         ],
-        ['<p>Sizes {S M}, {1} and {afields x}{aitem 12}{acategory 5 count=2}</p>', 'Sizes {S M}', 'Sizes S M'],
+        ['<p>Sizes {S M}, {1} and {afields x}{aitem 12}{acategory 5 count=2}</p>', 'Sizes {S M}', 'Sizes {S M}'],
     );
 
     // [AF15] An extension's codes, by the names it declares: a listener on the shared dispatcher, as a plugin's.

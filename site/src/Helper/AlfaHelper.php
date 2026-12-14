@@ -14,6 +14,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Search\PlainText;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
 use Closure;
 use InvalidArgumentException;
@@ -457,8 +458,10 @@ class AlfaHelper
      * product's short description, a category's or a manufacturer's description), or a line of it where only plain
      * words are shown (a search result). It is made from the text as written, never from what the content plugins
      * make of it, with the plugins' tokens taken out first ({@see self::withoutPluginTokens()}), so neither a token nor
-     * what a plugin would print in its place shows; then the scripts, styles, comments and tags go and the spaces are
-     * collapsed ({@see self::cleanContent()}). '' when nothing is left.
+     * what a plugin would print in its place shows; then the scripts, styles, comments and tags go, what the editor
+     * wrote as an entity reads as its letter (300&nbsp;ml is 300 ml, &euro;5 is €5) and the spaces are collapsed. Every
+     * other letter and sign stays as typed, but < and >, so the words print as text wherever a template puts them. ''
+     * when nothing is left.
      *
      * @param string $text The text, HTML, as written.
      *
@@ -466,12 +469,40 @@ class AlfaHelper
      */
     public static function metaDescription(string $text): string
     {
-        return self::cleanContent(
-            html: self::withoutPluginTokens(html: $text),
-            removeTags: true,
-            removeScripts: true,
-            removeIsolatedPunctuation: false,
-        );
+        $words = self::withoutTags(html: self::withoutScripts(html: self::withoutPluginTokens(html: $text)));
+
+        return PlainText::collapse(str_replace(['<', '>', "\u{00A0}"], ' ', html_entity_decode($words, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    }
+
+    /**
+     * An HTML text without its scripts, its styles and its comments, what they hold included.
+     *
+     * @param string $html The text, HTML.
+     *
+     * @since  2.3.0
+     */
+    private static function withoutScripts(string $html): string
+    {
+        return (string) preg_replace([
+            '@<script[^>]*?>.*?</script>@si', // Remove scripts
+            '@<style[^>]*?>.*?</style>@siU',  // Remove styles
+            '@<![\s\S]*?--[ \t\n\r]*>@',       // Remove HTML comments
+        ], '', $html);
+    }
+
+    /**
+     * An HTML text without its tags: a block or a line break leaves a space, so the words on its two sides stay apart.
+     *
+     * @param string $html The text, HTML.
+     *
+     * @since  2.3.0
+     */
+    private static function withoutTags(string $html): string
+    {
+        $html = (string) preg_replace('/<br\s*\/?>/i', ' ', $html);
+        $html = (string) preg_replace('/<\/(p|div|h[1-6]|li|tr|td|th|blockquote|pre)>/i', ' ', $html);
+
+        return strip_tags($html);
     }
 
     /**
@@ -499,21 +530,12 @@ class AlfaHelper
 
         // Optionally remove <script>, <style>, and comments
         if ($removeScripts) {
-            $search = [
-                '@<script[^>]*?>.*?</script>@si', // Remove scripts
-                '@<style[^>]*?>.*?</style>@siU',  // Remove styles
-                '@<![\s\S]*?--[ \t\n\r]*>@',       // Remove HTML comments
-            ];
-            $html = preg_replace($search, '', $html);
+            $html = self::withoutScripts(html: $html);
         }
 
         // Optionally remove remaining HTML tags
         if ($removeTags) {
-            // Convert block-level elements and <br> to spaces BEFORE stripping tags
-            $html = preg_replace('/<br\s*\/?>/i', ' ', $html);
-            $html = preg_replace('/<\/(p|div|h[1-6]|li|tr|td|th|blockquote|pre)>/i', ' ', $html);
-
-            $html = strip_tags($html);
+            $html = self::withoutTags(html: $html);
         }
 
         // Replace non-letter/number characters (except punctuation) with spaces
