@@ -101,9 +101,6 @@ namespace {
             str_starts_with($file, 'administrator/') => $root . '/' . substr($file, \strlen('administrator/')),
             str_starts_with($file, 'site/') => $docroot . '/components/com_alfa/' . substr($file, \strlen('site/')),
             str_starts_with($file, 'api/') => $docroot . '/api/components/com_alfa/' . substr($file, \strlen('api/')),
-            str_starts_with($file, 'modules/') => $docroot . '/' . $file,
-            str_starts_with($file, 'plugins/alfa-') => $docroot . '/plugins/' . str_replace('alfa-', 'alfa', substr($file, \strlen('plugins/'))),
-            str_starts_with($file, 'plugins/') => $docroot . '/' . $file,
             default => $root . '/' . $file,
         };
     };
@@ -115,6 +112,7 @@ namespace {
     \define('JPATH_SITE', $docroot);
 
     require_once $path('tests/harness/HeadlessChrome.php');
+    require_once $path('tests/harness/InstallCompare.php');
 
     use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
     use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -342,16 +340,22 @@ namespace {
         'debug alfa_sync' => 1,
     ]);
 
-    // Every registration of a file logger in the package, by file, with the levels it gives.
-    $packageFiles = static function () use ($path): array {
+    // Every registration of a file logger in the package, by file, with the levels it gives: the component's code and
+    // the package's own modules and plugins, as its manifest lists them (never another extension the site holds).
+    $packageFiles = static function () use ($path, $installed, $root, $docroot): array {
         $files = [];
+        $folders = [$path('administrator/src'), $path('site/src'), $path('api/src')];
 
-        foreach (['administrator/src', 'site/src', 'api/src', 'modules', 'plugins'] as $folder) {
-            if (!is_dir($path($folder))) {
+        foreach (InstallCompare::ownExtensions(root: $installed ? $docroot : $root, repository: !$installed) as $extension) {
+            $folders[] = $extension['folder'];
+        }
+
+        foreach ($folders as $folder) {
+            if (!is_dir($folder)) {
                 continue;
             }
 
-            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($path($folder), \FilesystemIterator::SKIP_DOTS)) as $file) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS)) as $file) {
                 if ($file->getExtension() === 'php' && !str_contains($file->getPathname(), '/tests/')) {
                     $files[] = $file->getPathname();
                 }
