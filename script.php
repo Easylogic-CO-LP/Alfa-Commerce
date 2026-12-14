@@ -641,8 +641,8 @@ class com_alfaInstallerScript extends InstallerScript
      * an empty one takes the storefront's colour for its role: the filters' checkbox, its border, the results button,
      * its colour under the pointer and its text, the button that opens the panel, the subcategory toggle and its
      * colour under the pointer, and the price slider's range. The Checkbox Disabled Color's old default was never read
-     * by the stylesheet, so no one ever saw it. An update empties each old default where it is stored; any other value
-     * is the shop's own choice and stays ({@see self::dropOldDefaults()}).
+     * by the stylesheet, so no one ever saw it. The update from the line before empties each old default where it is
+     * stored; any other value is the shop's own choice and stays ({@see self::dropOldDefaults()}).
      *
      * @var array<string, array<string, string>>
      * @since 3.0.0
@@ -2624,16 +2624,15 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         // On update, a module's switch that is now a choice keeps a stored Yes or No as the module's own, and a filters
-        // module's numbers per group move onto their rows of its sections composer; a setting that goes is dropped where the release no longer declares it: the Options, the product and product list menu
-        // items, the modules of the package (a module's cache setting among them, so what the release declares decides
-        // whether Joomla caches it). A filters module's colours that still hold an old fixed default are emptied: they
-        // take the storefront's.
+        // module's numbers per group move onto their rows of its sections composer; a setting that goes is dropped
+        // where the release no longer declares it: the Options, the product and product list menu items, the modules of
+        // the package (a module's cache setting among them, so what the release declares decides whether Joomla caches
+        // it).
         if ($type === 'update')
         {
             $this->switchesToChoices();
             $this->moveGroupLengths();
             $this->retireSettings($parent);
-            $this->dropOldDefaults();
         }
 
         // File integrity is verified online against the signed canonical checksums on the
@@ -2742,10 +2741,13 @@ class com_alfaInstallerScript extends InstallerScript
         // The thumbnail box: a side stored below 500 is raised to 500; nothing else is changed or made.
         // The checkout's Address, City and Postcode, as a new shop has them, for a shop that has none of its own,
         // before the language sync names them in every content language.
+        // A filters module's colours that still hold an old fixed default are emptied: they take the storefront's. From
+        // 3.0.0 on such a colour is there only because staff chose it.
         if ($this->comesFromLineBefore(type: $type))
         {
             $this->raiseThumbnailBox();
             $this->addAddressFields();
+            $this->dropOldDefaults();
         }
 
         // Every SKU in use, once, in the registry the item saves and the REST API read: filled on every update (what
