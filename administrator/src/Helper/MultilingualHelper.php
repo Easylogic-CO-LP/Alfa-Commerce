@@ -2850,6 +2850,31 @@ class MultilingualHelper
     }
 
     /**
+     * Every language table one translatable entity has, by its name (the base table's, then a language's:
+     * alfa_items_en_gb), whatever its language: a published one, one unpublished since, or one no longer a content
+     * language. Read from the table list this class keeps for the request ({@see self::fetchTableList()}).
+     *
+     * @param string $tableName Base table with Joomla prefix (e.g. "#__alfa_items").
+     *
+     * @return list<string> The tables' full names.
+     *
+     * @since  3.0.0
+     */
+    private static function languageTablesOf(string $tableName): array
+    {
+        $db = self::getDb();
+        $base = $db->replacePrefix($tableName);
+        $pattern = '/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,4}$/';
+        // A content language's tag may have another form than xx-XX.
+        $published = array_map(static fn (string $tag): string => $base . '_' . $tag, self::getLanguageTags());
+
+        return array_values(array_filter(
+            array_map('strval', self::fetchTableList(db: $db)),
+            static fn (string $table): bool => preg_match($pattern, $table) === 1 || \in_array($table, $published, true),
+        ));
+    }
+
+    /**
      * Whether one language's table of a translatable entity exists, read from the table list
      * this class keeps for the request ({@see self::fetchTableList()}).
      *
@@ -3206,18 +3231,13 @@ class MultilingualHelper
     {
         $db = self::getDb();
         $summary = ['aligned' => [], 'dropped' => [], 'kept' => []];
-        $base = $db->replacePrefix($tableName);
         $fields = array_values(array_filter($fields, static fn (string $f): bool => self::isSafeIdentifier(name: $f)));
         $made = [$primaryColumnName, ...$fields];
         $longest = static fn (string $langTableName, string $column): int => (int) $db->setQuery(
             'SELECT COALESCE(MAX(CHAR_LENGTH(' . $db->qn($column) . ')), 0) FROM ' . $db->qn($langTableName),
         )->loadResult();
 
-        foreach (self::fetchTableList(db: $db) as $langTableName) {
-            if (preg_match('/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,4}$/', (string) $langTableName) !== 1) {
-                continue;
-            }
-
+        foreach (self::languageTablesOf(tableName: $tableName) as $langTableName) {
             try {
                 $columns = [];
 
@@ -4634,12 +4654,11 @@ class MultilingualHelper
     }
 
     /**
-     * Delete multilingual rows for one or more parent records across every
-     * installed language table.
+     * Delete multilingual rows for one or more parent records from every
+     * language table the entity has ({@see self::languageTablesOf()}).
      *
-     * Iterates over every language returned by LanguageHelper::getLanguages(),
-     * not a hardcoded list, so adding a new site language Just Works.
-     * Missing language tables are silently skipped (fresh-install safety).
+     * The language of a table may be unpublished now, or no longer a content language: the record's name in it goes
+     * with the record all the same, and is not there when the language is published again.
      *
      * @param int|int[] $ids One or more parent record IDs.
      * @param string $primaryColumnName PK column in the lang tables (e.g. "id_orderstatus").
@@ -4677,23 +4696,14 @@ class MultilingualHelper
         }
 
         $db = self::getDb();
-        $existingTables = self::fetchTableList(db: $db);
-        $langCodes = self::buildLangCodeList(
-            languages: LanguageHelper::getLanguages('lang_code'),
-        );
+        $langTables = self::languageTablesOf(tableName: $tableName);
 
         // Same contract as above: savepoint-aware, or the caller's open
         // transaction is implicitly committed out from under it.
         $db->transactionStart(true);
 
         try {
-            foreach ($langCodes as $langCode) {
-                $langTableName = $db->replacePrefix("{$tableName}_{$langCode}");
-
-                if (!in_array($langTableName, $existingTables, true)) {
-                    continue; // Language table doesn't exist for this language; nothing to delete.
-                }
-
+            foreach ($langTables as $langTableName) {
                 $db->setQuery(
                     $db->getQuery(true)
                         ->delete($db->qn($langTableName))

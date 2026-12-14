@@ -11,8 +11,9 @@
  * rate and the name it was taxed with, which a delete leaves as it is.
  *
  *   [TD1] ★ the tax deleted: no row of it is left in any table whose columns name a tax (every column called tax_id
- *         or id_tax in the install SQL, read there, so a table added later is held to the same rule); the other
- *         tax keeps every row of its own
+ *         or id_tax in the install SQL, read there, so a table added later is held to the same rule), nor in any
+ *         language's table of names, a language no longer published among them; the other tax keeps every row of its
+ *         own
  *   [TD2] ★ the orders keep what they were taxed with: the order line's tax name and rate, the shipment's rate, its
  *         chain and its parts with the tax's name, the contribution's rate, the document's line and its rate summary,
  *         as they were, byte for byte
@@ -181,7 +182,8 @@ foreach ([
     'CREATE TABLE `#__users` (`id` INTEGER PRIMARY KEY, `name` VARCHAR(400), `username` VARCHAR(150), `email` VARCHAR(100), `block` INTEGER, `params` TEXT)' . $own,
     'CREATE TABLE `#__assets` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `level` INTEGER, `name` VARCHAR(50), `title` VARCHAR(100), `rules` VARCHAR(5120))' . $own,
     'INSERT INTO `#__assets` VALUES (1, 0, 0, 3, 0, \'root.1\', \'Root Asset\', \'{"core.admin":{"8":1}}\'), (2, 1, 1, 2, 1, \'com_alfa\', \'com_alfa\', \'{}\')',
-    "INSERT INTO `#__languages` VALUES (1, 0, 'en-GB', 'English', 'English', 'en', 'en_gb', '', '', '', '', 1, 1, 1), (2, 0, 'el-GR', 'Greek', 'Ελληνικά', 'el', 'el_gr', '', '', '', '', 1, 1, 2)",
+    "INSERT INTO `#__languages` VALUES (1, 0, 'en-GB', 'English', 'English', 'en', 'en_gb', '', '', '', '', 1, 1, 1), (2, 0, 'el-GR', 'Greek', 'Ελληνικά', 'el', 'el_gr', '', '', '', '', 1, 1, 2),"
+        . " (3, 0, 'fr-FR', 'French', 'Français', 'fr', 'fr_fr', '', '', '', '', 0, 1, 3)",
     "INSERT INTO `#__usergroups` VALUES (1, 0, 1, 8, 'Public'), (9, 1, 2, 3, 'Guest'), (2, 1, 4, 5, 'Registered'), (8, 1, 6, 7, 'Super Users')",
     // The run's staff member, a Super User: may delete taxes.
     "INSERT INTO `#__users` VALUES (42, 'Staff', 'staff', 'staff@shop.example', 0, '{}')",
@@ -211,7 +213,7 @@ IsolatedRun::components([
 
 // The taxes' names in each language, the run's own tables: made here, not from the forms that name them, which Joomla
 // reads from the docroot's copy of the component (SyncHelper), so the suite runs on any docroot.
-$taxNameTables = ['#__alfa_taxes_en_gb', '#__alfa_taxes_el_gr'];
+$taxNameTables = ['#__alfa_taxes_en_gb', '#__alfa_taxes_el_gr', '#__alfa_taxes_fr_fr'];
 
 foreach ($taxNameTables as $nameTable) {
     $db->setQuery('CREATE TABLE ' . $db->quoteName($nameTable) . ' (`id_tax` INTEGER PRIMARY KEY, `name` VARCHAR(255), `desc` TEXT)' . $own)->execute();
@@ -238,6 +240,8 @@ foreach ($taxes as $id => [$rate, $english, $greek]) {
     $insert('#__alfa_taxes', ['id' => $id, 'value' => $rate, 'behavior' => 0, 'state' => 1, 'modified' => '2026-12-14 10:00:00']);
     $insert('#__alfa_taxes_en_gb', ['id_tax' => $id, 'name' => $english]);
     $insert('#__alfa_taxes_el_gr', ['id_tax' => $id, 'name' => $greek]);
+    // French was published once, and its names were written then.
+    $insert('#__alfa_taxes_fr_fr', ['id_tax' => $id, 'name' => 'TVA ' . $rate]);
 
     foreach ($scopeColumns as $scopeTable => $column) {
         $insert($scopeTable, ['tax_id' => $id, $column => 5]);
