@@ -29,13 +29,13 @@ use Throwable;
  * The shop's back-in-stock alerts (#__alfa_stock_alerts): a visitor's request to be told by e-mail when a product, or a
  * variant of it, can be bought again. The one place the table is read and written.
  *
- * A request is taken only for a unit the storefront offers it for (out of stock, its stock action Notify, a price that
- * applies to the visitor, the shop selling online: the item's cart state, showNotify), with the visitor's consent and a
- * well-formed address, within the limits that keep the form from being used to mail strangers: requests from one
- * network address in an hour, new requests for one e-mail address in an hour, and waiting requests one address holds.
- * One address waits once for a unit: asking again answers as the first time, so the answer never says whether an
- * address had asked, and the request keeps the newer asking ({@see self::askedAnew()}). No address is ever written to a log, by this class or its callers: a request is
- * named by its id.
+ * A request is taken only for a unit the storefront offers it for (out of stock, its stock action Notify, a price
+ * that applies to the visitor, the shop selling online: the item's cart state, showNotify), with the visitor's
+ * consent and a well-formed address, within the limits that keep the form from being used to mail strangers: requests
+ * from one network address in an hour, new requests for one e-mail address in an hour, and waiting requests one
+ * address holds. One address waits once for a unit: asking again answers as the first time, so the answer never says
+ * whether an address had asked, and the request keeps the newer asking ({@see self::askedAnew()}). No address is ever
+ * written to a log, by this class or its callers: a request is named by its id.
  *
  * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail
  * ({@see self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought
