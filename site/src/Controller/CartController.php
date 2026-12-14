@@ -172,11 +172,9 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         $quantity = RequestScalar::int($input, 'quantity', 1);
         $itemId = RequestScalar::int($input, 'item_id', 0);
-        $userGroupId = 1;
-        $currencyId = 1;
 
-        // TODO: cache the item here or in the model, accounting for the varying quantity.
-        // Load the full item data.
+        // The product, read as it is now: a recalculation is a request of its own for one product, so nothing is
+        // read twice (the model keeps what it read for the request), and its price and stock are never older.
         $model = Models::of($this->getModel('Item'), ItemModel::class);
 
         // Set state in the model

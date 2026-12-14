@@ -2826,16 +2826,6 @@ class OrderModel extends AlfaAdminModel
             $data = $this->objectToFormData($data);
         }
 
-        // The price inputs' step follows the ORDER currency's precision (0.01
-        // for a 2dp coin, 0.00000001 for an 8dp one), never a hardcoded scale.
-        $currency = $orderId > 0 ? OrderCurrency::of(orderId: $orderId) : OrderCurrency::forNewOrder();
-        $decimals = $currency->getDecimalPlaces();
-        $step = $decimals > 0 ? '0.' . str_repeat('0', $decimals - 1) . '1' : '1';
-
-        foreach (['unit_price_tax_incl', 'unit_price_tax_excl', 'total_price_tax_incl', 'discount_amount_tax_incl'] as $priceField) {
-            $form->setFieldAttribute($priceField, 'step', $step);
-        }
-
         // No discount prefill. The popup's manual discount is an INSTRUCTION
         // input that opens empty; the line's stored whole-line saving is
         // shown as a fact beside it and is never bound back as a percent to

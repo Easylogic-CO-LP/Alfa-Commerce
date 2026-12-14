@@ -142,10 +142,9 @@
         <!-- Package weight -->
         <field
                 name="weight"
-                type="number"
+                type="decimal"
                 label="COM_ALFA_WEIGHT"
                 description=""
-                step="0.001"
                 min="0"
                 default="0"
                 required="false"

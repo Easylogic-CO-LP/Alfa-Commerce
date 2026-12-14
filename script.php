@@ -4039,6 +4039,10 @@ class com_alfaInstallerScript extends InstallerScript
                 '03b0b98ed79710a739d26e4848ae4ac3b4e21cd89c034c5a23035ea24c258b7c',
                 '2cadd663caeebee73b384b406ed71135e9e2371f96449648f6e17545d87f5667',
             ],
+            // The order money field's own layout: the decimal field's layout draws it (form/field/decimal.php), with
+            // the step of the order's currency. The one copy every release since 2.0.0 and every build of 2.3.0
+            // installed (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/layouts/form/field/ordermoney.php' => ['2b06e495e668d091bc787316ffb577539fa719a3852b46023581aa1585da2e2c'],
         ],
     ];
 

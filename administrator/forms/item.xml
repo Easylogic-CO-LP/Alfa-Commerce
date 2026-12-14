@@ -85,42 +85,46 @@
 
         <field
                 name="width"
-                type="number"
+                type="decimal"
                 showon="is_virtual:0"
                 label="COM_ALFA_FORM_LBL_ITEM_WIDTH"
                 description="COM_ALFA_FORM_DESC_ITEM_WIDTH"
                 default="0"
                 min="0"
+                step="any"
         />
 
         <field
                 name="height"
-                type="number"
+                type="decimal"
                 showon="is_virtual:0"
                 label="COM_ALFA_FORM_LBL_ITEM_HEIGHT"
                 description="COM_ALFA_FORM_DESC_ITEM_HEIGHT"
                 default="0"
                 min="0"
+                step="any"
         />
 
         <field
                 name="depth"
-                type="number"
+                type="decimal"
                 showon="is_virtual:0"
                 label="COM_ALFA_FORM_LBL_ITEM_DEPTH"
                 description="COM_ALFA_FORM_DESC_ITEM_DEPTH"
                 default="0"
                 min="0"
+                step="any"
         />
 
         <field
                 name="weight"
-                type="number"
+                type="decimal"
                 showon="is_virtual:0"
                 label="COM_ALFA_FORM_LBL_ITEM_WEIGHT"
                 description="COM_ALFA_FORM_DESC_ITEM_WEIGHT"
                 default="0"
                 min="0"
+                step="any"
         />
 
         <!-- Shipping methods

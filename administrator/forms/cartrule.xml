@@ -141,13 +141,13 @@
             <option value="amount">COM_ALFA_CARTRULE_ACTION_AMOUNT</option>
         </field>
 
-        <field name="action_value" type="number" default="0" min="0" step="0.01" filter="Alfa\Component\Alfa\Administrator\Filter\DecimalFilter::text" validate="decimal"
+        <field name="action_value" type="decimal" default="0" min="0" filter="Alfa\Component\Alfa\Administrator\Filter\DecimalFilter::text" validate="decimal"
                label="COM_ALFA_CARTRULE_ACTION_VALUE_LBL"
                description="COM_ALFA_CARTRULE_ACTION_VALUE_DESC"/>
 
         <!-- Only meaningful for a percentage: a fixed amount is already its own
              ceiling, so showing the cap next to it would just invite confusion. -->
-        <field name="max_discount_amount" type="number" default="0" min="0" step="0.01" filter="Alfa\Component\Alfa\Administrator\Filter\DecimalFilter::text" validate="decimal"
+        <field name="max_discount_amount" type="decimal" default="0" min="0" filter="Alfa\Component\Alfa\Administrator\Filter\DecimalFilter::text" validate="decimal"
                label="COM_ALFA_CARTRULE_MAX_DISCOUNT_LBL"
                description="COM_ALFA_CARTRULE_MAX_DISCOUNT_DESC"
                showon="action:percent"/>
@@ -218,7 +218,7 @@
 
     <!-- When it unlocks. -->
     <fieldset name="conditions">
-        <field name="min_amount" type="number" default="0" min="0" step="0.01" filter="Alfa\Component\Alfa\Administrator\Filter\DecimalFilter::text" validate="decimal"
+        <field name="min_amount" type="decimal" default="0" min="0" filter="Alfa\Component\Alfa\Administrator\Filter\DecimalFilter::text" validate="decimal"
                label="COM_ALFA_CARTRULE_MIN_AMOUNT_LBL"
                description="COM_ALFA_CARTRULE_MIN_AMOUNT_DESC"/>
 

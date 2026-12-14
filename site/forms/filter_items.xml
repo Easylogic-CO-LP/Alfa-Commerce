@@ -103,8 +103,7 @@
         -->
         <field
                 name="price_min"
-                type="number"
-                step="0.01"
+                type="decimal"
                 min="0"
                 label="COM_ALFA_FILTER_PRICE_MIN_LBL"
                 hint="COM_ALFA_FILTER_PRICE_MIN_HINT"
@@ -112,8 +111,7 @@
 
         <field
                 name="price_max"
-                type="number"
-                step="0.01"
+                type="decimal"
                 min="0"
                 label="COM_ALFA_FILTER_PRICE_MAX_LBL"
                 hint="COM_ALFA_FILTER_PRICE_MAX_HINT"
@@ -193,8 +191,7 @@
         -->
         <field
                 name="discount_amount_min"
-                type="number"
-                step="0.01"
+                type="decimal"
                 min="0"
                 label="COM_ALFA_FILTER_DISCOUNT_AMOUNT_MIN_LBL"
                 hint="COM_ALFA_FILTER_DISCOUNT_AMOUNT_MIN_HINT"
