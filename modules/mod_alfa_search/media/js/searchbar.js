@@ -253,12 +253,11 @@
                 this.elements.searchInput.focus();
             }
 
-            // "Escape" key to close
-            if (event.key === 'Escape') {
-                if (this.isSearchFocused()) {
-                    event.preventDefault();
-                    this.closeSearch();
-                }
+            // "Escape" closes the open results. With none open the key is the page's: a window of its own that
+            // holds the box (a native dialog or popover) closes on it, unless a script stops it.
+            if (event.key === 'Escape' && this.isOpen() && this.isSearchFocused()) {
+                event.preventDefault();
+                this.closeSearch();
             }
         }
 
@@ -420,6 +419,15 @@
             if (this.elements.searchStatus) {
                 this.elements.searchStatus.textContent = words;
             }
+        }
+
+        /**
+         * Whether the results are open.
+         *
+         * @returns {boolean} True while they are shown
+         */
+        isOpen() {
+            return this.elements.searchPopup.classList.contains('active');
         }
 
         /**
