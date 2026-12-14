@@ -37,11 +37,13 @@ use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
 use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxBreakdown;
 use Exception;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Mail\Mail;
 use Joomla\CMS\Mail\MailerFactoryInterface;
+use Joomla\CMS\Mail\MailHelper;
 use Joomla\Database\ParameterType;
 use RuntimeException;
 use stdClass;
@@ -685,9 +687,7 @@ class EmailService
             context:   self::buildLayoutContext(order: $order, status: $status, recipient: $recipient, langTag: $langTag),
         );
 
-        $mailer = Factory::getContainer()
-            ->get(MailerFactoryInterface::class)
-            ->createMailer();
+        $mailer = self::mailer();
 
         $mailer->isHtml(true);
         $mailer->addRecipient($destinationEmail);
@@ -1092,6 +1092,34 @@ class EmailService
     }
 
     /**
+     * The mailer every e-mail of the shop is made with: Joomla's, so it is sent from Joomla's own sender (Global
+     * Configuration, Server, Mail) and the site's mail authentication (SPF, DKIM) holds; with the store e-mail
+     * (Options, Store contact email) as its Reply-To when one is set, so a reply reaches the shop.
+     *
+     * @throws RuntimeException When the site's mailer is not Joomla's: the shop's e-mails need its HTML and
+     *                          attachments.
+     *
+     * @since  2.3.0
+     */
+    public static function mailer(): Mail
+    {
+        $mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
+
+        if (!$mailer instanceof Mail) {
+            throw new RuntimeException('The site\'s mailer is not Joomla\'s.');
+        }
+
+        $params = ComponentHelper::getParams('com_alfa');
+        $replyTo = trim((string) $params->get('store_email', ''));
+
+        if ($replyTo !== '' && MailHelper::isEmailAddress($replyTo)) {
+            $mailer->addReplyTo($replyTo, trim((string) $params->get('store_name', '')));
+        }
+
+        return $mailer;
+    }
+
+    /**
      * Send one staff message about an order: a subject and a plain text, written in the shop's administrator language
      * by its caller, with the link to the order on the administrator. The one way core sends staff a message that is not
      * a status e-mail (a card dispute's e-mail).
@@ -1115,12 +1143,12 @@ class EmailService
         try {
             $link = SiteAddress::root() . 'administrator/index.php?option=com_alfa&task=order.edit&id=' . $orderId;
             $html = self::staffMessageHtml(subject: $subject, text: $text, link: $link, language: $language);
-            $mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
+            $mailer = self::mailer();
             $mailer->isHtml(true);
             $mailer->addRecipient($recipient);
             $mailer->setSubject($subject);
             $mailer->setBody($html);
-            $watch = $mailer instanceof Mail ? MailHandover::watch(mailer: $mailer) : null;
+            $watch = MailHandover::watch(mailer: $mailer);
             $sent = $mailer->Send() !== false;
 
             if (!$sent) {
@@ -1275,9 +1303,7 @@ class EmailService
 
             $html = self::renderEmailHtml(positions: $positions, tokens: $tokens, layoutId: $layoutId, context: $context);
 
-            $mailer = Factory::getContainer()
-                ->get(MailerFactoryInterface::class)
-                ->createMailer();
+            $mailer = self::mailer();
 
             $mailer->isHtml(true);
             $mailer->addRecipient($recipient);
@@ -1291,7 +1317,7 @@ class EmailService
             }
 
             // What the server was handed and answered decides a failure's kind.
-            $watch = $mailer instanceof Mail ? MailHandover::watch(mailer: $mailer) : null;
+            $watch = MailHandover::watch(mailer: $mailer);
             $sent = $mailer->Send() !== false;
 
             if (!$sent) {
