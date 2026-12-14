@@ -16,7 +16,9 @@
  *          digit the one the page prints, the address the canonical one; and its share tags.
  *   [PH2]  ★ a product with variants: one group by the product's own name, whichever variant the page displays, and
  *          each published variant with its own SKU, picture and address; the page opened at that address prints that
- *          variant's price and shows its stock status. An unpublished variant is not there.
+ *          variant's price and shows its stock status. An unpublished variant is not there. What they share stands
+ *          once: the group states the product's description and its pictures, a variant its own description or none,
+ *          its own pictures or the product's first.
  *   [PH3]  ★ a product no price applies to has no offer and no price tag, nowhere a zero and nowhere the shop's text.
  *   [PH4]  ★ a shop that shows its catalogue only: no offer, no price tag, of a product with variants or without.
  *   [PH5]  ★ a visitor whose group is not shown the final price: none, and no variant is priced for it.
@@ -30,8 +32,8 @@
  *   [PH12] ★ the breadcrumb trail: none of Alfa's on a page where Joomla's Breadcrumbs module prints its own, the same
  *          trail where it does not, of a product's and of a category's page, one inside another category. Every
  *          address is whole in Joomla's data and in Alfa's, the same in both, and the link beside the words goes there.
- *   [PH18] ★ the shop's list of every product: the share tags a category's page has, from the page's title, description and
- *          address, and no picture; none with the Option off, and a title the page holds stays.
+ *   [PH18] ★ the shop's list of every product: the share tags a category's page has, from the page's title,
+ *          description and address, and no picture; none with the Option off, and a title the page holds stays.
  *   [PH13] ★ a share tag the page holds already stays, with the tags that belong to it; one in a comment is no tag.
  *   [PH14] the buy form's reload and a page without a head get nothing.
  *   [PH15] ★ twelve variants are told with the queries two are: none is read by itself.
@@ -354,17 +356,20 @@ try {
     $fx->price($tee, $large, 25.0);
     OwnRows::insert($db, 'alfa_media', ['item_id' => $large, 'origin' => 'combination', 'type' => 'image', 'path' => 'media/com_alfa/images/placeholders/url.webp', 'thumbnail' => $picture, 'ordering' => 1]);
 
+    // A second picture of the product's, which the group alone states.
+    OwnRows::insert($db, 'alfa_media', ['item_id' => $tee, 'origin' => 'item', 'type' => 'image', 'path' => 'media/com_alfa/images/placeholders/url.webp', 'thumbnail' => $picture, 'ordering' => 2]);
+
     foreach ($tags as $tag) {
         if (MultilingualHelper::hasLanguageTable(tableName: '#__alfa_item_combinations', langTag: $tag)) {
-            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_item_combinations_' . $tag) . ' (' . $db->quoteName('id_item_combination') . ', ' . $db->quoteName('name')
-                . ') VALUES (' . $large . ', ' . $db->quote('PH tee, the large one') . ')')->execute();
+            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_item_combinations_' . $tag) . ' (' . implode(', ', $db->quoteName(['id_item_combination', 'name', 'short_desc']))
+                . ') VALUES (' . $large . ', ' . $db->quote('PH tee, the large one') . ', ' . $db->quote('Cut wide.') . ')')->execute();
         }
     }
 
     [$page] = $item($tee);
     $group = $says($page)['data']['ProductGroup'] ?? [];
     $told = array_column((array) ($group['hasVariant'] ?? []), null, 'name');
-    $check('[PH2] ★ a product with variants is one group, by its own name and SKU', array_diff_key($group, ['hasVariant' => 0, 'url' => 0]), [
+    $check('[PH2] ★ a product with variants is one group, by its own name and SKU', array_diff_key($group, ['hasVariant' => 0, 'url' => 0, 'image' => 0]), [
         '@context' => 'https://schema.org', '@type' => 'ProductGroup', 'name' => $named('PH tee'), 'description' => 'Soft wool.',
         'productGroupID' => 'PH-TEE-' . $run, 'brand' => ['@type' => 'Brand', 'name' => 'PH Keramos & Co ' . $run],
     ]);
@@ -373,6 +378,17 @@ try {
             $named('PH tee') . ' - S' => ['PH-S-' . $run, '4006381333948', 'no-image.webp'],
             'PH tee, the large one' => ['PH-L-' . $run, null, 'url.webp'],
             $named('PH tee') . ' - M' => [null, null, 'no-image.webp'],
+        ]);
+
+    $files = static fn (array $one): array => array_map(static fn (string $address): string => basename((string) strtok($address, '?')), (array) ($one['image'] ?? []));
+    $check('[PH2] ★ what they share stands once: the group has the product\'s text and both its pictures, a variant its own text or none, its own picture or the product\'s first',
+        [$files($group), array_map(static fn (array $one): array => [$files($one), $one['description'] ?? null], $told)], [
+            ['no-image.webp', 'url.webp'],
+            [
+                $named('PH tee') . ' - S' => [['no-image.webp'], null],
+                'PH tee, the large one' => [['url.webp'], 'Cut wide.'],
+                $named('PH tee') . ' - M' => [['no-image.webp'], null],
+            ],
         ]);
 
     $opened = [];

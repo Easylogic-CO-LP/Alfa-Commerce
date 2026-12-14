@@ -12,8 +12,8 @@ namespace Alfa\Component\Alfa\Site\Service\Head;
 \defined('_JEXEC') or die;
 
 /**
- * The Open Graph tags of a product's page or of a list of products (ogp.me): what a service that shows a shared link reads of
- * it. The price is the one the page shows ({@see StatedPrice}), in the product:price tags those services document; none
+ * The Open Graph tags of a product's page or of a list of products (ogp.me): what a service that shows a shared link
+ * reads of it. The price is the one the page shows ({@see StatedPrice}), in the product:price tags those services document; none
  * where the page shows none. Several tags that only mean something together (a picture and its size, a price and
  * its currency) go out together or not at all.
  *

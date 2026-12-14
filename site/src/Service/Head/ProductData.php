@@ -30,6 +30,10 @@ use Joomla\CMS\Uri\Uri;
  * the page displays is priced by the calculator's own batch, at the page's quantity and for the same visitor, the
  * price the page shows once that variant is chosen. Where the page shows no price there is no offer.
  *
+ * What the variants share stands once, on the group, as the search engines' documentation of product variants has it:
+ * the brand, the description and the pictures. A variant states what is its own. A picture is required of each one, so
+ * a variant with none of its own states the product's first; the rest of the gallery is the group's.
+ *
  * Left out, as the shop holds none of it: ratings and reviews, the return policy, the shipping terms, the item's
  * condition, how long a price holds, and which of a product's fields is its colour or its size (variesBy).
  *
@@ -38,7 +42,7 @@ use Joomla\CMS\Uri\Uri;
 final class ProductData
 {
     /**
-     * The longest description stated, in characters: each variant repeats its product's.
+     * The longest description stated, in characters.
      *
      * @since  3.0.0
      */
@@ -146,41 +150,41 @@ final class ProductData
         // The displayed variant's values stand on the item where it sets them; the product's own are kept beside.
         $own = (array) ($item->_pristineOverlayBase ?? []);
         $name = trim((string) ($own['name'] ?? $item->name ?? ''));
-        $description = self::description(short: (string) ($own['short_desc'] ?? ''), full: (string) ($own['full_desc'] ?? ''));
+        $pictures = self::pictures(MediaHelper::getMediaData(origin: 'item', itemIDs: (int) $item->id));
 
         return self::stated([
             '@type' => 'ProductGroup',
             'name' => $name,
-            'description' => $description,
+            'image' => $pictures,
+            'description' => self::description(short: (string) ($own['short_desc'] ?? ''), full: (string) ($own['full_desc'] ?? '')),
             'url' => $address,
             'productGroupID' => self::code((string) ($own['sku'] ?? '')) ?: (string) (int) $item->id,
             'brand' => self::brand($item),
-            'hasVariant' => self::variants(item: $item, settings: $settings, address: $address, name: $name, description: $description),
+            'hasVariant' => self::variants(item: $item, settings: $settings, address: $address, name: $name, picture: \array_slice($pictures, 0, 1)),
         ]);
     }
 
     /**
      * The published variants, in the shop's order. A variant is named by its own name, else by the product's and the
-     * values it stands for; its pictures are its own, else the product's; its SKU and its barcode are stated only
-     * when they are its own, since they tell one variant from another.
+     * values it stands for; its pictures are its own, else the product's first; its description, its SKU and its
+     * barcode are stated only when they are its own.
      *
      * @param object $item The product.
      * @param array<string, mixed> $settings The visitor's price settings.
      * @param string $address The product's canonical address.
      * @param string $name The product's own name.
-     * @param string $description The product's own description.
+     * @param list<string> $picture The product's first picture, or none.
      *
      * @return list<array<string, mixed>>
      *
      * @since  3.0.0
      */
-    private static function variants(object $item, array $settings, string $address, string $name, string $description): array
+    private static function variants(object $item, array $settings, string $address, string $name, array $picture): array
     {
         $ids = array_values(array_map(static fn (object $combination): int => (int) $combination->id, (array) $item->combinations));
         $texts = VariantHelper::ownTexts($ids);
         $prices = self::prices(item: $item, ids: $ids, settings: $settings);
         $galleries = MediaHelper::getMediaData(origin: 'combination', itemIDs: $ids);
-        $ownGallery = self::pictures(MediaHelper::getMediaData(origin: 'item', itemIDs: (int) $item->id));
         $values = [];
 
         foreach ((array) ($item->fields ?? []) as $field) {
@@ -210,8 +214,8 @@ final class ProductData
             $variants[] = self::stated([
                 '@type' => 'Product',
                 'name' => trim($texts[$id]['name'] ?? '') ?: implode(' - ', array_filter([$name, implode(', ', array_filter($chosen))])),
-                'image' => self::pictures((array) ($galleries[$id] ?? [])) ?: $ownGallery,
-                'description' => self::description(short: $texts[$id]['short_desc'] ?? '', full: $texts[$id]['full_desc'] ?? '') ?: $description,
+                'image' => self::pictures((array) ($galleries[$id] ?? [])) ?: $picture,
+                'description' => self::description(short: $texts[$id]['short_desc'] ?? '', full: $texts[$id]['full_desc'] ?? ''),
                 'sku' => self::code((string) ($combination->sku ?? '')),
                 'mpn' => trim((string) ($combination->mpn ?? '')),
                 ...Gtin::property($combination->gtin ?? null),

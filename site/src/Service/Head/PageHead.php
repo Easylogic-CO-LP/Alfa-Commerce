@@ -22,8 +22,9 @@ use Throwable;
 
 /**
  * What a product's page, a category's and the shop's list of every product say of themselves in their head, beside
- * Joomla's title, description and the canonical address: the data search engines read ({@see ProductData}, {@see BreadcrumbData}; the Option
- * structured_data) and the tags a service that shows a shared link reads ({@see ShareTags}; the Option share_tags).
+ * Joomla's title, description and the canonical address: the data search engines read ({@see ProductData},
+ * {@see BreadcrumbData}; the Option structured_data) and the tags a service that shows a shared link reads
+ * ({@see ShareTags}; the Option share_tags).
  *
  * NOTHING TWICE. It is written once the whole page is drawn (onAfterRender, after every other listener), because only
  * then is it known what the page holds already: a share tag the template or an extension wrote stays as it is and
