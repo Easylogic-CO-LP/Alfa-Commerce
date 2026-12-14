@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Site\View;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\View\HtmlPage;
+use Alfa\Component\Alfa\Site\Helper\StockAlertDialog;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 
 /**
@@ -36,6 +37,8 @@ class HtmlView extends BaseHtmlView
      * page, for a script that means the page itself. The class (alfa-app) is the shared one every component rule is
      * scoped under (:where(.alfa-app)); a module or plugin that draws the shop's parts carries it on its own outer
      * element, so the same rules reach it. The wrapper is tagged with the page's class and the lowercased view name.
+     * After it, the back-in-stock request's window, when a product the page drew offers the notify button
+     * ({@see StockAlertDialog}).
      *
      * @param string|null $tpl The name of the template file to parse.
      *
@@ -53,5 +56,6 @@ class HtmlView extends BaseHtmlView
         parent::display($tpl);
 
         echo '</div>';
+        echo StockAlertDialog::draw();
     }
 }

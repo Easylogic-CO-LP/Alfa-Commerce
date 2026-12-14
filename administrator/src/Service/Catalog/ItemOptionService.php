@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -255,6 +256,7 @@ final class ItemOptionService
                     RelatedItems::forgetVanished(db: $db, linkedItemIds: [$this->itemId], cause: RelatedLinksChangedEvent::CAUSE_VALUE);
                 }
 
+                RecordChange::tell(entity: 'item', ids: [$this->itemId], db: $db);
                 TransactionState::commitLevel(db: $db);
             } catch (Throwable $e) {
                 TransactionState::rollBackLevel(db: $db, failure: $e);

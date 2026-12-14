@@ -84,10 +84,8 @@ if (!is_file($docroot . '/libraries/bootstrap.php')) {
     exit(2);
 }
 
-if (realpath($docroot . '/administrator/components/com_alfa') !== realpath($admin) || realpath($docroot . '/media/com_alfa') !== realpath($media)) {
-    fwrite(STDERR, "The docroot's administrator/components/com_alfa and media/com_alfa are not this copy's: Joomla would run their controllers, views and layouts, not these. Link them to this copy's administrator and media folders, or run the installed copy.\n");
-    exit(2);
-}
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+ThisCopy::orRefuse(docroot: $docroot, parts: ['component', 'media']);
 
 $pass = 0;
 $fail = 0;
@@ -193,6 +191,20 @@ foreach ([
     "INSERT INTO `#__extensions` (`extension_id`, `name`, `type`, `element`, `folder`, `client_id`, `enabled`, `access`, `params`) VALUES (900, 'plg_alfa-item-fields_choice', 'plugin', 'choice', 'alfa-item-fields', 0, 1, 1, '{}')",
 ] as $statement) {
     $db->setQuery($statement)->execute();
+}
+
+// In memory no site lays Joomla's template styles and menu: the run makes what the field's Display tab reads of them
+// (PluginlayoutField: the storefront's styles, and the ones its published menu items draw with) and what the
+// administrator draws with (harness SiteTemplate: its default style, Joomla's own Atum). On a site, siteTables() lays
+// the shop's styles and an empty copy of its menu.
+if (!$run->onSite) {
+    foreach ([
+        'CREATE TABLE `#__template_styles` (`id` INTEGER PRIMARY KEY, `template` VARCHAR(50), `client_id` INTEGER, `home` CHAR(7), `parent` VARCHAR(50), `inheritable` INTEGER, `params` TEXT)' . $own,
+        "INSERT INTO `#__template_styles` VALUES (1, 'atum', 1, '1', '', 1, '{}')",
+        'CREATE TABLE `#__menu` (`id` INTEGER PRIMARY KEY, `client_id` INTEGER, `published` INTEGER, `template_style_id` INTEGER)' . $own,
+    ] as $statement) {
+        $db->setQuery($statement)->execute();
+    }
 }
 
 // Every other table of the site (Joomla's own, what its code reads during a request), the run's own and empty.
@@ -391,6 +403,12 @@ $html = static function (string $markup): DOMXPath {
 
     return new DOMXPath($page);
 };
+/** The first element a path finds on a page, or none: an attribute is read of an element only. */
+$elementAt = static function (DOMXPath $page, string $path): ?DOMElement {
+    $node = $page->query($path)->item(0);
+
+    return $node instanceof DOMElement ? $node : null;
+};
 $render = static fn (array $data): string => LayoutHelper::render('itemfield.newvalue', $data, null, ['component' => 'com_alfa', 'client' => 1]);
 $refreshOf = static fn (string $type, int $fieldId): string => 'index.php?option=com_alfa&task=item.fieldsPopup&format=json&type=' . $type . '&id=1&field_id=' . $fieldId;
 
@@ -398,7 +416,7 @@ $refreshOf = static fn (string $type, int $fieldId): string => 'index.php?option
 echo "NV1 the button\n";
 $signIn($maria);
 $button = $html($render(['field' => (object) ['id' => 3, 'display_name' => 'Colour'], 'refresh' => $refreshOf('generator', 3)]));
-$element = $button->query('//button')->item(0);
+$element = $elementAt($button, '//button');
 $dialog = json_decode((string) $element?->getAttribute('data-joomla-dialog'), true);
 $check('[NV1] ★ one button, type button, marked as the field\'s New value, its words and its accessible name naming the field', [
     $button->query('//*[@id="root"]/*')->length, $element?->getAttribute('type'), $element?->hasAttribute('data-field-new-value'),
@@ -412,8 +430,8 @@ $check('[NV1] ★ the check-in address (the fields\' check-in task, this field) 
 ], [['option' => 'com_alfa', 'task' => 'itemfields.checkin', 'cid' => ['3']], $query($refreshOf('generator', 3))]);
 $marked = $html($render(['field' => (object) ['id' => 9, 'display_name' => '<b>Bold</b> & "co"'], 'refresh' => $refreshOf('options', 9)]));
 $check('[NV1] ★ a name with markup: the dialog\'s header (drawn as HTML by Joomla\'s dialog) holds it as text, the accessible name as it is', [
-    json_decode((string) $marked->query('//button')->item(0)?->getAttribute('data-joomla-dialog'), true)['textHeader'] ?? null,
-    $marked->query('//button')->item(0)?->getAttribute('aria-label'), $marked->query('//b')->length,
+    json_decode((string) $elementAt($marked, '//button')?->getAttribute('data-joomla-dialog'), true)['textHeader'] ?? null,
+    $elementAt($marked, '//button')?->getAttribute('aria-label'), $marked->query('//b')->length,
 ], ['Field: &lt;b&gt;Bold&lt;/b&gt; &amp; &quot;co&quot;', 'New value for <b>Bold</b> & "co"', 0]);
 $signIn($nikos);
 $check('[NV1] ★ nothing for a person who may not edit item fields; nothing for no field', [
@@ -438,6 +456,10 @@ $places = static function (string $markup) use ($html): array {
     $found = [];
 
     foreach ($page->query('//*[@data-value-field]') as $place) {
+        if (!$place instanceof DOMElement) {
+            continue;
+        }
+
         $buttons = $page->query('.//button[@data-field-new-value]', $place);
         $children = array_values(array_filter(iterator_to_array($place->childNodes), static fn (DOMNode $node): bool => $node instanceof DOMElement));
         $found[$place->getAttribute('data-value-field')] = [
@@ -604,9 +626,9 @@ $check('[NV5] ★ the screen\'s permission for the window and its end page: item
 $request($maria, 'itemfield.edit', $modal(3));
 $drawn = $request($maria, 'display', ['option' => 'com_alfa', 'view' => 'itemfield', 'layout' => 'modal', 'tmpl' => 'component', 'id' => '3']);
 $page = $html($drawn['output']);
-$tabs = $page->query('//joomla-tab[@id="myTab"]')->item(0);
+$tabs = $elementAt($page, '//joomla-tab[@id="myTab"]');
 $active = array_map(static fn (DOMElement $tab): string => $tab->getAttribute('id'), iterator_to_array($page->query('//joomla-tab[@id="myTab"]//joomla-tab-element[@active]')));
-$formAddress = $page->query('//form[@id="itemfield-form"]')->item(0)?->getAttribute('action');
+$formAddress = $elementAt($page, '//form[@id="itemfield-form"]')?->getAttribute('action');
 $check('[NV5] ★ held: the form drawn in the window, opening on its values every time (no recall), its address keeping the window', [
     $drawn['redirect'], $page->query('//form[@id="itemfield-form"]')->length, $active, $tabs?->hasAttribute('recall'),
     $query((string) $formAddress),

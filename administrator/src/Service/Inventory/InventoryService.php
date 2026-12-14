@@ -32,6 +32,7 @@ use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\AbstractEvent;
 use Joomla\CMS\Factory;
@@ -6076,7 +6077,9 @@ final class InventoryService
 
     /**
      * Owe the consumers of the shop's stock changes the unit whose available quantity moved, in the change's own
-     * transaction ({@see OutboundFeed::record()}): what a sale, a return or an adjustment leaves for sale is told.
+     * transaction ({@see OutboundFeed::record()}): what a sale, a return or an adjustment leaves for sale is told. A
+     * rise owes the unit's waiting back-in-stock requests their e-mails too ({@see StockAlerts::owe()}), sent once the
+     * unit can be bought.
      *
      * @param int $itemId The product.
      * @param int $combinationId The combination; 0 for a product without combinations.
@@ -6088,6 +6091,10 @@ final class InventoryService
     {
         if (abs($salableDelta) > self::EPS) {
             OutboundFeed::record(db: $this->db, topic: OutboundTopics::STOCK, subjectId: $itemId, unitId: $combinationId);
+        }
+
+        if ($salableDelta > self::EPS) {
+            StockAlerts::owe(db: $this->db, itemId: $itemId, combinationId: $combinationId);
         }
     }
 

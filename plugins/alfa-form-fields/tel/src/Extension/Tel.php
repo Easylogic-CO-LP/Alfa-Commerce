@@ -85,7 +85,6 @@ final class Tel extends FormFieldsPlugin
         $defaultRegion = FieldsHelper::phoneDefaultRegion(fieldRegion: (string) $fieldParams->get('default_region', ''));
         $allowedRegions = $fieldParams->get('allowed_regions', '') ?: [];
         $require_mobile = $fieldParams->get('require_mobile', 0);
-        $display_format = $fieldParams->get('display_format', 'E164');
 
         if (is_array($allowedRegions)) {
             $allowedRegions = implode(',', array_filter(array_map('trim', $allowedRegions)));
@@ -97,7 +96,6 @@ final class Tel extends FormFieldsPlugin
         $node->setAttribute('data-tel-input', 'true');
         $node->setAttribute('data-allowed-regions', $allowedRegions);
         $node->setAttribute('data-require-mobile', $require_mobile);
-        $node->setAttribute('data-display-format', $display_format);
 
         FormHelper::addRulePrefix('Alfa\\Plugin\\AlfaFormFields\\Tel\\Rule');
 

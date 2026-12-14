@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Component\ComponentHelper;
@@ -125,6 +126,60 @@ class HtmlView extends FormView
      * @since  2.3.0
      */
     public array $contentLanguages = [];
+
+    /**
+     * The requests waiting to be told the product can be bought again, any of its variants, for its Stock tab: 0 for a
+     * new product, or for a user who may not open the Stock alerts list.
+     *
+     * @since  2.3.0
+     */
+    public int $stockAlertsWaiting = 0;
+
+    /**
+     * The buttons of a saved product's Stock tab, each opening a grid in a window: its stock movements, its orders,
+     * and, while somebody waits for it, the requests waiting, counted on the button. Grids that already page, sort
+     * and filter; nothing is read here.
+     *
+     * @param int $itemId  The product.
+     * @param int $waiting The requests waiting for it ({@see self::$stockAlertsWaiting}).
+     *
+     * @return list<array{id: string, icon: string, text: string, desc: string, url: string}> Each button: the window's
+     *         id, the icon of the menu's it shows, its words, its title's language key and the grid's address.
+     *
+     * @since  2.3.0
+     */
+    public static function logisticsPanels(int $itemId, int $waiting): array
+    {
+        $panels = [
+            [
+                'id' => 'alfaItemMovementsModal',
+                'icon' => 'inventory.svg',
+                'text' => Text::_('COM_ALFA_ITEM_SHOW_MOVEMENTS'),
+                'desc' => 'COM_ALFA_ITEM_SHOW_MOVEMENTS_DESC',
+                'url' => 'index.php?option=com_alfa&view=inventorymovements&tmpl=component&modal=1&filter[search]=id:' . $itemId,
+            ],
+            [
+                'id' => 'alfaItemOrdersModal',
+                'icon' => 'orders.svg',
+                'text' => Text::_('COM_ALFA_ITEM_SHOW_ORDERS'),
+                'desc' => 'COM_ALFA_ITEM_SHOW_ORDERS_DESC',
+                'url' => 'index.php?option=com_alfa&view=orders&tmpl=component&modal=1&filter[item_id]=' . $itemId,
+            ],
+        ];
+
+        if ($waiting > 0) {
+            $panels[] = [
+                'id' => 'alfaItemStockAlertsModal',
+                'icon' => 'stockalerts.svg',
+                'text' => Text::plural('COM_ALFA_ITEM_STOCK_ALERTS_WAITING', $waiting),
+                'desc' => 'COM_ALFA_ITEM_STOCK_ALERTS_WAITING_DESC',
+                'url' => 'index.php?option=com_alfa&view=stockalerts&tmpl=component&modal=1&filter[item_id]=' . $itemId
+                    . '&filter[state]=waiting',
+            ];
+        }
+
+        return $panels;
+    }
 
     /**
      * Where the outcome of a save made in a variant's Edit window waits for the window drawn after it, in the user
@@ -234,6 +289,15 @@ class HtmlView extends FormView
         $this->itemDownloads = \Alfa\Component\Alfa\Administrator\Service\Download\Entitlements::getFilesForItem(
             itemId: (int) ($this->item->id ?? 0),
         );
+
+        // The Stock tab's count of the requests waiting for the product, linked to the Stock alerts list: one read on
+        // the table's key, for a product saved and a user who may open the list.
+        $itemId = (int) ($this->item->id ?? 0);
+
+        if ($itemId > 0 && AlfaHelper::mayOpenScreen(view: 'stockalerts', layout: '', id: 0, user: $this->getCurrentUser())) {
+            $this->stockAlertsWaiting = (new StockAlerts(Factory::getContainer()->get(DatabaseInterface::class)))
+                ->waitingForProduct(itemId: $itemId);
+        }
 
         // Content languages for the per-combination translatable overrides.
         $this->contentLanguages = [];

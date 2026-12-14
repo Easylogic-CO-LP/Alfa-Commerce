@@ -3,7 +3,7 @@
 /**
  * THE ADDRESS FIELDS AN UPDATE ADDS ARE THE ONES A NEW SHOP HAS.
  *
- * The update from a version below 2.3.0 gives a shop with no Address, City or Postcode of its own the fields a new shop
+ * The update from 2.2.1 or earlier gives a shop with no Address, City or Postcode of its own the fields a new shop
  * has (Service\Setup\AddressFieldsUpdate). Its rows, names and columns are written in PHP, the new shop's in the install
  * SQL: this suite holds the two together, so the one cannot change without the other.
  *

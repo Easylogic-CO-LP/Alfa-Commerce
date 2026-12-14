@@ -27,6 +27,7 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -433,22 +434,14 @@ class TaxModel extends AlfaAdminModel
     }
 
     /**
-     * Method to delete one or more tax records.
+     * Delete taxes, with every row that names one, in one transaction: the tax rows, their scope (categories,
+     * products, manufacturers, places, user groups, users), the shipping methods' and the payment fees' links to them,
+     * and their texts in every language. A failure or a refusal leaves every row where it was. Nothing else names a
+     * tax by its id: an order, its shipments and its documents keep their own copy of the tax's name and rate
+     * (tax_name, tax_rate, shipping_tax_chain, the document's taxes), which a delete leaves as they are.
      *
-     * Extends the parent delete() to re-index the items that were affected.
-     *
-     * CRITICAL ORDER: must capture the scopes BEFORE the delete:
-     *
-     *   Step 1: For each tax, call taxScope() while the scope tables
-     *           (tax_categories, tax_items etc.) still exist.
-     *
-     *   Step 2: the scope pivots are cascaded explicitly below
-     *
-     *   Step 3: syncReach() re-indexes what the scopes reach. Because the tax
-     *           is now deleted, PriceCalculator will compute prices without it:
-     *           final_price may drop and tax_amount will become 0.
-     *
-     * Non-fatal: failures at any step are logged but never block the delete.
+     * The scope of each tax is read in the transaction before its rows go (PriceIndexSyncService::taxScope()); after
+     * the commit the products it reached are priced again, without the tax.
      *
      * @param array $pks An array of tax primary keys to delete.
      *
@@ -473,69 +466,81 @@ class TaxModel extends AlfaAdminModel
             return false;
         }
 
-        $db = $this->getDatabase();
-        $priceIndexSyncService = new PriceIndexSyncService();
-
-        // Step 1: capture the scope of each tax BEFORE deleting, while its scope
-        // tables exist: a condition naming its categories and products by id
-        // (taxScope()), which still names them once the rows are gone.
-        $scopes = [];
-
-        foreach ($pks as $pk) {
-            $pk = (int) $pk;
-
-            if ($pk <= 0) {
-                continue;
-            }
-
-            try {
-                $scopes[] = $priceIndexSyncService->taxScope($pk);
-            } catch (Throwable $collectException) {
-                Log::add(
-                    '[TaxModel::delete] Could not collect affected item ids for tax ' . $pk . ': ' . ErrorText::of($collectException),
-                    Log::WARNING,
-                    'com_alfa',
-                );
-            }
-        }
-
-        // Step 2: perform the actual delete (removes tax rows + scope rows)
-        $result = parent::delete($pks);
-
-        if (!$result) {
+        // Every delete veto, Alfa's and Joomla's, before the transaction: no plugin code runs under it.
+        if (!$this->alfaAskBeforeDelete(pks: $pks)) {
             return false;
         }
 
-        // MULTILINGUAL: remove the per-language rows for the deleted taxes.
-        // Scope/link pivots of the deleted rows.
-        foreach ([
-            '#__alfa_tax_categories',
-            '#__alfa_tax_items',
-            '#__alfa_tax_manufacturers',
-            '#__alfa_tax_places',
-            '#__alfa_tax_usergroups',
-            '#__alfa_tax_users',
-            // A shipping method, or a payment method's fee, that referenced the rule no longer does.
-            '#__alfa_shipment_taxes',
-            '#__alfa_payment_fee_taxes',
-        ] as $pivotTable) {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName($pivotTable))
-                    ->whereIn($db->quoteName('tax_id'), $pks),
-            )->execute();
+        $db = $this->alfaDriver();
+        $priceIndexSyncService = new PriceIndexSyncService();
+        $scopes = [];
+        $db->transactionStart(true);
+
+        try {
+            // The scope of each tax, while its scope rows exist: a condition naming its categories and products by id
+            // (taxScope()), which still names them once the rows are gone.
+            foreach ($pks as $pk) {
+                $pk = (int) $pk;
+
+                if ($pk <= 0) {
+                    continue;
+                }
+
+                try {
+                    $scopes[] = $priceIndexSyncService->taxScope($pk);
+                } catch (Throwable $collectException) {
+                    Log::add(
+                        '[TaxModel::delete] Could not collect affected item ids for tax ' . $pk . ': ' . ErrorText::of($collectException),
+                        Log::WARNING,
+                        'com_alfa',
+                    );
+                }
+            }
+
+            $this->alfaDeleteAsked = true;
+
+            if (!parent::delete($pks)) {
+                // Every close of this level discards what was deferred inside it.
+                TransactionState::rollBackLevel(db: $db, failure: new RuntimeException('The taxes were not deleted.'));
+
+                return false;
+            }
+
+            // The rows that name a deleted tax: its scope, and the shipping methods and payment fees it was taxing.
+            foreach ([
+                '#__alfa_tax_categories',
+                '#__alfa_tax_items',
+                '#__alfa_tax_manufacturers',
+                '#__alfa_tax_places',
+                '#__alfa_tax_usergroups',
+                '#__alfa_tax_users',
+                '#__alfa_shipment_taxes',
+                '#__alfa_payment_fee_taxes',
+            ] as $pivotTable) {
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->delete($db->quoteName($pivotTable))
+                        ->whereIn($db->quoteName('tax_id'), array_map('intval', $pks)),
+                )->execute();
+            }
+
+            // Its name and description in every language.
+            MultilingualHelper::deleteMultilingualData(
+                ids:               $pks,
+                primaryColumnName: 'id_tax',
+                tableName:         '#__alfa_taxes',
+            );
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            // After a deadlock the whole transaction is gone, on the server and in the driver's count.
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
         }
 
-        MultilingualHelper::deleteMultilingualData(
-            ids:               $pks,
-            primaryColumnName: 'id_tax',
-            tableName:         '#__alfa_taxes',
-        );
-
-        // Step 3: re-index what the scopes reached, now that the tax is gone, by
-        // the work policy (syncReach()). PriceCalculator will compute prices
-        // without the deleted tax, so final_price may drop and tax_amount will
-        // become 0.
+        // The products the scopes reached, priced again by the work policy (syncReach()) now that the tax is gone:
+        // final_price may drop and tax_amount becomes 0.
         $outcome = new PriceIndexSyncOutcome(products: 0, pending: false);
 
         if ($scopes !== []) {
@@ -557,8 +562,6 @@ class TaxModel extends AlfaAdminModel
 
         return true;
     }
-
-    // TODO: ON DELETE TO DELETE ALSO THE TAX_RULES ASSOCIATED WITH OR DO IT WITH REFERENCE TABLE #__tax id AUTOMATICALLY IN SQL
 
     /**
      * Prepare and sanitise the table prior to saving.

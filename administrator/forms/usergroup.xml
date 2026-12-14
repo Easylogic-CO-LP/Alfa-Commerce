@@ -2,7 +2,7 @@
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
   <fieldset>
     
-    <field name="id" type="hidden" />gi
+    <field name="id" type="hidden" />
     
     <field name="usergroup_id" type="hidden" />
 

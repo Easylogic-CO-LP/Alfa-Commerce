@@ -1,3 +1,7 @@
+-- This file may run on a shop that has run it, and changes nothing there (scripts/schema-drift/run-twice-gate.php
+-- proves it): a table is made where it is not there; an added or a dropped column or key carries Joomla's CAN FAIL
+-- marker; a MODIFY writes the install SQL's own definition; a statement over rows takes only the rows no run has taken.
+
 -- Related products
 --
 -- The products a product's page shows as related, in the order staff set on the product's Related tab. A link goes
@@ -95,7 +99,8 @@ ALTER TABLE `#__alfa_order_payments` ADD KEY `idx_id_dispute` (`id_dispute`) /**
 -- Lost while any of it stands; won when it was reversed in full, the record then naming the whole amount, which books
 -- nothing. The round is 1; the record's first save compares what it books with what its rows book, so it writes no new
 -- money row. Joined to its chargeback row by payment and reference (a chargeback's reference is unique per payment, the
--- rule the ledger keeps). A chargeback is booked only on an order with a frozen scale, so every such row has one.
+-- rule the ledger keeps). A chargeback is booked only on an order with a frozen scale, so every such row has one; and
+-- only with its reference, so a row with none was written past the ledger: it cannot be joined, and gets no record.
 
 INSERT INTO `#__alfa_order_disputes`
   (`id_order`, `id_payment`, `payment_method_type`, `source`, `joined`, `state`, `outcome`, `stage`, `reference`,
@@ -122,6 +127,7 @@ SELECT cb.`id_order`, cb.`id_refunded_payment`, p.`payment_method_type`, 'migrat
  WHERE cb.`payment_type` = 'chargeback'
    AND cb.`transaction_status` = 'completed'
    AND cb.`id_dispute` IS NULL
+   AND cb.`transaction_id_hash` IS NOT NULL
    AND o.`currency_scale` IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM `#__alfa_order_disputes` d
                     WHERE d.`id_payment` = cb.`id_refunded_payment` AND d.`reference_hash` = cb.`transaction_id_hash`);
@@ -143,7 +149,8 @@ UPDATE `#__alfa_order_payments` rv
  WHERE rv.`payment_type` = 'reversal' AND rv.`id_dispute` IS NULL
    AND cb.`payment_type` = 'chargeback' AND cb.`id_dispute` IS NOT NULL;
 
--- A record made from a partly reversed chargeback says so on the order's timeline, once.
+-- A record made from a partly reversed chargeback says so on the order's timeline, once. A record saved since it was
+-- made is left out: its amount is then what staff or the provider gave it, not what the reversals left.
 
 INSERT INTO `#__alfa_order_activity_log` (`id_order`, `id_employee`, `employee_name`, `event`, `entity_id`, `summary`, `context`, `created`)
 SELECT d.`id_order`, 0, '', 'dispute.migrated', d.`id`,
@@ -154,7 +161,7 @@ SELECT d.`id_order`, 0, '', 'dispute.migrated', d.`id`,
        UTC_TIMESTAMP()
   FROM `#__alfa_order_disputes` d
   JOIN `#__alfa_order_payments` cb ON cb.`id_dispute` = d.`id` AND cb.`payment_type` = 'chargeback'
- WHERE d.`source` = 'migrated' AND d.`outcome` = 'lost' AND d.`amount` < ABS(cb.`amount`)
+ WHERE d.`source` = 'migrated' AND d.`modified` = d.`created` AND d.`outcome` = 'lost' AND d.`amount` < ABS(cb.`amount`)
    AND NOT EXISTS (SELECT 1 FROM `#__alfa_order_activity_log` a WHERE a.`event` = 'dispute.migrated' AND a.`entity_id` = d.`id`);
 
 -- The other system id of an order
@@ -348,8 +355,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_work_declarations` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The work each owner declares, as core last read it';
 
 -- The extension job is gone: a plugin declares its own tasks and jobs. Its rows, which no handler runs any more, are
--- deleted; a second run deletes nothing.
-DELETE FROM `#__alfa_tasks` WHERE `handler` = 'extension.job';
+-- deleted; they are core's, so a plugin's own work of the same name is not.
+DELETE FROM `#__alfa_tasks` WHERE `owner` = 'com_alfa' AND `handler` = 'extension.job';
 
 -- The transfer headers
 --
@@ -842,6 +849,15 @@ ALTER TABLE `#__alfa_customer_credit_accounts` ADD COLUMN `holder_deleted` datet
 
 ALTER TABLE `#__alfa_discounts` MODIFY `apply_before_tax` tinyint(4) NOT NULL COMMENT '1 = the discount is taken from the price before tax, 0 = from the price after tax';
 
+-- The stored price an order line's piece prints as
+
+-- A line keeps the stored price its final unit is, net and gross, so the piece prints as the price staff typed.
+-- Additions only; each statement carries the CAN FAIL marker. The document lines' columns of the same names are added
+-- by script.php, which adds these too where a site still lacks them. The install SQL creates the same columns.
+
+ALTER TABLE `#__alfa_order_items` ADD COLUMN `stated_unit_tax_excl` decimal(24,8) DEFAULT NULL COMMENT 'The stored price (a price row''s own value or a sale''s own price) the line''s final net unit is, frozen at placement: the unit prints as it by the stored-price rule. NULL when that unit was computed, on a line whose quantity or money changed since, and on a line placed before this column' AFTER `payable_unit` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_order_items` ADD COLUMN `stated_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'The stored price the line''s final gross unit is, frozen at placement; NULL as stated_unit_tax_excl' AFTER `stated_unit_tax_excl` /** CAN FAIL **/;
+
 -- The exact figures of an order line's piece
 
 -- An order line keeps, beside the cents its money is rounded to, the exact gross of one piece before any discount,
@@ -858,3 +874,30 @@ ALTER TABLE `#__alfa_order_items` ADD COLUMN `exact_final_unit_tax_incl` decimal
 -- A variant's weight and sizes inherit the product's: script.php makes it (inheritVariantSizes()), on a shop already
 -- at 2.3.0 too, which never runs this file again, and only where the columns still hold the default of 0 of a shop made
 -- before 2.0.0.
+
+-- Back-in-stock alerts
+
+-- A visitor asks to be told by e-mail when a product, or a variant of it, can be bought again. The table is new and
+-- empty; the install SQL creates the same table, and this runs again harmlessly over it.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id_item` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `id_combination` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The variant (#__alfa_item_combinations); 0 for a product without variants',
+  `email` varchar(254) NOT NULL COMMENT 'The address to tell, in lower case',
+  `id_user` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The customer''s Joomla account when the request was made signed in; 0 for a guest',
+  `id_place` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The place (#__alfa_places) the product page was priced for; 0 when none was known',
+  `language` varchar(20) NOT NULL DEFAULT '' COMMENT 'The language the request was made in (el-GR): the e-mail is written in it',
+  `ip_hash` char(64) NOT NULL DEFAULT '' COMMENT 'A keyed hash of the address the request came from, for the limit per address; never the address itself',
+  `created` datetime NOT NULL COMMENT 'When it was asked (UTC)',
+  `notified` datetime DEFAULT NULL COMMENT 'When the e-mail was sent (UTC); NULL while it waits',
+  `waiting` tinyint(1) UNSIGNED DEFAULT 1 COMMENT '1 while it waits, NULL once sent: one waiting request per address and product or variant',
+  `token` char(64) DEFAULT NULL COMMENT 'The SHA-256 of the secret in the e-mail''s unsubscribe link, written with the e-mail; NULL before',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`),
+  UNIQUE KEY `idx_token` (`token`),
+  KEY `idx_email_created` (`email`, `created`),
+  KEY `idx_ip_created` (`ip_hash`, `created`),
+  KEY `idx_notified` (`notified`),
+  KEY `idx_user` (`id_user`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Back-in-stock alerts: a request to be told by e-mail when a product, or a variant of it, can be bought again';

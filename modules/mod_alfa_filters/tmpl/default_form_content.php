@@ -111,7 +111,7 @@ foreach ($sectionOrder as $sectionKey) {
                                    min="<?= $minimum_price ?>"
                                    max="<?= $maximum_price ?>"
                                    value="<?= $alfa_active_filters['price_min'] ?? $minimum_price ?>"
-                                   step="0.01">
+                                   step="any" inputmode="decimal">
                         </div>
                         <div class="af-price-box">
                             <label class="af-price-label" for="af-<?= $moduleId ?>-price-max">
@@ -122,7 +122,7 @@ foreach ($sectionOrder as $sectionKey) {
                                    min="<?= $minimum_price ?>"
                                    max="<?= $maximum_price ?>"
                                    value="<?= $alfa_active_filters['price_max'] ?? $maximum_price ?>"
-                                   step="0.01">
+                                   step="any" inputmode="decimal">
                         </div>
 
                         <?php if ($dynamic_filtering) : ?>

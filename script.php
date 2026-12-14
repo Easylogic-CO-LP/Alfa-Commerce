@@ -256,6 +256,7 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_page_section_categories',
         '#__alfa_page_section_excluded_categories',
         '#__alfa_places_tree',
+        '#__alfa_stock_alerts',
     ];
 
     /**
@@ -2737,16 +2738,13 @@ class com_alfaInstallerScript extends InstallerScript
             $this->owePlaceRulesRebuild();
         }
 
+        // Once, on the update from the line before:
         // The thumbnail box: a side stored below 500 is raised to 500; nothing else is changed or made.
-        if ($type === 'update' && $this->versionBefore !== null && version_compare($this->versionBefore, '2.3.0', '<'))
+        // The checkout's Address, City and Postcode, as a new shop has them, for a shop that has none of its own,
+        // before the language sync names them in every content language.
+        if ($this->comesFromLineBefore(type: $type))
         {
             $this->raiseThumbnailBox();
-        }
-
-        // The checkout's Address, City and Postcode, as a new shop has them, for a shop that has none of its own: once,
-        // on the update from below 2.3.0, before the language sync names them in every content language.
-        if ($type === 'update' && $this->versionBefore !== null && version_compare($this->versionBefore, '2.3.0', '<'))
-        {
             $this->addAddressFields();
         }
 
@@ -2883,8 +2881,8 @@ class com_alfaInstallerScript extends InstallerScript
             $this->fillMissingAddresses();
 
             // 4d. The products that Products of an unpublished category (Hidden unless the shop chose Shown) hides from
-            //     now on, counted once, on the update from below 2.3.0; nothing is written.
-            if ($this->versionBefore !== null && version_compare($this->versionBefore, '2.3.0', '<'))
+            //     now on, counted once, on the update from the line before; nothing is written.
+            if ($this->comesFromLineBefore(type: $type))
             {
                 $this->sayUnpublishedCategoryProducts();
             }
@@ -2948,7 +2946,25 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * On an update from an earlier version, a side of the thumbnail box stored below the default, 500, is raised to it
+     * Whether this is an update from the line before: from {@see self::PREVIOUS_LINE_RELEASE} or an earlier release.
+     * The steps a shop takes once on coming to this line ask it ({@see self::postflightSteps()}). It is measured
+     * against the last release of the line before, never against this package's own version: a site that holds a build
+     * of this line has taken them, whatever that build called itself, and what staff changed since (a thumbnail box
+     * made smaller, an address field deleted) stays.
+     *
+     * @param   string  $type  Install route, as {@see self::postflightType()} gives it.
+     *
+     * @return  bool
+     * @since   2.3.0
+     */
+    private function comesFromLineBefore(string $type): bool
+    {
+        return $type === 'update' && $this->versionBefore !== null
+            && version_compare($this->versionBefore, self::PREVIOUS_LINE_RELEASE, '<=');
+    }
+
+    /**
+     * On the update from the line before, a side of the thumbnail box stored below the default, 500, is raised to it
      * ({@see \Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailBoxUpdate::raise()}): a box a site stored while
      * the default was 200 x 200 was kept by every update, so its thumbnails stayed at most 200 pixels. The update
      * writes the two Options only: the thumbnails already made stay as they are, the new ones are made at the new box.
@@ -2990,7 +3006,7 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * On the update from a version below 2.3.0, the checkout's Address, City and Postcode a new shop has are added to a
+     * On the update from the line before, the checkout's Address, City and Postcode a new shop has are added to a
      * shop that has no field or column of their name ({@see \Alfa\Component\Alfa\Administrator\Service\Setup\AddressFieldsUpdate}):
      * a shop that began on 2.2.0 asked for no delivery address. They are published, so its checkout asks for them from
      * now on; one message names what was added and where staff unpublish it. Nothing added, nothing said. A failure is
@@ -4037,6 +4053,20 @@ class com_alfaInstallerScript extends InstallerScript
             'administrator/components/com_alfa/layouts/pagesection/reach.php' => [
                 '03b0b98ed79710a739d26e4848ae4ac3b4e21cd89c034c5a23035ea24c258b7c',
                 '2cadd663caeebee73b384b406ed71135e9e2371f96449648f6e17545d87f5667',
+            ],
+            // The order money field's own layout: the decimal field's layout draws it (form/field/decimal.php), with
+            // the step of the order's currency. The one copy every release since 2.0.0 and every build of 2.3.0
+            // installed (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/layouts/form/field/ordermoney.php' => ['2b06e495e668d091bc787316ffb577539fa719a3852b46023581aa1585da2e2c'],
+            // The page section form's own count of the products a section reaches, its field and its layout: the
+            // toolbar's Reach lists them. Both copies of each that builds of 2.3.0 installed.
+            'administrator/components/com_alfa/layouts/pagesection/reach.php' => [
+                '03b0b98ed79710a739d26e4848ae4ac3b4e21cd89c034c5a23035ea24c258b7c',
+                '2cadd663caeebee73b384b406ed71135e9e2371f96449648f6e17545d87f5667',
+            ],
+            'administrator/components/com_alfa/src/Field/SectionreachField.php' => [
+                '5e3b56d83a764c5dd6b78768265e1b9671205023dc50bb5ca5a17238b7b1640d',
+                '2c0def29801b5d6c789a27f760ee4e5c35785b9e8d3d13e956bfad3b168689a7',
             ],
         ],
     ];

@@ -184,7 +184,9 @@ namespace {
     };
     $application = static function (string $browserKey) use ($recorder): SiteApplication {
         $_COOKIE = $browserKey === '' ? [] : [RecognizeKey::COOKIE => $browserKey];
-        $app = new SiteApplication(new Input([]), new Registry([]), null, Factory::getContainer());
+        // Joomla 5's application takes its own input class alone; Joomla 6's takes the framework's.
+        $inputClass = class_exists('Joomla\\CMS\\Input\\Input') ? 'Joomla\\CMS\\Input\\Input' : Input::class;
+        $app = new SiteApplication(new $inputClass([]), new Registry([]), null, Factory::getContainer());
         $app->setDispatcher($recorder);
         Factory::$application = $app;
 

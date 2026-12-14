@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
@@ -112,15 +113,18 @@ class LabelsModel extends AlfaListModel
             }
         }
 
-        $counts = $db->setQuery(
-            $db->getQuery(true)
+        $counts = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName('lf.label_id') . ', COUNT(DISTINCT ' . $db->quoteName('li.id') . ') AS ' . $db->quoteName('cnt'))
                 ->from($db->quoteName('#__alfa_items', 'li'))
                 ->join('INNER', '(' . ItemLabels::pairsSql(db: $db, labelIds: array_map(static fn (object $item): int => (int) $item->id, $items), scopes: $scopes) . ') AS '
                     . $db->quoteName('lf') . ' ON ' . $db->quoteName('lf.item_id') . ' = ' . $db->quoteName('li.id'))
                 ->where($db->quoteName('li.state') . ' IN (0, 1)')
                 ->group($db->quoteName('lf.label_id')),
-        )->loadAssocList('label_id', 'cnt') ?: [];
+            key: 'label_id',
+            column: 'cnt',
+        );
 
         foreach ($items as $item) {
             MultilingualHelper::bindRelated($item, 'categories', $categories);

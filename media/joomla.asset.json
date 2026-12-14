@@ -574,6 +574,25 @@
       ]
     },
     {
+      "name": "com_alfa.item.notify",
+      "type": "script",
+      "uri": "com_alfa/site/cart/notify.min.js",
+      "dependencies": [
+        "core"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
+      "name": "com_alfa.item.notify",
+      "type": "preset",
+      "dependencies": [
+        "com_alfa.item.addtocart#style",
+        "com_alfa.item.notify#script"
+      ]
+    },
+    {
       "name": "com_alfa.item.recalculate",
       "type": "script",
       "uri": "com_alfa/site/item/recalculate.min.js",

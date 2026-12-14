@@ -14,17 +14,24 @@ namespace Alfa\Component\Alfa\Administrator\Service\Customer;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
- * What Alfa Commerce does when a customer's Joomla account is deleted: the one path, run by the system plugin's
- * onUserAfterDelete (plg_system_alfasync), whoever deletes the account (Users, the REST API, a privacy request).
+ * What Alfa Commerce does when a customer is to be forgotten, the one path, with two callers: the deletion of their
+ * Joomla account, by anybody (Users, the REST API), which the system plugin hears (plg_system_alfasync,
+ * onUserAfterDelete), and a removal request of Joomla's privacy tools, which the privacy plugin hears
+ * (plg_privacy_alfa, onPrivacyRemoveData). The request does not delete the account: Joomla keeps it without its name
+ * and address. An account deleted after its removal has nothing left to forget. What the customer may be given before
+ * that is read in {@see CustomerData}.
  *
  * The customer's own data goes: the customer profile, the saved addresses, the carts with their lines, the one-time
- * action keys and the order statuses' staff recipient memberships. What the books keep stays:
+ * action keys, the order statuses' staff recipient memberships and the back-in-stock requests, those made with the
+ * customer's address included, and the cart and the details the address left at a guest's checkout
+ * ({@see GuestDetails}). With no account, what the address left is all there is. What the books keep stays:
  *
  * - the orders keep their customer as they recorded it (name and e-mail address), their account link cleared, so they
  *   read as a deleted account's ({@see \Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity});
@@ -41,15 +48,15 @@ use Throwable;
 final class AccountDeletion
 {
     /**
-     * Forget a deleted account's customer data and keep what the books need, in one transaction.
+     * Forget a customer's data and keep what the books need, in one transaction.
      *
-     * @param int $userId The deleted Joomla account.
-     * @param string $name Its name, as the account held it when it was deleted.
-     * @param string $email Its e-mail address, as the account held it when it was deleted.
+     * @param int $userId The customer's Joomla account, 0 for none.
+     * @param string $name Its name, as the account holds or held it.
+     * @param string $email The customer's e-mail address: the deleted account's, or the one a removal request proved.
      * @param DatabaseInterface|null $db The connection; the container's when null.
      *
      * @return array<string, int> Per kind of row, how many went or changed: carts, addresses, addresses_kept,
-     *                            profiles, recipients, keys, orders, credit_accounts.
+     *                            profiles, recipients, keys, stock_alerts, orders, credit_accounts.
      *
      * @throws Throwable When a statement fails: nothing is changed then.
      *
@@ -57,24 +64,43 @@ final class AccountDeletion
      */
     public static function forget(int $userId, string $name, string $email, ?DatabaseInterface $db = null): array
     {
-        $done = ['carts' => 0, 'addresses' => 0, 'addresses_kept' => 0, 'profiles' => 0, 'recipients' => 0, 'keys' => 0, 'orders' => 0, 'credit_accounts' => 0];
+        $done = ['carts' => 0, 'addresses' => 0, 'addresses_kept' => 0, 'profiles' => 0, 'recipients' => 0, 'keys' => 0, 'stock_alerts' => 0, 'orders' => 0, 'credit_accounts' => 0];
 
-        if ($userId <= 0) {
+        if ($userId <= 0 && GuestDetails::plain(email: $email) === '') {
             return $done;
         }
 
+        // 0 is what every guest's record holds: it names nobody, and nothing is read or written by it below.
+        $account = $userId > 0;
         $db = TransactionState::driver(db: $db ?? Factory::getContainer()->get(DatabaseInterface::class));
         $byUser = static fn (string $table, string $column): string => 'FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName($column) . ' = ' . $userId;
         $db->transactionStart(true);
 
         try {
-            // The carts first, with their lines: they name addresses of the customer.
+            // The carts first, with their lines: they name addresses of the customer. What the address left at a
+            // guest's checkout is found before they go.
+            $guest = new GuestDetails(db: $db, email: $email);
             $carts = new CartRepository(db: $db);
+            $cartIds = $account ? array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' ' . $byUser('#__alfa_cart', 'id_customer'))->loadColumn() ?: []) : [];
 
-            foreach (array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' ' . $byUser('#__alfa_cart', 'id_customer'))->loadColumn() ?: []) as $cartId) {
+            foreach ([...$cartIds, ...$guest->cartIds] as $cartId) {
                 $carts->emptyCart($cartId);
                 $carts->deleteCart($cartId);
                 $done['carts']++;
+            }
+
+            // The details of a guest's checkout, which no order names.
+            foreach ($guest->records as $record) {
+                $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_user_info') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $record['id'])->execute();
+                $done['addresses'] += $db->getAffectedRows();
+            }
+
+            $done['stock_alerts'] = (new StockAlerts($db))->forgetCustomer(userId: $userId, email: $email);
+
+            if (!$account) {
+                TransactionState::commitLevel(db: $db);
+
+                return $done;
             }
 
             // An address an order names is that order's record: it stays, no longer the customer's.

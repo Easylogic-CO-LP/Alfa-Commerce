@@ -213,25 +213,7 @@ class IntegrityHelper
         [$jsonBytes, $sigB64] = $fetched;
 
         // Verify the detached signature over the EXACT fetched bytes.
-        $sigRaw = base64_decode(trim($sigB64), true);
-        $sigOk = false;
-
-        if ($sigRaw !== false && \strlen($sigRaw) === SODIUM_CRYPTO_SIGN_BYTES) {
-            foreach (self::TRUSTED_PUBLIC_KEYS as $b64pk) {
-                $pk = base64_decode($b64pk, true);
-
-                if ($pk === false || \strlen($pk) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
-                    continue;
-                }
-
-                if (sodium_crypto_sign_verify_detached($sigRaw, $jsonBytes, $pk)) {
-                    $sigOk = true;
-                    break;
-                }
-            }
-        }
-
-        if (!$sigOk) {
+        if (!self::signatureVerifies(bytes: $jsonBytes, signature: $sigB64)) {
             // We fetched something, but it isn't signed by us -> trust nothing in it.
             return ['status' => 'bad_signature', 'siteVersion' => $siteVersion, 'fellBack' => $fellBack];
         }
@@ -244,6 +226,52 @@ class IntegrityHelper
             siteVersion: $siteVersion,
             root: JPATH_ROOT,
         );
+    }
+
+    /**
+     * Whether a detached ed25519 signature, base64 as a .sig file holds it, was made over these exact bytes by one of
+     * the public keys given (base64), the bundled ones ({@see self::TRUSTED_PUBLIC_KEYS}) when none are given. The one
+     * check the Security tab runs on the checksums it fetches, and build/integrity/sign.php on the checksums it signs.
+     *
+     * @param string $bytes The signed bytes, exactly as published.
+     * @param string $signature The .sig file's text.
+     * @param list<string>|null $publicKeys Base64 ed25519 public keys; null for the bundled ones.
+     *
+     * @since  2.3.0
+     */
+    public static function signatureVerifies(string $bytes, string $signature, ?array $publicKeys = null): bool
+    {
+        if (!\function_exists('sodium_crypto_sign_verify_detached')) {
+            return false;
+        }
+
+        $raw = base64_decode(trim($signature), true);
+
+        if ($raw === false || \strlen($raw) !== SODIUM_CRYPTO_SIGN_BYTES) {
+            return false;
+        }
+
+        foreach ($publicKeys ?? self::TRUSTED_PUBLIC_KEYS as $b64pk) {
+            $pk = base64_decode((string) $b64pk, true);
+
+            if ($pk !== false && \strlen($pk) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES && sodium_crypto_sign_verify_detached($raw, $bytes, $pk)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The bundled public keys the published checksums must be signed with, base64: a signer's key must match one.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public static function trustedPublicKeys(): array
+    {
+        return self::TRUSTED_PUBLIC_KEYS;
     }
 
     /**

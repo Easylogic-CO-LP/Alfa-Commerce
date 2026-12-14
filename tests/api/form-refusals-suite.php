@@ -241,7 +241,14 @@ $stated = [
     'save: a checkout field' => [$adminRoot . '/src/Model/FormfieldModel.php', ["refuseField(pointer: '/field_name'", "refuseField(pointer: '/value'"]],
     'save: a product field' => [$adminRoot . '/src/Model/ItemfieldModel.php', ["refuseField(pointer: '/categories'", "refuseField(pointer: '/values'"]],
     'save: a location' => [$adminRoot . '/src/Model/LocationModel.php', ["refuseField(pointer: '/is_default'", "refuseField(pointer: '/state'"]],
-    'save: a page section' => [$adminRoot . '/src/Model/PagesectionModel.php', ["refuseField(pointer: '/translations/' . MultilingualHelper::normaliseTag(tag: \$code) . '/title'", "refuseField(pointer: '/' . \$field"]],
+    'save: a page section' => [$adminRoot . '/src/Model/PagesectionModel.php', ["refuseField(pointer: '/translations/' . MultilingualHelper::normaliseTag(tag: \$code) . '/title'", "refuseField(pointer: '/' . \$categoryRefusal[0]"]],
+    'save: a label' => [$adminRoot . '/src/Model/LabelModel.php', ["refuseField(pointer: '/' . \$categoryRefusal[0]"]],
+    // The category lists a page section and a label share: the refusal names the list it is of.
+    'save: the categories of a page section or a label' => [$adminRoot . '/src/Service/Catalog/CategoryScope.php', [
+        "const FIELD_CATEGORIES = 'categories';", "const FIELD_EXCLUDED = 'excluded_categories';",
+        'foreach ([self::FIELD_CATEGORIES => $this->categories, self::FIELD_EXCLUDED => $this->excluded] as $field => $table) { $refusal = ',
+        'if ($refusal !== null) { return [$field, $refusal]; }',
+    ]],
     'save: a payment method' => [$adminRoot . '/src/Model/PaymentModel.php', ["refuseField(pointer: '/' . \$field", "refuseField(pointer: '/categories'", "refuseField(pointer: '/media'"]],
     'save: a shipping method' => [$adminRoot . '/src/Model/ShipmentModel.php', ["refuseField(pointer: '/' . \$field", "refuseField(pointer: '/media'"]],
     'save: a method\'s plugin' => [$adminRoot . '/src/Model/Traits/LocksMethodTypeTrait.php', ["refuseField(pointer: '/type'"]],

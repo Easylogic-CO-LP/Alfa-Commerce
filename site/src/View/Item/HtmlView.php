@@ -42,6 +42,7 @@ use Alfa\Component\Alfa\Site\Model\ItemModel;
 use Alfa\Component\Alfa\Site\Service\Catalog\MethodSurfaces;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Alfa\Component\Alfa\Site\Service\Catalog\RelatedProducts;
+use Alfa\Component\Alfa\Site\Service\Head\PageHead;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
 use Exception;
@@ -434,7 +435,7 @@ class HtmlView extends BaseHtmlView
     private function declareGalleryAssets(): void
     {
         $counts = [\count(MediaHelper::getMediaData(origin: 'item', itemIDs: (int) $this->item->id))];
-        $combinationIds = array_map('intval', array_keys((array) ($this->item->combinations ?? [])));
+        $combinationIds = array_values(array_map(static fn (object $combination): int => (int) $combination->id, (array) ($this->item->combinations ?? [])));
 
         if ($combinationIds !== []) {
             foreach (MediaHelper::getMediaData(origin: 'combination', itemIDs: $combinationIds) as $media) {
@@ -515,6 +516,7 @@ class HtmlView extends BaseHtmlView
             $metaTitle = $this->item->name;
         }
 
+        $ownTitle = (string) $metaTitle;
         $siteNameOnpageTitle = $app->get('sitename_pagetitles', 0);
         $siteName = $app->get('sitename');
         if (!empty($siteNameOnpageTitle)) {
@@ -576,8 +578,20 @@ class HtmlView extends BaseHtmlView
         // NOT addHeadLink(): head links are keyed by HREF and the languagefilter's
         // SELF hreflang alternate carries the identical href; last write wins and
         // the canonical vanishes. A custom tag coexists with the alternate.
-        $this->htmlDocument()->addCustomTag(
-            '<link href="' . htmlspecialchars(Uri::getInstance()->toString(['scheme', 'host', 'port']) . $canonicalRoute) . '" rel="canonical">',
-        );
+        $canonical = Uri::getInstance()->toString(['scheme', 'host', 'port']) . $canonicalRoute;
+        $this->htmlDocument()->addCustomTag('<link href="' . htmlspecialchars($canonical) . '" rel="canonical">');
+
+        // What the page says to search engines and to the services that show a shared link; not on the buy form's
+        // reload, which has no head.
+        if (RequestScalar::cmd($app->getInput(), 'tmpl', '') === '') {
+            PageHead::ofProduct(
+                app: $app,
+                item: $this->item,
+                settings: $this->priceSettings,
+                title: $ownTitle,
+                description: (string) $metaDescription,
+                address: $canonical,
+            );
+        }
     }
 }

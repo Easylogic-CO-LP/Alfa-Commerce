@@ -33,9 +33,10 @@
  *   [LB6] ★ the card's image slot holds one stack per corner; the title slot its own row; a label the product moved
  *         stands at its places on the card and on the page.
  *   [LB7] ★ the ticks of three products are read in one query; the admin form's values follow the rows and the
- *         settings; the REST item states the ticks as ids with the corners and the places chosen, the New choice, its
- *         corner and the own labels, a write in that shape keeps them, and a write of null sets the New label as the
- *         shop, its corner as the label and no own label.
+ *         settings, a label the product turns off where its categories would show it among them; the REST item states
+ *         the ticks as ids with the corners and the places chosen and the labels turned off as ids of their own
+ *         (hidden_labels), the New choice, its corner and the own labels, a write in that shape keeps them, and a
+ *         write of null sets the New label as the shop, its corner as the label and no own label.
  *   [LB8] ★ the catalogue list filtered by a label holds the product that ticks it and not the one that does not; the
  *         labels facet counts the result's products per label; the new-arrivals filter keeps the product made today,
  *         and counts a product as its New choice says: always new kept though made sixty days ago, never new dropped
@@ -57,8 +58,9 @@
  *   [LB14] ★ a label's look is written once (decision 5 of 11 Dec: it stays in the Options for every product): the
  *         three forms as Joomla builds them, the Options' New label (config.xml read as com_config reads it), a shop's
  *         label (the label model's form) and a product's own labels (the product form's rows), hold label_look.xml's
- *         seven fields first, in its order, of its types and labels; each form's own fields after them, and the
- *         name's attributes of each form's own on the look's name. Nothing is saved.
+ *         seven fields first, in its order, of its types and labels; each form's own fields after them, every one a
+ *         person sees drawn by the label's screen once, and the name's attributes of each form's own on the look's
+ *         name. Nothing is saved.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and
  *         the work reached no table this process holds no copy of (ProcessSeam::untouched()).
@@ -401,8 +403,10 @@ try {
     // The batch: one product already showing Black Friday as the label, one showing nothing.
     $pBatchA = $product('batch-a', [$lBf => ['on' => '1']], ['new' => '0']);
     $pBatchB = $product('batch-b', [], ['new' => '0']);
+    // A product that turns Bestseller off where its categories would show it, and ticks none.
+    $pHides = $product('hides', [$lHot => ['hidden' => '1']], ['new' => '0']);
 
-    $products = [$pTicked, $pOver, $pLater, $pHot, $pAlways, $pNever, $pMany, $pPlaced, $pRest, $pBatchA, $pBatchB];
+    $products = [$pTicked, $pOver, $pLater, $pHot, $pAlways, $pNever, $pMany, $pPlaced, $pRest, $pBatchA, $pBatchB, $pHides];
     echo 'fixture ids: labels=' . implode(',', $mine) . ' items=' . implode(',', $products) . " (in this process's copies)\n";
 
     $rows = ItemLabels::forItems(db: $db, itemIds: [$pTicked, $pOver, $pLater, $pHot]);
@@ -427,7 +431,7 @@ try {
         $view = new $itemsApiView(['contentType' => 'items', 'base_path' => JPATH_API . '/components/com_alfa']);
         $prepared = (new \ReflectionMethod($view, 'prepareItem'))->invoke($view, (object) ['labels' => $labels]);
 
-        return [$prepared->labels, (array) $prepared->label_corners, (array) $prepared->label_list_slots, (array) $prepared->label_item_slots];
+        return [$prepared->labels, (array) $prepared->label_corners, (array) $prepared->label_list_slots, (array) $prepared->label_item_slots, $prepared->hidden_labels];
     };
     $restSettingsOf = static function (object $form) use ($itemsApiView): array {
         $view = new $itemsApiView(['contentType' => 'items', 'base_path' => JPATH_API . '/components/com_alfa']);
@@ -442,9 +446,11 @@ try {
     };
     $form = $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->getItem($pTicked);
     $restForm = $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->getItem($pRest);
+    $hidesForm = $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->getItem($pHides);
     $formValues = [
         'labels' => $form->labels,
         'rest' => $restOf($form->labels),
+        'hides' => [$hidesForm->labels, $restOf($hidesForm->labels)],
         'new' => [$form->new_label, $form->new_label_corner],
         'own' => [\count($form->own_labels), $form->own_labels[0]['name'] ?? null, $form->own_labels[0]['corner'] ?? null, \strlen((string) ($form->own_labels[0]['publish_up'] ?? ''))],
         'restWrite' => [ItemLabels::forItems(db: $db, itemIds: [$pRest])[$pRest] ?? [], $restOf($restForm->labels)],
@@ -663,7 +669,9 @@ if (isset($result['error'])) {
         [$result['stored'][4], ItemLabels::settingsOf($result['stored'][5])['own'][0]['corner'] ?? null, $result['stored'][6], $result['stored'][7]], [[], 'bottom-right', [$lHot => $asLabel], null]);
     $check('[LB7] ★ the admin form reads the ticks with their choices, the New choice and the own labels; the REST item states ids, the corners and the places chosen',
         [$result['form']['labels'], $result['form']['rest'], $result['form']['new'], $result['form']['own']],
-        [[$lBf => ['on' => 1, 'corner' => 'top-right', 'list_slot' => '', 'item_slot' => ''], $lSoon => ['on' => 1, 'corner' => '', 'list_slot' => '', 'item_slot' => '']], [[$lBf, $lSoon], [$lBf => 'top-right'], [], []], [null, ''], [1, [$defaultKey => 'Only here'], 'bottom-right', 19]]);
+        [[$lBf => ['on' => 1, 'hidden' => 0, 'corner' => 'top-right', 'list_slot' => '', 'item_slot' => ''], $lSoon => ['on' => 1, 'hidden' => 0, 'corner' => '', 'list_slot' => '', 'item_slot' => '']], [[$lBf, $lSoon], [$lBf => 'top-right'], [], [], []], [null, ''], [1, [$defaultKey => 'Only here'], 'bottom-right', 19]]);
+    $check('[LB7] ★ a label the product turns off: hidden and not ticked in the admin form, in the REST item among hidden_labels and not among labels',
+        $result['form']['hides'], [[$lHot => ['on' => 0, 'hidden' => 1, 'corner' => '', 'list_slot' => '', 'item_slot' => '']], [[], [], [], [], [$lHot]]]);
     $check('[LB7] ★ the REST item states the New choice (null as the shop, 1 always), the New corner (null as the label) and the own labels with their places and periods (null for no limit)',
         $result['form']['restSettings'], [[null, null, [[[$defaultKey => 'Only here'], 'bottom-right', 'image', 19, 19]]], [1, null, []]]);
     $newOf = static fn (mixed $value): ?int => $value === null ? null : (int) $value;
@@ -672,7 +680,7 @@ if (isset($result['error'])) {
     $check('[LB7] ★ a write in the REST item\'s shape keeps the corner and the places it sent, and the REST item states them back',
         $result['form']['restWrite'], [
             [$lBf => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title'], $lHot => ['corner' => 'top-right', 'list_slot' => 'buy-form', 'item_slot' => 'title']],
-            [[$lBf, $lHot], [$lHot => 'top-right'], [$lHot => 'buy-form'], [$lBf => 'title', $lHot => 'title']],
+            [[$lBf, $lHot], [$lHot => 'top-right'], [$lHot => 'buy-form'], [$lBf => 'title', $lHot => 'title'], []],
         ]);
 
     echo "\nwhat a product shows\n";
@@ -843,6 +851,8 @@ try {
             'label' => $labelForm instanceof Form ? $fieldsOf($labelForm->getXml()) : [],
             'own' => $ownRows instanceof SubformField ? $fieldsOf($ownRows->loadSubForm()->getXml()) : [],
         ],
+        // What the label's screen draws, in its order.
+        'drawn' => preg_match_all("/renderField\('(\w+)'\)/", (string) file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/label/edit.php'), $drawn) > 0 ? $drawn[1] : [],
         'names' => [
             'label' => $labelForm instanceof Form ? [(string) $labelForm->getFieldAttribute('name', 'multilingual_table'), (string) $labelForm->getFieldAttribute('name', 'required'), (string) $labelForm->getFieldAttribute('name', 'filter')] : [],
             'own' => $ownRows instanceof SubformField ? [(string) $ownRows->loadSubForm()->getFieldAttribute('name', 'content_text'), (string) $ownRows->loadSubForm()->getFieldAttribute('name', 'filter')] : [],
@@ -858,11 +868,22 @@ if ($look['error'] !== null) {
     $check('[LB14] ★ label_look.xml writes the seven fields of a label\'s look', array_column($look['written'], 0), ['name', 'bg', 'color', 'class', 'list_slot', 'item_slot', 'corner']);
     $check('[LB14] ★ the Options\' New label, a shop\'s label and a product\'s own labels hold them first, in its order, of its types and labels',
         array_map(static fn (array $fields): array => \array_slice($fields, 0, 7), $look['built']), ['options' => $look['written'], 'label' => $look['written'], 'own' => $look['written']]);
-    $check('[LB14] ★ each form\'s own fields after them: none in the Options, a label\'s id, note, filter switch and publishing, an own label\'s period', [
+    // The name's field per content language is the name's own, drawn in its place.
+    $ofLabel = array_values(array_filter(
+        \array_slice($look['built']['label'], 7),
+        static fn (array $field): bool => preg_match('/^name_[a-z]{2,3}_[a-z]{2,4}$/', $field[0]) !== 1,
+    ));
+    $check('[LB14] ★ each form\'s own fields after them: none in the Options, a label\'s id, note, categories, filter switch, publishing and record, an own label\'s period', [
         array_column(\array_slice($look['built']['options'], 7), 0),
-        array_column(\array_slice($look['built']['label'], 7, 6), 0),
+        array_column($ofLabel, 0),
         array_column(\array_slice($look['built']['own'], 7), 0),
-    ], [[], ['id', 'record_note', 'filterable', 'state', 'publish_up', 'publish_down'], ['publish_up', 'publish_down']]);
+    ], [[], [
+        'id', 'record_note', 'categories', 'with_subcategories', 'excluded_categories', 'filterable', 'state', 'publish_up', 'publish_down',
+        'created_by', 'modified_by', 'modified', 'checked_out', 'checked_out_time',
+    ], ['publish_up', 'publish_down']]);
+    $seen = array_column(array_filter([...$look['written'], ...$ofLabel], static fn (array $field): bool => $field[1] !== 'hidden'), 0);
+    $check('[LB14] ★ the label\'s screen draws every field of its form a person sees, each once',
+        [array_values(array_diff($seen, $look['drawn'])), array_values(array_diff($look['drawn'], $seen)), \count($look['drawn'])], [[], [], \count($seen)]);
     $check('[LB14] each form\'s own on the look\'s name: a label\'s in the language tables, required, as safe HTML; an own label\'s shows the shop\'s text faintly',
         $look['names'], ['label' => ['#__alfa_labels', 'true', 'safehtml'], 'own' => ['true', 'string']]);
 }

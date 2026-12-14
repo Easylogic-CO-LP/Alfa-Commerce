@@ -139,8 +139,8 @@ final class ProductMethods
     /**
      * The description the shop wrote for a method, as every place of the storefront prints it beside the method's
      * title (core's row of a block, the codes {apayment 2} and show=content, the checkout's choice of methods):
-     * escaped, its spaces around it dropped, its line breaks kept; '' for a method without one (the owner's decision 1,
-     * e: the description goes wherever the title goes, ruling R4).
+     * escaped, its spaces around it dropped, its line breaks kept; '' for a method without one. It goes wherever the
+     * title goes, so a customer reads the same of a method on the product page and at the checkout.
      *
      *   "Pay on delivery.\nCash or card." -> Pay on delivery.<br />\nCash or card.
      *

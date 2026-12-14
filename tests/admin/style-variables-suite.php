@@ -129,15 +129,9 @@ if (!is_file($docroot . '/libraries/bootstrap.php') || !is_file($adminSrc . '/He
     exit(2);
 }
 
-if (realpath($docroot . '/administrator/components/com_alfa/layouts') !== realpath($adminLayouts)) {
-    fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: Joomla would draw its layouts, not these. Link it to this copy's administrator folder, or run the installed copy.\n");
-    exit(2);
-}
-
-if (!$installed && realpath($docroot . '/modules/mod_easy_articles/layouts') !== realpath($component . '/modules/mod_easy_articles/layouts')) {
-    fwrite(STDERR, "The docroot's modules/mod_easy_articles is not this copy: Joomla would draw its rows from there. Link it to this copy's module, or run the installed copy.\n");
-    exit(2);
-}
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+// Joomla draws Easy Articles' style rows from the docroot's module.
+ThisCopy::orRefuse(docroot: $docroot, parts: ['component', 'module:mod_easy_articles']);
 
 /** The folder each module's style rows come from, as its fields name it: the component's, or the module's own. */
 const ROW_FOLDERS = [

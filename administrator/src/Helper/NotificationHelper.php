@@ -530,7 +530,7 @@ class NotificationHelper
                         'text_file' => AlfaLog::categories()['com_alfa'],
                         'text_file_path' => (string) Factory::getContainer()->get('config')->get('log_path', JPATH_ADMINISTRATOR . '/logs'),
                     ],
-                    Log::ALL,
+                    AlfaLog::priorities(),
                     ['com_alfa'],
                 );
             }

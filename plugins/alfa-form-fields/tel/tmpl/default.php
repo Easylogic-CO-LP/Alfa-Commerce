@@ -10,7 +10,10 @@
  *
  * Renders <a href="tel:+E164">formatted text</a>.
  * The href is always E.164 (what diallers expect). The visible text is
- * shaped by the field's `display_format` param (E164 / INTERNATIONAL / NATIONAL).
+ * shaped by the field's `display_format` param (E164 / INTERNATIONAL / NATIONAL),
+ * INTERNATIONAL when it names none: the number with its country code, grouped as
+ * that country writes it, readable to anyone in any country. This layout is the
+ * one place the format is read; the input formats what is typed on its own.
  *
  * Received in $displayData:
  *   field        loaded field object ($field->value = stored phone)

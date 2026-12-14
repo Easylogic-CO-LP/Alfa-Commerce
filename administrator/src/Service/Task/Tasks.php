@@ -32,6 +32,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentAutomation;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentRefundFlip;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\Task\StockAlertEmail;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -1512,6 +1513,8 @@ final class Tasks
             PaymentAutomation::NAME => PaymentAutomation::class,
             ShipmentAutomation::NAME => ShipmentAutomation::class,
             PaymentRefundFlip::NAME => PaymentRefundFlip::class,
+            // A back-in-stock request's e-mail, once its product can be bought.
+            StockAlertEmail::NAME => StockAlertEmail::class,
             // An extension told how its task or job ended.
             WorkSettled::NAME => WorkSettled::class,
         ];

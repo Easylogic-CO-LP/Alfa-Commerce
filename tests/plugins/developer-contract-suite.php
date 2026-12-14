@@ -43,9 +43,10 @@
  *          shipmentByReference(string) and settleAttempt(); the parcel's update builder stages plugin data
  *          (pluginData(), removePluginData()) and saves its verdict against the status it expects
  *          (saveVerdict(string)). What shipmentByReference() finds is proven by orders/shipment-reference-suite.php.
- *   [DC9]  ★ (changelog: CartService::read() and summary() refuse a mode that creates) CartService::read() and
- *          summary() refuse every mode that may create a cart (Mutable, Fresh) with an InvalidArgumentException before
- *          they read anything, and Current and Named may not create.
+ *   [DC9]  ★ (changelog: CartService::read() refuses a mode that creates) CartService::read() refuses every mode that
+ *          may create a cart (Mutable, Fresh) with an InvalidArgumentException before it reads anything, and Current
+ *          and Named may not create. It is the one reading of the cart that takes a mode: every other public method
+ *          that takes one is named here, so a new reading is asked the same.
  *   [DC10] ★ (changelog: an order page override draws gatewayBlock) the cart view hands an order page's payment block
  *          to its template as gatewayBlock and sets no event for a template to read.
  *   [DC11] ★ (changelog: InventoryService::receive(), transfer() and expireDueReservations() removed; the
@@ -414,7 +415,15 @@ namespace {
     // refuses would fail with an Error here, never with the InvalidArgumentException the entry promises.
     $service = (new ReflectionClass($cartService))->newInstanceWithoutConstructor();
     $guards = [];
-    foreach (['read', 'summary'] as $verb) {
+    $readings = [];
+    foreach ((new ReflectionClass($cartService))->getMethods(ReflectionMethod::IS_PUBLIC) as $reading) {
+        foreach ($reading->getParameters() as $parameter) {
+            if ((string) $parameter->getType() === ltrim($resolution, '\\') && (string) $reading->getReturnType() === $site . 'Service\\Cart\\CartSnapshot') {
+                $readings[] = $reading->getName();
+            }
+        }
+    }
+    foreach ($readings as $verb) {
         foreach ([$resolution::Mutable, $resolution::Fresh] as $mode) {
             try {
                 $service->{$verb}($mode);
@@ -426,7 +435,7 @@ namespace {
             }
         }
     }
-    $check('[DC9] read() and summary() refuse Mutable and Fresh with an InvalidArgumentException before reading anything', $guards, ['read(Mutable) refused', 'read(Fresh) refused', 'summary(Mutable) refused', 'summary(Fresh) refused']);
+    $check('[DC9] read(), the one reading that takes a mode, refuses Mutable and Fresh with an InvalidArgumentException before reading anything', $guards, ['read(Mutable) refused', 'read(Fresh) refused']);
 
     // == [DC10] the payment block of an order page ===========================================================
     $cartView = $site . 'View\\Cart\\HtmlView';
@@ -478,7 +487,7 @@ namespace {
     // == [DC13] events to one plugin, the transaction driver, the sync plugin ================================
     $targeted = [];
     $bundledSources = [$adminSrc, $siteSrc];
-    foreach (['plugins/alfa-form-fields', 'plugins/alfa-item-fields', 'plugins/alfa-payments', 'plugins/alfa-shipments', 'plugins/system/alfasync', 'plugins/webservices/alfa', 'plugins/console/alfa'] as $relative) {
+    foreach (['plugins/alfa-form-fields', 'plugins/alfa-item-fields', 'plugins/alfa-payments', 'plugins/alfa-shipments', 'plugins/system/alfasync', 'plugins/webservices/alfa', 'plugins/console/alfa', 'plugins/privacy/alfa', 'plugins/actionlog/alfa'] as $relative) {
         $bundledSources[] = $extensionRoot($relative);
     }
     foreach ($bundledSources as $folder) {

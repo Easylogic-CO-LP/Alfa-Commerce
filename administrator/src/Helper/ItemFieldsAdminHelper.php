@@ -41,6 +41,7 @@ use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolve
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -3019,6 +3020,9 @@ class ItemFieldsAdminHelper
 
                 // Per-variation field plugin configs of the removed combinations.
                 FieldParams::deleteForVariants(scope: FieldParams::SCOPE_COMBINATION, scopeIds: $deletedIds);
+
+                // The back-in-stock requests for them: a variant gone or archived is never back in stock.
+                (new StockAlerts($db))->forgetCombinations(itemId: $itemId, combinationIds: $deletedIds);
 
                 $hardDeletedIds = array_values(array_diff($deletedIds, $archivedIds));
 

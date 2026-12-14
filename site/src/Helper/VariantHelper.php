@@ -153,6 +153,7 @@ final class VariantHelper
     {
         $item->price = $result !== null && $result->isPriced() ? $result : null;
         $item->pricedFrom = $result !== null && !$result->isPriced() ? $result->pricedFrom() : null;
+        self::settleNotify(item: $item);
     }
 
     /**
@@ -239,7 +240,7 @@ final class VariantHelper
         // the cart layout only RENDERS it: no stock/policy/required logic in the
         // template, and the product page, its card and the cart all read the same
         // decision.
-        $item->cartState = self::buildCartState(item: $item, status: $status);
+        self::buildCartState(item: $item, status: $status);
 
         // Plugin price contributions: only when a configuration payload exists
         // (the default list cards submit none, so no plugin booting there).
@@ -263,45 +264,86 @@ final class VariantHelper
      * The COMPLETE state the add-to-cart button renders, resolved in the model so
      * the layout computes nothing. Two independent gates, both decided here:
      *
-     *   - STOCK: `salable` (can the shopper add this right now) and `showNotify`
-     *     (replace the buy UI with the "notify me" button). `salable` is the unit's
-     *     stock verdict read as a yes/no ({@see InventoryAvailabilityService::sellableStatus()}):
-     *     the one ledger rule the cart write paths, the catalogue predicate and the
-     *     kernel ceiling also apply. No verdict (an incomplete variant selection)
-     *     is not salable; the layout reads `->variant->complete` only to word the
-     *     hint (out of stock vs choose options). Notify is a plain-item concern only
-     *     (a variant's out-of-stock state is a per-value gray-out) and appears only
-     *     when genuinely unsalable AND the merchant chose it.
+     *   - STOCK: `salable` (can the shopper add this right now) and the "notify me"
+     *     button. `salable` is the unit's stock verdict read as a yes/no
+     *     ({@see InventoryAvailabilityService::sellableStatus()}): the one ledger rule the
+     *     cart write paths, the catalogue predicate and the kernel ceiling also apply. No
+     *     verdict (an incomplete variant selection) is not salable; the layout reads
+     *     `->variant->complete` only to word the hint (out of stock vs choose options).
+     *     The button is the unit's: the plain product, or the variant a complete
+     *     selection names. `notifyStock` says the unit cannot be bought now and its own
+     *     stock action (the variant's, else the product's) is Notify; `showNotify`, the
+     *     one the layouts read, adds that the unit could be bought once in stock: the shop
+     *     sells online and a price applies to the visitor ({@see self::settleNotify()}).
+     *     `mayNotify` says the product offers the button for some unit, so the page draws
+     *     the request window once ({@see StockAlertDialog}); `notifyCombination` and
+     *     `notifySelection` name the unit the request is for.
      *
      *   - REQUIRED FIELDS: `required` carries which configuration fields must be
      *     answered before adding ({@see ItemConfigurationHelper::requiredState()}):
      *     the ids/labels the client re-checks live and `ready` for the initial render.
      *
+     * Sets $item->cartState: {salable: bool, notifyStock: bool, showNotify: bool, mayNotify: bool,
+     * notifyCombination: int, notifySelection: array<int, int>, required: object}.
+     *
      * @param object $item The resolved item (->variant and ->fields set).
      * @param string|null $status The item's stock verdict, or null while the selection is incomplete.
      *
-     * @return object {salable: bool, showNotify: bool, required: object}
-     *
      * @since  2.0.0
      */
-    private static function buildCartState(object $item, ?string $status): object
+    private static function buildCartState(object $item, ?string $status): void
     {
         $hasVariants = $item->variant && !empty($item->variant->variantFieldIds);
         $salable = $status !== null && InventoryAvailabilityService::sellableStatus(status: $status);
 
-        $showNotify = !$hasVariants
-            && !$salable
-            && (new StockVisibilityPolicy())->effectiveAction(stored: $item->stock_action ?? null)
-                === StockVisibilityPolicy::ACTION_NOTIFY;
+        $policy = new StockVisibilityPolicy();
+        $active = $hasVariants ? ($item->variant->activeCombination ?? null) : null;
+        // The product's own stored action: the overlay keeps it while a variant's stands on the item.
+        $own = $item->_pristineOverlayBase['stock_action'] ?? ($item->stock_action ?? null);
+        // A variant's stock action: its own, NULL or empty inheriting the product's.
+        $actionOf = static fn (?object $combination): int => $policy->effectiveAction(
+            stored: $combination !== null && ($combination->stock_action ?? null) !== null && (string) $combination->stock_action !== '' ? $combination->stock_action : $own,
+        );
+        $mayNotify = $hasVariants
+            ? array_filter((array) ($item->combinations ?? []), static fn (object $combination): bool => $actionOf($combination) === StockVisibilityPolicy::ACTION_NOTIFY) !== []
+            : $actionOf(null) === StockVisibilityPolicy::ACTION_NOTIFY;
 
         $required = ItemConfigurationHelper::requiredState(item: $item, payloadLabel: Text::_('COM_ALFA_CART_CONFIGURATION'));
         $required['ready'] = $required['missing'] === [];
 
-        return (object) [
+        $item->cartState = (object) [
             'salable' => $salable,
-            'showNotify' => $showNotify,
+            'notifyStock' => $status !== null && !$salable && (!$hasVariants || $active !== null) && $actionOf($active) === StockVisibilityPolicy::ACTION_NOTIFY,
+            'showNotify' => false,
+            'mayNotify' => $mayNotify,
+            'notifyCombination' => $active !== null ? (int) $active->id : 0,
+            'notifySelection' => $active !== null ? array_map('intval', (array) ($item->variant->selection ?? [])) : [],
             'required' => (object) $required,
         ];
+        self::settleNotify(item: $item);
+    }
+
+    /**
+     * The notify button's last word, given where both of its facts are set: the unit's stock (resolve()) and its price
+     * (priceOnto()), whichever comes last. The button shows only where the unit could be bought once in stock: the shop
+     * sells online and a price applies to the visitor (at the quantity priced, or from a larger one). Without a price
+     * there is no add to cart, and in catalogue-only mode none; the request window is drawn only while the shop sells.
+     *
+     * @param object $item The item, its cart state set.
+     *
+     * @since  2.3.0
+     */
+    private static function settleNotify(object $item): void
+    {
+        $state = $item->cartState ?? null;
+
+        if (!\is_object($state) || !isset($state->notifyStock)) {
+            return;
+        }
+
+        $sells = ShopMode::sellsOnline();
+        $state->showNotify = $sells && $state->notifyStock && (($item->price ?? null) !== null || ($item->pricedFrom ?? null) !== null);
+        $state->mayNotify = $sells && $state->mayNotify;
     }
 
     /**
@@ -366,6 +408,25 @@ final class VariantHelper
         $unit = ItemFieldsHelper::unitStockFor(itemId: (int) ($item->id ?? 0), combinationId: (int) ($combinationId ?? 0));
 
         return $unit !== null && InventoryAvailabilityService::sellableStatus(status: self::unitStatus(unit: $unit));
+    }
+
+    /**
+     * The stock status the storefront shows for one unit of an item, as {@see self::resolve()} gives the displayed
+     * unit's: for a page that states every variant of the product, not only the one it displays. No query: the facts
+     * were loaded with the item.
+     *
+     * @param object $item The item (its facts are loaded with it).
+     * @param int|null $combinationId The combination, or null for the item itself.
+     *
+     * @return string STATUS_IN_STOCK, STATUS_BACKORDER or STATUS_OUT_OF_STOCK; out of stock for a pair that is no unit.
+     *
+     * @since  2.3.0
+     */
+    public static function stockStatusOf(object $item, ?int $combinationId): string
+    {
+        $unit = ItemFieldsHelper::unitStockFor(itemId: (int) ($item->id ?? 0), combinationId: (int) ($combinationId ?? 0));
+
+        return $unit !== null ? self::publicStatus(unit: $unit) : InventoryAvailabilityService::STATUS_OUT_OF_STOCK;
     }
 
     /**
@@ -747,21 +808,11 @@ final class VariantHelper
             return;
         }
 
-        $langSuffix = self::overlayLangSuffix();
-        $missing = array_values(array_filter(
-            $ids,
-            static fn (int $id): bool => !isset(self::$overlayTranslations[$langSuffix . '|' . $id]),
-        ));
-
-        if ($missing !== []) {
-            // Every requested id is remembered, a combination with no translation as an
-            // empty row: it must count as "looked up and has none", or it would fall
-            // through to a per-card query on every render pass: the very thing this
-            // method exists to prevent.
-            foreach (self::readOverlayTranslations(ids: $missing) as $id => $row) {
-                self::$overlayTranslations[$langSuffix . '|' . $id] = $row;
-            }
-        }
+        // Every requested id is remembered, a combination with no translation as an
+        // empty row: it must count as "looked up and has none", or it would fall
+        // through to a per-card query on every render pass: the very thing this
+        // method exists to prevent.
+        self::ownTexts($ids);
 
         $needMedia = array_values(array_filter($ids, static fn (int $id): bool => !isset(self::$overlayMedia[$id])));
 
@@ -774,6 +825,35 @@ final class VariantHelper
                 self::$overlayMedia[$id] = $grouped[$id] ?? [];
             }
         }
+    }
+
+    /**
+     * The texts several combinations write over their product's, as {@see self::overlay()} lays them on it: each in the
+     * visitor's language, else in the default language's. One query for all of them, kept for the request.
+     *
+     * @param int[] $combinationIds The combinations.
+     *
+     * @return array<int, array<string, string>> Combination id => [name, short_desc, ... => text], only what it writes.
+     *
+     * @since  2.3.0
+     */
+    public static function ownTexts(array $combinationIds): array
+    {
+        $prefix = self::overlayLangSuffix() . '|';
+        $ids = array_values(array_unique(array_filter(array_map('intval', $combinationIds), static fn (int $id): bool => $id > 0)));
+        $missing = array_values(array_filter($ids, static fn (int $id): bool => !isset(self::$overlayTranslations[$prefix . $id])));
+
+        foreach ($missing === [] ? [] : self::readOverlayTranslations(ids: $missing) as $id => $row) {
+            self::$overlayTranslations[$prefix . $id] = $row;
+        }
+
+        $texts = [];
+
+        foreach ($ids as $id) {
+            $texts[$id] = self::$overlayTranslations[$prefix . $id] ?? [];
+        }
+
+        return $texts;
     }
 
     /**

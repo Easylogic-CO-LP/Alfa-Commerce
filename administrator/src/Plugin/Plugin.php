@@ -138,6 +138,7 @@ namespace Alfa\Component\Alfa\Administrator\Plugin;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Exception;
 use Joomla\CMS\Application\CMSApplicationInterface;
@@ -986,7 +987,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
                 'text_file' => $this->logFileName(),
                 'text_file_no_php' => false,
             ],
-            Log::ALL,
+            AlfaLog::priorities(),
             [$this->logCategory()],
         );
     }

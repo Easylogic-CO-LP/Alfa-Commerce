@@ -40,6 +40,16 @@ class CombinationsChangedEvent extends AbstractEvent
     }
 
     /**
+     * Whether the write changed the price rows of the combination it saved.
+     *
+     * @since  2.3.0
+     */
+    public function pricesChanged(): bool
+    {
+        return (bool) ($this->arguments['prices'] ?? false);
+    }
+
+    /**
      * The combinations created.
      *
      * @return list<int>

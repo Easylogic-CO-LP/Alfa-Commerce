@@ -25,8 +25,9 @@ use Joomla\CMS\WebAsset\WebAssetManager;
  *            a card with several pictures (com_alfa.card.slider), and the buy form's scripts when the cards sell
  *   parts()  a card's price or button drawn on their own: the product's looks, and the buy form's scripts with a button
  *   buy()    the buy form's scripts: re-pricing on a choice (com_alfa.item.recalculate), add to cart (the preset
- *            com_alfa.item.addtocart), the variant's choice (com_alfa.item.variant) and the fields shown on a choice
- *            (com_alfa.showon.engine), with the token their posts carry
+ *            com_alfa.item.addtocart), the back-in-stock request's window (the preset com_alfa.item.notify), the
+ *            variant's choice (com_alfa.item.variant) and the fields shown on a choice (com_alfa.showon.engine), with
+ *            the token their posts carry
  *
  * For example a category page of cards that sell calls cards($document, true); in catalogue-only mode cards($document,
  * false) loads the looks and the slider only.
@@ -85,6 +86,7 @@ final class CardAssets
             ->useScript('core')
             ->useScript('com_alfa.item.recalculate')
             ->usePreset('com_alfa.item.addtocart')
+            ->usePreset('com_alfa.item.notify')
             ->useScript('com_alfa.item.variant')
             ->useScript('com_alfa.showon.engine');
 

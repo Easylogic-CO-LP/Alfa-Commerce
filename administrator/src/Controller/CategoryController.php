@@ -176,7 +176,7 @@ class CategoryController extends FormController
                 $model->applyRenameSideEffects(categoryId: $id);
             }
 
-            $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $display]);
+            $this->sendInlineSaved(entity: 'category', id: $id, display: $display);
         } catch (Throwable $e) {
             $this->sendInlineJson(false, ErrorText::of($e));
         }

@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.stock-movements",
-    "version": 4,
+    "version": 5,
     "title": "COM_ALFA_GUIDEDTOUR_STOCK_MOVEMENTS_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_STOCK_MOVEMENTS_DESC",
     "extensions": [

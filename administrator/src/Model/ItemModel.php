@@ -84,6 +84,7 @@ use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
@@ -4888,6 +4889,7 @@ class ItemModel extends AlfaAdminModel
                 '#__alfa_discount_excluded_items' => 'item_id',
                 '#__alfa_tax_items' => 'item_id',
                 ItemLabels::TABLE => 'item_id',
+                StockAlerts::TABLE => 'id_item',
             ] as $table => $column) {
                 $db->setQuery(
                     $db->getQuery(true)

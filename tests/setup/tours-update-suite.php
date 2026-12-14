@@ -18,6 +18,12 @@
  *         steps in order, the other tours are left as they are, their ids and a user's finished tour kept, Joomla's
  *         own tour untouched, nothing removed; a second run writes nothing.
  *   [TU5] a new installation creates every tour, the two among them.
+ *   [TU6] ★ the stock tours say what the code does: stock is held by placed orders (the shipped reservation policy
+ *         reserves at placement, and the reservations are made only by orders), never by a basket, and a hold has no
+ *         expiry date; their files' versions moved, so an update rewrites them on a site that has them.
+ *   [TU7] ★ every step of a tour of the component's own screens that points at a form's field (#jform_<name>) names a
+ *         field the component's forms or its Options have, so no step shows centred on a field that is not there;
+ *         and the Help button of each screen with a tour starts it, the Labels and the Sections screens among them.
  *
  * Joomla is not booted: the seeder runs on SQLite in memory, with the application's user and language as stand-ins;
  * the tours' files are read from the repository, or from an installed site, and copied for the run into a folder of
@@ -280,6 +286,69 @@ $fresh = $try(static fn (): array => TourSeeder::seedAll());
 $check('[TU5] a new installation creates every tour, the two among them', \is_array($fresh) ? [
     \count($fresh['seeded']), \in_array('com_alfa.labels', $fresh['seeded'], true), \in_array('com_alfa.pagesections', $fresh['seeded'], true), $fresh['errors'],
 ] : $fresh, [\count($all), true, true, []]);
+
+// ── TU6 ─────────────────────────────────────────────────────────────────────
+echo "TU6 the stock tours say what the code does\n";
+$stockWords = array_filter($words, static fn (string $key): bool => str_starts_with($key, 'COM_ALFA_GUIDEDTOUR_STOCK_RESERVATIONS_') || $key === 'COM_ALFA_GUIDEDTOUR_STOCK_MOVEMENTS_STEP_5_DESC', ARRAY_FILTER_USE_KEY);
+$policy = is_file($admin . '/src/Service/Inventory/DefaultReservationPolicy.php') ? (string) file_get_contents($admin . '/src/Service/Inventory/DefaultReservationPolicy.php') : '';
+$reservations = is_file(\dirname($admin) . '/api/src/Controller/ReservationsController.php') ? (string) file_get_contents(\dirname($admin) . '/api/src/Controller/ReservationsController.php') : '';
+$check('[TU6] ★ the code: an order reserves at placement, and only orders make and release reservations', [
+    preg_match('/function shouldReserve\(object \$order\): bool\s*\{\s*return true;/', $policy) === 1,
+    $reservations === '' || str_contains($reservations, 'Reservations are made and let go by the orders they hold stock for'),
+], [true, true]);
+$check('[TU6] ★ the stock tours speak of placed orders, never of a basket holding stock or of a hold that expires', [
+    array_keys(array_filter($stockWords, static fn (string $text): bool => preg_match('/basket|cart\b|expires|expiry is|abandoned/i', $text) === 1)),
+    str_contains($stockWords['COM_ALFA_GUIDEDTOUR_STOCK_RESERVATIONS_STEP_3_DESC'] ?? '', 'placed'),
+    str_contains($stockWords['COM_ALFA_GUIDEDTOUR_STOCK_RESERVATIONS_STEP_4_DESC'] ?? '', 'no expiry date'),
+    [(int) ($all['stock-reservations.json']['version'] ?? 0) >= 5, (int) ($all['stock-movements.json']['version'] ?? 0) >= 5],
+], [[], true, true, [true, true]]);
+
+// ── TU7 ─────────────────────────────────────────────────────────────────────
+echo "TU7 every field a tour points at is there, and the Help button starts each screen's tour\n";
+$formXml = implode("\n", array_map(static fn (string $file): string => (string) file_get_contents($file), array_merge(glob($admin . '/forms/*.xml') ?: [], [$admin . '/config.xml'])));
+// The ids a field draws beside its own: <its id>_<part>, as a field class of the component writes it.
+$fieldCode = implode("\n", array_map(static fn (string $file): string => (string) file_get_contents($file), glob($admin . '/src/Field/*.php') ?: []));
+preg_match_all('/\$this->id \. \'_([a-z0-9_]+)/', $fieldCode, $drawnParts);
+$isField = static function (string $name) use ($formXml, $drawnParts): bool {
+    if (str_contains($formXml, 'name="' . $name . '"')) {
+        return true;
+    }
+
+    foreach (array_unique($drawnParts[1]) as $part) {
+        if (str_ends_with($name, '_' . $part) && str_contains($formXml, 'name="' . substr($name, 0, -\strlen('_' . $part)) . '"')) {
+            return true;
+        }
+    }
+
+    return false;
+};
+$absent = [];
+
+foreach ($all as $file => $tour) {
+    foreach ((array) ($tour['steps'] ?? []) as $index => $step) {
+        $url = (string) ($step['url'] ?? '');
+
+        if (!str_contains($url, 'option=com_alfa') && !str_contains($url, 'component=com_alfa')) {
+            continue;
+        }
+
+        preg_match_all('/#jform_([A-Za-z0-9_]+)/', (string) ($step['target'] ?? ''), $fields);
+
+        foreach (array_unique($fields[1]) as $field) {
+            if (!$isField($field)) {
+                $absent[] = $file . ' step ' . ($index + 1) . ': #jform_' . $field;
+            }
+        }
+    }
+}
+
+$check('[TU7] ★ every field a step of the component\'s screens points at is a field of its forms or its Options', $absent, []);
+$viewTours = (array) (new \ReflectionClassConstant(\Alfa\Component\Alfa\Administrator\Helper\TourHelper::class, 'VIEW_TOURS'))->getValue();
+$uids = array_map(static fn (array $tour): string => (string) ($tour['uid'] ?? ''), $all);
+$check('[TU7] ★ the Help button of each mapped screen starts a tour that ships, the Labels and the Sections screens\' their own', [
+    array_values(array_diff($viewTours, $uids)),
+    [$viewTours['labels'] ?? null, $viewTours['pagesections'] ?? null],
+], [[], ['com_alfa.labels', 'com_alfa.pagesections']]);
 
 // The run's own folder goes.
 foreach (glob($tours . '/*.json') ?: [] as $file) {

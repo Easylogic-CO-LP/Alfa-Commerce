@@ -759,6 +759,8 @@ final class OrderCreator
                 'source' => (string) $draft['source'],
                 'initial_status' => $statusId,
                 'actor_name' => (string) ($draft['actor_name'] ?? 'System'),
+                // A shopper's cart staff took over and placed: the takeover writes its own entry in the action log.
+                'taken_over' => !empty($draft['taken_over']),
             ],
         );
     }

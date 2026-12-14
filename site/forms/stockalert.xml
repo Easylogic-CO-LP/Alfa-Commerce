@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The back-in-stock request's window (layout cart.notify_dialog): Joomla's captcha, when the site has one. The
+     window draws the e-mail and consent inputs itself; the shop's StockAlerts decides on them. -->
+<form>
+    <fieldset name="captcha">
+        <field
+                name="captcha"
+                type="captcha"
+                label="COM_ALFA_CAPTCHA_LABEL"
+                validate="captcha"
+                namespace="stockalert"
+        />
+    </fieldset>
+</form>

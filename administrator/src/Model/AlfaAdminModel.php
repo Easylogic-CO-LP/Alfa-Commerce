@@ -33,6 +33,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
+use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
@@ -323,7 +324,13 @@ abstract class AlfaAdminModel extends AdminModel
             return false;
         }
 
-        return parent::batch($commands, $pks, $contexts);
+        if (!parent::batch($commands, $pks, $contexts)) {
+            return false;
+        }
+
+        RecordChange::tell(entity: $this->alfaEntity, ids: $records, db: $this->getDatabase());
+
+        return true;
     }
 
     /**

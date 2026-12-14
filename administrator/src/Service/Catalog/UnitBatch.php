@@ -26,6 +26,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -430,7 +431,12 @@ final class UnitBatch
             }
 
             $model = Models::create(ItemModel::class, ['ignore_request' => true]);
+            $before = PricesState::ofItems([$itemId]);
             $model->setPrices($itemId, $rows);
+
+            if (PricesState::ofItems([$itemId]) !== $before) {
+                RecordChange::tell(entity: 'item', ids: [$itemId], prices: true, db: $this->db);
+            }
         }
 
         CommerceChange::mark(db: $this->db, itemIds: [$itemId]);

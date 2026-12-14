@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller\Traits;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
@@ -233,6 +234,22 @@ trait HasInlineEditTrait
         $decoded = json_decode((string) file_get_contents('php://input'), true);
 
         return \is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Answer a quick edit that was saved: the record's change told as every other save's is, then what the list shows.
+     *
+     * @param string $entity The kind of record: item, category, manufacturer.
+     * @param int $id The record.
+     * @param string $display What the list shows in its place.
+     * @param string $note A sentence after Saved, '' for none.
+     *
+     * @since  2.3.0
+     */
+    protected function sendInlineSaved(string $entity, int $id, string $display, string $note = ''): void
+    {
+        RecordChange::tell(entity: $entity, ids: [$id]);
+        $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED') . ($note === '' ? '' : ' ' . $note), ['display' => $display]);
     }
 
     /**

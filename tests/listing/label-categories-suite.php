@@ -41,6 +41,13 @@
  *          under By category; the product's Labels tab says whether a label's categories reach it and offers Hide on
  *          this product, which the stylesheet hides while the tick is on; the words are in the administrator's file,
  *          plain; in Chrome, light and dark, the row shows its words and its switch and does not overflow.
+ *   [LC12] ★ the single card redrawn after a variant change (the items model's getItem(), its own statement run on
+ *          SQLite for a guest) carries only the categories the visitor sees, as the listed card and the product page
+ *          do: a label reached only through an unpublished category, or through one open to a user group alone, never
+ *          shows on it.
+ *   [LC13] ★ the Labels list has a Categories column like the Sections list's: one layout (list.categories) draws
+ *          both, and the plugin columns may stand after it; a label that names no category says it shows only on the
+ *          products given it, a section that names none that it is on every product.
  *
  * Joomla is not booted. The component's files are loaded from the repository, or from an installed site; the shop's
  * languages come from a stand-in of MultilingualHelper that joins the language tables as the real one does, the clock
@@ -181,10 +188,8 @@ namespace {
     \define('JPATH_ROOT', $docroot);
     \define('JPATH_ADMINISTRATOR', $docroot . '/administrator');
 
-    if (realpath(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/install.mysql.utf8.sql') !== realpath($path('administrator/sql/install.mysql.utf8.sql'))) {
-        fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: the installer would read another install SQL. Link it to this copy's administrator folder, or run the installed copy.\n");
-        exit(2);
-    }
+    require_once $path('tests/harness/ThisCopy.php');
+    ThisCopy::orRefuse(docroot: $docroot, parts: ['component']);
 
     require_once $path('tests/harness/HeadlessChrome.php');
 
@@ -199,9 +204,34 @@ namespace {
     use Joomla\Database\DatabaseInterface;
     use Joomla\Database\Monitor\DebugMonitor;
 
-    /** SQLite in memory, reading MySQL's INSERT IGNORE, which the labels' batch writes, as INSERT OR IGNORE. */
+    /**
+     * SQLite in memory, reading MySQL's INSERT IGNORE, which the labels' batch writes, as INSERT OR IGNORE. While a card
+     * is held, the row a read of one object answers is kept and none is handed back: the single card's own statement
+     * runs, and its model stops there.
+     */
     final class LabelCategoriesDatabase extends \Joomla\Database\Sqlite\SqliteDriver
     {
+        public bool $holdCard = false;
+
+        public ?object $card = null;
+
+        /** The row the held read answered, null for none. */
+        public function heldCard(): ?object
+        {
+            return $this->card;
+        }
+
+        public function loadObject($class = \stdClass::class)
+        {
+            if (!$this->holdCard) {
+                return parent::loadObject($class);
+            }
+
+            $this->card = parent::loadObject($class);
+
+            return null;
+        }
+
         public function setQuery($query, $offset = 0, $limit = 0)
         {
             if (\is_string($query) && str_starts_with(ltrim($query), 'INSERT IGNORE ')) {
@@ -835,6 +865,101 @@ namespace {
             'dark, ticked' => $inChrome($drawnTab('dark', true)),
         ], ['light' => [true, true, true, true], 'dark' => [true, true, true, true], 'dark, ticked' => [true, false, true, true]]);
     }
+
+    // ── LC12 ────────────────────────────────────────────────────────────────
+    echo "LC12 the single card redrawn after a variant change\n";
+    require_once $path('tests/harness/Components.php');
+    Components::set(['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+
+    // Members: a published category open to the user group 9 alone. 109 is in Members and Furniture; 5 Members only is
+    // the label of Members.
+    foreach ([
+        'ALTER TABLE `x_alfa_categories` ADD COLUMN `parent_id` INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE `x_alfa_categories` ADD COLUMN `ordering` INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE `x_alfa_categories` ADD COLUMN `layouts` TEXT',
+        'ALTER TABLE `x_alfa_items` ADD COLUMN `id_category_default` INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE `x_alfa_items` ADD COLUMN `layouts` TEXT',
+        'CREATE TABLE `x_alfa_categories_en_gb` (`id_category` INTEGER, `name` TEXT, `alias` TEXT)',
+        'CREATE TABLE `x_alfa_categories_users` (`category_id` INTEGER, `user_id` INTEGER)',
+        'CREATE TABLE `x_alfa_categories_usergroups` (`category_id` INTEGER, `usergroup_id` INTEGER)',
+        'CREATE TABLE `x_alfa_items_users` (`item_id` INTEGER, `user_id` INTEGER)',
+        'CREATE TABLE `x_alfa_items_usergroups` (`item_id` INTEGER, `usergroup_id` INTEGER)',
+        'CREATE TABLE `x_alfa_items_en_gb` (`id_item` INTEGER, `name` TEXT, `alias` TEXT, `short_desc` TEXT, `full_desc` TEXT, `meta_title` TEXT,'
+        . ' `meta_desc` TEXT, `stock_low_message` TEXT, `stock_zero_message` TEXT)',
+        'INSERT INTO `x_alfa_categories` (`id`, `state`) VALUES (50, 1)',
+        'INSERT INTO `x_alfa_categories_usergroups` VALUES (50, 9)',
+        'UPDATE `x_alfa_items` SET `id_category_default` = 30 WHERE `id` = 108',
+        'INSERT INTO `x_alfa_items` (`id`, `state`, `id_category_default`) VALUES (109, 1, 30)',
+        'INSERT INTO `x_alfa_items_categories` VALUES (109, 50), (109, 30)',
+        "INSERT INTO `x_alfa_labels` VALUES (5, 1, NULL, NULL, '', '', '', 'image', 'image', 'top-left', 1, 1, 5)",
+        "INSERT INTO `x_alfa_labels_en_gb` VALUES (5, 'Members only')",
+        'INSERT INTO `x_alfa_label_categories` VALUES (5, 50)',
+    ] as $statement) {
+        $lite->setQuery($statement)->execute();
+    }
+
+    $model = (new \ReflectionClass(\Alfa\Component\Alfa\Site\Model\ItemsModel::class))->newInstanceWithoutConstructor();
+    $model->setDatabase($lite);
+    /**
+     * The card the variant change redraws, as its model reads it for a guest: its categories, and the labels they give
+     * it.
+     */
+    $redrawn = static function (int $id) use ($lite, $model, $keys, $tree): mixed {
+        Labels::forget();
+        (new \ReflectionProperty(CategoryScope::class, 'parents'))->setValue(null, $tree + [50 => 0]);
+        $lite->card = null;
+        $lite->holdCard = true;
+
+        try {
+            $model->getItem($id);
+        } catch (\Throwable $e) {
+            return 'threw ' . $e::class . ': ' . $e->getMessage();
+        } finally {
+            $lite->holdCard = false;
+        }
+
+        $card = $lite->heldCard();
+
+        if ($card === null) {
+            return 'no card';
+        }
+
+        return [(string) $card->category_ids, $keys(Labels::carried(item: (object) ['id' => $id, 'new_label' => '0', 'label_settings' => null, 'category_ids' => $card->category_ids]))];
+    };
+    $check('[LC12] ★ the redrawn card carries the categories a guest sees, and no label reached only through one he does not: an unpublished category, one open to a user group alone', [
+        108 => $redrawn(108),
+        109 => $redrawn(109),
+        101 => $redrawn(101),
+    ], [108 => ['30', []], 109 => ['30', []], 101 => ['3', ['1', '2']]]);
+
+    // ── LC13 ────────────────────────────────────────────────────────────────
+    echo "LC13 the Labels list's Categories column\n";
+    $lists = ['labels' => $read('administrator/tmpl/labels/default.php'), 'pagesections' => $read('administrator/tmpl/pagesections/default.php')];
+    $check('[LC13] ★ both lists draw the column with the one layout, the Labels list after where the label shows, a plugin column free to stand after it', [
+        array_map(static fn (string $list): int => substr_count($list, "LayoutHelper::render('list.categories', ["), $lists),
+        array_map(static fn (string $list): bool => str_contains($list, 'COM_ALFA_PAGESECTIONS_EXCEPT') || str_contains($list, 'COM_ALFA_LIST_CATEGORIES_EXCEPT'), $lists),
+        str_contains($lists['labels'], "Columns::prepare(\$this->pluginColumns ?? [], ['categories', 'item_count'])")
+            && str_contains($lists['labels'], "Columns::heads(\$columnsByAnchor, 'categories')") && str_contains($lists['labels'], "Columns::cells(\$columnsByAnchor, 'categories', \$item)"),
+        (int) strpos($lists['labels'], "COM_ALFA_FORM_LBL_LABEL_CATEGORIES") > (int) strpos($lists['labels'], "COM_ALFA_LABELS_SHOWN_ON"),
+    ], [['labels' => 1, 'pagesections' => 1], ['labels' => false, 'pagesections' => false], true, true]);
+    $column = static function (array $displayData) use ($path, $english): string {
+        \Joomla\CMS\Language\Text::$strings = $english;
+        ob_start();
+
+        try {
+            include $path('administrator/layouts/list/categories.php');
+        } finally {
+            \Joomla\CMS\Language\Text::$strings = [];
+        }
+
+        return trim((string) preg_replace('/\s+/', ' ', strip_tags((string) ob_get_clean())));
+    };
+    $check('[LC13] ★ the column says the categories, their subcategories and the categories it is not shown in, else what the list gives for none', $try(static fn (): array => [
+        $column(['categories' => [['id' => 3, 'name' => 'Clothes']], 'with_subcategories' => 1, 'excluded' => [['id' => 20, 'name' => 'Gift cards']], 'none' => $english['COM_ALFA_LABELS_GIVEN_ONLY'] ?? '']),
+        $column(['categories' => [(object) ['id' => 3, 'name' => 'Clothes']], 'with_subcategories' => 0, 'excluded' => [], 'none' => '']),
+        $column(['categories' => [], 'with_subcategories' => 1, 'excluded' => [], 'none' => $english['COM_ALFA_LABELS_GIVEN_ONLY'] ?? '']),
+        $column(['categories' => [], 'with_subcategories' => 1, 'excluded' => [], 'none' => $english['COM_ALFA_PAGESECTIONS_ALL_PRODUCTS'] ?? '']),
+    ]), ['Clothes and their subcategories Except in Gift cards', 'Clothes', 'Only the products given it', 'Every product']);
 
     echo "\nlabel categories: {$pass} passed, {$fail} failed\n";
     exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

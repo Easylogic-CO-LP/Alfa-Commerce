@@ -10,6 +10,7 @@
 namespace Alfa\Module\AlfaSearch\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchHit;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchRequest;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchResults;
@@ -280,7 +281,7 @@ class AlfaSearchHelper
     {
         try {
             $contextString = !empty($context) ? ' | ' . json_encode($context) : '';
-            Log::addLogger(['text_file' => 'mod_alfa_search.php'], Log::ALL, ['mod_alfa_search']);
+            Log::addLogger(['text_file' => 'mod_alfa_search.php'], AlfaLog::priorities(), ['mod_alfa_search']);
             Log::add($message . $contextString, Log::ERROR, 'mod_alfa_search');
         } catch (Throwable $e) {
             error_log('mod_alfa_search: ' . $message);

@@ -38,6 +38,12 @@
  * kept apart of tests/harness/IsolatedRun.php. The products and every record they pick are the run's own; nothing is
  * written to a shop.
  *
+ * The product form, the forms that name the language tables (SyncHelper), the pickers' layouts and their scripts and
+ * styles are the component's files, which Joomla reads from the docroot. Run from this repository, the docroot's
+ * administrator/components/com_alfa and media/com_alfa must be this copy's (links to its administrator and media
+ * folders): another install's files would test this copy's code against them. A docroot that is not this copy's is
+ * refused before anything runs (tests/harness/ThisCopy.php).
+ *
  *   php tests/admin/picker-states-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/picker-states-suite.php
  *
@@ -69,6 +75,9 @@ if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
     exit(2);
 }
+
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+ThisCopy::orRefuse(docroot: $docroot, parts: ['component', 'media']);
 
 $settings = ['secret' => 'picker-states-suite', 'live_site' => '', 'debug' => false, 'session_handler' => 'none', 'lifetime' => 15,
     'offset' => 'UTC', 'caching' => 0, 'cache_handler' => 'file', 'error_reporting' => 'default', 'sitename' => 'Shop', 'access' => 1,

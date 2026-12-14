@@ -641,7 +641,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_fields` (
 -- `address`, `city` and `postcode` are default rows too: what a courier
 -- and a sales document need, required in the delivery section, optional at
 -- registration and in the invoice section. Their #__alfa_user_info columns are
--- part of that table's CREATE below. The update from a version below 2.3.0 adds
+-- part of that table's CREATE below. The update from 2.2.1 or earlier adds
 -- each one a shop lacks, once, as these rows and that CREATE make it
 -- (Service\Setup\AddressFieldsUpdate, held to them by
 -- tests/setup/address-fields-update-suite.php).
@@ -867,6 +867,34 @@ CREATE TABLE IF NOT EXISTS `#__alfa_inventory_reservations` (
   KEY `idx_source_line` (`source_line_id`),
   KEY `idx_state_expiry` (`state`, `expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Stock reservations: order lifecycle governs creation/release; documents consume';
+
+--
+-- Back-in-stock alerts: a visitor asks to be told by e-mail when a product, or a variant of it, can be bought
+-- again. A request waits until its e-mail is sent; the sent ones are deleted after the days the Options keep them,
+-- and the link in the e-mail deletes its own at once.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id_item` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `id_combination` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The variant (#__alfa_item_combinations); 0 for a product without variants',
+  `email` varchar(254) NOT NULL COMMENT 'The address to tell, in lower case',
+  `id_user` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The customer''s Joomla account when the request was made signed in; 0 for a guest',
+  `id_place` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The place (#__alfa_places) the product page was priced for; 0 when none was known',
+  `language` varchar(20) NOT NULL DEFAULT '' COMMENT 'The language the request was made in (el-GR): the e-mail is written in it',
+  `ip_hash` char(64) NOT NULL DEFAULT '' COMMENT 'A keyed hash of the address the request came from, for the limit per address; never the address itself',
+  `created` datetime NOT NULL COMMENT 'When it was asked (UTC)',
+  `notified` datetime DEFAULT NULL COMMENT 'When the e-mail was sent (UTC); NULL while it waits',
+  `waiting` tinyint(1) UNSIGNED DEFAULT 1 COMMENT '1 while it waits, NULL once sent: one waiting request per address and product or variant',
+  `token` char(64) DEFAULT NULL COMMENT 'The SHA-256 of the secret in the e-mail''s unsubscribe link, written with the e-mail; NULL before',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`),
+  UNIQUE KEY `idx_token` (`token`),
+  KEY `idx_email_created` (`email`, `created`),
+  KEY `idx_ip_created` (`ip_hash`, `created`),
+  KEY `idx_notified` (`notified`),
+  KEY `idx_user` (`id_user`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Back-in-stock alerts: a request to be told by e-mail when a product, or a variant of it, can be bought again';
 
 --
 -- Operation registry: one row per executed inventory command, written

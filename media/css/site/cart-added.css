@@ -194,3 +194,134 @@
         transition: none;
     }
 }
+
+/* The back-in-stock request's window (the `cart.notify_dialog` layout), the other card the cart draws over the page: a
+   native modal dialog drawn once per page, outside the shop's wrapper, so its root carries the shop's class itself
+   (alfa-app stock-alert) and the shared rules reach its buttons. It looks like the added card, the same surface,
+   corners and shadow, read from the palette, so a template's dark palette darkens it as it darkens the card. The page
+   behind is dimmed by a filter, not a colour of its own. */
+:where(.alfa-app.stock-alert) {
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    color: var(--alfa-surface-color, inherit);
+    background: var(--alfa-surface);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+    overflow: auto;
+}
+
+:where(.alfa-app.stock-alert)::backdrop {
+    background: none;
+    backdrop-filter: brightness(0.6);
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-card {
+    display: grid;
+    gap: 14px;
+    padding: 18px 20px;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-title {
+    flex: 1;
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-close {
+    display: inline-flex;
+    margin: -4px -6px 0 0;
+    padding: 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-product {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-product:empty {
+    display: none;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-form,
+:where(.alfa-app.stock-alert) .stock-alert-done {
+    display: grid;
+    gap: 14px;
+}
+
+:where(.alfa-app.stock-alert) :is(.stock-alert-form, .stock-alert-done)[hidden] {
+    display: none;
+}
+
+:where(.alfa-app.stock-alert) :is(.stock-alert-intro, .stock-alert-done-text) {
+    margin: 0;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-field {
+    display: grid;
+    gap: 6px;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-field input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid var(--alfa-hairline);
+    border-radius: 4px;
+    color: inherit;
+    background: var(--alfa-surface);
+    font: inherit;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-consent {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.92rem;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-consent input {
+    margin-top: 0.2em;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-error {
+    margin: 0;
+    color: var(--alfa-error-color);
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-actions {
+    display: flex;
+    gap: 8px;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-actions .action {
+    flex: 1;
+}
+
+:where(.alfa-app.stock-alert) [aria-busy="true"] [type="submit"] {
+    opacity: 0.6;
+}
+
+/* Phones: a sheet at the bottom of the screen, as the added card is. */
+@media (max-width: 600px) {
+    :where(.alfa-app.stock-alert) {
+        width: 100vw;
+        max-width: 100vw;
+        margin: auto 0 0;
+        border-radius: 6px 6px 0 0;
+    }
+}
