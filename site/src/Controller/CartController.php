@@ -189,7 +189,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             // anything else is written down too.
             if ($e->getCode() !== 404) {
                 AlfaLog::register();
-                Log::add('Price recalculation failed: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
+                Log::add('Price recalculation failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             }
 
             echo new JsonResponse(null, $failMessage, true);
@@ -285,7 +285,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             // after register(), because an unregistered category is dropped in
             // silence and the detail would be lost rather than redirected.
             AlfaLog::register();
-            Log::add('Cart add failed: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
+            Log::add('Cart add failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             $this->app->enqueueMessage($failMessage, 'error');
         }
 
