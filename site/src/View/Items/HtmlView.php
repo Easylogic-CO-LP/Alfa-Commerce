@@ -40,7 +40,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 use Throwable;
@@ -54,7 +53,7 @@ class HtmlView extends BaseHtmlView
 {
     /**
      * @var string The page's class on the wrapper.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $pageClass = 'items-list-page';
 
@@ -108,7 +107,7 @@ class HtmlView extends BaseHtmlView
      * The page's title without the site's name, its description and its canonical address, as its head states them
      * ({@see self::addMetaTags()}, {@see self::addCanonicalUrl()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $headTitle = '';
 
@@ -137,7 +136,7 @@ class HtmlView extends BaseHtmlView
      * listing template, shipped or overridden, prints the note from it.
      *
      * @var int|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?int $searchLimit = null;
 
@@ -157,28 +156,28 @@ class HtmlView extends BaseHtmlView
     /**
      * The product the card template draws: the one card a reload asks for, or each related card in turn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?object $item = null;
 
     /**
      * The listing's filter form, for the search tools; null when the model has none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?Form $filterForm = null;
 
     /**
      * The filters the listing applies, without the facet selections a ShowOn rule hides.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $activeFilters = [];
 
     /**
      * The manufacturers the listing's products have, by id, for the manufacturer filter.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $availableManufacturers = [];
 
@@ -187,7 +186,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $priceSettings = [];
 
@@ -223,7 +222,7 @@ class HtmlView extends BaseHtmlView
      * extension draws in a text: its reload URL carries it, so the card is drawn again from the same levels it was drawn
      * from ({@see self::cardsFor()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CONTEXT_RELATED = 'related';
 
@@ -514,7 +513,7 @@ class HtmlView extends BaseHtmlView
      * @return string The img attributes, each preceded by a space: fetchpriority high for the first card, none for the
      *                next three, loading lazy for every other card.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cardImageLoading(): string
     {
@@ -684,7 +683,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array<int, string> Each product's card, by its id, in that order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cardsFor(array $items): array
     {
@@ -707,7 +706,7 @@ class HtmlView extends BaseHtmlView
      *
      * @param Registry $params The parameters the card's defaults come from.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function prepareCards(Registry $params): void
     {
@@ -774,7 +773,7 @@ class HtmlView extends BaseHtmlView
      *
      * @param object $item The listing row
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cardItemName(object $item): string
     {
@@ -794,7 +793,7 @@ class HtmlView extends BaseHtmlView
      * @param object $item  The listing row
      * @param object $media One of the row's medias
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cardImageAlt(object $item, object $media): string
     {
@@ -835,12 +834,12 @@ class HtmlView extends BaseHtmlView
         $this->addCanonicalUrl();
         $this->addRobotsMeta();
 
-        // What a category's page says to search engines and to the services that show a shared link: its breadcrumb
-        // trail and its share tags, on a page with a head.
-        if (!empty($this->category->id) && \in_array(RequestScalar::cmd($this->app->getInput(), 'tmpl', ''), ['', 'index', 'offline'], true)) {
-            PageHead::ofCategory(
+        // What the page says to search engines and to the services that show a shared link: its breadcrumb trail and
+        // its share tags, on a page with a head. A list of every product has no category, and no picture to share.
+        if (\in_array(RequestScalar::cmd($this->app->getInput(), 'tmpl', ''), ['', 'index', 'offline'], true)) {
+            PageHead::ofList(
                 app: $this->app,
-                category: $this->category,
+                medias: (array) ($this->category->medias ?? []),
                 title: $this->headTitle,
                 description: $this->headDescription,
                 address: $this->canonical,
@@ -973,16 +972,7 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        $pathway = $this->app->getPathway();
-        $categoryPath = CategoryHelper::getCategoryPath($this->category->id);
-
-        foreach ($categoryPath as $category) {
-            $link = Route::_('index.php?option=com_alfa&view=items&category_id=' . $category['id']);
-
-            if (!in_array($category['name'], $pathway->getPathwayNames())) {
-                $pathway->addItem($category['name'], $link);
-            }
-        }
+        self::addToTrail(pathway: $this->app->getPathway(), categories: CategoryHelper::getCategoryPath((int) $this->category->id));
     }
 
     /**

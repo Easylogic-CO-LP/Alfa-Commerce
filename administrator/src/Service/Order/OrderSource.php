@@ -19,30 +19,51 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
  * @api READ ONLY: the source a REST API client may give an order (lower-case letters, digits, _ and -, 1 to 32
  *      characters, none of core's own) and the one an order of the REST API takes when it gives none.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderSource
 {
     /**
+     * An order its customer placed at the storefront's checkout.
+     *
+     * @since  3.0.0
+     */
+    public const STOREFRONT = 'storefront';
+
+    /**
      * An order the REST API creates with no source of its client's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const API = 'api';
 
     /**
      * The sources core writes for its own doors; a client may not take them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
-    public const CORE = ['storefront', 'admin', 'renewal'];
+    public const CORE = [self::STOREFRONT, 'admin', 'renewal'];
 
     /**
      * A source a client may give: lower-case letters, digits, underscore and hyphen, 1 to 32 characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PATTERN = '/^[a-z0-9_-]{1,32}$/';
+
+    /**
+     * Whether the customer placed the order themselves: only then is the request it came from the customer's, and the
+     * network address kept on it theirs. Staff place an order on their own request, a renewal and a client of the REST
+     * API on a server's.
+     *
+     * @param string $source The order's source.
+     *
+     * @since  3.0.0
+     */
+    public static function placedByCustomer(string $source): bool
+    {
+        return $source === self::STOREFRONT;
+    }
 
     /**
      * The source of an order a REST API client creates: the one it sends, in its shape and none of core's own, or api
@@ -52,7 +73,7 @@ final class OrderSource
      *
      * @throws OrderPartRefusedException When it is not in its shape, or is one of core's own (MALFORMED).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofClient(mixed $value): string
     {

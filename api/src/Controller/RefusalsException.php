@@ -21,14 +21,14 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  * controller's one answer of refusals (AnswersFromServices::refuse(), from HasApiGuards::execute()). A refused save,
  * so a caller that does not answer the refusals one by one answers it as Joomla answers a refused save.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class RefusalsException extends Save
 {
     /**
      * @param list<Refusal> $refusals The refusals, the first one's status the answer's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly array $refusals)
     {

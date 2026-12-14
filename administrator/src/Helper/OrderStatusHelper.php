@@ -68,7 +68,7 @@ class OrderStatusHelper
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $customerNames = [];
 
@@ -155,7 +155,7 @@ class OrderStatusHelper
      *
      * @return string '' when the status has no name in either language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function customerName(int $statusId, string $langTag = ''): string
     {
@@ -264,7 +264,7 @@ class OrderStatusHelper
      *
      * @return int|null The status PK, or null when no row holds the role.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function getCustomerCancelId(): ?int
     {

@@ -90,7 +90,7 @@ final class SetupHelper
      * its rows mean something else.
      *
      * @var int
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STATUS_VERSION = 5;
 
@@ -100,7 +100,7 @@ final class SetupHelper
      * Options, so a reset of the Options keeps it.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const IGNORED_META = 'setup.ignored';
 
@@ -155,7 +155,7 @@ final class SetupHelper
      * @param list<array> $rows The kept rows, one a step.
      * @param string|null $generated When they were kept, null for never.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shaped(array $rows, ?string $generated): array
     {
@@ -217,7 +217,7 @@ final class SetupHelper
      *
      * @return array{id: string, tier: string, label: string, reason: string, reason_args: array, note: mixed, cta: string, tour: string, priority: int, state: string, provisionable: bool, choices: array, owner_group: string, owner_name: string, ignorable: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checkRow(SetupCheck $check): array
     {
@@ -260,7 +260,7 @@ final class SetupHelper
      *
      * @return array<string, mixed> The row, as checkRow() answers it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function failedRow(SetupCheck $check, Throwable $failure): array
     {
@@ -292,7 +292,7 @@ final class SetupHelper
      *
      * @return array<string, SetupCheck>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checks(): array
     {
@@ -302,7 +302,7 @@ final class SetupHelper
     /**
      * Bring the `alfa.setup` notification in line with the kept checklist: what the job does when it keeps one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function follow(): void
     {
@@ -365,7 +365,7 @@ final class SetupHelper
      * Owe a run of the checklist's job, due now, as the card's "Check again" and a fix do: a run waiting is joined
      * (SetupChecklistStore::checkNow(), the REST API's Check again too). Logged, never the caller's failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checkAgain(): void
     {
@@ -379,7 +379,7 @@ final class SetupHelper
     /**
      * Owe a run of the checklist's job (a run waiting is joined). Logged, never the caller's failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function owe(): void
     {
@@ -558,7 +558,7 @@ final class SetupHelper
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ignored(): array
     {
@@ -587,7 +587,7 @@ final class SetupHelper
      *
      * @return array{ok: bool, error: string} The error is a language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ignore(string $owner, string $checkId): array
     {
@@ -621,7 +621,7 @@ final class SetupHelper
      *
      * @return array{ok: bool, error: string} The error is a language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function showAgain(string $owner, string $checkId): array
     {
@@ -638,7 +638,7 @@ final class SetupHelper
      * @param string $checkId The step's id.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function identity(string $owner, string $checkId): string
     {
@@ -659,7 +659,7 @@ final class SetupHelper
      *
      * @return array{ok: bool, error: string} The error is a language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function changeIgnored(callable $change): array
     {

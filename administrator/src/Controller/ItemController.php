@@ -172,7 +172,7 @@ class ItemController extends FormController
      *
      * @return array The rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function storedPriceRows(array $rows): array
     {
@@ -190,7 +190,7 @@ class ItemController extends FormController
      *
      * @return array|null The rows to write; null to keep the stored ones.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function postedPriceRows(mixed $rows, array $form): ?array
     {
@@ -582,7 +582,7 @@ class ItemController extends FormController
                             'Inline stock correction refused for item %d at location %d, nothing applied: %s',
                             $id,
                             $locationId,
-                            $message,
+                            $e !== null ? ErrorText::of($e) : 'the product is archived, has variants now or no longer tracks stock',
                         ),
                         priority: Log::WARNING,
                         category: 'com_alfa.inventory',
@@ -805,7 +805,7 @@ class ItemController extends FormController
      *
      * @throws RuntimeException When the product has more variants than the editor shows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function inlineSkuVariants(int $itemId): array
     {
@@ -833,7 +833,7 @@ class ItemController extends FormController
      *
      * @throws RuntimeException When the edit is refused; nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function saveInlineVariantSkus(int $itemId, array $payload): string
     {
@@ -976,7 +976,7 @@ class ItemController extends FormController
      * categories above them, and those of every category (SectionvariablesField::productFieldsData()). Answers JSON
      * {fields}, the markup of the layout pagesection.variables_fields.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function sectionVariables(): void
     {
@@ -1065,7 +1065,7 @@ class ItemController extends FormController
      *
      * @return void Emits JSON and closes the application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function bulkStock(): void
     {
@@ -1131,7 +1131,7 @@ class ItemController extends FormController
      *
      * @return void Emits JSON and closes the application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function combinationDeleteCheck(): void
     {
@@ -1169,7 +1169,7 @@ class ItemController extends FormController
      *
      * @return void Emits JSON and closes the application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function relatedVariant(): void
     {
@@ -1645,7 +1645,7 @@ class ItemController extends FormController
      * (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row removes
      * them, as on the product form (postedPriceRows()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function savePrices(): void
     {
@@ -1746,7 +1746,7 @@ class ItemController extends FormController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function saveStock(): void
     {

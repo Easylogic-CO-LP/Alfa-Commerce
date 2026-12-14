@@ -28,7 +28,7 @@ use SimpleXMLElement;
  * REST body or a write built in code gives units or product ids, and this field reads them all
  * (DiscountUnits::parse()); the form is shown the value as rows. A row left empty names nothing and is dropped.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class DiscountItemsField extends SubformField
 {
@@ -37,21 +37,21 @@ class DiscountItemsField extends SubformField
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'DiscountItems';
 
     /**
      * A discount's row: a product and its variant.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ROW_FORM = 'administrator/components/com_alfa/forms/discount_item.xml';
 
     /**
      * A tax's row: a product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRODUCT_ROW_FORM = 'administrator/components/com_alfa/forms/tax_item.xml';
 
@@ -61,7 +61,7 @@ class DiscountItemsField extends SubformField
      *
      * @var bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected bool $variants = true;
 
@@ -72,7 +72,7 @@ class DiscountItemsField extends SubformField
      * @param mixed $value The record's units or product ids, or the posted rows.
      * @param string|null $group The field's group.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setup(SimpleXMLElement $element, $value, $group = null)
     {
@@ -108,7 +108,7 @@ class DiscountItemsField extends SubformField
      *
      * @return list<array{item_id: int, combination_id: int|null}>|list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function filter($value, $group = null, ?Registry $input = null)
     {
@@ -124,7 +124,7 @@ class DiscountItemsField extends SubformField
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function productIds(array $units): array
     {

@@ -65,7 +65,7 @@ final class ResetToDefault
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STRUCTURAL = ['delivery_place_field', 'default_currency'];
 

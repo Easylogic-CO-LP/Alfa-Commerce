@@ -10,7 +10,7 @@
  * section placed there is, a small block after the page sections placed there, in the order of the tab. A row that
  * replaces a page section is shown in that section's place and says that place as text.
  *
- *   [P1] ★ storage: the column is made by the install SQL, by the 2.3.0 update file and, for a shop already at 2.3.0, by
+ *   [P1] ★ storage: the column is made by the install SQL, by the 3.0.0 update file and, for a shop already at 3.0.0, by
  *         the installer's new columns, all with the same definition (the schema drift gate rebuilds such shops).
  *   [P2] ★ a save: a row of its own keeps its place, none given is with the sections; a row that replaces a page
  *         section keeps the sections whatever is posted; an unknown place on a row of its own is refused by its row's
@@ -179,11 +179,11 @@ namespace {
     $definition = "`placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT '";
     $tableOf = static fn (string $sql): string => preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` \((.*?)\n\) ENGINE/s', $sql, $m) === 1 ? $m[1] : '';
     $installTable = $tableOf($read('administrator/sql/install.mysql.utf8.sql'));
-    $updateTable = $tableOf($read('administrator/sql/updates/mysql/2.3.0.sql'));
+    $updateTable = $tableOf($read('administrator/sql/updates/mysql/3.0.0.sql'));
     $installColumn = preg_match('/' . preg_quote($definition, '/') . '(.*?)\',\n/s', $installTable, $m) === 1 ? $definition . $m[1] . "'" : '';
     $check('[P1] ★ the install SQL makes the column after hidden', [$installColumn !== '', str_contains($installTable, "\n  " . $installColumn . ",\n  PRIMARY KEY")], [true, true]);
-    $check('[P1] ★ the 2.3.0 update file makes it the same', $installColumn !== '' && str_contains($updateTable, "\n  " . $installColumn . ",\n"), true);
-    $check('[P1] ★ and the installer adds it to a shop already at 2.3.0, after hidden', $installColumn !== '' && str_contains($read('script.php'), "'placement' => [\"" . substr($installColumn, \strlen('`placement` ')) . "\", 'hidden'],"), true);
+    $check('[P1] ★ the 3.0.0 update file makes it the same', $installColumn !== '' && str_contains($updateTable, "\n  " . $installColumn . ",\n"), true);
+    $check('[P1] ★ and the installer adds it to a shop already at 3.0.0, after hidden', $installColumn !== '' && str_contains($read('script.php'), "'placement' => [\"" . substr($installColumn, \strlen('`placement` ')) . "\", 'hidden'],"), true);
 
     // ── P2 ──────────────────────────────────────────────────────────────────
     echo "P2 a save\n";
@@ -195,13 +195,13 @@ namespace {
         ['id' => 0, 'page_section_id' => 7, 'placement' => 'title', 'title' => [], 'body' => []],
     ]);
     $check('[P2] ★ a row of its own keeps its place, none given is the sections, a replacing row the sections', array_column($posted, 'placement'), ['price', 'sections', 'sections']);
-    $check('[P2] ★ an unknown place on a row of its own is refused by its number, never on a replacing row', method_exists(ItemSections::class, 'refusedPlacements') ? ItemSections::refusedPlacements([
+    $check('[P2] ★ an unknown place on a row of its own is refused by its number, never on a replacing row', ItemSections::refusedPlacements([
         ['page_section_id' => 0, 'placement' => 'title'],
         ['page_section_id' => 0, 'placement' => 'beside-the-gallery'],
         ['page_section_id' => 3, 'placement' => 'beside-the-gallery'],
         ['page_section_id' => 0],
         ['page_section_id' => 0, 'placement' => ['price']],
-    ]) : 'no ItemSections::refusedPlacements()', [2, 5]);
+    ]), [2, 5]);
 
     // ── P3 ──────────────────────────────────────────────────────────────────
     echo "P3 written and read back\n";
@@ -254,7 +254,7 @@ namespace {
 
     // ── P5 ──────────────────────────────────────────────────────────────────
     echo "P5 the form\n";
-    $form = simplexml_load_string($read('administrator/forms/item.xml'));
+    $form = simplexml_load_string($read('administrator/forms/item.xml')) ?: null;
     $row = $form?->xpath('//field[@name="sections"]/form')[0] ?? null;
     $placeField = $row?->xpath('field[@name="placement"]')[0] ?? null;
     $replacedField = $row?->xpath('field[@name="replaced_place"]')[0] ?? null;

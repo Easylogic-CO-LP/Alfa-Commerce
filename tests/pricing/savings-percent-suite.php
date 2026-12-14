@@ -45,7 +45,7 @@
  *         stored terms reads 23.61, as the same price set on a freshly priced line does, where the cents of the base
  *         read 23.62. A line written before the figures were kept is read from its money per piece, as the update
  *         fills it.
- *   [SP12] the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS state the three columns alike, each after
+ *   [SP12] the install SQL, the 3.0.0 update and the installer's NEW_COLUMNS state the three columns alike, each after
  *         the one before it, so a new shop, an update and an installation run again give the same columns.
  *
  * Reads only, and no database: the engine is the shop's own, asked through a subclass that answers the run's currency
@@ -431,7 +431,7 @@ namespace {
         $inRepository ? $repository . '/' . $repositoryPath : $docroot . '/administrator/components/com_alfa/' . $installedPath,
     ]));
     $installSql = $text('administrator/sql/install.mysql.utf8.sql', 'sql/install.mysql.utf8.sql');
-    $updateSql = $text('administrator/sql/updates/mysql/2.3.0.sql', 'sql/updates/mysql/2.3.0.sql');
+    $updateSql = $text('administrator/sql/updates/mysql/3.0.0.sql', 'sql/updates/mysql/3.0.0.sql');
     $installer = $text('script.php', 'script.php');
     $created = preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_order_items` \((.*?)\n\) ENGINE/s', $installSql, $create) === 1 ? $create[1] : '';
     $alike = [];
@@ -446,7 +446,7 @@ namespace {
     }
 
     $same = ['install' => true, 'update' => true, 'installer' => true];
-    $check('[SP12] the install SQL, the 2.3.0 update and NEW_COLUMNS state the three alike, each after the one before', $alike, [
+    $check('[SP12] the install SQL, the 3.0.0 update and NEW_COLUMNS state the three alike, each after the one before', $alike, [
         'exact_base_unit_tax_incl' => $same, 'exact_reference_unit_tax_incl' => $same, 'exact_final_unit_tax_incl' => $same,
     ]);
 

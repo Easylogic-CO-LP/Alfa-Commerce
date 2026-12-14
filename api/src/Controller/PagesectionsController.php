@@ -19,7 +19,7 @@ use Joomla\CMS\MVC\Controller\ApiController;
  * shows them, read, made, changed and deleted with the permissions of the Page sections screen
  * (alfa.pagesections.view, create, edit, delete).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionsController extends ApiController
 {
@@ -29,7 +29,7 @@ class PagesectionsController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'pagesections';
 
@@ -37,7 +37,7 @@ class PagesectionsController extends ApiController
      * The default view for the display method.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'pagesections';
 
@@ -46,7 +46,7 @@ class PagesectionsController extends ApiController
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preserveOnPatch(): array
     {
@@ -58,7 +58,7 @@ class PagesectionsController extends ApiController
      *
      * @return static A BaseController object to support chaining.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -90,7 +90,7 @@ class PagesectionsController extends ApiController
     /**
      * A page section is deleted from the trash only, as the administrator's list of page sections deletes it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function deletesFromTrash(): bool
     {

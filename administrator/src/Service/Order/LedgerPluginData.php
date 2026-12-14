@@ -27,7 +27,7 @@ use Throwable;
  * keep the row's columns in $this->data, and the merge reads and writes the row through LedgerSupport's db() and the
  * class's TABLE and PK. A dispute row carries no plugin payload, so DisputeLedger uses LedgerSupport alone.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait LedgerPluginData
 {
@@ -267,7 +267,7 @@ trait LedgerPluginData
      * @return Closure|null fn(): string, the column's new text; null when
      *                      nothing is staged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function payloadMergeFor(int $id): ?Closure
     {

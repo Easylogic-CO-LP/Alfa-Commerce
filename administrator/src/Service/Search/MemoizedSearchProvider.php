@@ -136,7 +136,7 @@ final class MemoizedSearchProvider implements SearchProviderInterface
      *
      * @param SearchIntent $intent The query's intent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function retrievalOf(SearchIntent $intent): string
     {
@@ -150,7 +150,7 @@ final class MemoizedSearchProvider implements SearchProviderInterface
      * @param string $context The context part: a context's key, '-' for none, '*' for any.
      * @param string $intent The intent part.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function keyWith(SearchQuery $query, string $context, string $intent): string
     {

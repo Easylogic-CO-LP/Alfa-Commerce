@@ -28,13 +28,13 @@ use Joomla\CMS\Uri\Uri;
  * logged in is sent to log in and back here. The page is the customer's own: never stored by a browser, a proxy or
  * Joomla's page cache, never indexed.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends BaseHtmlView
 {
     /**
      * @var string The page's class on the wrapper.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $pageClass = 'orders';
 
@@ -42,14 +42,14 @@ class HtmlView extends BaseHtmlView
      * The page's orders (OrdersModel::getItems()).
      *
      * @var object[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $items = [];
 
     /**
      * The list's pages.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected ?Pagination $pagination = null;
 
@@ -57,14 +57,14 @@ class HtmlView extends BaseHtmlView
      * The menu item's and the component's parameters.
      *
      * @var \Joomla\Registry\Registry
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $params;
 
     /**
      * The page's heading: a My orders menu item's own, else My orders.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $heading = '';
 
@@ -73,7 +73,7 @@ class HtmlView extends BaseHtmlView
      *
      * @param string|null $tpl The template.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null)
     {

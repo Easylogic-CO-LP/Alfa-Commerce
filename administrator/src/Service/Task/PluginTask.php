@@ -24,7 +24,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
  * Its policy comes from the declaration: a repeatable task is idempotent; every failure the plugin names is retried on
  * the tasks' ladder; staff may run it again for the parts not done.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PluginTask implements TaskHandler
 {
@@ -32,7 +32,7 @@ final class PluginTask implements TaskHandler
      * @param PluginId $owner The plugin that declared it.
      * @param array<string, mixed> $declaration Its declaration row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly PluginId $owner, private readonly array $declaration)
     {
@@ -41,7 +41,7 @@ final class PluginTask implements TaskHandler
     /**
      * As declared: its label, repeatable, urgent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function policy(): TaskPolicy
     {
@@ -65,7 +65,7 @@ final class PluginTask implements TaskHandler
      * @throws OwnerUnavailable When the plugin is disabled or no longer installed.
      * @throws TaskFailure How the run failed, as the plugin said it or as the engine reads it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function run(TaskRun $run): void
     {

@@ -26,7 +26,7 @@ defined('_JEXEC') or die;
  * as a shipping rule reduces a charge. Documents state their own lines; this is the
  * order's view of the same money.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ShippingTaxBreakdown
 {
@@ -40,7 +40,7 @@ final class ShippingTaxBreakdown
      * @return array<int, array{rate: string, net: Money, tax: Money}> One entry a rate with something charged at it,
      *                                                                 lowest rate first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function charged(array $parcels, Money $charged): array
     {

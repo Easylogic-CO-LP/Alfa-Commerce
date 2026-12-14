@@ -24,14 +24,14 @@ defined('_JEXEC') or die;
  * staff take in the administrator or over the REST API, and orders already placed, are not affected, but no order is
  * paid online: Pay now is not offered for any (PayAgain).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ShopMode
 {
     /**
      * Whether the storefront sells online: false in catalogue-only mode.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sellsOnline(): bool
     {

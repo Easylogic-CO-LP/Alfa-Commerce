@@ -192,7 +192,7 @@ final class AlfaPluginHelper
      * @param string $group The plugin group.
      * @param string $element The stored type.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function storedName(string $group, string $element): string
     {
@@ -208,7 +208,7 @@ final class AlfaPluginHelper
      *
      * @param PluginId $id The plugin.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isInstalled(PluginId $id): bool
     {
@@ -594,7 +594,7 @@ final class AlfaPluginHelper
      *
      * @throws PluginUnavailable MISSING, DISABLED, UNLOADABLE, WRONG_FAMILY or NO_APPLICATION.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function bootForWork(PluginId $id): LoadedPlugin
     {
@@ -770,7 +770,7 @@ final class AlfaPluginHelper
      * @param LoadedPlugin $plugin The plugin, from bootSingle() or resolve().
      * @param string $eventName The display event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function draws(LoadedPlugin $plugin, string $eventName): bool
     {
@@ -789,7 +789,7 @@ final class AlfaPluginHelper
      * @param PluginInterface $plugin The plugin.
      * @param string $eventName The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function implementsOwn(PluginInterface $plugin, string $eventName): bool
     {

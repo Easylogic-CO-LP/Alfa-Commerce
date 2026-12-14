@@ -89,7 +89,9 @@ $settings = ['secret' => 'stock-alerts-admin-suite', 'live_site' => '', 'debug' 
     'sitename' => 'Shop', 'access' => 1, 'session_metadata' => false, 'mailfrom' => 'test@easylogic.gr', 'fromname' => 'Shop'];
 
 $_SERVER['HTTP_HOST'] = 'shop.example';
-$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+// The administrator's own address: on the command line Joomla 6 takes the site's folder from it as it stands, and an
+// index.php in it would count as a folder; earlier Joomla takes it from the script's name.
+$_SERVER['REQUEST_URI'] = '/administrator/';
 $_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
 $_SERVER['PHP_SELF'] = '/administrator/index.php';
 $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -156,6 +158,13 @@ $container->alias('session', 'session.cli')
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
+// A docroot of Joomla's sources alone may hold no metadata of its language: English, as the administrator's is here.
+$metadata = new ReflectionProperty(\Joomla\Language\Language::class, 'metadata');
+
+if ($metadata->getValue($app->getLanguage()) === null) {
+    $metadata->setValue($app->getLanguage(), ['name' => 'English', 'nativeName' => 'English', 'tag' => 'en-GB', 'rtl' => 0, 'locale' => 'en_GB', 'firstDay' => 0, 'weekEnd' => '0,6']);
+}
+
 $strings = new ReflectionProperty(Language::class, 'strings');
 $strings->setValue($app->getLanguage(), array_map(
     static fn (string $text): string => str_replace('\\"', '"', $text),
@@ -274,7 +283,7 @@ $check('[AD1] ★ filtered by product, by status, and both', $try(static fn (): 
     $ids($list(['item_id' => '7', 'state' => 'sent'])),
 ]), [[$account, $guest], [$customer], [$account, $guest], [$customer], []]);
 $check('[AD1] ★ searched by address, by product name, by product code', $try(static fn (): array => [
-    $ids($list(['search' => 'eleni'])), $ids($list(['search' => 'coat'])), $ids($list(['search' => 'B-8'])), $ids($list(['search' => 'nobody'])),
+    $ids($list(['search' => 'ELENI'])), $ids($list(['search' => 'coat'])), $ids($list(['search' => 'B-8'])), $ids($list(['search' => 'nobody'])),
 ]), [[$customer], [$account, $guest], [$customer], []]);
 $check('[AD1] ★ sorted by Joomla\'s keys: name, date, language, status (waiting first), id', $try(static fn (): array => [
     $ids($list([], ['fullordering' => 'name ASC'])), $ids($list([], ['fullordering' => 'a.created ASC'])),
@@ -322,7 +331,7 @@ $form = $try(static function () use ($list, $docroot): array {
 $check('[AD2] ★ search, product (only those somebody asked about, by name) and status; Joomla\'s own sort keys, opening newest first; Joomla\'s page size', $form, [
     'fields' => ['filter_search', 'filter_item_id', 'filter_state'],
     'products' => [['', '- Product -'], ['8', 'Boot'], ['7', 'Coat']],
-    'states' => ['', 'waiting', 'sent'],
+    'states' => ['', 'waiting', 'sent', 'not_sent'],
     'sorts' => ['a.id ASC', 'a.id DESC', 'a.created ASC', 'a.created DESC', 'name ASC', 'name DESC', 'a.language ASC', 'a.language DESC', 'a.notified ASC', 'a.notified DESC'],
     'joomla' => [],
     'default' => 'a.id DESC',
@@ -515,6 +524,11 @@ $check('[AD6] ★ a sent request of a customer for a variant, and a guest\'s wai
     ['', 'Boot M / Red B-8', 'test+eleni@easylogic.gr', 'Eleni', 'English', '2026-12-11 09:00', 'Sent', '2026-12-13 10:00', (string) $sentCustomer],
     ['', 'Coat C-7', 'test@easylogic.gr', 'Guest', 'Ελληνικά', '2026-12-10 09:00', 'Waiting', '', (string) $waitingGuest],
 ]);
+$alerts->written(ids: [$waitingGuest]);
+$stuck = $try(static fn (): array => $drawn(true, true, false));
+$check('[AD6] ★ a request whose e-mail was written and has not gone: Not sent, no date, found by its status, not among the waiting nor the sent', [
+    $stuck['rows'][1] ?? $stuck, $ids($list(['state' => 'not_sent'])), $ids($list(['state' => 'waiting'])), $ids($list(['state' => 'sent'])),
+], [['', 'Coat C-7', 'test@easylogic.gr', 'Guest', 'Ελληνικά', '2026-12-10 09:00', 'Not sent', '', (string) $waitingGuest], [$waitingGuest], [], [$sentCustomer]]);
 $check('[AD6] ★ the customer\'s name a link to the customer\'s record, for a user who may edit customers; two boxes and the one that chooses all', [
     $full['links'] ?? $full, $full['boxes'] ?? null, $full['action'] ?? null,
 ], [[['Eleni', '/administrator/index.php?option=com_alfa&task=user.edit&id=5']], 3, '/administrator/index.php?option=com_alfa&view=stockalerts']);

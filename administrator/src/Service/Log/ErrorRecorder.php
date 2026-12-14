@@ -39,7 +39,8 @@ use Tobscure\JsonApi\Exception\Handler\ExceptionHandlerInterface;
  * One line per error in administrator/logs/com_alfa_errors.php (category com_alfa.errors), written through Joomla's
  * log: its date, its priority and the client's address are Joomla's own columns; the line itself carries a reference
  * (16 hexadecimal characters), the client (site, administrator or api), the method and the address asked for (a
- * parameter that looks like a token, a key or a password shown as ***), the referrer's host, the user agent, a hash of
+ * parameter that looks like a token, a key or a password shown as ***, the words of a search as their length alone, an
+ * e-mail address as <address>), the referrer's host, the user agent, a hash of
  * the session id (never the id), the user id, and each throwable of the chain: its class, its code, the database's
  * error number and SQLSTATE when the database refused, its message made safe by ErrorText::of() (the database's user,
  * host, schema and password, the site's secrets, the site's folder and any credential taken out), and the first place
@@ -52,7 +53,7 @@ use Tobscure\JsonApi\Exception\Handler\ExceptionHandlerInterface;
  *
  * Joomla's Rotate Logs task rotates the file with the site's other logs.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ErrorRecorder
 {
@@ -61,7 +62,7 @@ final class ErrorRecorder
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORY = 'com_alfa.errors';
 
@@ -70,7 +71,7 @@ final class ErrorRecorder
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FILE = 'com_alfa_errors.php';
 
@@ -79,7 +80,7 @@ final class ErrorRecorder
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const HEADER = 'X-Alfa-Error-Reference';
 
@@ -89,7 +90,7 @@ final class ErrorRecorder
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SECRET_PARAMETER = '/^(?:[0-9a-f]{32}|.*(?:token|key|pass|secret|sig|auth|hash|code).*)$/i';
 
@@ -97,7 +98,7 @@ final class ErrorRecorder
      * The folders of Alfa Commerce's code as one pattern ({@see self::codeFolders()}), once per request.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?string $codeFolders = null;
 
@@ -113,7 +114,7 @@ final class ErrorRecorder
      * @param Throwable $error The uncaught error.
      * @param CMSApplicationInterface $app The application that caught it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isServerError(Throwable $error, CMSApplicationInterface $app): bool
     {
@@ -135,7 +136,7 @@ final class ErrorRecorder
      * @param Throwable $error The uncaught error.
      * @param CMSApplicationInterface $app The application that caught it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function keepsAnswer(Throwable $error, CMSApplicationInterface $app): bool
     {
@@ -149,7 +150,7 @@ final class ErrorRecorder
      *
      * @param Throwable $error The uncaught error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function apiStatus(Throwable $error): int
     {
@@ -164,7 +165,7 @@ final class ErrorRecorder
      *
      * @param Throwable $error The uncaught error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function apiHandler(Throwable $error): ?ExceptionHandlerInterface
     {
@@ -200,7 +201,7 @@ final class ErrorRecorder
      *
      * @return bool Whether the line was written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function record(Throwable $error, CMSApplicationInterface $app, string $reference): bool
     {
@@ -218,7 +219,7 @@ final class ErrorRecorder
     /**
      * A new reference: 16 hexadecimal characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reference(): string
     {
@@ -230,7 +231,7 @@ final class ErrorRecorder
      *
      * @param Throwable $error The uncaught error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function status(Throwable $error): int
     {
@@ -246,7 +247,7 @@ final class ErrorRecorder
      * @param CMSApplicationInterface $app The application.
      * @param string $reference The reference.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function line(Throwable $error, CMSApplicationInterface $app, string $reference): string
     {
@@ -277,7 +278,7 @@ final class ErrorRecorder
      *
      * @param Throwable $error The throwable.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function describe(Throwable $error): string
     {
@@ -299,7 +300,7 @@ final class ErrorRecorder
      *
      * @param Throwable $error The throwable.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function sqlState(Throwable $error): ?string
     {
@@ -326,7 +327,7 @@ final class ErrorRecorder
      *
      * @param Throwable $error The throwable.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function alfaFrame(Throwable $error): ?string
     {
@@ -352,7 +353,7 @@ final class ErrorRecorder
      * ({@see SchemaRecreator::bundled()}). The list is the installed manifest's, read once per request: no extension
      * is known by its name and no database is asked, as the database may be what failed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function codeFolders(): string
     {
@@ -376,7 +377,7 @@ final class ErrorRecorder
      *
      * @param CMSApplicationInterface $app The application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function client(CMSApplicationInterface $app): string
     {
@@ -390,9 +391,11 @@ final class ErrorRecorder
     }
 
     /**
-     * The path and query asked for, a secret-looking parameter's value shown as ***.
+     * The path and query asked for, made safe as every text of a log ({@see ErrorText::of()}), a secret-looking
+     * parameter's value shown as *** and the words of a search (search=, filter[search]=) as their length alone: staff
+     * search the orders and the customers by a name, a phone or an e-mail address.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function address(): string
     {
@@ -404,13 +407,21 @@ final class ErrorRecorder
             return '-';
         }
 
-        $masked = [];
+        $mask = static function (array $parameters) use (&$mask): array {
+            foreach ($parameters as $name => $value) {
+                $parameters[$name] = match (true) {
+                    preg_match(self::SECRET_PARAMETER, (string) $name) === 1 => '***',
+                    \is_array($value) => $mask($value),
+                    strtolower((string) $name) === 'search' && (string) $value !== '' => \sprintf('(%d characters)', mb_strlen((string) $value)),
+                    default => $value,
+                };
+            }
 
-        foreach ((array) $query as $name => $value) {
-            $masked[$name] = preg_match(self::SECRET_PARAMETER, (string) $name) ? '***' : $value;
-        }
+            return $parameters;
+        };
+        $masked = $mask((array) $query);
 
-        return $path . ($masked === [] ? '' : '?' . urldecode(http_build_query($masked)));
+        return ErrorText::of($path . ($masked === [] ? '' : '?' . urldecode(http_build_query($masked))));
     }
 
     /**
@@ -418,7 +429,7 @@ final class ErrorRecorder
      *
      * @param CMSApplicationInterface $app The application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function sessionHash(CMSApplicationInterface $app): string
     {
@@ -436,7 +447,7 @@ final class ErrorRecorder
      *
      * @param CMSApplicationInterface $app The application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function userId(CMSApplicationInterface $app): int
     {

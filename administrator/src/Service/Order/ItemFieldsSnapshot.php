@@ -57,19 +57,24 @@ class ItemFieldsSnapshot
      *
      * Per selected field: snapshots the field label and value name as
      * {lang: text} maps (readable in any admin/customer language, immune to
-     * later renames/deletes of the definitions), copies the opaque plugin
+     * later renames/deletes of the definitions), or the words the field's
+     * plugin said for what was typed or composed, copies the opaque plugin
      * payload verbatim, and, when a price breakdown is supplied, freezes the
      * delta rule (operation/amount/apply_on) plus the exact resolved impacts
      * in the given currency (precision follows the coin, never a hardcoded
-     * scale).
+     * scale). What a field's plugin adds to the price is kept with that field:
+     * its lines as the breakdown, their sum as the impact. A field that adds to
+     * the price with nothing chosen in it keeps them on a row of its own.
      *
      * @param int $orderItemId The #__alfa_order_items row id.
      * @param int $orderId The #__alfa_orders row id (denormalized for reporting).
-     * @param array $rows Selection keyed by field id: ['value_id' => int|null, 'payload' => string|null].
+     * @param array $rows Selection keyed by field id: ['value_id' => int|null, 'payload' => string|null,
+     *                    'words' => string|null].
      * @param object $item The configured item (fields + value pool) for fallback labels.
      * @param array|null $breakdown Analytical price breakdown (tax_factor + lines), or null to freeze without prices.
      * @param Currency|null $currency The order's currency for impact amounts (null degrades to 6dp, logged).
-     * @param bool $replace Drop the line's existing snapshot rows first (a re-configure).
+     * @param bool $replace Drop the line's existing snapshot rows first (a re-configure): with no row to write, the
+     *                      line holds none.
      *
      *
      * @throws Exception On a snapshot write failure; policy is the caller's.
@@ -84,11 +89,25 @@ class ItemFieldsSnapshot
         ?Currency $currency = null,
         bool $replace = false,
     ): void {
-        if ($orderItemId <= 0 || !$rows) {
+        if ($orderItemId <= 0) {
             return;
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
+
+        // A re-configure REPLACES the line's snapshot: the old rows go first, so a removed field doesn't linger as a
+        // stale frozen row, the last one of the line included.
+        if ($replace) {
+            $db->setQuery(
+                $db->getQuery(true)
+                    ->delete($db->quoteName(self::TABLE))
+                    ->where($db->quoteName('id_order_item') . ' = ' . $orderItemId),
+            )->execute();
+        }
+
+        if ($rows === []) {
+            return;
+        }
 
         // Field/value display names come from the ONE resolver the live cart
         // reads, so the frozen label equals the name the shopper saw. Resolved
@@ -102,26 +121,28 @@ class ItemFieldsSnapshot
             }
         }
 
-        $fieldLabelMaps = ItemFieldDisplayResolver::fieldLabelMaps(array_map('intval', array_keys($rows)));
-        $valueTextMaps = ItemFieldDisplayResolver::valueTextMaps($valueIds);
-
-        // Split the breakdown into per-option impacts and plugin contribution lines.
+        // Split the breakdown into per-option impacts and, by field, the lines its plugin added.
         $optionImpact = [];
-        $contributionLines = [];
+        $fieldLines = [];
         $taxFactor = (float) ($breakdown['tax_factor'] ?? 1.0);
 
         foreach ($breakdown['lines'] ?? [] as $line) {
             if (($line['kind'] ?? '') === 'option') {
                 $optionImpact[(int) ($line['value_id'] ?? 0)] = $line;
             } elseif (($line['kind'] ?? '') === 'contribution') {
-                $contributionLines[] = $line;
+                $fieldLines[(int) ($line['field_id'] ?? 0)][] = $line;
             }
         }
+
+        // Nothing was chosen in a field whose plugin adds to the price all the same: a row of its own holds its lines.
+        $rows += array_fill_keys(array_keys($fieldLines), ['value_id' => null, 'payload' => null, 'words' => null]);
+        $fieldLabelMaps = ItemFieldDisplayResolver::fieldLabelMaps(array_map('intval', array_keys($rows)));
+        $valueTextMaps = ItemFieldDisplayResolver::valueTextMaps($valueIds);
 
         // Impact amounts follow the order's coin via the Money value object. A
         // null currency alongside priced fields is an anomaly: log it loudly and
         // degrade to 6dp rather than lose the committed snapshot.
-        if ($currency === null && ($optionImpact !== [] || $contributionLines !== [])) {
+        if ($currency === null && ($optionImpact !== [] || $fieldLines !== [])) {
             Log::add(
                 'Order item-fields: priced fields but no currency on order item ' . $orderItemId
                 . '; freezing impacts at 6dp.',
@@ -142,16 +163,6 @@ class ItemFieldsSnapshot
 
         $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
-        // A re-configure REPLACES the line's snapshot: the old rows go first so
-        // a removed field doesn't linger as a stale frozen row.
-        if ($replace) {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName(self::TABLE))
-                    ->where($db->quoteName('id_order_item') . ' = ' . $orderItemId),
-            )->execute();
-        }
-
         foreach ($rows as $fieldId => $row) {
             $fieldId = (int) $fieldId;
             $valueId = $row['value_id'] !== null ? (int) $row['value_id'] : null;
@@ -165,42 +176,45 @@ class ItemFieldsSnapshot
             $fieldRow->id_item_field = $fieldId ?: null;
             $fieldRow->id_item_field_value = $valueId;
             $fieldRow->field_label = json_encode($labelMap, $flags);
-            $fieldRow->value_text = $valueId !== null ? json_encode($valueMap, $flags) : null;
+            $fieldRow->value_text = $row['words'] ?? ($valueId !== null ? json_encode($valueMap, $flags) : null);
             $fieldRow->payload = $row['payload'];
 
-            if ($valueId !== null && isset($optionImpact[$valueId])) {
-                // Option: freeze its delta rule + the exact resolved amounts.
-                $line = $optionImpact[$valueId];
-                $net = (float) ($line['impact_net'] ?? 0);
-                $fieldRow->operation = $line['operation'] ?? null;
+            // What the choice adds to the price: an option's own step and the lines of its field's plugin, each net
+            // added exactly and the sum rounded once.
+            $option = $valueId !== null ? ($optionImpact[$valueId] ?? null) : null;
+            $nets = [];
+
+            if ($option !== null) {
+                $nets[] = (float) ($option['impact_net'] ?? 0);
+                $fieldRow->operation = $option['operation'] ?? null;
                 // The rule's own amount (currency or percent), held at its eighth place.
-                $fieldRow->amount = StoredDecimal::of(ExactAmount::ofNumber($line['amount'] ?? 0)->roundedAt(StoredDecimal::SCALE));
-                $fieldRow->apply_on = $line['apply_on'] ?? null;
-                $fieldRow->price_impact_tax_excl = $column($net);
-                $fieldRow->price_impact_tax_incl = $column($net * $taxFactor);
-            } elseif ($row['payload'] !== null && $contributionLines !== []) {
-                // Plugin field: freeze the analytical contribution breakdown +
-                // total; the plugin has the last word, we freeze what it returned.
-                $breakdownLines = [];
-                $sumNet = ExactAmount::of('0');
+                $fieldRow->amount = StoredDecimal::of(ExactAmount::ofNumber($option['amount'] ?? 0)->roundedAt(StoredDecimal::SCALE));
+                $fieldRow->apply_on = $option['apply_on'] ?? null;
+            }
 
-                foreach ($contributionLines as $contribution) {
-                    $net = (float) ($contribution['impact_net'] ?? 0);
-                    // The total is the exact sum of the nets, rounded once below.
-                    $sumNet = $sumNet->plus(ExactAmount::ofNumber($net));
-                    $breakdownLines[] = [
-                        'label' => (string) ($contribution['label'] ?? ''),
-                        'operation' => $contribution['operation'] ?? null,
-                        'amount' => (float) ($contribution['amount'] ?? 0),
-                        'price_impact_tax_excl' => $money($net),
-                        'price_impact_tax_incl' => $money($net * $taxFactor),
-                    ];
-                }
+            $breakdownLines = [];
 
+            foreach ($fieldLines[$fieldId] ?? [] as $line) {
+                // The plugin has the last word on its lines: they are kept as it returned them.
+                $net = (float) ($line['impact_net'] ?? 0);
+                $nets[] = $net;
+                $breakdownLines[] = [
+                    'label' => (string) ($line['label'] ?? ''),
+                    'operation' => $line['operation'] ?? null,
+                    'amount' => (float) ($line['amount'] ?? 0),
+                    'price_impact_tax_excl' => $money($net),
+                    'price_impact_tax_incl' => $money($net * $taxFactor),
+                ];
+            }
+
+            if ($breakdownLines !== []) {
                 $fieldRow->breakdown = json_encode($breakdownLines, $flags);
-                $fieldRow->price_impact_tax_excl = $currency !== null ? StoredDecimal::of($sumNet->toMoney($currency)) : $column((float) $sumNet->text());
-                $fieldRow->price_impact_tax_incl = $column((float) $sumNet->text() * $taxFactor);
-                $contributionLines = [];
+            }
+
+            if ($nets !== []) {
+                $sum = array_reduce($nets, static fn (ExactAmount $sum, float $net): ExactAmount => $sum->plus(ExactAmount::ofNumber($net)), ExactAmount::of('0'));
+                $fieldRow->price_impact_tax_excl = $currency !== null ? StoredDecimal::of($sum->toMoney($currency)) : $column((float) $sum->text());
+                $fieldRow->price_impact_tax_incl = $column((float) $sum->text() * $taxFactor);
             }
 
             $db->insertObject(self::TABLE, $fieldRow, 'id');
@@ -321,7 +335,7 @@ class ItemFieldsSnapshot
      *
      * @return array{selection: array, optionValueIds: array, payloads: array}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function selectionOf(object $item, array $rows): array
     {
@@ -334,6 +348,9 @@ class ItemFieldsSnapshot
         foreach ($rows as $fieldId => $row) {
             if ($row['payload'] !== null) {
                 $payloads[$fieldId] = $row['payload'];
+            } elseif ($row['value_id'] === null) {
+                // Nothing chosen: the row holds only what the field added to the price.
+                continue;
             } elseif (isset($variantFieldIds[$fieldId])) {
                 $selection[$fieldId] = (int) $row['value_id'];
             } else {

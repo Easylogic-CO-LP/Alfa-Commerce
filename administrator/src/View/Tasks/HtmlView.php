@@ -42,28 +42,28 @@ use Throwable;
  * for the background surface), deletes the finished entries checked, and leads to the outgoing notifications, which
  * have a screen of their own.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends BaseHtmlView
 {
     /**
      * The surface whose registered actions are the toolbar's tools.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SURFACE = 'background';
 
     /**
      * The id of the element under the toolbar that shows a tool's progress and outcome.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PROGRESS_ID = 'background-progress';
 
     /**
      * The admin-contract entity of this screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'task';
 
@@ -72,7 +72,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $items;
 
@@ -81,7 +81,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\CMS\Pagination\Pagination
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $pagination;
 
@@ -90,7 +90,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\Registry\Registry
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $state;
 
@@ -99,7 +99,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\CMS\Form\Form
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $filterForm;
 
@@ -108,7 +108,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $activeFilters;
 
@@ -117,7 +117,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $historyUsers = [];
 
@@ -126,21 +126,21 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?array $job = null;
 
     /**
      * The job asked for, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public int $jobId = 0;
 
     /**
      * Whether &job named a job there is not.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public bool $jobMissing = false;
 
@@ -150,7 +150,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var list<PluginAction>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $actions = [];
 
@@ -161,7 +161,7 @@ class HtmlView extends BaseHtmlView
      *
      * @throws NotAllowed When the user may not use Tools.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null)
     {
@@ -203,7 +203,7 @@ class HtmlView extends BaseHtmlView
      * The job the page follows, read for its progress card; a job that cannot be read is logged and the page says
      * there is no such job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function followJob(): void
     {
@@ -228,7 +228,7 @@ class HtmlView extends BaseHtmlView
      *
      * @param Toolbar $toolbar The toolbar.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addRunButton(Toolbar $toolbar): void
     {
@@ -292,7 +292,7 @@ class HtmlView extends BaseHtmlView
     /**
      * The toolbar: the background work's tools, then Delete for the finished entries checked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function addToolbar(): void
     {

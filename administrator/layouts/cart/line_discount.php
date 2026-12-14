@@ -20,7 +20,7 @@
  * Display data:
  *   price  \Alfa\Component\Alfa\Site\Service\Pricing\PriceResult  the line's priced result
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 defined('_JEXEC') or die;

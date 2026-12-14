@@ -23,7 +23,7 @@ use LogicException;
  * here and gets it checked: any other document stops with an error that says what came, instead of a call to a method
  * that document does not have.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ApiDocument
 {
@@ -34,7 +34,7 @@ final class ApiDocument
      *
      * @throws LogicException When it is another document, or there is none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(?Document $document): JsonapiDocument
     {

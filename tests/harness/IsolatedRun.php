@@ -870,7 +870,7 @@ final class IsolatedRun
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function laying(object $connection): bool
     {

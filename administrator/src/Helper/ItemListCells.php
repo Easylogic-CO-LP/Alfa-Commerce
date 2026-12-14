@@ -25,7 +25,7 @@ use Joomla\Database\ParameterType;
  * the layout the list draws it with, from the product's row as stored now, so a refreshed cell and a listed one never
  * disagree.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemListCells
 {
@@ -34,7 +34,7 @@ final class ItemListCells
      * together (PriceWindow::GRID_VARIANTS); a product with more changes its variants' SKUs in its stock window or in
      * the product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SKU_VARIANTS = PriceWindow::GRID_VARIANTS;
 
@@ -47,7 +47,7 @@ final class ItemListCells
      *
      * @return string The cell markup.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stock(int $itemId, bool $canEdit): string
     {

@@ -72,14 +72,14 @@ use Throwable;
  *
  * @api CHANGE CATALOGUE: create, change or remove an item field's values with the Values tab's rules.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemFieldValueService
 {
     /**
      * What a value code is: a to z, 0 to 9, - and _, 1 to 64 characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CODE_PATTERN = '/^[a-z0-9_-]{1,64}$/';
 
@@ -87,7 +87,7 @@ final class ItemFieldValueService
      * The entity the values are announced as, onAlfaCatalogEntityChanged's entity(): an item field's value, by its id
      * (#__alfa_item_field_values).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ENTITY = 'itemfieldvalue';
 
@@ -95,14 +95,14 @@ final class ItemFieldValueService
      * The steps, in the order given: op (create, change or remove), id, fields, pointer.
      *
      * @var list<array{op: string, id: int, ids: list<int>, fields: array<string, mixed>, pointer: string}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $steps = [];
 
     /**
      * @param int $fieldId The item field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(private readonly int $fieldId)
     {
@@ -113,7 +113,7 @@ final class ItemFieldValueService
      *
      * @param int $fieldId The item field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(int $fieldId): self
     {
@@ -126,7 +126,7 @@ final class ItemFieldValueService
      * @param array<string, mixed> $fields Its fields, by the Values tab's names.
      * @param string $pointer Where the value stands in the caller's request (a JSON pointer), for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function create(array $fields, string $pointer = ''): self
     {
@@ -142,7 +142,7 @@ final class ItemFieldValueService
      * @param array<string, mixed> $fields The fields changed, by the Values tab's names.
      * @param string $pointer Where the value stands in the caller's request, for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function change(int $valueId, array $fields, string $pointer = ''): self
     {
@@ -157,7 +157,7 @@ final class ItemFieldValueService
      * @param list<int> $valueIds The values.
      * @param string $pointer Where they stand in the caller's request, for their refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function remove(array $valueIds, string $pointer = ''): self
     {
@@ -173,7 +173,7 @@ final class ItemFieldValueService
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function check(): array
     {
@@ -183,7 +183,7 @@ final class ItemFieldValueService
     /**
      * Judge every step, then write them all in one transaction, in the order given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function save(): ItemFieldValueResult
     {
@@ -310,7 +310,7 @@ final class ItemFieldValueService
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function differs(array $held, array $fields): array
     {
@@ -359,7 +359,7 @@ final class ItemFieldValueService
      * @return array{rows: bool, words: bool} Whether the products that carry the value are owed their rows, and their
      *         words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function reach(array $held, array $differs, bool $searched): array
     {
@@ -376,7 +376,7 @@ final class ItemFieldValueService
      * @param array $held The value before the change.
      * @param array<string, mixed> $differs What the change wrote.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function holding(array $held, array $differs): array
     {
@@ -414,7 +414,7 @@ final class ItemFieldValueService
      *
      * @return array{ids: list<int>, items: int, combinations: int, options: int, informational: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function usage(array $valueIds): array
     {
@@ -470,7 +470,7 @@ final class ItemFieldValueService
      *
      * @param array{items: int, combinations: int, options: int, informational: int} $usage What usage() answered.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function usageSentence(array $usage): string
     {
@@ -494,7 +494,7 @@ final class ItemFieldValueService
      *
      * @return list<array{id: int, item_field_id: int, code: ?string, state: int, ordering: int, params: array, translations: array<string, array{name: string, alias: string}>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function read(int $fieldId, ?array $valueIds = null): array
     {
@@ -551,7 +551,7 @@ final class ItemFieldValueService
      *
      * @param int $field The field's id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fieldId(int $field): ?int
     {
@@ -571,7 +571,7 @@ final class ItemFieldValueService
      * @param int $fieldId The field.
      * @param string $code The value's code.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function byCode(int $fieldId, string $code): ?int
     {
@@ -590,7 +590,7 @@ final class ItemFieldValueService
      *
      * @return array<int, array{field_id: int, code: ?string, translations: array<string, array{name: string, alias: string}>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function describe(array $valueIds): array
     {
@@ -631,7 +631,7 @@ final class ItemFieldValueService
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refusals(DatabaseDriver $db): array
     {
@@ -723,7 +723,7 @@ final class ItemFieldValueService
      *
      * @return int The value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function write(DatabaseDriver $db, int $valueId, array $fields): int
     {
@@ -788,7 +788,7 @@ final class ItemFieldValueService
      *
      * @param list<int> $valueIds The values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cascade(DatabaseInterface $db, array $valueIds): void
     {
@@ -827,7 +827,7 @@ final class ItemFieldValueService
      * @param list<int> $valueIds The values.
      * @param bool $removed Whether they were removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function announce(DatabaseDriver $db, array $valueIds, bool $removed): void
     {
@@ -849,7 +849,7 @@ final class ItemFieldValueService
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemsCarrying(DatabaseDriver $db, array $valueIds): array
     {
@@ -877,7 +877,7 @@ final class ItemFieldValueService
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function texts(array $fields): array
     {
@@ -898,7 +898,7 @@ final class ItemFieldValueService
     /**
      * Whether the fields name the value in one language at least.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function named(array $fields): bool
     {
@@ -914,7 +914,7 @@ final class ItemFieldValueService
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

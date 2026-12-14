@@ -20,7 +20,7 @@ use Joomla\Database\DatabaseInterface;
  * end of the range before it, so ids far apart (products deleted, ids an import gave far above the others) cost no
  * statement for the span between them: the statements follow the products, never the distance between their ids.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemIdRanges
 {
@@ -34,7 +34,7 @@ final class ItemIdRanges
      *
      * @return Generator<int, int> The ranges' first ids.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function starts(DatabaseInterface $db, int $size): Generator
     {
@@ -55,7 +55,7 @@ final class ItemIdRanges
      *
      * @return int The id, or 0.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function firstFrom(DatabaseInterface $db, int $from): int
     {

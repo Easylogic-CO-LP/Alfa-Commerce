@@ -37,7 +37,7 @@ class CartViewEvent extends PaymentsLayoutEvent
      * The method's panel under its row in the cart's payment methods. Fluent:
      * paymentMethods()->setLayout('default_cart_view')->setData([...]).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function paymentMethods(): SurfaceBuilder
     {

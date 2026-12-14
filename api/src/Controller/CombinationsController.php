@@ -51,7 +51,7 @@ use Joomla\Database\Exception\ExecutionFailureException;
  *
  * Writes ask alfa.items.edit (the task is edit for each of them), reads alfa.items.view.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class CombinationsController extends ApiController
 {
@@ -63,27 +63,27 @@ class CombinationsController extends ApiController
     /**
      * The keys a combination's body takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BODY_KEYS = ['values', 'sku', 'gtin', 'mpn', 'state', 'default', 'prices', 'manage_stock', 'opening_stock', 'stock', 'overrides', 'translations',
         'shipments_scope', 'shipments', 'payments_scope', 'payments'];
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'combinations';
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'combinations';
 
     /**
      * A combination is its product's: the product's permissions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -96,7 +96,7 @@ class CombinationsController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -117,7 +117,7 @@ class CombinationsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function generate()
     {
@@ -198,7 +198,7 @@ class CombinationsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -252,7 +252,7 @@ class CombinationsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -275,7 +275,7 @@ class CombinationsController extends ApiController
      *
      * @throws Save When the body cannot be read (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function edit()
     {
@@ -340,7 +340,7 @@ class CombinationsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function remove(int $itemId, int $combinationId)
     {
@@ -369,7 +369,7 @@ class CombinationsController extends ApiController
      *
      * @return array{0: CombinationService, 1: list<Refusal>, 2: list<array<string, string>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function writeOf(CombinationService $write, array $body, int $itemId, int $combinationId): array
     {
@@ -429,7 +429,7 @@ class CombinationsController extends ApiController
      *
      * @throws ResourceNotFound When it does not (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireItem(int $itemId): void
     {

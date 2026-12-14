@@ -21,7 +21,7 @@
  * A later answer replaces an earlier one whole, except that neither a failure nor a not-sent answer ever replaces
  * success or pending: an answer that says money may have moved is never taken back.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 namespace Alfa\Component\Alfa\Administrator\Event\Payments;
@@ -57,7 +57,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
     /**
      * Outcome: nothing reached the provider for this attempt; no money moved and the attempt is not spent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OUTCOME_NOT_SENT = 'not_sent';
 
@@ -65,7 +65,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      * A failure's kind: declined for now (insufficient funds, a generic decline); a new attempt may follow later.
      * The kind of a failure given none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DECLINE_NOW = 'now';
 
@@ -73,7 +73,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      * A failure's kind: declined for good (a stolen card, a closed account, a revoked mandate, an expired card); no
      * new attempt until the customer gives a new credential.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DECLINE_FINAL = 'final';
 
@@ -81,14 +81,14 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      * A failure's kind: the customer must confirm the payment (authentication asked by the bank); no new attempt
      * without the customer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DECLINE_AUTHENTICATE = 'authenticate';
 
     /**
      * A failure's kind: the customer must give a new credential (the stored one can no longer be charged).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DECLINE_NEW_CREDENTIAL = 'new_credential';
 
@@ -96,7 +96,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      * A failure's kind: refused by configuration (the method's settings, the currency or its scale, a credential of
      * another credential set, the order's books); no new attempt until staff fix it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DECLINE_CONFIGURATION = 'configuration';
 
@@ -105,14 +105,14 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      * taken, a rate limit, a connection refused before anything was sent). The reason of a not-sent answer given
      * none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_SENT_RETRY = 'retry';
 
     /**
      * A not-sent answer's reason: an earlier attempt of this order is still unresolved; send nothing until it is.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_SENT_EARLIER_UNRESOLVED = 'earlier_unresolved';
 
@@ -121,7 +121,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DECLINES = [
         self::DECLINE_NOW,
@@ -136,7 +136,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_SENT_REASONS = [
         self::NOT_SENT_RETRY,
@@ -174,7 +174,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      *
      * @throws InvalidArgumentException When $why is not one of the NOT_SENT_* reasons.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setNotSent(string $reason, string $why = self::NOT_SENT_RETRY): void
     {
@@ -218,7 +218,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
     /**
      * Whether nothing reached the provider for this attempt.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isNotSent(): bool
     {
@@ -268,7 +268,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
     /**
      * A failure's kind, one of the DECLINE_* constants ('' when the outcome is not a failure).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getDecline(): string
     {
@@ -278,7 +278,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
     /**
      * A not-sent answer's reason, one of the NOT_SENT_* constants ('' when the outcome is not "not sent").
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getNotSentReason(): string
     {
@@ -295,7 +295,7 @@ abstract class ChargeAnswerEvent extends AbstractImmutableEvent
      * @param string $kind A failure's kind or a not-sent answer's reason; '' for the others.
      * @param int $paymentId The payment row a success or a pending answer names; 0 when none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function answer(string $outcome, string $reference, string $message, string $kind = '', int $paymentId = 0): void
     {

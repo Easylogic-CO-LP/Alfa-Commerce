@@ -40,7 +40,7 @@ use Joomla\Database\DatabaseInterface;
  *
  *   <field name="variables" type="sectionvariables" scope="product" editor_field="body" filter="unset" ... />
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class SectionvariablesField extends FormField
 {
@@ -48,7 +48,7 @@ class SectionvariablesField extends FormField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Sectionvariables';
 
@@ -56,7 +56,7 @@ class SectionvariablesField extends FormField
      * The scope of the panel of a product's own sections.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRODUCT = 'product';
 
@@ -64,7 +64,7 @@ class SectionvariablesField extends FormField
      * The panel's data read in this request, by its scope and categories: the rows of a product share it.
      *
      * @var array<string, array>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $read = [];
 
@@ -76,7 +76,7 @@ class SectionvariablesField extends FormField
      *
      * @return array{fields: list<array{id: int, name: string, informational: bool}>, scoped: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fieldsData(array $categories, bool $withSubcategories): array
     {
@@ -97,7 +97,7 @@ class SectionvariablesField extends FormField
      *
      * @return array{fields: list<array{id: int, name: string, informational: bool}>, scoped: bool, note: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function productFieldsData(array $categories): array
     {
@@ -112,7 +112,7 @@ class SectionvariablesField extends FormField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getInput()
     {
@@ -165,7 +165,7 @@ class SectionvariablesField extends FormField
      *
      * @return array{fields: array, payments: list<array{id: int, name: string, show_on_product: bool}>, shipments: list<array{id: int, name: string, show_on_product: bool}>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function read(array $fields): array
     {
@@ -183,7 +183,7 @@ class SectionvariablesField extends FormField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLabel()
     {

@@ -347,7 +347,8 @@ final class ProcessSeam
      * What the product's delete of a record writes beside the record's own tables, by the table the record is in: a
      * process that holds that table holds these too, whole (copies()), so the delete runs in its copies (build 95, PS6:
      * a currency's delete over REST repointed the carts off it, a table the request held no copy of, and the default
-     * seal refused it). process-seam PS27 reads the delete's code. Each with where the product writes it.
+     * seal refused it). A product's are its variants' too, whose delete takes the same carts' lines and requests.
+     * process-seam PS27 reads the delete's code. Each with where the product writes it.
      *
      * @var array<string, array<string, string>>
      */
@@ -357,6 +358,7 @@ final class ProcessSeam
             'alfa_cart' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): the carts whose lines went, touched',
             'alfa_cart_items' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): the carts\' lines of a deleted product',
             'alfa_cart_item_fields' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): those lines\' fields',
+            'alfa_stock_alerts' => 'ItemModel::delete() (StockAlerts::TABLE), and the delete of its variants, StockAlerts::forgetCombinations(): the back-in-stock requests for them',
         ],
     ];
 
@@ -598,7 +600,7 @@ final class ProcessSeam
      *
      * @throws \RuntimeException When a folder cannot be made, or the copy holds no row of the component.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ownFolders(): void
     {
@@ -630,7 +632,7 @@ final class ProcessSeam
      *
      * @return string The list a SELECT of the shop's table says.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function selected(string $table, array $columns): string
     {
@@ -651,7 +653,7 @@ final class ProcessSeam
      *
      * @return list<string> Without the prefix, each once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function copies(array $tables): array
     {
@@ -683,7 +685,7 @@ final class ProcessSeam
      *
      * @return string The folder's path.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cacheFolder(): string
     {
@@ -697,7 +699,7 @@ final class ProcessSeam
      * component's classes (the runner's gates, shutGates()): build 87 stopped 46 suites there, the class not found. The
      * one place the harness does it: IsolatedRun::start() on a site, engage() and adopt().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function extensionClasses(): void
     {
@@ -718,7 +720,7 @@ final class ProcessSeam
      * @param DatabaseInterface $db    The connection the table is written on.
      * @param string            $table The table, '#__' first or its full name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shutGates(DatabaseInterface $db, string $table): void
     {
@@ -733,7 +735,7 @@ final class ProcessSeam
      *
      * @return string The folder's path.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function logFolder(): string
     {
@@ -750,7 +752,7 @@ final class ProcessSeam
      *
      * @throws \RuntimeException When the folder cannot be made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ownCache(): void
     {
@@ -795,7 +797,7 @@ final class ProcessSeam
      *
      * @throws \RuntimeException When the folder cannot be made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ownLog(?string $folder = null): void
     {
@@ -925,7 +927,7 @@ final class ProcessSeam
      *
      * @return array{base: int, tables: list<string>} The range's first id (0 when it holds none) and the tables, sorted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function adoption(): array
     {
@@ -944,7 +946,7 @@ final class ProcessSeam
      * @param string       $process The process, as the count names it ('the request DELETE v1/alfa/currencies/7').
      * @param list<string> $lines   What it refused, each as its statement threw it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusedIn(string $process, array $lines): void
     {
@@ -968,7 +970,7 @@ final class ProcessSeam
      *
      * @throws \RuntimeException When it did not hold them, naming the process and what it lacks; untouched() counts it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function adopted(mixed $stated, string $process): void
     {
@@ -1003,7 +1005,7 @@ final class ProcessSeam
      *
      * @throws \RuntimeException When one names such a table, naming the process and the tables; untouched() counts it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function plain(string $process, string ...$texts): void
     {
@@ -1279,7 +1281,7 @@ final class ProcessSeam
      *
      * @return T What the operation returned; what it threw is thrown on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function monitored(DatabaseDriver $db, ?QueryMonitorInterface $monitor, callable $work): mixed
     {
@@ -1462,7 +1464,7 @@ final class ProcessSeam
      * @return array<string, array<string, array<string, mixed>|null>> Table => the row's key => the row, or null for a
      *                                                                  row gone; none when this process holds no copy.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function runnerWrites(): array
     {
@@ -1499,7 +1501,7 @@ final class ProcessSeam
      *
      * @return int The rows held.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function carry(array $written, string $table, array $keys = []): int
     {
@@ -1566,7 +1568,7 @@ final class ProcessSeam
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function readBack(string ...$tables): void
     {
@@ -1592,7 +1594,7 @@ final class ProcessSeam
      *
      * @throws \LogicException When the process holds no copy yet: engage() first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function seal(): void
     {
@@ -1610,7 +1612,7 @@ final class ProcessSeam
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sealed(): bool
     {
@@ -1621,7 +1623,7 @@ final class ProcessSeam
      * The seam's seal ends: from here this process writes what it holds and its own as before, and the default seal
      * (harness DefaultSeal), which does not end, still refuses every table of the shop's it does not own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function unseal(): void
     {
@@ -1637,7 +1639,7 @@ final class ProcessSeam
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reaches(string $sql, string $prefix): array
     {
@@ -1651,7 +1653,7 @@ final class ProcessSeam
      *
      * @return array{connection: DatabaseDriver, prefix: string, copying: bool, tables: array<string, true>, temporary: array<string, true>}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holding(): ?array
     {
@@ -1672,7 +1674,7 @@ final class ProcessSeam
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holds(string $table): bool
     {
@@ -1703,7 +1705,7 @@ final class ProcessSeam
      *
      * @throws \RuntimeException When the table has none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function languageTables(DatabaseInterface $db, string $base): array
     {
@@ -2061,7 +2063,7 @@ final class ProcessSeam
      * Whether untouched() judges a table by this run's id range alone: one the shop writes on its own
      * (BackgroundTables), or one the seam holds empty, whose real rows the run never reads.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function rangeOnly(string $table, string $prefix): bool
     {
@@ -2072,7 +2074,7 @@ final class ProcessSeam
      * Each row of the tables read back as this process's copies hold them now, so runnerWrites() says only what it
      * writes after: called once its copies are complete (the first engage(), the end of adopt(), a reconnection).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function markReadStart(): void
     {
@@ -2088,7 +2090,7 @@ final class ProcessSeam
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function readTables(): array
     {
@@ -2100,7 +2102,7 @@ final class ProcessSeam
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function digests(string $table): array
     {
@@ -2135,7 +2137,7 @@ final class ProcessSeam
      *
      * @throws \RuntimeException Always.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function stray(string $why): never
     {
@@ -2168,7 +2170,7 @@ final class ProcessSeam
      *
      * @return string|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stock(string $table, string $kind, array $moved = []): ?string
     {
@@ -2197,7 +2199,7 @@ final class ProcessSeam
      *
      * @return string|null Why the change is the run's; null when nothing on the row names the run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function attribution(array $row): ?string
     {
@@ -2283,7 +2285,7 @@ final class ProcessSeam
      *
      * @param DatabaseDriver $db The process's driver.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function watch(DatabaseDriver $db): void
     {
@@ -2325,7 +2327,7 @@ final class ProcessSeam
      *
      * @param string $sql The statement, its prefix replaced.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function beforeStatement(string $sql): void
     {
@@ -2370,7 +2372,7 @@ final class ProcessSeam
      *
      * @throws \RuntimeException When the seal refuses it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function guard(string $sql): void
     {
@@ -2401,7 +2403,7 @@ final class ProcessSeam
      * Delete the rows of the copies that no longer find the row they refer to in a table rows were removed from, and
      * on down: what ON DELETE CASCADE does in the shop's tables (the header).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function sweep(): void
     {
@@ -2453,7 +2455,7 @@ final class ProcessSeam
      *
      * @return int The rows it changed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function raw(string $sql, string $copy): int
     {
@@ -2487,7 +2489,7 @@ final class ProcessSeam
      *
      * @return list<array{0: string, 1: list<string>, 2: list<string>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function foreignKeysOf(string $table): array
     {

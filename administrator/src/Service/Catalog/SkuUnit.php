@@ -14,7 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 /**
  * The unit a SKU names ({@see SkuIndex::unit()}): a product, or one of its combinations.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SkuUnit
 {
@@ -22,7 +22,7 @@ final class SkuUnit
      * @param int $itemId The product.
      * @param int $combinationId The combination; 0 for the product itself.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly int $itemId,

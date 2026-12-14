@@ -42,7 +42,7 @@ use Throwable;
  * manufacturers and labels among the products this visitor is shown, the featured ones only when the tab says so, so
  * a tab holds its number of them whenever that many have sold.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ProductsProvider implements ProviderInterface
 {
@@ -54,7 +54,7 @@ final class ProductsProvider implements ProviderInterface
 
     /**
      * @var string[] The sources, the default first.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SOURCES = [
         self::SOURCE_ITEMS,
@@ -66,20 +66,20 @@ final class ProductsProvider implements ProviderInterface
 
     /**
      * @var string Ordering of a row that has none stored.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DEFAULT_ORDERING = 'a.id DESC';
 
     /**
      * @var int Size of a row that has none stored.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DEFAULT_LIMIT = 8;
 
     /**
      * @var int The most products a tab shows. A display limit: the top of the range of the form's field, which
      *          states it (1 to 60) and goes no higher.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LIMIT_MAX = 60;
 
@@ -87,7 +87,7 @@ final class ProductsProvider implements ProviderInterface
      * Orderings the provider may hand the model, keyed by the stored value.
      *
      * @var array<string, array{0: string, 1: string}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ORDERINGS = [
         'a.id DESC' => ['a.id', 'DESC'],
@@ -111,7 +111,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @return array<string, mixed> The query; empty when the visitor may see none of the row's categories.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function query(array $row, string $display): array
     {
@@ -148,7 +148,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function records(array $query, Registry $params): array
     {
@@ -202,7 +202,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @return array<int, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function varies(array $query, Registry $params): ?array
     {
@@ -229,7 +229,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @return object|null Null when the product is not shown to this visitor.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function one(int $id, int $context): ?object
     {
@@ -245,7 +245,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @return int[] Product ids, most sold first, never more than the number.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rankBestSellers(int $days, int $limit, array $filters): array
     {
@@ -255,7 +255,7 @@ final class ProductsProvider implements ProviderInterface
     /**
      * A fresh catalogue listing model that reads nothing from the request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function model(): ItemsModel
     {
@@ -274,7 +274,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @param array<string, mixed> $query The tab's query, or its filters alone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function filtered(array $query): ItemsModel
     {
@@ -311,7 +311,7 @@ final class ProductsProvider implements ProviderInterface
      * @param ItemsModel $model The listing model.
      * @param string $ordering A key of ORDERINGS.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function order(ItemsModel $model, string $ordering): void
     {
@@ -332,7 +332,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ranked(array $query, array $ids, int $limit): array
     {
@@ -380,7 +380,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function bestSellerIds(array $query, Registry $params, int $limit, bool $stored): array
     {
@@ -418,7 +418,7 @@ final class ProductsProvider implements ProviderInterface
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function recentlyViewedIds(): array
     {

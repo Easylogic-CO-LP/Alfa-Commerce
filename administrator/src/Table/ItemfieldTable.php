@@ -60,7 +60,7 @@ class ItemfieldTable extends Table
      *
      * @return bool True when the row may be stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function check()
     {

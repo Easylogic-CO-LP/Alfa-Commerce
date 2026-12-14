@@ -16,7 +16,7 @@ use Joomla\CMS\MVC\Controller\AdminController;
 /**
  * Page sections list controller class: their states, their order by drag, their deletion from the trash.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionsController extends AdminController
 {
@@ -29,7 +29,7 @@ class PagesectionsController extends AdminController
      *
      * @return object The Model
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getModel($name = 'Pagesection', $prefix = 'Administrator', $config = ['ignore_request' => true]): object
     {

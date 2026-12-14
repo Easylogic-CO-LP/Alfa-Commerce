@@ -945,7 +945,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @return PaymentWriteVerdict What the write did.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function settleAttemptVerdict(PaymentLedger $write, int $orderId, string $reference = ''): PaymentWriteVerdict
     {
@@ -1041,7 +1041,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @return PaymentWriteVerdict What the write did.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function supersedeAttemptVerdict(int $paymentId, string $reason = ''): PaymentWriteVerdict
     {
@@ -1365,7 +1365,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @throws LogicException When called from this plugin's own unbookedProviderRefunds().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final protected function unbookedProviderRefundsOfPayment(int $paymentId): array
     {
@@ -1414,7 +1414,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @throws Throwable A failure that ended a database transaction you hold open.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final protected function failCapture(int $paymentId, string $reason): PaymentWriteVerdict
     {
@@ -1485,7 +1485,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      * @param int $paymentId One of this gateway's payment rows (completed or refunded).
      * @param string $reference The provider's dispute id: one per case, the same across its rounds; required.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function dispute(int $paymentId, string $reference): DisputeLedger
     {
@@ -1676,7 +1676,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @api HOOK: whether the process view opens a new attempt for an existing order with money owed; false by default.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function supportsPayAgain(): bool
     {
@@ -1770,7 +1770,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @throws InvalidArgumentException An order without an id, an empty credential, or an attempt under 1.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final protected function renewalReference(Order $order, array $credential, int $attempt): string
     {
@@ -1806,7 +1806,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @throws InvalidArgumentException When the charge's order, credential or attempt cannot make a reference.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final protected function chargeAttempt(ChargeReferenceEvent $event): PaymentLedger
     {
@@ -2455,7 +2455,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @throws OrderCurrencyException When the row's order does not exist or names no currency.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final protected function collectableNow(int $paymentId): Money
     {
@@ -2485,7 +2485,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @throws InvalidArgumentException When the bound is outside 1 to 30; $work is not run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final protected function withLockWait(int $seconds, Closure $work): mixed
     {
@@ -2843,7 +2843,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @throws InvalidArgumentException A payment id under 1 or a blank reference.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function claimPendingAttemptVerdict(int $paymentId, string $reference): PaymentWriteVerdict
     {

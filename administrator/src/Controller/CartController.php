@@ -117,7 +117,7 @@ class CartController extends BaseController
      * applied says nothing: the cart's table shows its rule.
      *
      * @var array<string, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const COUPON_WORDING = [
         CouponOutcome::CONDITIONS_NOT_MET => 'COM_ALFA_CART_BUILDER_COUPON_CONDITIONS_NOT_MET',
@@ -136,7 +136,7 @@ class CartController extends BaseController
      * The builder page's sections a form may name for its reply to land on (the page's ids are builder-<name>).
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BUILDER_SECTIONS = ['customer', 'lines', 'methods'];
 
@@ -1093,7 +1093,7 @@ class CartController extends BaseController
      *
      * @return void Never returns: the application is closed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseRequest(string $sentence, int $status = 403): void
     {
@@ -1378,7 +1378,7 @@ class CartController extends BaseController
      *
      * @return string The address fragment, '#builder-<section>', or '' for the top of the page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function sectionAnchor(): string
     {

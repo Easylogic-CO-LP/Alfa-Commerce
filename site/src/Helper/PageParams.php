@@ -23,7 +23,7 @@ use Joomla\Registry\Registry;
  * application that has a menu item to merge). Anywhere else a storefront model or view runs (the REST API, the search
  * service, the administrator), no menu item is active, so the component's own options are the whole answer.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PageParams
 {
@@ -32,7 +32,7 @@ final class PageParams
      *
      * @param CMSApplicationInterface $app The running application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(CMSApplicationInterface $app): Registry
     {

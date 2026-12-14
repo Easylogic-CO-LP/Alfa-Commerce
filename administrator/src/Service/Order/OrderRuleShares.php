@@ -36,7 +36,7 @@ use RuntimeException;
  * touched: nothing is shared out for it by guess. A coupon removed from the order keeps its row (marked deleted) and its
  * shares as they were when it was removed: the documents that stated it read them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderRuleShares
 {
@@ -44,7 +44,7 @@ final class OrderRuleShares
      * The shares' table.
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const TABLE = '#__alfa_order_item_cart_rule';
 
@@ -64,7 +64,7 @@ final class OrderRuleShares
      *
      * @throws RuntimeException When a share names a line with no order line.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function freeze(DatabaseInterface $db, int $orderId, AppliedCartRule $applied, array $orderLineOf, Currency $currency): int
     {
@@ -117,7 +117,7 @@ final class OrderRuleShares
      * @param Currency $currency The order's currency at its frozen scale.
      * @param float $taxRate The line's stored tax rate, a percentage.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rescaleLine(
         DatabaseInterface $db,
@@ -168,7 +168,7 @@ final class OrderRuleShares
      * @param DatabaseInterface $db The connection, inside the caller's transaction.
      * @param int $orderId The order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function resum(DatabaseInterface $db, int $orderId): void
     {
@@ -204,7 +204,7 @@ final class OrderRuleShares
      * @param int $newQuantity The quantity it is for now.
      * @param Currency $currency The order's currency.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function scaled(mixed $stored, int $oldQuantity, int $newQuantity, Currency $currency): Money
     {

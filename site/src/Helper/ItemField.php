@@ -31,7 +31,7 @@ defined('_JEXEC') or die;
  * The definition's own properties stay readable (id, type, params_decoded, values, informational,
  * show_on_listing, ...), so everything that walks $item->fields reads what it read before.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 #[AllowDynamicProperties]
 final class ItemField
@@ -39,7 +39,7 @@ final class ItemField
     /**
      * The field's name in the page's language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public string $label = '';
 
@@ -48,7 +48,7 @@ final class ItemField
      * value; [] when none.
      *
      * @var list<object>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $value = [];
 
@@ -57,14 +57,14 @@ final class ItemField
      * customer chooses, which has no placement: it is drawn in the buy form, and in catalogue-only mode its values are
      * listed in the Specifications section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?string $placement = null;
 
     /**
      * @param object $owner The product the field is read on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(private readonly object $owner)
     {
@@ -76,7 +76,7 @@ final class ItemField
      * @param object $field The item's per-item field (the definition with the item's offered values).
      * @param object $owner The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(object $field, object $owner): self
     {
@@ -102,7 +102,7 @@ final class ItemField
      * its visibility rules and through the per-field layout (a template override of the field applies). Empty when the
      * plugin drew nothing for it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function render(): string
     {
@@ -134,7 +134,7 @@ final class ItemField
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function carried(object $field, object $owner): array
     {

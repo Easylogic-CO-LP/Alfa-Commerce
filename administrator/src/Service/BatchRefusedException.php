@@ -19,14 +19,14 @@ use RuntimeException;
  * Set as the model's error (AlfaAdminModel::batch()): the back office prints the message after Joomla's "Batch process
  * failed", and the REST API answers 422 with each refusal at its pointer (/batch/<field>...).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class BatchRefusedException extends RuntimeException
 {
     /**
      * @param list<Refusal> $refusals The values refused, each at its pointer in the posted batch.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly array $refusals)
     {

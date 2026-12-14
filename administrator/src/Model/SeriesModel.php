@@ -47,7 +47,7 @@ class SeriesModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish and Unpublish.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0];
 

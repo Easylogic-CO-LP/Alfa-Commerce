@@ -44,7 +44,7 @@ class ItemfieldController extends FormController
      *
      * @return bool True when the field is checked out to the user and the form opens.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function edit($key = null, $urlVar = null)
     {
@@ -65,7 +65,7 @@ class ItemfieldController extends FormController
      *
      * @return bool True when the field was checked in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cancel($key = null)
     {
@@ -87,7 +87,7 @@ class ItemfieldController extends FormController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function postSaveHook(BaseDatabaseModel $model, $validData = [])
     {
@@ -103,7 +103,7 @@ class ItemfieldController extends FormController
      *
      * @return string The address, routed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getRedirectUrlToList(): string
     {
@@ -115,7 +115,7 @@ class ItemfieldController extends FormController
     /**
      * Whether the request is the field's form in a window, its layout read as the view reads it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function inModal(): bool
     {

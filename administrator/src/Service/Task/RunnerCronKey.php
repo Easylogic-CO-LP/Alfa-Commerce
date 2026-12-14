@@ -72,7 +72,7 @@ final class RunnerCronKey
      *
      * @param int $userId Who asked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replace(int $userId): string
     {
@@ -86,7 +86,7 @@ final class RunnerCronKey
      * The web-cron address up to its key, the site's root first: the address a web-cron service calls is this and the
      * key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function addressPrefix(): string
     {

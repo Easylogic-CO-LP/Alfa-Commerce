@@ -33,28 +33,28 @@ use Joomla\Database\DatabaseInterface;
  * product's id, for the lists that filter by it and the Reach. The categories' tree is read once per request
  * (RecordPickerPolicy::categoryTree()), and only when a record needs it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CategoryScope
 {
     /**
      * The record's column: whether its categories reach the categories below them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SUBCATEGORIES = 'with_subcategories';
 
     /**
      * The form's and the REST API's field of the categories a record names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FIELD_CATEGORIES = 'categories';
 
     /**
      * The form's and the REST API's field of the categories a record is not shown in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FIELD_EXCLUDED = 'excluded_categories';
 
@@ -62,7 +62,7 @@ final class CategoryScope
      * Every category's parent, read once per request; null until a record needs it.
      *
      * @var array<int, int>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $parents = null;
 
@@ -70,7 +70,7 @@ final class CategoryScope
      * The scopes made so far, by kind.
      *
      * @var array<string, self>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $made = [];
 
@@ -83,7 +83,7 @@ final class CategoryScope
      * @param string $productRows The table of the products' rows of a record (item_id, the record's column, hidden).
      * @param string $hidden The column of a product's row that turns the record off for that product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         public readonly string $table,
@@ -100,7 +100,7 @@ final class CategoryScope
      * The page sections' categories: a section that names none is on every product, and a product hides one on its
      * Sections tab.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sections(): self
     {
@@ -119,7 +119,7 @@ final class CategoryScope
      * The labels' categories: a label that names none shows only on the products given it one by one, and a product
      * hides one it gets from its categories on its Labels tab.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function labels(): self
     {
@@ -142,7 +142,7 @@ final class CategoryScope
      * @param array<int, int>|null $parents The categories' parents (id => parent id); read when the record needs them
      *                                      and none are given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reaches(array $record, array $categoryIds, ?array $parents = null): bool
     {
@@ -164,7 +164,7 @@ final class CategoryScope
      *
      * @return array{excluded: list<int>, named: list<int>}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function refusalOf(array $record, array $categoryIds, ?array $parents = null): ?array
     {
@@ -211,7 +211,7 @@ final class CategoryScope
      * @param string|null $within A statement that selects the category ids a product's categories are counted among
      *                            (the storefront's: those the visitor sees), or null for every category.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reachSql(DatabaseInterface $db, int $id, array $categories, bool $withSubcategories, array $excluded, string $itemId, ?string $within = null): string
     {
@@ -255,7 +255,7 @@ final class CategoryScope
      *                            or null for every category.
      * @param int|null $tag The record's id to carry on each row, or null for the products' ids alone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function productsSql(DatabaseInterface $db, int $id, array $categories, bool $withSubcategories, array $excluded, ?string $within = null, ?int $tag = null): string
     {
@@ -291,7 +291,7 @@ final class CategoryScope
      * @param string|null $within The category ids counted, or null for every one.
      * @param int|null $tag The record's id to carry on each row, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function inCategories(DatabaseInterface $db, string $alias, array $categoryIds, ?string $within, ?int $tag = null): string
     {
@@ -309,7 +309,7 @@ final class CategoryScope
      * @param int $id The record.
      * @param string $itemId The product's id, quoted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function notTurnedOff(DatabaseInterface $db, int $id, string $itemId): string
     {
@@ -328,7 +328,7 @@ final class CategoryScope
      *
      * @return array{categories: list<int>, with_subcategories: bool, excluded: list<int>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function storedOne(DatabaseInterface $db, int $id): array
     {
@@ -344,7 +344,7 @@ final class CategoryScope
      *
      * @return array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function stored(DatabaseInterface $db, array $ids): array
     {
@@ -384,7 +384,7 @@ final class CategoryScope
      *
      * @return array{categories: array<int, list<int>>, excluded: array<int, list<int>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function links(DatabaseInterface $db, array $ids): array
     {
@@ -416,7 +416,7 @@ final class CategoryScope
      *
      * @return array{categories: list<int>, excluded_categories: list<int>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function formValue(int $id): array
     {
@@ -439,7 +439,7 @@ final class CategoryScope
      *
      * @return array{0: string, 1: string}|null The field refused and the sentence, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function refusalForSave(int $id, array $data): ?array
     {
@@ -467,7 +467,7 @@ final class CategoryScope
      * @param int $id The record.
      * @param array $data The save's data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function write(int $id, array $data): void
     {
@@ -482,7 +482,7 @@ final class CategoryScope
      * @param DatabaseInterface $db The database.
      * @param list<int> $ids The records.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function drop(DatabaseInterface $db, array $ids): void
     {
@@ -510,7 +510,7 @@ final class CategoryScope
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lineage(array $categoryIds, bool $withSubcategories): array
     {
@@ -527,7 +527,7 @@ final class CategoryScope
     /**
      * Forget the categories' tree, for a process that changes the categories and reads again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -541,7 +541,7 @@ final class CategoryScope
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ids(array $ids): array
     {
@@ -553,7 +553,7 @@ final class CategoryScope
      *
      * @return array<int, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function parents(): array
     {
@@ -565,7 +565,7 @@ final class CategoryScope
      *
      * @return array<int, list<int>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function children(): array
     {
@@ -586,7 +586,7 @@ final class CategoryScope
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withAncestors(array $categoryIds, array $parents): array
     {
@@ -610,7 +610,7 @@ final class CategoryScope
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withDescendants(array $categoryIds, array $children): array
     {

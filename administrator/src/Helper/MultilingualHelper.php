@@ -119,21 +119,21 @@ class MultilingualHelper
      * The Option (Options > General > Languages) that says what the storefront shows where a content text
      * ({@see self::CONTENT_TEXTS}) has no translation in the page's language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MISSING_TEXT_OPTION = 'missing_text_translation';
 
     /**
      * The Option's value: the text of the shop's default language is shown (the default).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MISSING_TEXT_DEFAULT = 'default';
 
     /**
      * The Option's value: nothing is shown, as if the text were empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MISSING_TEXT_EMPTY = 'empty';
 
@@ -148,7 +148,7 @@ class MultilingualHelper
      *
      * @var array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CONTENT_TEXTS = [
         '#__alfa_items' => ['short_desc', 'full_desc', 'meta_desc'],
@@ -175,7 +175,7 @@ class MultilingualHelper
      * Whether this request reads the content texts as the storefront does though it is not the storefront's: set while
      * a page section's Try on a product stands the product's page ({@see self::readAsStorefront()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static bool $storefrontReading = false;
 
@@ -197,7 +197,7 @@ class MultilingualHelper
      *
      * @var array<string, string[]>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $columnList = [];
 
@@ -220,14 +220,14 @@ class MultilingualHelper
      *
      * @var array<string, array<int, array<string, string>>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $valueMemo = [];
 
     /**
      * The length of a language table's text column that is not LONGTEXT (an alias, a name), in characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const VARCHAR_LENGTH = 255;
 
@@ -416,7 +416,7 @@ class MultilingualHelper
      *
      * @return array<string, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function translatableFieldsOf(Form $form): array
     {
@@ -446,7 +446,7 @@ class MultilingualHelper
      * @param string $key The key.
      * @param string[] $langCodes The language codes, lower snake (en_gb).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function languageField(string $key, array $langCodes): ?string
     {
@@ -473,7 +473,7 @@ class MultilingualHelper
      *
      * @return string[]|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function declaredFields(string $tableName, array $aliasFields = []): ?array
     {
@@ -935,7 +935,7 @@ class MultilingualHelper
      *
      * @throws InvalidArgumentException When the table has no such alias field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fillMissingAlias(string $tableName, string $primaryColumnName, int $id, string $langCode, string $field = 'alias'): string
     {
@@ -1200,7 +1200,7 @@ class MultilingualHelper
      *
      * @param string $langCode The language, lower-snake ("el_gr") or Joomla's form ("el-GR").
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function languageTitle(string $langCode): string
     {
@@ -1236,7 +1236,7 @@ class MultilingualHelper
      *
      * @param string $langCode The language, lower-snake ("en_gb") or Joomla's form ("en-GB").
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function languageName(string $langCode): string
     {
@@ -1339,7 +1339,7 @@ class MultilingualHelper
      *
      * @throws RuntimeException On a read that fails.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function getMultilingualDataForIds(array $ids, string $primaryColumnName, string $tableName): array
     {
@@ -1481,7 +1481,7 @@ class MultilingualHelper
      * text); everywhere else always, so the administrator, the REST API and the command line read each text as they
      * always have.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function contentTextFallsBack(): bool
     {
@@ -1510,7 +1510,7 @@ class MultilingualHelper
      *
      * @return bool What it was before, to put back.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function readAsStorefront(bool $storefront): bool
     {
@@ -1532,7 +1532,7 @@ class MultilingualHelper
      * @param bool $contentText Whether the text is content the shop writes though no table names it (a product's own
      *                          label, kept as a map).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function storefrontFallsBack(string $langTableBase, string $field, bool $contentText = false): bool
     {
@@ -1544,7 +1544,7 @@ class MultilingualHelper
     /**
      * Whether the shop's Options show the default language's text where a content text is missing (the default).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function optionShowsDefault(): bool
     {
@@ -1558,7 +1558,7 @@ class MultilingualHelper
      * @param string $langTableBase The base of the language tables (e.g. "#__alfa_items").
      * @param string $field The column.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function fallsBack(string $langTableBase, string $field): bool
     {
@@ -2511,7 +2511,7 @@ class MultilingualHelper
      *
      * @api READ ONLY: whether the site has one content language at most.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function singleContentLanguage(): bool
     {
@@ -2534,7 +2534,7 @@ class MultilingualHelper
      * @param mixed $map The {language: text} map, as the settings hold it: an array, an object or a JSON string.
      * @param string $fallback The value it falls back to.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function textOrFallback(mixed $map, string $fallback): string
     {
@@ -2591,7 +2591,7 @@ class MultilingualHelper
      * @param mixed $map JSON string / array / object of normalised tag => text, or a plain text.
      * @param string $lang Target language (lang_code or snake); '' = current request language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function resolveTextMap($map, string $lang = ''): string
     {
@@ -2642,7 +2642,7 @@ class MultilingualHelper
     /**
      * Whether one language's entry of a map holds a text: a string or number that is not blank once trimmed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function hasText(mixed $value): bool
     {
@@ -2850,6 +2850,28 @@ class MultilingualHelper
     }
 
     /**
+     * Every language table one translatable entity has, by its name (the base table's, then a language's:
+     * alfa_items_en_gb), whatever its language: a published one, one unpublished since, or one no longer a content
+     * language. Read from the table list this class keeps for the request ({@see self::fetchTableList()}).
+     *
+     * @param string $tableName Base table with Joomla prefix (e.g. "#__alfa_items").
+     *
+     * @return list<string> The tables' full names.
+     *
+     * @since  3.0.0
+     */
+    private static function languageTablesOf(string $tableName): array
+    {
+        $db = self::getDb();
+        $pattern = '/^' . preg_quote($db->replacePrefix($tableName), '/') . '_[a-z]{2,3}_[a-z]{2,4}$/';
+
+        return array_values(array_filter(
+            array_map('strval', self::fetchTableList(db: $db)),
+            static fn (string $table): bool => preg_match($pattern, $table) === 1,
+        ));
+    }
+
+    /**
      * Whether one language's table of a translatable entity exists, read from the table list
      * this class keeps for the request ({@see self::fetchTableList()}).
      *
@@ -2988,7 +3010,7 @@ class MultilingualHelper
      * @param string $tableName Base table with prefix (e.g. "#__alfa_items").
      * @param int $id The record.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(string $tableName, int $id): void
     {
@@ -3200,24 +3222,19 @@ class MultilingualHelper
      *
      * @throws RuntimeException On any unrecoverable database error, or when a transaction is open.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public static function alignLangSchema(string $tableName, string $primaryColumnName, array $fields): array
     {
         $db = self::getDb();
         $summary = ['aligned' => [], 'dropped' => [], 'kept' => []];
-        $base = $db->replacePrefix($tableName);
         $fields = array_values(array_filter($fields, static fn (string $f): bool => self::isSafeIdentifier(name: $f)));
         $made = [$primaryColumnName, ...$fields];
         $longest = static fn (string $langTableName, string $column): int => (int) $db->setQuery(
             'SELECT COALESCE(MAX(CHAR_LENGTH(' . $db->qn($column) . ')), 0) FROM ' . $db->qn($langTableName),
         )->loadResult();
 
-        foreach (self::fetchTableList(db: $db) as $langTableName) {
-            if (preg_match('/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,4}$/', (string) $langTableName) !== 1) {
-                continue;
-            }
-
+        foreach (self::languageTablesOf(tableName: $tableName) as $langTableName) {
             try {
                 $columns = [];
 
@@ -3581,7 +3598,7 @@ class MultilingualHelper
      *
      * @return array The data, with the blank aliases added.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withBlankAliases(
         $db,
@@ -4482,7 +4499,7 @@ class MultilingualHelper
      * @throws RuntimeException When the default language's table has no column for the field, or its columns
      *                          cannot be read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function assertDefaultLanguageHas($db, string $tableName, string $field, array $existingTables): void
     {
@@ -4634,12 +4651,11 @@ class MultilingualHelper
     }
 
     /**
-     * Delete multilingual rows for one or more parent records across every
-     * installed language table.
+     * Delete multilingual rows for one or more parent records from every
+     * language table the entity has ({@see self::languageTablesOf()}).
      *
-     * Iterates over every language returned by LanguageHelper::getLanguages(),
-     * not a hardcoded list, so adding a new site language Just Works.
-     * Missing language tables are silently skipped (fresh-install safety).
+     * The language of a table may be unpublished now, or no longer a content language: the record's name in it goes
+     * with the record all the same, and is not there when the language is published again.
      *
      * @param int|int[] $ids One or more parent record IDs.
      * @param string $primaryColumnName PK column in the lang tables (e.g. "id_orderstatus").
@@ -4677,23 +4693,16 @@ class MultilingualHelper
         }
 
         $db = self::getDb();
-        $existingTables = self::fetchTableList(db: $db);
-        $langCodes = self::buildLangCodeList(
-            languages: LanguageHelper::getLanguages('lang_code'),
-        );
+        // A published language's table with them, whatever the form of its tag.
+        $published = array_map(static fn (string $tag): string => $db->replacePrefix($tableName . '_' . $tag), self::getLanguageTags());
+        $langTables = array_unique([...self::languageTablesOf(tableName: $tableName), ...array_intersect($published, self::fetchTableList(db: $db))]);
 
         // Same contract as above: savepoint-aware, or the caller's open
         // transaction is implicitly committed out from under it.
         $db->transactionStart(true);
 
         try {
-            foreach ($langCodes as $langCode) {
-                $langTableName = $db->replacePrefix("{$tableName}_{$langCode}");
-
-                if (!in_array($langTableName, $existingTables, true)) {
-                    continue; // Language table doesn't exist for this language; nothing to delete.
-                }
-
+            foreach ($langTables as $langTableName) {
                 $db->setQuery(
                     $db->getQuery(true)
                         ->delete($db->qn($langTableName))

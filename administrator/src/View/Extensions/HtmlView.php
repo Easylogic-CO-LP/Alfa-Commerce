@@ -52,7 +52,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, array{key: string, name: string, verdict: string, range: ?\Alfa\Component\Alfa\Administrator\Service\Setup\AlfaCoreRange, why: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $compatibility = [];
 
@@ -82,7 +82,7 @@ class HtmlView extends BaseHtmlView
      * Whether a row, or an extension of a package, shows the way to a plugin's settings: the page then says where a
      * plugin keeps them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public bool $showsSettings = false;
 

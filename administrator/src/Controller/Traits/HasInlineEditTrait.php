@@ -244,7 +244,7 @@ trait HasInlineEditTrait
      * @param string $display What the list shows in its place.
      * @param string $note A sentence after Saved, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function sendInlineSaved(string $entity, int $id, string $display, string $note = ''): void
     {

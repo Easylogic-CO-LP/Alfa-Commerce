@@ -1072,7 +1072,7 @@ final class ReconciliationFacts
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function documentIds(array $set): array
     {

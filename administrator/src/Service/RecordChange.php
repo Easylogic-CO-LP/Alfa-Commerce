@@ -25,7 +25,7 @@ use Throwable;
  * Says that records were changed where Joomla's own save does not say it: the one announcer of onAlfaRecordsChanged
  * ({@see RecordsChangedEvent}), which names the doors that call it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RecordChange
 {
@@ -38,7 +38,7 @@ final class RecordChange
      * @param bool $prices Whether their price rows changed.
      * @param DatabaseInterface|null $db The connection of the write; the container's when null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tell(string $entity, array $ids, bool $prices = false, ?DatabaseInterface $db = null): void
     {

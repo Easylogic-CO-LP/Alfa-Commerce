@@ -105,7 +105,7 @@ final class AlfaCoreRange
         }
 
         if ($max !== null && preg_match(self::LINE, $max) !== 1) {
-            throw new InvalidArgumentException('its alfacore element has max="' . $max . '", which is not a line of Alfa Commerce such as 2.3');
+            throw new InvalidArgumentException('its alfacore element has max="' . $max . '", which is not a line of Alfa Commerce such as 3.0');
         }
 
         if ($max !== null && version_compare($max, $min, '<')) {
@@ -192,7 +192,7 @@ final class AlfaCoreRange
     }
 
     /**
-     * The range in words for the logs and the installer: "2.3", "2.2 to 2.3", "2.2 and later". A range of one line
+     * The range in words for the logs and the installer: "3.0", "2.2 to 3.0", "2.2 and later". A range of one line
      * names that line once.
      *
      * @since  2.2.1

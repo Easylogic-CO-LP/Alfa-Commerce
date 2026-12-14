@@ -45,6 +45,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
 use Alfa\Component\Alfa\Site\Service\Pricing\PricingIntent;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
+use Closure;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Date\Date;
 use Joomla\CMS\Factory;
@@ -106,7 +107,10 @@ use Throwable;
  * price.set.prepare job, and PREPARED by that job a chunk of products at a time, each chunk one transaction with the
  * context's checkpoint (prepared_through). A context is read only once prepared; until then its visitors read the
  * context they read before it existed ({@see self::readContext()}): their previous set or the guest's, the next ruled
- * place above, currency class 0. A context requested while the index is being built after the update, or while no
+ * place above, currency class 0. A price that names only a currency, a place, a group or a customer new to the shop
+ * does not count in that one, so a request prepares those contexts before it writes the products, within the work
+ * policy; past it the products wait for the job too, and their visitors keep the price they read
+ * ({@see self::readyForNewTerms()}). A context requested while the index is being built after the update, or while no
  * context is prepared at all (a new shop's first price, every published product then owed), has no previous answer to
  * keep and is prepared at once.
  *
@@ -158,6 +162,9 @@ use Throwable;
  *   syncAll()                      - every published product
  *   deleteForItem(s)($itemIds)     - remove the products' rows (unpublished, trashed, removed)
  *   prepareContextChunk($id, $n)   - one chunk of a waiting context's preparation (the price.set.prepare job)
+ *   readyForNewTerms($ids, $policy) - the contexts of a currency, a place, a group or a customer that the products'
+ *                                    prices are the first to name made ready before they are written (the projection
+ *                                    manager)
  *   alignContexts()                - the contexts brought in line (the job, at each claim)
  *   queueWaitingContexts()         - a job for every waiting context
  *   preparationState()             - the waiting contexts, each with its job, and the build (Tools)
@@ -226,9 +233,17 @@ class PriceIndexSyncService
     /**
      * Seconds a switch waits for the tidy to let go of the switch's lock: the tidy holds it for one batch of removals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SWITCH_LOCK_SECONDS = 30;
+
+    /**
+     * How often a change starts the generations again because a switch came between ({@see self::startAgain()}): each
+     * round answers one switch, and what it started keeps the next from following at once.
+     *
+     * @since  3.0.0
+     */
+    private const RESTART_ROUNDS = 5;
 
     /** Products per page of a switch's announcement. */
     private const SWITCH_PAGE = 500;
@@ -239,14 +254,14 @@ class PriceIndexSyncService
     /**
      * The pricing contexts of the index.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CONTEXTS_TABLE = '#__alfa_price_contexts';
 
     /**
      * The price index (keyed by context, product, combination and valid_from).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const INDEX_TABLE = '#__alfa_items_price_index';
 
@@ -254,7 +269,7 @@ class PriceIndexSyncService
      * The discount rules that gave each price of the index, one row per index row and rule, written with the index row
      * and removed with it (its foreign key cascades).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DISCOUNTS_TABLE = '#__alfa_items_price_index_discounts';
 
@@ -263,7 +278,7 @@ class PriceIndexSyncService
      * so the previous prices stay readable until the new ones are complete, dropped by the installer of the next update
      * after the switch.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PREVIOUS_TABLE = '#__alfa_items_price_index_prev';
 
@@ -271,7 +286,7 @@ class PriceIndexSyncService
      * The #__alfa_meta row written when the storefront switched from the previous index to this one: its value
      * the moment. Only once it exists does an update drop the previous index.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META_SWITCHED = 'prices.index_switched';
 
@@ -280,7 +295,7 @@ class PriceIndexSyncService
      * hold were last brought in line with; previous, while a change of those groups waits for the contexts it brought,
      * the pricing groups before it, else null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META_GROUP_SETS = 'prices.group_sets';
 
@@ -288,7 +303,7 @@ class PriceIndexSyncService
      * The switch after the update: while this #__alfa_meta row exists the storefront reads the previous index;
      * its value is the moment the build began. Written by the update, removed by {@see self::finishBuild()}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META_BUILD = 'prices.index_build';
 
@@ -317,7 +332,7 @@ class PriceIndexSyncService
      * The products each named customer's rules touch, for this write: by user id.
      *
      * @var array<int, array<int, true>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $customerProducts = [];
 
@@ -361,7 +376,7 @@ class PriceIndexSyncService
      * The line of groups a visitor with no account holds, as read for this process.
      *
      * @var int[]|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $guestLine = null;
 
@@ -369,7 +384,7 @@ class PriceIndexSyncService
      * The pricing groups before a change of them that waits for the contexts it brought, as read for this process.
      *
      * @var int[]|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $previousPricing = null;
 
@@ -379,7 +394,7 @@ class PriceIndexSyncService
     /**
      * Whether the storefront reads the previous index, as read for this process; null until read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?bool $building = null;
 
@@ -387,7 +402,7 @@ class PriceIndexSyncService
      * The contexts the read side knows, per customer read (0 for the sets' contexts only), as read for this process.
      *
      * @var array<int, list<object>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $readContexts = [];
 
@@ -395,7 +410,7 @@ class PriceIndexSyncService
      * The contexts each visitor reads, by the visitor's pricing key, for this process.
      *
      * @var array<string, array{context: int, customer: int, ready: bool}|null>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $resolved = [];
 
@@ -412,6 +427,14 @@ class PriceIndexSyncService
 
     /** What a request writes now and what it leaves to the background work. */
     private PriceIndexWorkPolicy $policy;
+
+    /**
+     * The contexts readyForNewTerms() brought in line for the write that follows it; null when none did.
+     *
+     * @var array|null From alignContexts().
+     * @since  3.0.0
+     */
+    private ?array $readied = null;
 
     // Constructor
 
@@ -530,7 +553,8 @@ class PriceIndexSyncService
         $itemIds = array_values(array_filter(array_map('intval', $itemIds)));
 
         // Even with no product in scope: the rule may have named a group, a place or a customer for the first time.
-        $contexts = $this->alignContexts();
+        $contexts = $itemIds !== [] && $this->readied !== null ? $this->readied : $this->alignContexts();
+        $this->readied = null;
 
         if ($itemIds === []) {
             return 0;
@@ -547,7 +571,7 @@ class PriceIndexSyncService
      *
      * @return int Number of index rows written now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function rebuildWithinPolicy(array $itemIds): int
     {
@@ -574,7 +598,7 @@ class PriceIndexSyncService
      *
      * @param int[] $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function leaveToBackground(array $itemIds): void
     {
@@ -589,7 +613,7 @@ class PriceIndexSyncService
      *
      * @param string $condition An SQL condition on #__alfa_items.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function leaveWhere(string $condition): void
     {
@@ -653,7 +677,7 @@ class PriceIndexSyncService
      *
      * @return int Number of index rows written now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function syncReach(array $conditions, string $cause, int $causeId = 0): int
     {
@@ -714,7 +738,7 @@ class PriceIndexSyncService
      *
      * @param string $condition An SQL condition on #__alfa_items.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function countWhere(string $condition): int
     {
@@ -729,7 +753,7 @@ class PriceIndexSyncService
      *
      * @param int[]|null $itemIds The products; null for every product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function oweAfterFailure(?array $itemIds): void
     {
@@ -813,7 +837,7 @@ class PriceIndexSyncService
      * @param array<string, mixed> $before The Options before the save.
      * @param array<string, mixed> $after The Options saved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function followNewProductSettings(array $before, array $after): void
     {
@@ -952,6 +976,10 @@ class PriceIndexSyncService
      * The chunk's item locks are taken first, ascending; a product whose lock another writer kept for the whole wait is
      * passed over and owed to the catalogue job, which writes it once the checkpoint has passed it.
      *
+     * A change that reaches the whole catalogue meanwhile starts the context again from its first product. What this
+     * chunk was about to write belongs to the preparation before it, so it writes nothing, moves no checkpoint and
+     * marks nothing prepared: it answers that there is more to come, from the first product.
+     *
      * The state answered: chunk (more to come), prepared (the context is now read), gone (it no longer waits) or failed
      * (the chunk was rolled back; failure is what stopped it).
      *
@@ -960,7 +988,7 @@ class PriceIndexSyncService
      *
      * @return array{state: string, written: int, products: int, through: int, failure?: Throwable|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function prepareContextChunk(int $contextId, int $limit): array
     {
@@ -975,21 +1003,22 @@ class PriceIndexSyncService
      *
      * @return array{state: string, written: int, products: int, through: int, failure?: Throwable|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function prepareContextChunkAnnounced(int $contextId, int $limit): array
     {
-        $through = $this->waitingThrough(contextId: $contextId);
+        $run = $this->waitingRun(contextId: $contextId);
 
-        if ($through === null) {
+        if ($run === null) {
             return ['state' => 'gone', 'written' => 0, 'products' => 0, 'through' => 0];
         }
 
+        $through = $run['through'];
         $limit = max(1, $limit);
         $chunk = $this->publishedItemIdsAfter(after: $through, limit: $limit);
 
         if ($chunk === []) {
-            return ['state' => $this->markPrepared(contextId: $contextId) === 1 ? $this->afterPrepared() : 'gone', 'written' => 0, 'products' => 0, 'through' => $through];
+            return $this->completed(contextId: $contextId, run: $run, written: 0, products: 0);
         }
 
         $this->chunkFailure = null;
@@ -1010,6 +1039,7 @@ class PriceIndexSyncService
             $leftOut = [];
             $written = $this->prepareChunk(
                 contextId: $contextId,
+                run: $run,
                 chunk: array_values(array_diff($chunk, $busy)),
                 through: (int) max($chunk),
                 contexts: [$context],
@@ -1024,35 +1054,84 @@ class PriceIndexSyncService
         }
 
         if ($written === null) {
-            return ['state' => $this->waitingThrough(contextId: $contextId) !== null ? 'failed' : 'gone', 'written' => 0, 'products' => 0, 'through' => $through, 'failure' => $this->chunkFailure];
+            $now = $this->waitingRun(contextId: $contextId);
+            $state = match (true) {
+                $now === null => 'gone',
+                // Another preparation than the one read above: nothing was written, its products follow.
+                $now !== $run => 'chunk',
+                default => 'failed',
+            };
+
+            return ['state' => $state, 'written' => 0, 'products' => 0, 'through' => $now['through'] ?? $through, 'failure' => $this->chunkFailure];
         }
 
         if (\count($chunk) < $limit) {
-            $state = $this->markPrepared(contextId: $contextId) === 1 ? $this->afterPrepared() : 'prepared';
-
-            return ['state' => $state, 'written' => $written, 'products' => \count($chunk), 'through' => (int) max($chunk)];
+            return $this->completed(contextId: $contextId, run: ['through' => (int) max($chunk)] + $run, written: $written, products: \count($chunk));
         }
 
         return ['state' => 'chunk', 'written' => $written, 'products' => \count($chunk), 'through' => (int) max($chunk)];
     }
 
     /**
-     * A context's checkpoint while it waits.
+     * The end of a preparation, every product walked: the context is marked prepared, or, started again meanwhile,
+     * has its products to walk once more.
+     *
+     * @param int $contextId The context.
+     * @param array{generation: int, through: int} $run The preparation, as the caller's chunk left it.
+     * @param int $written The rows the chunk wrote.
+     * @param int $products The products it walked.
+     *
+     * @return array{state: string, written: int, products: int, through: int}
+     *
+     * @since  3.0.0
+     */
+    private function completed(int $contextId, array $run, int $written, int $products): array
+    {
+        $answer = ['written' => $written, 'products' => $products, 'through' => $run['through']];
+
+        if ($this->markPrepared(contextId: $contextId, run: $run) === 1) {
+            return ['state' => $this->afterPrepared()] + $answer;
+        }
+
+        $now = $this->waitingRun(contextId: $contextId);
+
+        return $now === null ? ['state' => 'gone'] + $answer : ['state' => 'chunk', 'through' => $now['through']] + $answer;
+    }
+
+    /**
+     * Which preparation of a waiting context is under way, and how far it is: its generation, one more each time it is
+     * started again ({@see self::regenerate()}, {@see self::restartPreparing()}), and its checkpoint. Whoever writes
+     * for it compares the two with the context's row as they write, so the work of a preparation that was started
+     * again, priced before the change that started it, is never counted to the new one.
      *
      * @param int $contextId The context.
      *
-     * @return int|null Null when the context is prepared or gone.
+     * @return array{generation: int, through: int}|null Null when the context is prepared or gone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
-    private function waitingThrough(int $contextId): ?int
+    private function waitingRun(int $contextId): ?array
     {
-        $through = $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('prepared_through') . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
+        $row = $this->db->setQuery(
+            'SELECT ' . implode(', ', $this->db->quoteName(['generation', 'prepared_through'])) . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
             . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $contextId . ' AND ' . $this->db->quoteName('prepared_at') . ' IS NULL',
-        )->loadResult();
+        )->loadObject();
 
-        return $through === null ? null : (int) $through;
+        return $row === null ? null : ['generation' => (int) $row->generation, 'through' => (int) $row->prepared_through];
+    }
+
+    /**
+     * The context's row where it still waits with a preparation as it was read, as a condition.
+     *
+     * @param int $contextId The context.
+     * @param array{generation: int, through: int} $run The preparation.
+     *
+     * @since  3.0.0
+     */
+    private function runWhere(int $contextId, array $run): string
+    {
+        return $this->db->quoteName('id') . ' = ' . $contextId . ' AND ' . $this->db->quoteName('prepared_at') . ' IS NULL'
+            . ' AND ' . $this->db->quoteName('generation') . ' = ' . $run['generation'] . ' AND ' . $this->db->quoteName('prepared_through') . ' = ' . $run['through'];
     }
 
     /**
@@ -1061,7 +1140,7 @@ class PriceIndexSyncService
      *
      * @return string The state the chunk answers: prepared.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function afterPrepared(): string
     {
@@ -1093,11 +1172,115 @@ class PriceIndexSyncService
      *
      * @param int $contextId The context.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function contextWaits(int $contextId): bool
     {
-        return $contextId > 0 && $this->waitingThrough(contextId: $contextId) !== null;
+        return $contextId > 0 && $this->waitingRun(contextId: $contextId) !== null;
+    }
+
+    /**
+     * Ready the contexts that products' prices name for the first time, before a request writes the products' rows:
+     * those of a currency, a place, a group or a customer no live context holds. Their visitors still read a context
+     * such a price does not count in, so the products written first would leave them no price. They are prepared now
+     * when every published unit in all of them is within the work policy's budget, and then within its seconds, as a
+     * rule's change of the whole catalogue is; otherwise by their jobs. While one waits the caller owes its products to
+     * the catalogue job, which the runner takes after the contexts' ones, and their visitors keep the price they read.
+     *
+     * A context that waits for another product's price holds nothing up: these products are written to the contexts
+     * that are read, and its preparation takes them with the others.
+     *
+     * Inside a transaction nothing is prepared, the switch being a transaction of its own: the write goes on.
+     *
+     * @param int[] $itemIds The products.
+     * @param PriceIndexWorkPolicy $policy What the request prepares now.
+     *
+     * @return bool Whether the products may be written now.
+     *
+     * @since  3.0.0
+     */
+    public function readyForNewTerms(array $itemIds, PriceIndexWorkPolicy $policy): bool
+    {
+        $this->readied = null;
+
+        if (TransactionState::isOpen(db: $this->db)) {
+            return true;
+        }
+
+        try {
+            $contexts = $this->alignContexts();
+            $waiting = $this->ofNewTerms(contexts: $contexts, itemIds: $itemIds);
+
+            if ($waiting !== [] && $policy->fitsCatalogue(generations: \count($waiting))) {
+                self::announcing(cause: PricesChangedEvent::CAUSE_SET, causeId: 0, work: fn (): int => $this->prepareNow(ids: $waiting, seconds: $policy->seconds));
+                $contexts = array_values($this->contextRows(ids: null, waitingOnly: false));
+                $waiting = $this->ofNewTerms(contexts: $contexts, itemIds: $itemIds);
+            }
+        } catch (Throwable $e) {
+            $this->logWarning(message: 'the contexts a price names for the first time could not be prepared before the products were written: ' . ErrorText::of($e));
+
+            return true;
+        }
+
+        if ($waiting !== []) {
+            return false;
+        }
+
+        // The write that follows takes them as they are, not read again.
+        $this->readied = $contexts;
+
+        return true;
+    }
+
+    /**
+     * The contexts not live that hold a currency, a place with price rows, a group or a customer no live one holds and
+     * a price of the products names.
+     *
+     * @param array $contexts From alignContexts().
+     * @param int[] $itemIds The products.
+     *
+     * @return int[]
+     *
+     * @since  3.0.0
+     */
+    private function ofNewTerms(array $contexts, array $itemIds): array
+    {
+        $termsOf = static fn (array $context): array => array_merge(
+            ['currency ' . $context['currency_id'], 'place ' . $context['price_place_id'], 'customer ' . $context['user_id']],
+            array_map(static fn (int $group): string => 'group ' . $group, $context['groups']),
+        );
+        $known = array_merge([], ...array_map($termsOf, array_values(array_filter($contexts, static fn (array $context): bool => $context['live']))));
+
+        $new = [];
+
+        foreach ($contexts as $context) {
+            $terms = $context['live'] ? [] : array_diff($termsOf($context), $known);
+
+            if ($terms !== []) {
+                $new[$context['id']] = $terms;
+            }
+        }
+
+        $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $itemId): bool => $itemId > 0)));
+
+        if ($new === [] || $itemIds === []) {
+            return [];
+        }
+
+        // The terms the products' own prices name, their variants' with them.
+        $named = [];
+
+        foreach ($this->db->setQuery(
+            $this->db->getQuery(true)
+                ->select('DISTINCT ' . implode(', ', $this->db->quoteName(['currency_id', 'country_id', 'usergroup_id', 'user_id'])))
+                ->from($this->db->quoteName('#__alfa_items_prices'))
+                ->where($this->db->quoteName('state') . ' = 1')
+                ->whereIn($this->db->quoteName('item_id'), $itemIds),
+        )->loadObjectList() ?: [] as $row) {
+            array_push($named, 'currency ' . (int) $row->currency_id, 'place ' . (int) $row->country_id, 'group ' . (int) $row->usergroup_id, 'customer ' . (int) $row->user_id);
+        }
+
+        return array_keys(array_filter($new, static fn (array $terms): bool => array_intersect($terms, $named) !== []));
     }
 
     /**
@@ -1106,7 +1289,7 @@ class PriceIndexSyncService
      *
      * @return array The contexts to write (see alignContexts()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function alignContexts(): array
     {
@@ -1118,7 +1301,7 @@ class PriceIndexSyncService
      *
      * @return int The waiting contexts, each with its job now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function queueWaitingContexts(): int
     {
@@ -1195,7 +1378,7 @@ class PriceIndexSyncService
      * Whether the storefront reads the previous index: the build after the update has not switched yet. Read
      * once per process.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isBuilding(): bool
     {
@@ -1205,7 +1388,7 @@ class PriceIndexSyncService
     /**
      * When the build after the update began, as stored; null when the storefront reads this index.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function buildStartedAt(): ?string
     {
@@ -1222,7 +1405,7 @@ class PriceIndexSyncService
      * When the storefront switched from the previous index, as stored; null before the switch (or with no previous
      * index ever).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function switchedAt(): ?string
     {
@@ -1239,7 +1422,7 @@ class PriceIndexSyncService
      * Write the flag of the build after the update, keeping the moment of a build already begun: the installer writes it
      * before it renames the previous index, so a run that stops after the rename resumes the build.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function writeBuildFlag(): void
     {
@@ -1262,7 +1445,7 @@ class PriceIndexSyncService
      *
      * @return int The items marked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function startBuild(): int
     {
@@ -1283,7 +1466,7 @@ class PriceIndexSyncService
      *
      * @return bool Whether the switch was made now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function finishBuild(): bool
     {
@@ -1347,7 +1530,7 @@ class PriceIndexSyncService
      *
      * @param array $check What completeness() answered.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function completeMissing(array $check): void
     {
@@ -1394,7 +1577,7 @@ class PriceIndexSyncService
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function uncoveredOf(int $contextId, array $itemIds): array
     {
@@ -1429,7 +1612,7 @@ class PriceIndexSyncService
      * @param int[] $itemIds The products whose pricing throws.
      * @param int[]|null $contextIds Only these contexts; null for every one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function leaveOut(array $itemIds, ?array $contextIds = null): void
     {
@@ -1521,7 +1704,7 @@ class PriceIndexSyncService
      *
      * @return array{complete: bool, rows: bool, units: int, contexts: list<array{id: int, user: int, expected: int, covering: int, stale: int}>, gaps: int, pointers: array{count: int, items: int[]}, leftOut: int[]}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function completeness(): array
     {
@@ -1600,7 +1783,7 @@ class PriceIndexSyncService
      *
      * @param array $check What completeness() answered.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function oweIncomplete(array $check): void
     {
@@ -1641,7 +1824,7 @@ class PriceIndexSyncService
      *
      * @param int[] $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function unitCount(array $itemIds): int
     {
@@ -1670,7 +1853,7 @@ class PriceIndexSyncService
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function missingItems(int $limit): array
     {
@@ -1726,7 +1909,7 @@ class PriceIndexSyncService
      *
      * @return string The condition; '' for no discount.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function discountScope(int $discountId): string
     {
@@ -1758,7 +1941,7 @@ class PriceIndexSyncService
      *
      * @return string The condition; '' for no tax.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taxScope(int $taxId): string
     {
@@ -1783,7 +1966,7 @@ class PriceIndexSyncService
      *
      * @param int[] $categoryIds The categories.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function inCategoriesCondition(array $categoryIds): string
     {
@@ -1804,7 +1987,7 @@ class PriceIndexSyncService
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function itemIdsWhere(string $condition): array
     {
@@ -1867,7 +2050,7 @@ class PriceIndexSyncService
      *
      * @return string[] Set keys (groupSetKey()), without repeats.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function readableSetKeys(PriceContext $context): array
     {
@@ -1912,7 +2095,7 @@ class PriceIndexSyncService
      *
      * @return array{context: int, customer: int, ready: bool}|null Null when no context is prepared for the visitor: nothing is priced.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function readContext(PriceContext $context): ?array
     {
@@ -2014,7 +2197,7 @@ class PriceIndexSyncService
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function guestLine(): array
     {
@@ -2031,7 +2214,7 @@ class PriceIndexSyncService
      *
      * @return int[]|null Null when no change waits.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function previousPricing(): ?array
     {
@@ -2051,7 +2234,7 @@ class PriceIndexSyncService
      *
      * @return array{stored: string|null, pricing: string|null, previous: string|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function groupSetFacts(DatabaseDriver $db): array
     {
@@ -2079,7 +2262,7 @@ class PriceIndexSyncService
      *
      * @return string|null The key of the set to read, or null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function readableSetKey(PriceContext $context): ?string
     {
@@ -2198,38 +2381,39 @@ class PriceIndexSyncService
 
         PlaceTree::forget();
         $this->alignContexts();
-        $placed = [];
-        $preparing = [];
 
         // The live contexts and the generations not live yet, priced at or below the places.
-        $contexts = $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ', ' . $this->db->quoteName('priced_at_place_id') . ', ' . $this->db->quoteName('is_live')
-            . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
-            . ' WHERE ' . $this->db->quoteName('priced_at_place_id') . ' > 0 AND ' . $this->db->quoteName('retired_at') . ' IS NULL',
-        )->loadObjectList() ?: [];
-        PlaceTree::prime(placeIds: array_map(static fn (object $row): int => (int) $row->priced_at_place_id, $contexts));
+        $ids = $this->startAgain(reached: function () use ($placeIds): array {
+            $placed = [];
+            $preparing = [];
+            $contexts = $this->db->setQuery(
+                'SELECT ' . $this->db->quoteName('id') . ', ' . $this->db->quoteName('priced_at_place_id') . ', ' . $this->db->quoteName('is_live')
+                . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE)
+                . ' WHERE ' . $this->db->quoteName('priced_at_place_id') . ' > 0 AND ' . $this->db->quoteName('retired_at') . ' IS NULL'
+                . ' ORDER BY ' . $this->db->quoteName('id'),
+            )->loadObjectList() ?: [];
+            PlaceTree::prime(placeIds: array_map(static fn (object $row): int => (int) $row->priced_at_place_id, $contexts));
 
-        foreach ($contexts as $row) {
-            $place = (int) $row->priced_at_place_id;
+            foreach ($contexts as $row) {
+                $place = (int) $row->priced_at_place_id;
 
-            if (array_intersect(PlaceTree::placesFor(placeId: $place), $placeIds) !== [] || \in_array($place, $placeIds, true)) {
-                if ((int) $row->is_live === 1) {
-                    $placed[] = (int) $row->id;
-                } else {
-                    $preparing[] = (int) $row->id;
+                if (array_intersect(PlaceTree::placesFor(placeId: $place), $placeIds) !== [] || \in_array($place, $placeIds, true)) {
+                    if ((int) $row->is_live === 1) {
+                        $placed[] = (int) $row->id;
+                    } else {
+                        $preparing[] = (int) $row->id;
+                    }
                 }
             }
-        }
 
-        if ($placed === [] && $preparing === []) {
-            return false;
-        }
+            return [$placed, $preparing];
+        });
 
-        foreach (array_values(array_unique(array_merge($this->regenerate(liveIds: $placed), $this->restartPreparing(ids: $preparing)))) as $id) {
+        foreach ($ids as $id) {
             PriceSetPrepareJob::enqueueFor(contextId: $id);
         }
 
-        return true;
+        return $ids !== [];
     }
 
     /**
@@ -2701,7 +2885,7 @@ class PriceIndexSyncService
      *
      * @return array{base_price: ?string, discount_amount: ?string, base_price_with_discounts: ?string, tax_amount: ?string, base_price_with_tax: ?string, final_price: ?string, discount_percent: ?string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function figures(?PriceResult $result): array
     {
@@ -2739,7 +2923,7 @@ class PriceIndexSyncService
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ruleIds(?PriceResult $result): array
     {
@@ -2766,7 +2950,7 @@ class PriceIndexSyncService
      *
      * @return string A parenthesised condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function discountedSql(string $alias, array $discountIds): string
     {
@@ -2789,7 +2973,7 @@ class PriceIndexSyncService
      * @param string $value An exact decimal.
      * @param int $places The column's scale.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function columnText(string $value, int $places): string
     {
@@ -2851,7 +3035,7 @@ class PriceIndexSyncService
      * (context, product, combination). A cursor whose position names the previous index's key keeps its moment, the
      * position dropped.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function announceOpenedWindows(): void
     {
@@ -2959,7 +3143,7 @@ class PriceIndexSyncService
      *
      * @return array{from: string, after: array{until: string|null, slot: list<int>}|null}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function windowCursor(DatabaseDriver $db, bool $lock): ?array
     {
@@ -3018,7 +3202,7 @@ class PriceIndexSyncService
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function openedPeriods(DatabaseDriver $db, string $from, ?array $after, string $until, int $limit): array
     {
@@ -3035,7 +3219,7 @@ class PriceIndexSyncService
      * @param array{until: string|null, slot: list<int>}|null $after The position inside that moment, or null.
      * @param string $until The latest moment.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function openedPeriodsQuery(DatabaseDriver $db, string $from, ?array $after, string $until): string
     {
@@ -3105,7 +3289,7 @@ class PriceIndexSyncService
      * Whether a consumer of the shop's changes takes price changes: the writes then detect their changes for it, as
      * they do for a listener, and record them in their own transaction.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function outbound(): bool
     {
@@ -3144,7 +3328,7 @@ class PriceIndexSyncService
      * @param int[] $sets The sets of pricing groups they were written for.
      * @param DatabaseDriver $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function collect(stdClass $announcement, array $changes, array $sets, DatabaseDriver $db): void
     {
@@ -3331,7 +3515,7 @@ class PriceIndexSyncService
      *
      * @return array<int, array{currency: int, place: int, set: int, user: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function contextTerms(array $ids): array
     {
@@ -3365,7 +3549,7 @@ class PriceIndexSyncService
      *
      * @return array<int, string[]> By product id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function edgesOf(array $itemIds, string $now): array
     {
@@ -3453,7 +3637,7 @@ class PriceIndexSyncService
      *
      * @return list<array{id: int, currency_id: int, rule_place_id: int, price_place_id: int, priced_at_place_id: int, group_set_id: int, user_id: int, groups: int[], through: int|null, leftOut: int[]}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function alignedContexts(): array
     {
@@ -3546,7 +3730,7 @@ class PriceIndexSyncService
      *
      * @return array<int, array{id: int, currency_id: int, rule_place_id: int, price_place_id: int, priced_at_place_id: int, group_set_id: int, user_id: int, groups: int[], through: int|null, leftOut: int[], live: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function contextRows(?array $ids, bool $waitingOnly): array
     {
@@ -3600,7 +3784,7 @@ class PriceIndexSyncService
      *
      * @param int[] $ids The contexts; none, no statement.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function dropContexts(array $ids): void
     {
@@ -3635,7 +3819,7 @@ class PriceIndexSyncService
      *
      * @return list<array{0: int, 1: int, 2: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function placeClasses(): array
     {
@@ -3705,7 +3889,7 @@ class PriceIndexSyncService
      *
      * @return array<int, int> Set id by user id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function namedCustomers(array $sets): array
     {
@@ -3750,7 +3934,7 @@ class PriceIndexSyncService
      *
      * @return array<int, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function touchedBy(int $userId): array
     {
@@ -3784,9 +3968,11 @@ class PriceIndexSyncService
     /**
      * Write one chunk of a context's preparation, and move its checkpoint past it, in one transaction. A product whose
      * pricing throws takes its batch with it, so then the chunk is priced again a product at a time: one that throws
-     * again is left out of the context (logged and recorded on it), and the chunk commits without it.
+     * again is left out of the context (logged and recorded on it), and the chunk commits without it. The context's row
+     * is held first, and only while it is at the preparation and the checkpoint the chunk was chosen from.
      *
      * @param int $contextId The context being prepared.
+     * @param array{generation: int, through: int} $run The preparation the chunk was chosen from.
      * @param int[] $chunk The products to write, ascending.
      * @param int $through The checkpoint the chunk moves the context to.
      * @param array $contexts The context alone, as contextRows() gives it.
@@ -3796,12 +3982,11 @@ class PriceIndexSyncService
      *
      * @since  2.0.0
      */
-    private function prepareChunk(int $contextId, array $chunk, int $through, array $contexts, array &$leftOut): ?int
+    private function prepareChunk(int $contextId, array $run, array $chunk, int $through, array $contexts, array &$leftOut): ?int
     {
         $table = $this->db->quoteName(self::CONTEXTS_TABLE);
         $hold = fn (): bool => $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $table . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $contextId
-            . ' AND ' . $this->db->quoteName('prepared_at') . ' IS NULL FOR UPDATE',
+            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $table . ' WHERE ' . $this->runWhere(contextId: $contextId, run: $run) . ' FOR UPDATE',
         )->loadResult() !== null;
         $nested = TransactionState::isOpen(db: $this->db);
         $this->customerProducts = [];
@@ -3886,12 +4071,13 @@ class PriceIndexSyncService
      * then its prepared_at is set, and it waits for its switch ({@see self::switchReady()}), which is asked at once.
      *
      * @param int $contextId The generation, all of whose chunks are written.
+     * @param array{generation: int, through: int} $run The preparation that wrote them.
      *
-     * @return int 1 when it was marked complete; 0 when it was gone or already complete.
+     * @return int 1 when it was marked complete; 0 when it was gone, already complete or started again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
-    private function markPrepared(int $contextId): int
+    private function markPrepared(int $contextId, array $run): int
     {
         $context = $this->contextRows(ids: [$contextId], waitingOnly: true)[$contextId] ?? null;
 
@@ -3921,7 +4107,7 @@ class PriceIndexSyncService
             $marked = $db->setQuery(
                 'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE)
                 . ' SET ' . $db->quoteName('prepared_at') . ' = UTC_TIMESTAMP(), ' . $db->quoteName('requested_at') . ' = NULL, ' . $db->quoteName('prepared_through') . ' = 0'
-                . ' WHERE ' . $db->quoteName('id') . ' = ' . $contextId . ' AND ' . $db->quoteName('prepared_at') . ' IS NULL',
+                . ' WHERE ' . $this->runWhere(contextId: $contextId, run: $run),
             )->execute() && $db->getAffectedRows() > 0;
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
@@ -3952,7 +4138,7 @@ class PriceIndexSyncService
      *
      * @return int The generations switched live.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function switchReady(): int
     {
@@ -4050,7 +4236,7 @@ class PriceIndexSyncService
      *
      * @param array<int, int|null> $pairs The switched generations, each with the generation it retired (null for none).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function announceSwitch(array $pairs): void
     {
@@ -4115,7 +4301,7 @@ class PriceIndexSyncService
      * @param DatabaseDriver $db The connection.
      * @param object $row currency_id, rule_place_id, price_place_id, group_set_id, user_id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function keyWhere(DatabaseDriver $db, object $row): string
     {
@@ -4130,7 +4316,7 @@ class PriceIndexSyncService
     /**
      * Start the next generation of some live contexts: beside each, a generation not yet live from its first product
      * (its checkpoint 0), or the one already being prepared, or complete and waiting for its switch, started again from
-     * its first product. Readers keep reading
+     * its first product, its generation's number one more ({@see self::waitingRun()}). Readers keep reading
      * the live generation until the new one switches whole ({@see self::markPrepared()}); every write meanwhile goes to
      * the live generation and, for the products it has passed, to the new one.
      *
@@ -4138,7 +4324,7 @@ class PriceIndexSyncService
      *
      * @return int[] The generations being prepared.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function regenerate(array $liveIds): array
     {
@@ -4163,8 +4349,8 @@ class PriceIndexSyncService
 
             if ($existing > 0) {
                 $db->setQuery(
-                    'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE) . ' SET ' . $db->quoteName('prepared_through') . ' = 0, ' . $db->quoteName('left_out') . ' = NULL, '
-                    . $db->quoteName('prepared_at') . ' = NULL, ' . $db->quoteName('requested_at') . ' = UTC_TIMESTAMP() WHERE ' . $db->quoteName('id') . ' = ' . $existing,
+                    'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE) . ' SET ' . $this->restartSet() . ', ' . $db->quoteName('requested_at') . ' = UTC_TIMESTAMP()'
+                    . ' WHERE ' . $db->quoteName('id') . ' = ' . $existing . ' AND ' . $db->quoteName('is_live') . ' IS NULL AND ' . $db->quoteName('retired_at') . ' IS NULL',
                 )->execute();
                 $building[] = $existing;
 
@@ -4196,7 +4382,7 @@ class PriceIndexSyncService
      *
      * @return int Rows written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function prepareNow(array $ids, float $seconds): int
     {
@@ -4230,6 +4416,38 @@ class PriceIndexSyncService
     }
 
     /**
+     * Give the contexts a change reaches their next generation, and start again those not live yet. A generation that
+     * was complete may switch live while this reads and starts them: its products were priced before the change, and
+     * nothing here would reach it. So the live contexts are read again after, and where a switch changed them, the
+     * change starts again from the ones live now.
+     *
+     * @param Closure $reached The live contexts the change reaches, ascending, and the others not live (null for every
+     *                         one not live), as they are when it is asked: fn(): array{0: int[], 1: int[]|null}.
+     *
+     * @return int[] The generations being prepared.
+     *
+     * @since  3.0.0
+     */
+    private function startAgain(Closure $reached): array
+    {
+        $ids = [];
+        $started = null;
+
+        for ($round = 0; $round < self::RESTART_ROUNDS; $round++) {
+            [$live, $preparing] = $reached();
+
+            if ($live === $started) {
+                break;
+            }
+
+            $ids = array_values(array_unique(array_merge($this->regenerate(liveIds: $live), $this->restartPreparing(ids: $preparing))));
+            $started = $live;
+        }
+
+        return $ids;
+    }
+
+    /**
      * Rewrite a context-wide scope as generations: a rule or a tax whose scope is more than one chunk and at
      * least half the published products, so its rows switch whole in each context instead of a chunk at a time. Every
      * live context gets its next generation. They are prepared now only when every published unit in all of them is
@@ -4238,18 +4456,16 @@ class PriceIndexSyncService
      *
      * @return int Rows written now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function rewriteAsGenerations(): int
     {
-        $live = array_map('intval', $this->db->setQuery(
+        // With the live ones, every first generation still being prepared (a set, a class or a customer new to the
+        // data): it is started again, so the products its preparation passed are priced with the change too.
+        $ids = $this->startAgain(reached: fn (): array => [array_map('intval', $this->db->setQuery(
             'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName(self::CONTEXTS_TABLE) . ' WHERE ' . $this->db->quoteName('is_live') . ' = 1'
             . ' ORDER BY ' . $this->db->quoteName('id'),
-        )->loadColumn() ?: []);
-
-        // With them, every first generation still being prepared (a set, a class or a customer new to the data): it is
-        // started again, so the products its preparation passed are priced with the change too.
-        $ids = array_values(array_unique(array_merge($this->regenerate(liveIds: $live), $this->restartPreparing(ids: null))));
+        )->loadColumn() ?: []), null]);
 
         if (!$this->policy->fitsCatalogue(generations: \count($ids))) {
             foreach ($ids as $id) {
@@ -4283,7 +4499,7 @@ class PriceIndexSyncService
      * What the last syncItems(), syncByDiscount() or syncByTax() of this instance did: the products whose catalogue
      * prices were worked out now, and whether any were left to the background work.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function outcome(): PriceIndexSyncOutcome
     {
@@ -4293,7 +4509,7 @@ class PriceIndexSyncService
     /**
      * A sync an operator caused begins: nothing handled, nothing pending.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function beginOutcome(): void
     {
@@ -4304,14 +4520,14 @@ class PriceIndexSyncService
 
     /**
      * Start again from their first product the generations not live, being prepared or complete and waiting for their
-     * switch (their checkpoint 0, their left-out list cleared): a change that reaches them before they are live is
-     * then written into every product they hold.
+     * switch (their checkpoint 0, their left-out list cleared, their number one more, {@see self::waitingRun()}): a
+     * change that reaches them before they are live is then written into every product they hold.
      *
      * @param int[]|null $ids These generations only; null for every one not live.
      *
      * @return int[] The generations started again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function restartPreparing(?array $ids): array
     {
@@ -4328,8 +4544,7 @@ class PriceIndexSyncService
 
         if ($restarted !== []) {
             $db->setQuery(
-                'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE) . ' SET ' . $db->quoteName('prepared_through') . ' = 0, ' . $db->quoteName('left_out') . ' = NULL, '
-                . $db->quoteName('prepared_at') . ' = NULL'
+                'UPDATE ' . $db->quoteName(self::CONTEXTS_TABLE) . ' SET ' . $this->restartSet()
                 . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', $restarted) . ') AND ' . $db->quoteName('is_live') . ' IS NULL',
             )->execute();
         }
@@ -4338,11 +4553,26 @@ class PriceIndexSyncService
     }
 
     /**
+     * What a preparation started again sets on its context, as a statement's SET: from its first product, nothing left
+     * out, waiting, and the next generation's number. The number is free: of a context's generations the one not yet
+     * live is the newest.
+     *
+     * @since  3.0.0
+     */
+    private function restartSet(): string
+    {
+        $db = $this->db;
+
+        return $db->quoteName('prepared_through') . ' = 0, ' . $db->quoteName('left_out') . ' = NULL, ' . $db->quoteName('prepared_at') . ' = NULL, '
+            . $db->quoteName('generation') . ' = ' . $db->quoteName('generation') . ' + 1';
+    }
+
+    /**
      * Whether a rule's scope is context-wide: more than one chunk, and at least half the published products.
      *
      * @param int $scope The products in scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function contextWide(int $scope): bool
     {
@@ -4352,7 +4582,7 @@ class PriceIndexSyncService
     /**
      * What the tidy job has left: rows of retired generations and ended periods.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function tidyCount(): int
     {
@@ -4373,7 +4603,7 @@ class PriceIndexSyncService
      *
      * @return int Rows removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removeRetired(int $limit): int
     {
@@ -4397,7 +4627,7 @@ class PriceIndexSyncService
      *
      * @return int Rows removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function removeRetiredLocked(DatabaseDriver $db, int $limit): int
     {
@@ -4429,7 +4659,7 @@ class PriceIndexSyncService
      *
      * @return int Rows removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removeEndedPeriods(int $limit): int
     {
@@ -4445,7 +4675,7 @@ class PriceIndexSyncService
     /**
      * The WHERE of an ended period the tidy removes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function endedWhere(): string
     {
@@ -4600,7 +4830,7 @@ class PriceIndexSyncService
      *
      * @return array<int, string> The set's list of ids by user id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function accountGroupListsOf(array $userIds): array
     {
@@ -4726,7 +4956,7 @@ class PriceIndexSyncService
      * @param string $pricing The pricing groups the sets are now in line with.
      * @param string|null $previous The pricing groups before a change that waits; null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function recordGroupSetFacts(?string $stored, string $pricing, ?string $previous): void
     {
@@ -4873,7 +5103,7 @@ class PriceIndexSyncService
      *
      * @return array<int, int[]> Combination ids by product id, every id given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function unitsOf(array $itemIds): array
     {
@@ -4906,7 +5136,7 @@ class PriceIndexSyncService
      *
      * @return string An SQL condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ownPriceSql(string $combinationAlias): string
     {
@@ -4929,7 +5159,7 @@ class PriceIndexSyncService
      *
      * @return string A parenthesised SELECT.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function unitsSql(?array $itemIds = null): string
     {
@@ -4950,7 +5180,7 @@ class PriceIndexSyncService
      * @param int[]|null $itemIds The products; null for every published one.
      * @param int $limit The count stops here.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function unitsUpTo(?array $itemIds, int $limit): int
     {
@@ -4968,7 +5198,7 @@ class PriceIndexSyncService
      *
      * @return array{rows: int, bytes: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function size(): array
     {
@@ -4988,7 +5218,7 @@ class PriceIndexSyncService
      * primary key only once the engine's statistics have caught up with its rows. Never inside a transaction (the
      * statement commits one); a failure is logged and changes nothing else.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function analyze(): void
     {
@@ -5013,7 +5243,7 @@ class PriceIndexSyncService
      *
      * @return array<int, int> By product id, every id given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function openingQuantities(array $itemIds): array
     {
@@ -5083,7 +5313,7 @@ class PriceIndexSyncService
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function getDiscountItemIds(int $discountId): array
     {
@@ -5100,7 +5330,7 @@ class PriceIndexSyncService
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function ruleItemIds(string $table, string $key, int $id): array
     {
@@ -5141,7 +5371,7 @@ class PriceIndexSyncService
      * @param string $key Its rule column.
      * @param int $id The rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function appliesGlobally(string $table, string $key, int $id): bool
     {
@@ -5167,7 +5397,7 @@ class PriceIndexSyncService
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function scopeCategories(string $table, string $key, int $id): array
     {

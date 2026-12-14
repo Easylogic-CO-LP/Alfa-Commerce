@@ -32,7 +32,7 @@ use Joomla\CMS\WebAsset\WebAssetManager;
  * For example a category page of cards that sell calls cards($document, true); in catalogue-only mode cards($document,
  * false) loads the looks and the slider only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CardAssets
 {
@@ -42,7 +42,7 @@ final class CardAssets
      * @param Document $document The page.
      * @param bool $sells Whether the cards carry a buy form that sells (false in catalogue-only mode).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cards(Document $document, bool $sells): void
     {
@@ -62,7 +62,7 @@ final class CardAssets
      * @param Document $document The page.
      * @param bool $buy Whether a button that sells is drawn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function parts(Document $document, bool $buy): void
     {
@@ -78,7 +78,7 @@ final class CardAssets
      *
      * @param Document $document The page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function buy(Document $document): void
     {
@@ -98,7 +98,7 @@ final class CardAssets
      *
      * @param Document $document The page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function registry(Document $document): WebAssetManager
     {

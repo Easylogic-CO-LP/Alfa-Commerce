@@ -7,7 +7,7 @@
  * window over the page: an e-mail address and a consent box. The request is kept in the shop's own table
  * (#__alfa_stock_alerts) until the product can be bought again.
  *
- *   [SA1] ★ the table: the install SQL and 2.3.0.sql make it alike, and the installer's NEW_TABLES lists it, so an
+ *   [SA1] ★ the table: the install SQL and 3.0.0.sql make it alike, and the installer's NEW_TABLES lists it, so an
  *         updated shop gets it as a new one does.
  *   [SA2] ★ the button shows only where the unit could be bought once in stock (VariantHelper's cart state, as the
  *         model resolves and prices a product): a plain product out of stock with the action Notify and a price that
@@ -28,6 +28,12 @@
  *         and new requests for one e-mail address in an hour, and waiting requests one address holds.
  *   [SA5] ★ the endpoint refuses in catalogue-only mode before anything is read (CartController::execute() on the
  *         notify task, answered as JSON with the catalogue-only sentence).
+ *   [SA8] ★ the endpoint whole, with Joomla's own form and the site's captcha (CartController::notify() in a process of
+ *         its own, a product that offers the button): on a site with no captcha (the Global Configuration's 0, '' or
+ *         none set) a request is taken, with no check asked and none drawn; on one with a captcha it is refused with
+ *         no answer, an empty one or a wrong one, and taken with the captcha's own yes; the captcha the shop's options
+ *         name is the one asked; one the page's menu item alone names, which the request's own address does not carry,
+ *         is neither drawn nor asked.
  *   [SA7] ★ the e-mail (layout emails.stockalert.default): said in the request's language (the html element's lang),
  *         its words through the language given, the product's name, the link to its page and the link that deletes the
  *         request; the unsubscribe secret the same each time it is made for a request, another for another, kept as
@@ -161,6 +167,176 @@ namespace {
         Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => json_encode($params)])]);
     };
 
+    // The install SQL's CREATE as SQLite reads it: no comments, no unsigned, the id its row id, the keys as indexes.
+    $sqlite = static function (string $mysql, string $prefix): array {
+        $mysql = str_replace('#__', $prefix, (string) preg_replace("/\\s+COMMENT\\s+'(?:[^']|'')*'/", '', $mysql));
+        preg_match('/CREATE TABLE IF NOT EXISTS `(\\w+)` \\((.*)\\) ENGINE=/s', $mysql, $parts);
+        [$table, $body] = [$parts[1], $parts[2]];
+        $columns = [];
+        $indexes = [];
+
+        foreach (array_map('trim', explode("\n", $body)) as $line) {
+            $line = rtrim($line, ',');
+
+            if ($line === '' || str_starts_with($line, 'PRIMARY KEY')) {
+                continue;
+            }
+
+            if (preg_match('/^(UNIQUE )?KEY `(\\w+)` \\((.*)\\)$/', $line, $key) === 1) {
+                $indexes[] = 'CREATE ' . ($key[1] !== '' ? 'UNIQUE ' : '') . 'INDEX ' . $table . '_' . $key[2] . ' ON ' . $table . ' (' . $key[3] . ')';
+
+                continue;
+            }
+
+            $columns[] = str_contains($line, 'AUTO_INCREMENT')
+                ? (string) preg_replace('/^(`\\w+`).*$/', '$1 INTEGER PRIMARY KEY AUTOINCREMENT', $line)
+                : str_replace([' UNSIGNED', ' CHARACTER SET utf8mb4 COLLATE utf8mb4_bin'], '', $line);
+        }
+
+        return ['CREATE TABLE ' . $table . ' (' . implode(', ', $columns) . ')', ...$indexes];
+    };
+    // The table's CREATE as a file writes it, '' when it has none.
+    $create = static fn (string $sql, string $table): string => preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \(.*?\) ENGINE=[^\n]*;[ \t]*$/ms', $sql, $found) === 1 ? $found[0] : '';
+    $install = (string) file_get_contents($path('administrator/sql/install.mysql.utf8.sql'));
+
+    // [SA8]'s own process: a request whole, on a site whose captcha is the one given. The application answers what the
+    // site's configuration, the shop's options and the page's menu item name; the product offers the button; the form,
+    // its captcha field and rule, the token, the controller and the request's writer are Joomla's and the shop's own.
+    if (($options['part'] ?? '') === 'request') {
+        $case = json_decode(base64_decode((string) ($options['case'] ?? '')), true);
+        $shop(['catalogue_only' => 0, 'stock_action' => 0] + (isset($case['shop']) ? ['captcha' => $case['shop']] : []));
+        // Joomla's site application is final: its base, answering as the site's, with the parameters of the page shown.
+        $app = new class () extends \Joomla\CMS\Application\CMSApplication {
+            public mixed $menuCaptcha = null;
+
+            public function __construct()
+            {
+            }
+
+            protected function doExecute()
+            {
+            }
+
+            public function getParams($option = null)
+            {
+                // The shop's options, the page's menu item over them.
+                $params = clone \Joomla\CMS\Component\ComponentHelper::getParams('com_alfa');
+
+                if ($this->menuCaptcha !== null) {
+                    $params->set('captcha', $this->menuCaptcha);
+                }
+
+                return $params;
+            }
+        };
+        $input = new Input(['option' => 'com_alfa', 'task' => 'cart.notify', 'item_id' => 7], ['filter' => null]);
+        (new \ReflectionProperty(\Joomla\Application\AbstractWebApplication::class, 'input'))->setValue($app, $input);
+        (new \ReflectionProperty(\Joomla\Application\AbstractWebApplication::class, 'response'))->setValue($app, new \Laminas\Diactoros\Response());
+        (new \ReflectionProperty(\Joomla\Application\AbstractApplication::class, 'config'))->setValue($app, new \Joomla\Registry\Registry(
+            ['secret' => 'stock-alerts-suite'] + (\array_key_exists('site', $case) ? ['captcha' => $case['site']] : []),
+        ));
+        (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'clientId'))->setValue($app, 0);
+        (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'name'))->setValue($app, 'site');
+        $session = new \Joomla\Session\Session(new \Joomla\Session\Storage\RuntimeStorage());
+        $session->start();
+        $app->setSession($session);
+        $visitor = new \Joomla\CMS\User\User();
+        $session->set('user', $visitor);
+        $app->loadIdentity($visitor);
+        // The language of the request, by its tag: the words are their keys here.
+        $language = (new \ReflectionClass(\Joomla\CMS\Language\Language::class))->newInstanceWithoutConstructor();
+        (new \ReflectionProperty(\Joomla\Language\Language::class, 'metadata'))->setValue($language, ['name' => 'Greek', 'nativeName' => 'Ελληνικά', 'tag' => 'el-GR', 'rtl' => 0]);
+        Factory::$language = $language;
+        $app->loadLanguage($language);
+        $lite = new \Joomla\Database\Sqlite\SqliteDriver(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
+
+        foreach ($sqlite($create($install, '#__alfa_stock_alerts'), 'x_') as $statement) {
+            $lite->setQuery($statement)->execute();
+        }
+
+        // Joomla's groups, which say whom a visitor is priced as.
+        $lite->setQuery('CREATE TABLE x_usergroups (id INTEGER PRIMARY KEY, parent_id INTEGER, lft INTEGER, rgt INTEGER, title TEXT)')->execute();
+        $lite->setQuery("INSERT INTO x_usergroups VALUES (1, 0, 1, 4, 'Public'), (9, 1, 2, 3, 'Guest')")->execute();
+        // The site's captcha: the answer it takes is "right".
+        $captchas = new \Joomla\CMS\Captcha\CaptchaRegistry();
+        $captchas->add(new class () implements \Joomla\CMS\Captcha\CaptchaProviderInterface {
+            public function getName(): string
+            {
+                return 'suite';
+            }
+
+            public function display(string $name = '', array $attributes = []): string
+            {
+                return '<input name="' . $name . '">';
+            }
+
+            public function checkAnswer(?string $code = null): bool
+            {
+                return $code === 'right';
+            }
+
+            public function setupField(\Joomla\CMS\Form\FormField $field, \SimpleXMLElement $element): void
+            {
+            }
+        });
+        $container = new \Joomla\DI\Container();
+        $container->share(DatabaseInterface::class, $lite);
+        $container->share('DatabaseDriver', $lite);
+        $container->share(\Joomla\CMS\Captcha\CaptchaRegistry::class, $captchas);
+        $container->share(\Joomla\CMS\Form\FormFactoryInterface::class, static function () use ($lite): \Joomla\CMS\Form\FormFactory {
+            $factory = new \Joomla\CMS\Form\FormFactory();
+            $factory->setDatabase($lite);
+
+            return $factory;
+        });
+        Factory::$container = $container;
+        Factory::$application = $app;
+        \Joomla\CMS\Form\FormHelper::addFieldPrefix('Joomla\\CMS\\Form\\Field');
+        // The page draws the window: what its menu item names is the page's alone.
+        $app->menuCaptcha = $case['menu'] ?? null;
+        $drawn = \count(StockAlertDialog::form()->getFieldset('captcha'));
+        $app->menuCaptcha = null;
+        // The request, as the window's script posts it.
+        $_POST = ['consent' => '1', 'email' => 'eleni@example.org', \Joomla\CMS\Session\Session::getFormToken() => '1']
+            + (\array_key_exists('answer', $case) ? ['captcha' => $case['answer']] : []);
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.7';
+        $item = new class () extends \Alfa\Component\Alfa\Site\Model\ItemModel {
+            public function __construct()
+            {
+            }
+
+            public function getItem($pk = null): mixed
+            {
+                return (object) ['cartState' => (object) ['showNotify' => true, 'notifyCombination' => 0]];
+            }
+
+            public function setState($property, $value = null)
+            {
+                return null;
+            }
+        };
+        $controller = new class () extends CartController {
+            public ?object $product = null;
+
+            public function __construct()
+            {
+            }
+
+            public function getModel($name = '', $prefix = '', $config = [])
+            {
+                return $this->product;
+            }
+        };
+        $controller->product = $item;
+        (new \ReflectionProperty(\Joomla\CMS\MVC\Controller\BaseController::class, 'app'))->setValue($controller, $app);
+        (new \ReflectionProperty(\Joomla\CMS\MVC\Controller\BaseController::class, 'input'))->setValue($controller, $input);
+        register_shutdown_function(static function () use ($lite, $drawn): void {
+            echo "\n" . json_encode(['drawn' => $drawn, 'rows' => (int) $lite->setQuery('SELECT COUNT(*) FROM x_alfa_stock_alerts')->loadResult()]);
+        });
+        $controller->notify();
+        exit(0);
+    }
+
     // [SA5]'s own process: the cart's notify task in catalogue-only mode, on Joomla's site application made without its
     // request; what it answers is this process's output, and its close() ends it.
     if (($options['part'] ?? '') === 'endpoint') {
@@ -183,11 +359,8 @@ namespace {
 
     // ── SA1 ─────────────────────────────────────────────────────────────────────
     echo "SA1 the table\n";
-    // The table's CREATE as a file writes it, '' when it has none.
-    $create = static fn (string $sql, string $table): string => preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \(.*?\) ENGINE=[^\n]*;[ \t]*$/ms', $sql, $found) === 1 ? $found[0] : '';
-    $install = (string) file_get_contents($path('administrator/sql/install.mysql.utf8.sql'));
-    $update = (string) file_get_contents($path('administrator/sql/updates/mysql/2.3.0.sql'));
-    $check('[SA1] ★ the install SQL and 2.3.0.sql make #__alfa_stock_alerts alike, with one waiting request per address and unit and one row per unsubscribe secret; NEW_TABLES lists it', $try(static function () use ($install, $update, $create, $path): array {
+    $update = (string) file_get_contents($path('administrator/sql/updates/mysql/3.0.0.sql'));
+    $check('[SA1] ★ the install SQL and 3.0.0.sql make #__alfa_stock_alerts alike, with one waiting request per address and unit, the address compared letter by letter also on a shop that holds the table, and one row per unsubscribe secret; NEW_TABLES lists it', $try(static function () use ($install, $update, $create, $path): array {
         if (!class_exists('com_alfaInstallerScript', false)) {
             require_once $path('script.php');
         }
@@ -199,9 +372,11 @@ namespace {
             $made === $create($update, '#__alfa_stock_alerts'),
             str_contains($made, 'UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`)'),
             str_contains($made, 'UNIQUE KEY `idx_token` (`token`)'),
+            preg_match('/`email` varchar\(254\) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin [^\n]*(?=,\n)/', $made, $address) === 1
+                && $address[0] === '`email` ' . (new \ReflectionClassConstant('com_alfaInstallerScript', 'EXACT_ALERT_ADDRESS'))->getValue(),
             \in_array('#__alfa_stock_alerts', (new \ReflectionClassConstant('com_alfaInstallerScript', 'NEW_TABLES'))->getValue(), true),
         ];
-    }), [true, true, true, true, true]);
+    }), [true, true, true, true, true, true]);
 
     // ── SA2 ─────────────────────────────────────────────────────────────────────
     echo "SA2 where the button shows\n";
@@ -369,34 +544,6 @@ namespace {
 
     // ── SA4 ─────────────────────────────────────────────────────────────────────
     echo "SA4 the request\n";
-    // The install SQL's CREATE as SQLite reads it: no comments, no unsigned, the id its row id, the keys as indexes.
-    $sqlite = static function (string $mysql, string $prefix): array {
-        $mysql = str_replace('#__', $prefix, (string) preg_replace("/\\s+COMMENT\\s+'(?:[^']|'')*'/", '', $mysql));
-        preg_match('/CREATE TABLE IF NOT EXISTS `(\\w+)` \\((.*)\\) ENGINE=/s', $mysql, $parts);
-        [$table, $body] = [$parts[1], $parts[2]];
-        $columns = [];
-        $indexes = [];
-
-        foreach (array_map('trim', explode("\n", $body)) as $line) {
-            $line = rtrim($line, ',');
-
-            if ($line === '' || str_starts_with($line, 'PRIMARY KEY')) {
-                continue;
-            }
-
-            if (preg_match('/^(UNIQUE )?KEY `(\\w+)` \\((.*)\\)$/', $line, $key) === 1) {
-                $indexes[] = 'CREATE ' . ($key[1] !== '' ? 'UNIQUE ' : '') . 'INDEX ' . $table . '_' . $key[2] . ' ON ' . $table . ' (' . $key[3] . ')';
-
-                continue;
-            }
-
-            $columns[] = str_contains($line, 'AUTO_INCREMENT')
-                ? (string) preg_replace('/^(`\\w+`).*$/', '$1 INTEGER PRIMARY KEY AUTOINCREMENT', $line)
-                : str_replace(' UNSIGNED', '', $line);
-        }
-
-        return ['CREATE TABLE ' . $table . ' (' . implode(', ', $columns) . ')', ...$indexes];
-    };
     $lite = new \Joomla\Database\Sqlite\SqliteDriver(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
     $container = new \Joomla\DI\Container();
     $container->share(DatabaseInterface::class, $lite);
@@ -439,6 +586,17 @@ namespace {
         array_map(static fn (array $row): array => [$row['id_item'], $row['id_combination'], $row['id_user']], $rows()),
     ]), [StockAlerts::ASKED, 1, StockAlerts::ASKED, [['7', '0', '0'], ['9', '41', '42']]]);
     $lite->setQuery('DELETE FROM x_alfa_stock_alerts')->execute();
+    $check('[SA4] ★ asked as a guest, then signed in: the one request takes the account, the place and the language of the newer asking; a guest, or another account, who types the address changes nothing of it', $try(static function () use ($ask, $rows): array {
+        $holds = static fn (): array => array_map(static fn (array $row): array => [$row['id_user'], $row['id_place'], $row['language']], $rows());
+        $answers = [$ask(), $ask(['userId' => 42, 'placeId' => 86, 'language' => 'en-GB'])];
+        $signedIn = $holds();
+        array_push($answers, $ask(['placeId' => 87]), $ask(['userId' => 43, 'placeId' => 88]));
+        $others = $holds();
+        $answers[] = $ask(['userId' => 42, 'placeId' => 0]);
+
+        return [array_unique($answers), $signedIn, $others, $holds()];
+    }), [[StockAlerts::ASKED], [['42', '86', 'en-GB']], [['42', '86', 'en-GB']], [['42', '0', 'el-GR']]]);
+    $lite->setQuery('DELETE FROM x_alfa_stock_alerts')->execute();
     $check('[SA4] ★ one network address: ' . StockAlerts::PER_ADDRESS_HOUR . ' requests in an hour, the next refused; an hour later taken again', $try(static function () use ($ask, $rows): array {
         $answers = [];
 
@@ -478,6 +636,29 @@ namespace {
         return [$answer['success'] ?? null, $answer['message'] ?? null, \count($rows())];
     }), [false, 'COM_ALFA_CATALOGUE_ONLY_NOTICE', 0]);
     $shop(['stock_action' => 0, 'catalogue_only' => 0]);
+
+    // ── SA8 ─────────────────────────────────────────────────────────────────────
+    echo "SA8 the endpoint whole, with the site's captcha\n";
+    $request = static function (array $case) use ($docroot): mixed {
+        $said = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg('joomla=' . $docroot) . ' part=request ' . escapeshellarg('case=' . base64_encode((string) json_encode($case))) . ' 2>&1');
+        [$answer, $kept] = array_map(static fn (string $line): mixed => json_decode($line, true), explode("\n", trim($said), 2) + [1 => '']);
+
+        return \is_array($answer) && \is_array($kept) ? [$kept['drawn'], $answer['success'] ?? null, $answer['message'] ?? null, $kept['rows']] : $said;
+    };
+    $taken = static fn (int $drawn): array => [$drawn, true, 'COM_ALFA_STOCK_ALERT_ASKED', 1];
+    $refused = [1, false, 'COM_ALFA_STOCK_ALERT_CAPTCHA', 0];
+    $check('[SA8] ★ a site with no captcha, its setting 0, the text 0, empty, null or not there: none drawn, none asked, the request taken', array_map($request, [
+        ['site' => 0], ['site' => '0'], ['site' => ''], ['site' => null], [],
+    ]), array_fill(0, 5, $taken(0)));
+    $check('[SA8] ★ a site with a captcha: drawn; refused with no answer, an empty one and a wrong one, taken with its own yes', array_map($request, [
+        ['site' => 'suite'], ['site' => 'suite', 'answer' => ''], ['site' => 'suite', 'answer' => 'wrong'], ['site' => 'suite', 'answer' => 'right'],
+    ]), [$refused, $refused, $refused, $taken(1)]);
+    $check('[SA8] ★ the captcha the shop\'s options name, over the site\'s: one where the site has none, none where the site has one', array_map($request, [
+        ['site' => '0', 'shop' => 'suite'], ['site' => '0', 'shop' => 'suite', 'answer' => 'right'], ['site' => 'suite', 'shop' => '0'],
+    ]), [$refused, $taken(1), $taken(0)]);
+    $check('[SA8] ★ one the page\'s menu item alone names, which the request does not carry: the window and the request keep to the site\'s, none or its own', array_map($request, [
+        ['site' => '0', 'menu' => 'suite'], ['site' => 'suite', 'menu' => '0'], ['site' => 'suite', 'menu' => '0', 'answer' => 'right'],
+    ]), [$taken(0), $refused, $taken(1)]);
 
     // ── SA7 ─────────────────────────────────────────────────────────────────────
     echo "SA7 the e-mail\n";

@@ -33,25 +33,26 @@ use Throwable;
  *
  * The request is a unit (alert:<id>): recorded sent, never sent again. A request deleted meanwhile (unsubscribed, or
  * deleted by staff) or already sent is owed nothing; a unit its customer can no longer buy when the task runs is owed
- * nothing now, and the request waits. Refused before or by the server: retried with backoff. Handed
- * over with no answer: held for staff (Resend). Sending mail switched off: failed at once, never retried by itself; the
- * request waits. No address is written to the task's history or a log: a failure's text has the address taken out.
+ * nothing now, and the request waits again ({@see StockAlerts::waitAgain()}). Refused before or by the server:
+ * retried with backoff. Handed over with no answer: held for staff (Resend). Sending mail switched off: failed at
+ * once, never retried by itself. A request whose e-mail did not go waits no more: it goes by this task alone. No
+ * address is written to the task's history or a log: a failure's text has the address taken out.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlertEmail implements TaskHandler
 {
     /**
      * The handler's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'stock.alert_email';
 
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function policy(): TaskPolicy
     {
@@ -67,7 +68,7 @@ final class StockAlertEmail implements TaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function run(TaskRun $run): void
     {
@@ -76,7 +77,7 @@ final class StockAlertEmail implements TaskHandler
         $id = (int) ($run->payload()['alert'] ?? 0);
         $alert = $alerts->find(id: $id);
 
-        if ($alert === null || $alert->waiting === null) {
+        if ($alert === null || $alert->notified !== null) {
             return;
         }
 
@@ -89,7 +90,13 @@ final class StockAlertEmail implements TaskHandler
             placeId: (int) $alert->id_place,
         );
 
-        if (!$buyable || !$run->shouldAttempt(unit: $unit)) {
+        if (!$buyable) {
+            $alerts->waitAgain(alert: $alert);
+
+            return;
+        }
+
+        if (!$run->shouldAttempt(unit: $unit)) {
             return;
         }
 
@@ -100,8 +107,6 @@ final class StockAlertEmail implements TaskHandler
         }
 
         $address = (string) $alert->email;
-        // A failure's text with the address taken out: the server's answer may quote it.
-        $said = static fn (Throwable $failure): string => str_ireplace($address, '<address>', ErrorText::of($failure));
 
         try {
             $secret = StockAlerts::unsubscribeSecret(id: $id, secret: (string) Factory::getApplication()->get('secret', ''));
@@ -115,7 +120,7 @@ final class StockAlertEmail implements TaskHandler
             $watch = MailHandover::watch(mailer: $mailer);
         } catch (Throwable $e) {
             // Raised before the message was handed over: nothing was delivered.
-            throw TaskFailure::retry(message: $said($e));
+            throw TaskFailure::retry(message: ErrorText::of($e));
         }
 
         $sent = false;
@@ -124,7 +129,7 @@ final class StockAlertEmail implements TaskHandler
         try {
             $sent = $mailer->Send() !== false;
         } catch (Throwable $e) {
-            $error = $said($e);
+            $error = ErrorText::of($e);
         }
 
         $outcome = $sent ? EmailService::OUTCOME_SENT : $watch->outcome(sent: false);

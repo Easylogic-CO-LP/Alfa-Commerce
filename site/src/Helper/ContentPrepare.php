@@ -21,28 +21,28 @@ defined('_JEXEC') or die;
  * Each text is prepared once in a request, however often it is drawn. Everywhere else such a text is shown with its
  * tokens taken out ({@see AlfaHelper::withoutPluginTokens()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ContentPrepare
 {
     /**
      * The context the content plugins are told a product page's texts come from.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CONTEXT = 'com_alfa.item';
 
     /**
      * The context of a category's description on its page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORY_CONTEXT = 'com_alfa.category';
 
     /**
      * The context of a manufacturer's description on its page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MANUFACTURER_CONTEXT = 'com_alfa.manufacturer';
 
@@ -51,7 +51,7 @@ final class ContentPrepare
      *
      * @var array<string, array<string, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $prepared = [];
 
@@ -61,7 +61,7 @@ final class ContentPrepare
      * @param string $text The text, HTML.
      * @param string $context Where it comes from: a product's page (the default), a category's or a manufacturer's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function text(string $text, string $context = self::CONTEXT): string
     {

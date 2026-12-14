@@ -38,7 +38,7 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  *
  * A consumer's Retry, Discard, Pause and Resume are v1/alfa/outbound/consumers/:id/... ({@see OutboundconsumersController}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OutbounddeliveriesController extends ApiController
 {
@@ -51,7 +51,7 @@ class OutbounddeliveriesController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'outbounddeliveries';
 
@@ -59,7 +59,7 @@ class OutbounddeliveriesController extends ApiController
      * The default view for the display method.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'outbounddeliveries';
 
@@ -68,7 +68,7 @@ class OutbounddeliveriesController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -85,7 +85,7 @@ class OutbounddeliveriesController extends ApiController
      *
      * @throws Save When a filter or the sort is none the list takes (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -130,7 +130,7 @@ class OutbounddeliveriesController extends ApiController
      *
      * @throws RefusedException When there is no such change (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -148,7 +148,7 @@ class OutbounddeliveriesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function trynow()
     {
@@ -169,7 +169,7 @@ class OutbounddeliveriesController extends ApiController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete($id = null)
     {
@@ -185,7 +185,7 @@ class OutbounddeliveriesController extends ApiController
      *
      * @throws RefusedException When there is none (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireDelivery(int $deliveryId): void
     {

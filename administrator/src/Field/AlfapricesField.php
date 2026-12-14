@@ -84,7 +84,7 @@ class AlfapricesField extends FormField
     /**
      * @var array<int, int> The item each previewed combination belongs to (0: none), read once a request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $combinationItems = [];
 
@@ -340,7 +340,7 @@ class AlfapricesField extends FormField
      * shop's default currency, no place, the anonymous visitor ({@see self::previewContext()}). The items list prices
      * its Price column under it, each product at its opening quantity as the shop's cards price it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function anyContext(): PriceContext
     {
@@ -357,7 +357,7 @@ class AlfapricesField extends FormField
      *
      * @return array{decimalSeparator: string, thousandSeparator: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function figureFormat(?Currency $currency): array
     {
@@ -382,7 +382,7 @@ class AlfapricesField extends FormField
      *
      * @return array The product's preview with baseNet, and sets: set name => {a, b, discounts}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function gridCoefficients(int $itemId, array $combinations): array
     {
@@ -408,7 +408,7 @@ class AlfapricesField extends FormField
      *
      * @param object $combination The variant: its discount_rules (NULL as the product, 1 apply, 0 excluded).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rulesSet(object $combination): string
     {
@@ -635,7 +635,7 @@ class AlfapricesField extends FormField
      *
      * @throws InvalidArgumentException When the combination is not the item's, or the choice is none of the three.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function variantSwitch(int $itemId, int $combinationId, ?string $choice, PriceDataLoader $loader): ?int
     {
@@ -659,7 +659,7 @@ class AlfapricesField extends FormField
      *
      * @return int The item id; 0 when there is no such combination.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function combinationItem(int $combinationId): int
     {

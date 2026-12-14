@@ -31,14 +31,14 @@ defined('_JEXEC') or die;
  *   any tag    whether a text holds a tag of any content plugin at all (holdsAny()): a word in lower case in braces,
  *              whoever reads it. For example the page section's trial says such a text needs the content plugins.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PluginTokens
 {
     /**
      * The event an extension declares the names of its codes on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const EVENT = 'onAlfaTextCodes';
 
@@ -46,14 +46,14 @@ final class PluginTokens
      * Any tag of a content plugin: a name in lower case letters, digits or underscores, at least two of them. Text in
      * braces that starts with a capital or a sign, such as "{S M}" or "{ 3 }", is the shop's own words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const ANY_TAG = '/\{\/?[a-z][a-z0-9_]+(?:(?:\s|=|&nbsp;|\xC2\xA0)[^{}]*)?\}/';
 
     /**
      * The pattern of the tags taken out, made once in a request from the names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?string $pattern = null;
 
@@ -63,7 +63,7 @@ final class PluginTokens
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function names(): array
     {
@@ -79,7 +79,7 @@ final class PluginTokens
      *
      * @param string $html The text, HTML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function strip(string $html): string
     {
@@ -104,7 +104,7 @@ final class PluginTokens
      *
      * @param string $html The text, HTML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holdsAny(string $html): bool
     {
@@ -115,7 +115,7 @@ final class PluginTokens
      * Forget the names asked in this request, so the next text asks again: for a test that installs or removes a
      * declaring plugin within one run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {

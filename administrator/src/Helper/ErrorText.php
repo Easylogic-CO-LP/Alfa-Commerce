@@ -36,8 +36,10 @@ use Throwable;
  *      entry '...' for key", PostgreSQL's "Key (...)=(...) already exists") and an incorrect or truncated value
  *      ("Incorrect ... value: '...' for", "Truncated incorrect ... value: '...'"), as a value written to the shop may
  *      be what a customer typed, an e-mail address, a phone or an address;
- *   6. control characters (line breaks included) become spaces, so one failure is one log line;
- *   7. the text is cut at 1,000 characters.
+ *   6. an e-mail address becomes <address>, written in an address of a page too (maria%40example.org): a mail
+ *      server's refusal names the recipient it refused, who is a customer;
+ *   7. control characters (line breaks included) become spaces, so one failure is one log line;
+ *   8. the text is cut at 1,000 characters.
  *
  * Everything else is kept as it is, so an ordinary message reads the same. Outside a Joomla application (no site
  * configuration to read) rule 1 applies to the site's folder only; the others apply.
@@ -47,14 +49,14 @@ use Throwable;
  *       Log::add('Refund #' . $id . ' could not be recorded: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.payments.mygateway');
  *   }
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ErrorText
 {
     /**
      * The longest text answered, in characters, before the cut's mark.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LIMIT = 1000;
 
@@ -74,7 +76,7 @@ final class ErrorText
      *
      * @return string The cleaned text, on one line, at most LIMIT characters and the cut's mark.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(Throwable|string $failure): string
     {
@@ -104,6 +106,7 @@ final class ErrorText
             '$1<value>$2',
             $text,
         );
+        $text = (string) preg_replace('/[\p{L}\p{M}\p{N}.!#$%*+^_`{|}~-]+(?:@|%40)[\p{L}\p{N}][\p{L}\p{M}\p{N}.-]*(?<![.-])/iu', '<address>', $text);
         $text = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $text));
 
         return mb_strlen($text) > self::LIMIT ? mb_substr($text, 0, self::LIMIT) . '...' : $text;

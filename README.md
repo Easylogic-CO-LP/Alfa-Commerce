@@ -2,7 +2,7 @@
 
 A full-featured eCommerce component for Joomla 6.2+, developed by [Easylogic](https://easylogic.gr).
 
-> **Status:** Stable. The current release is 2.3.0.
+> **Status:** Stable. The current release is 3.0.0.
 
 ## Features
 

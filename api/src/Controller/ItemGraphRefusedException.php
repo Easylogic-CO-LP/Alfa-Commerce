@@ -15,7 +15,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
  * A product's write with its graph refused, nothing saved: the refusals the answer names, each with its JSON pointer
  * ({@see RefusalsException}, whose answer it is).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemGraphRefusedException extends RefusalsException
 {

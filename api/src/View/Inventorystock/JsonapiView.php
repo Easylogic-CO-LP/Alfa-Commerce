@@ -19,7 +19,7 @@ use Tobscure\JsonApi\Collection;
 /**
  * The stock records' answer: a page of records, links.next to the page after.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class JsonApiView extends BaseApiView
 {
@@ -27,7 +27,7 @@ class JsonApiView extends BaseApiView
      * The fields a record carries.
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderList = [
         'id',
@@ -46,7 +46,7 @@ class JsonApiView extends BaseApiView
      * @param list<object> $rows The records ({@see \Alfa\Component\Alfa\Administrator\Service\Inventory\StockRecords::page()}).
      * @param int|null $next The key of the next page; null on the last.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayPage(array $rows, ?int $next): string
     {

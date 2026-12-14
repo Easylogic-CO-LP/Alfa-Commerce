@@ -19,14 +19,14 @@ use RuntimeException;
  * whose message is every refusal's sentence (what the item screen shows) and whose refusals point at their rows
  * (what the REST API answers, 422 with related[n]).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RelatedLinksRefusedException extends RuntimeException
 {
     /**
      * @param list<Refusal> $refusals The refusals, each pointing at its row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly array $refusals)
     {
@@ -36,7 +36,7 @@ final class RelatedLinksRefusedException extends RuntimeException
     /**
      * The refusals as an API answer reads them: each led by its row, related[n].
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function placed(): string
     {

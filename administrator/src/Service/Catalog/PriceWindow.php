@@ -32,28 +32,28 @@ use Joomla\Database\ParameterType;
  * The window takes no check-out of its own, as the list's other quick edits: a product another user holds checked out
  * opens read only ($heldBy), and its save is refused while the other user holds it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceWindow
 {
     /**
      * Display bound: the most variants the window edits in the variants grid; past it the window lists them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const GRID_VARIANTS = 20;
 
     /**
      * Display bound: the most variants the window lists, with their prices, past the grid's bound.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LISTED_VARIANTS = 100;
 
     /**
      * The user-state key of a refused save's price rows, shown again for this product only (KeptPost).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEPT_POST = 'com_alfa.edit.item.prices.data';
 
@@ -61,28 +61,28 @@ final class PriceWindow
      * The product form's tab the window is about (the tab ids of tmpl/item/edit.php): Prices & variants, which holds
      * the product's price rows and its variants' prices.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRODUCT_TAB = 'combinations';
 
     /**
      * No variant.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VARIANTS_NONE = 'none';
 
     /**
      * The variants grid's price cells.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VARIANTS_GRID = 'grid';
 
     /**
      * The variants listed with their prices.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VARIANTS_LIST = 'list';
 
@@ -101,7 +101,7 @@ final class PriceWindow
      * @param array<int, string> $stock The grid's variants' stock, by variant id; '' for one that does not track it.
      * @param string $sku The product's own SKU, what a variant's empty SKU box shows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         public readonly int $itemId,
@@ -126,7 +126,7 @@ final class PriceWindow
      * @param int $itemId The product.
      * @param int $userId The user.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function open(int $itemId, int $userId): self
     {
@@ -214,7 +214,7 @@ final class PriceWindow
     /**
      * Whether the window may save: the product exists and no other user holds it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function editable(): bool
     {
@@ -225,7 +225,7 @@ final class PriceWindow
      * The address of the product form opened on the tab the window is about (PRODUCT_TAB), raw: Joomla's tabs open the
      * tab its fragment names. Back from the form to the products list.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function productLink(): string
     {

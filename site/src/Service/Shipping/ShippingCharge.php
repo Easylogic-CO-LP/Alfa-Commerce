@@ -117,7 +117,7 @@ final class ShippingCharge
      *
      * @throws InvalidArgumentException When they are not.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function assertParts(Money $taxExcl, Money $tax, array $chain, ShippingTaxMode $mode, array $parts): void
     {
@@ -213,7 +213,7 @@ final class ShippingCharge
      *
      * @throws InvalidArgumentException When the figures are not one canonical charge made of those parts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function split(Money $taxExcl, Money $tax, Money $taxIncl, float $taxRate, ShippingPriceEntryMode $mode, array $parts): self
     {

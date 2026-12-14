@@ -25,7 +25,7 @@ return new class () implements ServiceProviderInterface {
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function register(Container $container)
     {

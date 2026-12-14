@@ -30,14 +30,14 @@ namespace Alfa\Component\Alfa\Administrator\Service\Search;
  * A word longer than {@see self::MAX_LENGTH} characters is kept to its beginning, on both sides alike, so it is still
  * found by what a shopper types of it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WordFolding
 {
     /**
      * The longest word kept, in characters: the word column's width.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MAX_LENGTH = 64;
 
@@ -46,7 +46,7 @@ final class WordFolding
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FOLD = [
         // Greek: the accent and the diaeresis go, and the final sigma is a sigma.
@@ -79,7 +79,7 @@ final class WordFolding
      *
      * @param string $text Any text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fold(string $text): string
     {
@@ -100,7 +100,7 @@ final class WordFolding
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function terms(string $text): array
     {
@@ -123,7 +123,7 @@ final class WordFolding
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function termsOfPiece(string $piece): array
     {
@@ -153,7 +153,7 @@ final class WordFolding
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pieces(string $text): array
     {
@@ -177,7 +177,7 @@ final class WordFolding
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function parts(string $piece): array
     {
@@ -192,7 +192,7 @@ final class WordFolding
      *
      * @param string $word A folded word.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cut(string $word): string
     {
@@ -204,7 +204,7 @@ final class WordFolding
      *
      * @param string $word A word.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function length(string $word): int
     {

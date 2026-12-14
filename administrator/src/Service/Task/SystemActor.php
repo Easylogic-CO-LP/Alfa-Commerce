@@ -20,7 +20,7 @@ use Throwable;
  * Background work runs as nobody: the neutral system actor, an empty user, whatever request runs it (a visitor's page,
  * a member of staff's save, the API, the command line). The request's own identity is given back afterwards.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SystemActor
 {
@@ -31,7 +31,7 @@ final class SystemActor
      *
      * @return mixed What the work answered.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function around(Closure $work): mixed
     {
@@ -48,7 +48,7 @@ final class SystemActor
      * Make the application's identity the empty user; the identity to give back, or null where there is no
      * application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function become(): ?User
     {
@@ -69,7 +69,7 @@ final class SystemActor
      *
      * @param User|null $identity What become() answered.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function giveBack(?User $identity): void
     {

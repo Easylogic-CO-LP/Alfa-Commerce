@@ -23,21 +23,21 @@ use Alfa\Component\Alfa\Administrator\Service\Setup\ConditionNotice;
  * the categories found and the failure, not their counts, so a count that moves within the same categories does not
  * ring the bell again; a new category or a failure does. Super Users see it and open the stock check from it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAuditNotice
 {
     /**
      * The notice's dedup key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEY = 'stock-audit';
 
     /**
      * The fact of a last run that failed, beside the categories found.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FACT_FAILED = 'failed';
 
@@ -48,7 +48,7 @@ final class StockAuditNotice
      *
      * @return list<string> The facts it names; empty when it is withdrawn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function follow(array $status): array
     {

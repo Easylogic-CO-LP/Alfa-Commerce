@@ -173,7 +173,7 @@ final class PlacementCart
      *
      * @param int $paymentMethodId The payment method this submission chose.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function assumePayment(int $paymentMethodId): void
     {
@@ -258,7 +258,7 @@ final class PlacementCart
      *
      * @return array<int, array{value_id: ?int, payload: ?string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function lineRows(object $item, int $lineId): array
     {
@@ -302,7 +302,7 @@ final class PlacementCart
         return $this->cart->computation->totals()->shipmentTaxChain();
     }
 
-    /** @return ShippingTaxMode How the carrier's charge was taxed: the method's Shipping tax. @since 2.3.0 */
+    /** @return ShippingTaxMode How the carrier's charge was taxed: the method's Shipping tax. @since 3.0.0 */
     public function shipmentTaxMode(): ShippingTaxMode
     {
         return $this->cart->computation->totals()->shipmentTaxMode();
@@ -311,7 +311,7 @@ final class PlacementCart
     /**
      * @return ShippingTaxPart[] The carrier's charge at each rate when it is split over several; empty when it is at one
      *                           rate or untaxed.
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public function shipmentTaxParts(): array
     {
@@ -381,7 +381,7 @@ final class PlacementCart
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function unavailableReasons(MethodKind $kind): array
     {

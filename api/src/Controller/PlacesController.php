@@ -97,7 +97,7 @@ class PlacesController extends ApiController
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function unwrittenKeys(): array
     {
@@ -107,7 +107,7 @@ class PlacesController extends ApiController
     /**
      * Where the keys of {@see self::unwrittenKeys()} are written instead.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function unwrittenReason(): string
     {
@@ -121,7 +121,7 @@ class PlacesController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -143,7 +143,7 @@ class PlacesController extends ApiController
      * @throws ResourceNotFound When there is no such place (404).
      * @throws Save When the download failed (503).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function loadRegions()
     {

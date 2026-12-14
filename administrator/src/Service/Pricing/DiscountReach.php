@@ -53,14 +53,14 @@ use RuntimeException;
  * card shows the stored check with its moment (stored()). A save, a state change or a delete of the rule forgets what
  * was stored.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DiscountReach
 {
     /**
      * @param DatabaseInterface $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
@@ -75,14 +75,14 @@ final class DiscountReach
      * so one pair is assumed well under the 0.8 ms per product the price writer measured on the demo; 2000 pairs are
      * assumed to answer within a few hundred milliseconds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WORK_NOW = 2000;
 
     /**
      * The prefix of a rule's stored reach check in #__alfa_meta: the rule's id completes it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META_PREFIX = 'discount_reach.';
 
@@ -92,7 +92,7 @@ final class DiscountReach
      *
      * @param int $discountId The rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function count(int $discountId): int
     {
@@ -120,7 +120,7 @@ final class DiscountReach
      *
      * @throws RuntimeException When there is no such rule, or its job ended with nothing stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function checkAgain(int $discountId): array
     {
@@ -168,7 +168,7 @@ final class DiscountReach
      *
      * @throws RuntimeException When the job ended with nothing stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function step(int $discountId, int $jobId): array
     {
@@ -200,7 +200,7 @@ final class DiscountReach
      *
      * @return array{published: bool, period: string}|null Null when the rule does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function standing(int $discountId): ?array
     {
@@ -227,7 +227,7 @@ final class DiscountReach
      *                                                                               pairs, and whether the card may
      *                                                                               count now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function estimate(int $discountId): array
     {
@@ -253,7 +253,7 @@ final class DiscountReach
      *
      * @return array|null See base(), with stacks, compared and computed_at; null when the rule does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function of(int $discountId): ?array
     {
@@ -281,7 +281,7 @@ final class DiscountReach
      * @return array{id: int, behavior: int, outside: int|null, outside_url: string, exclusions: array{by_rule: int, own: int}}|null
      *                                                                                                                               Null when the rule does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function base(int $discountId): ?array
     {
@@ -334,7 +334,7 @@ final class DiscountReach
      *
      * @return list<array{id: int, name: string, count: int, url: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function stacksWith(int $discountId, array $others): array
     {
@@ -385,7 +385,7 @@ final class DiscountReach
      *
      * @return list<object{id: int, name: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function others(int $except): array
     {
@@ -397,7 +397,7 @@ final class DiscountReach
      *
      * @param int $discountId The rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function stored(int $discountId): ?array
     {
@@ -419,7 +419,7 @@ final class DiscountReach
      * @param int $discountId The rule.
      * @param array $reach What of() or the job assembled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function store(int $discountId, array $reach): void
     {
@@ -438,7 +438,7 @@ final class DiscountReach
      * @param int[] $discountIds The rules.
      * @param DatabaseInterface|null $db The connection; the site's when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(array $discountIds, ?DatabaseInterface $db = null): void
     {
@@ -461,7 +461,7 @@ final class DiscountReach
      *
      * @param int $discountId The rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function rule(int $discountId): ?object
     {
@@ -484,7 +484,7 @@ final class DiscountReach
      *
      * @return int[]|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function scopeIds(string $table, string $column, int $discountId): ?array
     {
@@ -507,7 +507,7 @@ final class DiscountReach
      *
      * @return list<object{id: int, name: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function combiningRules(int $except): array
     {

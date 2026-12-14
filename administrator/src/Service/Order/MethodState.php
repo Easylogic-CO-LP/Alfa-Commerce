@@ -24,21 +24,21 @@ use UnexpectedValueException;
  *
  *   if (MethodState::of(MethodState::PAYMENT, $methodId)->isPublished()) { ... }
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 enum MethodState
 {
     /**
      * The kind of a payment method (#__alfa_payments).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PAYMENT = 'payment';
 
     /**
      * The kind of a shipping method (#__alfa_shipments).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SHIPMENT = 'shipment';
 
@@ -69,7 +69,7 @@ enum MethodState
      * @throws InvalidArgumentException When the kind is neither.
      * @throws UnexpectedValueException When the stored state is none of Joomla's four (a damaged row).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(string $kind, int $methodId): self
     {
@@ -107,7 +107,7 @@ enum MethodState
     /**
      * Whether the method is in service.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isPublished(): bool
     {

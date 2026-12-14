@@ -18,7 +18,7 @@ use Joomla\CMS\MVC\Controller\FormController;
 /**
  * Label controller class: one of the shop's labels, edited.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelController extends FormController
 {

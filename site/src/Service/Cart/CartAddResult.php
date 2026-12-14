@@ -36,7 +36,7 @@ final class CartAddResult
 {
     /**
      * @var Money|null The grand total, once read.
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private ?Money $total = null;
 
@@ -76,7 +76,7 @@ final class CartAddResult
     /**
      * What the cart comes to after the add, computed the first time it is read; null when nothing was added.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function grandTotal(): ?Money
     {

@@ -102,7 +102,7 @@ class AlfarulesField extends RulesField
      *
      * @return list<object> Each with name, title and description.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pluginActions(): array
     {

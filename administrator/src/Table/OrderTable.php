@@ -35,7 +35,7 @@ class OrderTable extends Table
      * The columns the database computes from others (GENERATED ALWAYS): read with the row, never written.
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const GENERATED_COLUMNS = ['customer_name_rest'];
 

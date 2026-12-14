@@ -114,7 +114,7 @@ enum SearchIntent: string
      *
      * @param int $offset Where the page starts: 0 for the first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofListingPage(int $offset): self
     {

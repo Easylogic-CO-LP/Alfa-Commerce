@@ -19,7 +19,7 @@ use Alfa\Component\Alfa\Administrator\Model\OutboundModel;
  * so the record and the list never read a change differently. A webhook's route pins the reading to its webhook in the
  * model's state, as its list does.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OutbounddeliveryModel extends OutboundModel
 {
@@ -30,7 +30,7 @@ class OutbounddeliveryModel extends OutboundModel
      *
      * @return object|false
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItem($pk = null)
     {

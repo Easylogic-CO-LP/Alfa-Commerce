@@ -28,7 +28,7 @@ use Joomla\Database\ParameterType;
  * a finished one. A webhook's deliveries (v1/alfa/webhooks/:id/deliveries) and every consumer's (v1/alfa/outbound) both
  * act through here.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait ActsOnDeliveries
 {
@@ -37,7 +37,7 @@ trait ActsOnDeliveries
      * columns and the webhook's tab do: rank is the screen's own (waiting first, then given up, then finished),
      * finished when the change was sent or given up.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const DELIVERY_SORTS = ['id' => 'd.id', 'd.id' => 'd.id', 'created' => 'd.created', 'd.created' => 'd.created', 'rank' => 'rank', 'finished' => 'finished'];
 
@@ -51,7 +51,7 @@ trait ActsOnDeliveries
      *
      * @throws Save When filter[work] is none of the states, or the sort is none the list offers (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function readDeliveriesRequest(string $ordering, string $direction): void
     {
@@ -108,7 +108,7 @@ trait ActsOnDeliveries
      * @throws RefusedException When the change no longer exists (404).
      * @throws Save When the change is neither given up nor waiting out a wait (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function tryDeliveryNow(int $deliveryId): array
     {
@@ -143,7 +143,7 @@ trait ActsOnDeliveries
      *
      * @throws RefusedException When the consumer no longer exists (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function retryConsumer(int $consumerId): array
     {
@@ -176,7 +176,7 @@ trait ActsOnDeliveries
      *
      * @throws RefusedException When the consumer no longer exists (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function discardConsumer(int $consumerId): array
     {
@@ -197,7 +197,7 @@ trait ActsOnDeliveries
      *
      * @throws Save When the change is not finished (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function deleteFinishedDelivery(int $deliveryId): void
     {
@@ -213,7 +213,7 @@ trait ActsOnDeliveries
      *
      * @param int $deliveryId The change.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function deliveryConsumer(int $deliveryId): ?int
     {

@@ -18,7 +18,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
  * ({@see ItemMethods}): one base for both, each kind its tables, its names and its words. Its value is the word the
  * method lists already use for the kind ('shipment', 'payment').
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 enum MethodKind: string
 {
@@ -29,7 +29,7 @@ enum MethodKind: string
      * The table of the methods of this kind: #__alfa_shipments, #__alfa_payments. Their names per language are in the
      * tables named after it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function methodTable(): string
     {
@@ -39,7 +39,7 @@ enum MethodKind: string
     /**
      * The column that names a method in its language tables: id_shipment, id_payment.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function languageKey(): string
     {
@@ -50,7 +50,7 @@ enum MethodKind: string
      * The table of the products' and variants' own lists of this kind: #__alfa_items_shipments,
      * #__alfa_items_payments.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function listTable(): string
     {
@@ -60,7 +60,7 @@ enum MethodKind: string
     /**
      * The list table's column of a method: shipment_id, payment_id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function listColumn(): string
     {
@@ -70,7 +70,7 @@ enum MethodKind: string
     /**
      * The name a unit's list goes by on its forms, in the REST API and on a cart line's scope: shipments, payments.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function listName(): string
     {
@@ -80,7 +80,7 @@ enum MethodKind: string
     /**
      * The name of a unit's choice beside its list: shipments_scope, payments_scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function scopeName(): string
     {
@@ -91,7 +91,7 @@ enum MethodKind: string
      * The property a product read for the storefront carries its lists of this kind on
      * ({@see ItemMethods::forItems()}): shipment_scope, payment_scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function scopeProperty(): string
     {
@@ -103,7 +103,7 @@ enum MethodKind: string
      *
      * @param string $pattern The key with its kind left as {KIND} or {KINDS}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function textKey(string $pattern): string
     {

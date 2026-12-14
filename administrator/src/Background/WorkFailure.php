@@ -25,21 +25,21 @@ use Throwable;
  *
  * @api WRITE: thrown by onAlfaRunTask() or onAlfaRunJob() to say how a run failed.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WorkFailure extends RuntimeException
 {
     /**
      * Nothing took effect: tried again later.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RETRY = 'retry';
 
     /**
      * Trying again cannot help: failed at once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FAILED = 'failed';
 
@@ -49,7 +49,7 @@ final class WorkFailure extends RuntimeException
      * @param Throwable|null $previous The cause.
      * @param int $after Seconds to wait at least before the next try.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(string $why, public readonly string $kind, ?Throwable $previous, public readonly int $after)
     {
@@ -64,7 +64,7 @@ final class WorkFailure extends RuntimeException
      * @param Throwable|null $previous The cause.
      * @param int $after Seconds to wait at least.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function retry(string $why, ?Throwable $previous = null, int $after = 0): self
     {
@@ -77,7 +77,7 @@ final class WorkFailure extends RuntimeException
      * @param string $why What happened, for staff.
      * @param Throwable|null $previous The cause.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function failed(string $why, ?Throwable $previous = null): self
     {

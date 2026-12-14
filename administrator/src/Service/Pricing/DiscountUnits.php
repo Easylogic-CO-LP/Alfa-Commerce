@@ -37,21 +37,21 @@ use RuntimeException;
  * row of its own in the price index (PriceIndexSyncService::ownPriceSql()), and a save or a delete of the rule rewrites
  * its product (productsByVariant()).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DiscountUnits
 {
     /**
      * The products a rule names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ITEMS = '#__alfa_discount_items';
 
     /**
      * The products a rule never reaches.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const EXCLUDED = '#__alfa_discount_excluded_items';
 
@@ -65,7 +65,7 @@ final class DiscountUnits
      *
      * @return list<array{item_id: int, combination_id: int|null}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function parse(mixed $value): array
     {
@@ -108,7 +108,7 @@ final class DiscountUnits
      *
      * @return list<array{item_id: int, combination_id: int|null}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function read(DatabaseInterface $db, string $table, int $discountId): array
     {
@@ -136,7 +136,7 @@ final class DiscountUnits
      * @param int $discountId The rule.
      * @param list<array{item_id: int, combination_id: int|null}> $units The units.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function write(DatabaseInterface $db, string $table, int $discountId, array $units): void
     {
@@ -174,7 +174,7 @@ final class DiscountUnits
      *
      * @return list<array{item_id: int, combination_id: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function strangers(DatabaseInterface $db, array $units): array
     {
@@ -210,7 +210,7 @@ final class DiscountUnits
      * @return array<int, array<int, array{only: list<int>|null, except: list<int>}>> By rule, then by product; a pair
      *                                                                               not given names no variant.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function restrictions(DatabaseInterface $db, array $ruleIds, array $itemIds): array
     {
@@ -271,7 +271,7 @@ final class DiscountUnits
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function productsByVariant(DatabaseInterface $db, int $discountId): array
     {
@@ -304,7 +304,7 @@ final class DiscountUnits
      * @return array<int, array{items: list<int>, excluded: list<int>}> By variant id, the rules in id order; a variant
      *                                                                  no rule names has no entry.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rulesNaming(DatabaseInterface $db, array $combinationIds): array
     {
@@ -338,7 +338,7 @@ final class DiscountUnits
      * @param object $rule A rule row as the loader returns it.
      * @param int $combinationId The unit: a combination, or 0 for the product itself.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reaches(object $rule, int $combinationId): bool
     {
@@ -361,7 +361,7 @@ final class DiscountUnits
      *
      * @return list<array{item_id: int, combination_id: int|null}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function covered(array $included, array $excluded): array
     {
@@ -390,7 +390,7 @@ final class DiscountUnits
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function names(DatabaseInterface $db, array $units): array
     {
@@ -429,7 +429,7 @@ final class DiscountUnits
      *
      * @return array<int, array{only: list<string>, except: list<string>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function variantsOf(DatabaseInterface $db, int $discountId, array $itemIds): array
     {
@@ -455,7 +455,7 @@ final class DiscountUnits
      * @throws RuntimeException When a rule would be left naming no product; nothing is written.
      * @throws LogicException When no transaction is open.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetCombinations(DatabaseDriver $db, array $combinationIds): void
     {
@@ -504,7 +504,7 @@ final class DiscountUnits
      * @param int $itemId The product.
      * @param int $combinationId The variant.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function label(DatabaseInterface $db, int $itemId, int $combinationId): string
     {
@@ -525,7 +525,7 @@ final class DiscountUnits
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ruleNames(DatabaseInterface $db, array $ruleIds): array
     {
@@ -549,7 +549,7 @@ final class DiscountUnits
      *
      * @throws LogicException For another table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function table(string $table): string
     {

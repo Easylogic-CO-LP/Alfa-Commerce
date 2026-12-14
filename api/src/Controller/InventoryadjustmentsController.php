@@ -28,7 +28,7 @@ use Tobscure\JsonApi\Resource;
  * POST v1/alfa/inventory/adjustments: stock set or corrected over the REST API, through the one way stock is
  * adjusted ({@see InventoryCommands}), with the stock editors' rules, once under the client's Idempotency-Key.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class InventoryadjustmentsController extends ApiController
 {
@@ -37,7 +37,7 @@ class InventoryadjustmentsController extends ApiController
     /**
      * The keys an adjustment's body takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BODY_KEYS = ['reason', 'lines'];
 
@@ -45,7 +45,7 @@ class InventoryadjustmentsController extends ApiController
      * The content type of the answer.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'inventoryadjustments';
 
@@ -53,14 +53,14 @@ class InventoryadjustmentsController extends ApiController
      * The default view.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'inventoryadjustments';
 
     /**
      * Stock is the products' own: an adjustment asks the permission the stock editors ask, alfa.items.edit.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -82,7 +82,7 @@ class InventoryadjustmentsController extends ApiController
      *
      * @throws Save When the body is no JSON object, or the Idempotency-Key is missing or malformed (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function edit()
     {
@@ -153,7 +153,7 @@ class InventoryadjustmentsController extends ApiController
      *
      * @return list<array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function withFigures(InventoryAdjustment $outcome): array
     {
@@ -182,7 +182,7 @@ class InventoryadjustmentsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function answerRefusals(JsonapiDocument $document, array $refusals)
     {

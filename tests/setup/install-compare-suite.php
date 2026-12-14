@@ -164,7 +164,7 @@ $failures = static fn (array $findings): array => array_values(array_map(
     static fn (array $finding): string => $finding['area'] . ': ' . $finding['label'],
     array_filter($findings, static fn (array $finding): bool => $finding['kind'] === 'fail'),
 ));
-$package = ['version' => '2.3.0', 'plugins' => [], 'modules' => [], 'libraries' => []];
+$package = ['version' => '3.0.0', 'plugins' => [], 'modules' => [], 'libraries' => []];
 $noLists = ['obsoleteFiles' => [], 'obsoleteFolders' => [], 'removedTables' => [], 'removedPlugins' => []];
 
 // IC1
@@ -281,17 +281,17 @@ $base = [
         '#__alfa_form_fields' => $table(['id' => $column(1, 'int(11)')]),
     ],
     'extensions' => ['rows' => [
-        'component|com_alfa||0' => ['type' => 'component', 'element' => 'com_alfa', 'folder' => '', 'client_id' => 1, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 0, 'version' => '2.3.0',
+        'component|com_alfa||0' => ['type' => 'component', 'element' => 'com_alfa', 'folder' => '', 'client_id' => 1, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 0, 'version' => '3.0.0',
             'params' => ['list_limit' => md5('"20"'), 'shop_name' => md5('"Shop"')]],
-        'plugin|standard|alfa-payments|0' => ['type' => 'plugin', 'element' => 'standard', 'folder' => 'alfa-payments', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0', 'params' => []],
-        'module|mod_alfa_cart||0' => ['type' => 'module', 'element' => 'mod_alfa_cart', 'folder' => '', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0',
+        'plugin|standard|alfa-payments|0' => ['type' => 'plugin', 'element' => 'standard', 'folder' => 'alfa-payments', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '3.0.0', 'params' => []],
+        'module|mod_alfa_cart||0' => ['type' => 'module', 'element' => 'mod_alfa_cart', 'folder' => '', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '3.0.0',
             'params' => ['animation' => md5('"zoomIn"'), 'togglerColor' => md5('""')]],
-        'plugin|alfasync|system|0' => ['type' => 'plugin', 'element' => 'alfasync', 'folder' => 'system', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0',
+        'plugin|alfasync|system|0' => ['type' => 'plugin', 'element' => 'alfasync', 'folder' => 'system', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '3.0.0',
             'params' => ['debug_log' => md5('"0"')]],
     ], 'removed' => []],
-    'schemaVersion' => '2.3.0',
+    'schemaVersion' => '3.0.0',
     'seeded' => [
-        '#__alfa_meta' => ['schema_version' => ['value' => md5('2.3.0')], 'prices.windows_announced_until' => ['value' => md5('2026-12-09 10:00:00')]],
+        '#__alfa_meta' => ['schema_version' => ['value' => md5('3.0.0')], 'prices.windows_announced_until' => ['value' => md5('2026-12-09 10:00:00')]],
         '#__alfa_currencies' => ['2' => ['code' => md5('AED'), 'name' => md5('dirham')], '4' => ['code' => md5('ALL'), 'name' => md5('lek')]],
         '#__alfa_form_fields' => ['1' => ['field_name' => md5('name')], '3' => ['field_name' => md5('phone')]],
     ],
@@ -314,12 +314,12 @@ $u['extensions']['removed'] = ['plugin|alfaold|content|0'];
 $u['schemaVersion'] = '2.2.2';
 $check('[IC3] ★ the extensions: a version, a row and the schema version that differ fail, a plugin the release uninstalls still registered fails, a switch the site set is its own', $lines(InstallCompare::judge(clean: $base, updated: $u), 'extensions', true), [
     'fail extension rows that differ',
-    '    component|com_alfa||0: version "2.3.0" clean, "2.2.2" updated',
+    '    component|com_alfa||0: version "3.0.0" clean, "2.2.2" updated',
     '    plugin|standard|alfa-payments|0: protected 0 clean, 1 updated',
     'user switches the site set (an update keeps a plugin\'s switch and access)',
     '    plugin|standard|alfa-payments|0: enabled 1 clean, 0 updated',
     'fail com_alfa\'s schema version differs',
-    '    clean 2.3.0',
+    '    clean 3.0.0',
     '    updated 2.2.2',
     'fail plugins the release uninstalls, still registered on the updated site',
     '    plugin|alfaold|content|0',
@@ -367,6 +367,21 @@ $check('[IC3] ★ the tables: a type, a default, a key and an engine that differ
     '    #__alfa_a: its columns stand in another order',
     '    #__alfa_currencies.id: its comment differs',
     '    #__alfa_items_price_index_prev: the previous price index, kept on the updated site until its rebuild switches',
+]);
+
+// The sets' prepared_at goes with the previous price index: a note while that is kept, a failure once it is gone.
+$sets = $table(['id' => $column(1, 'int(11)')]);
+$b = $base;
+$b['schema']['#__alfa_price_group_sets'] = $sets;
+$b['installTables'][] = '#__alfa_price_group_sets';
+$u = $b;
+$u['schema']['#__alfa_price_group_sets']['columns']['prepared_at'] = $column(2, 'datetime', 'YES', 'NULL');
+$gone = $u;
+$u['schema']['#__alfa_items_price_index_prev'] = $sets;
+$says = static fn (array $updated): array => array_values(array_filter($lines(InstallCompare::judge(clean: $b, updated: $updated), 'database', true), static fn (string $line): bool => str_contains($line, 'prepared_at') || str_starts_with($line, 'fail')));
+$check('[IC3] ★ the sets\' prepared_at is a note while the previous price index is kept, a failure without it', [$says($u), $says($gone)], [
+    ['    #__alfa_price_group_sets.prepared_at: read with the previous price index, kept on the updated site as long as it'],
+    ['fail structure that differs (clean, then updated)', '    #__alfa_price_group_sets.prepared_at: only on the updated site'],
 ]);
 
 $u = $base;

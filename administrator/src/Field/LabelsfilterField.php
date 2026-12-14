@@ -22,7 +22,7 @@ use Joomla\CMS\HTML\HTMLHelper;
  *
  *   <field name="label" type="labelsfilter" multiple="true" layout="joomla.form.field.list-fancy-select" ... />
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelsfilterField extends ListField
 {
@@ -30,7 +30,7 @@ class LabelsfilterField extends ListField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Labelsfilter';
 
@@ -39,7 +39,7 @@ class LabelsfilterField extends ListField
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {

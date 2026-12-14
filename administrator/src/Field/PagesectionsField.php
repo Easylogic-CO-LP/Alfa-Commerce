@@ -38,7 +38,7 @@ use Joomla\Database\DatabaseInterface;
  *       <option value="0">...</option>
  *   </field>
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionsField extends ListField
 {
@@ -46,7 +46,7 @@ class PagesectionsField extends ListField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Pagesections';
 
@@ -54,7 +54,7 @@ class PagesectionsField extends ListField
      * The sections read in this request: the field draws once per row of the product's list.
      *
      * @var list<array{id: int, key: string, state: int, publish_up: string|null, publish_down: string|null, categories: list<int>, with_subcategories: bool, excluded: list<int>, name: string, placement: PageSectionPlacement}>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $sections = null;
 
@@ -64,7 +64,7 @@ class PagesectionsField extends ListField
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {
@@ -108,7 +108,7 @@ class PagesectionsField extends ListField
      *
      * @return array<int, PageSectionPlacement>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function placements(): array
     {
@@ -121,7 +121,7 @@ class PagesectionsField extends ListField
      *
      * @return list<array{id: int, key: string, state: int, publish_up: string|null, publish_down: string|null, categories: list<int>, with_subcategories: bool, excluded: list<int>, name: string, placement: PageSectionPlacement}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function sections(): array
     {

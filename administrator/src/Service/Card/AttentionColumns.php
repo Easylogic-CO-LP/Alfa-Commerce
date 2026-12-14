@@ -16,7 +16,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Card;
  * rows balanced. The strip carries them (data-columns) and its stylesheet shows the most of them that fit the strip's
  * width at a tile's least width, so a strip of more tiles, today's or a future one's, needs no rule of its own.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AttentionColumns
 {
@@ -30,7 +30,7 @@ final class AttentionColumns
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function choices(int $tiles): array
     {

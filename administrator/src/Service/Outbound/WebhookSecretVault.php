@@ -26,21 +26,21 @@ use Throwable;
  * (a copy moved under another configuration) cannot open the secrets it kept: staff make a new secret for each webhook
  * and give it to the receiver.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WebhookSecretVault
 {
     /**
      * What every sealed secret begins with.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PREFIX = 'v1:';
 
     /**
      * What the key is drawn for, so the key is of no other use of the site's secret.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const INFO = 'Alfa Commerce webhook signing secret';
 
@@ -51,7 +51,7 @@ final class WebhookSecretVault
      *
      * @throws WebhookSecretUnavailable When PHP has no sodium or the site has no secret of its own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function seal(string $secret): string
     {
@@ -70,7 +70,7 @@ final class WebhookSecretVault
      *
      * @throws WebhookSecretUnavailable When it is not sealed, or the site's secret does not open it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function open(string $kept): string
     {
@@ -100,7 +100,7 @@ final class WebhookSecretVault
      *
      * @param string $kept The secret as kept.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isSealed(string $kept): bool
     {
@@ -118,7 +118,7 @@ final class WebhookSecretVault
      *
      * @throws WebhookSecretUnavailable When PHP has no sodium or the site has no secret of its own: nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sealKept(DatabaseDriver $db): int
     {
@@ -158,7 +158,7 @@ final class WebhookSecretVault
      *
      * @throws WebhookSecretUnavailable When PHP has no sodium or the site has no secret of its own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function key(): string
     {

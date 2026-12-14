@@ -32,21 +32,21 @@ use Joomla\Database\ParameterType;
  * implicitly) and writes {@see self::replace()} inside it; a deleted product's rows go with it
  * ({@see self::deleteFor()}), and so do the rows that replace a deleted page section ({@see self::deleteReplacing()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemSections
 {
     /**
      * The table of a product's own sections.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_item_sections';
 
     /**
      * The primary column of the language tables.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LANG_PK = 'id_item_section';
 
@@ -54,21 +54,21 @@ final class ItemSections
      * The translated columns, kept in the language tables.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TEXTS = ['title', 'body'];
 
     /**
      * The row's field that names the page section it replaces.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REPLACES = 'page_section_id';
 
     /**
      * The row's switch that hides the page section it replaces on the product's page (1), whatever its texts say.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const HIDDEN = 'hidden';
 
@@ -79,7 +79,7 @@ final class ItemSections
      *   an own section Gift wrapping, placed Under the price  -> price: a small block under the price
      *   an own section with no place given                    -> sections: under the product, after the page sections
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PLACEMENT = 'placement';
 
@@ -92,7 +92,7 @@ final class ItemSections
      *
      * @return list<array{id: int, page_section_id: int, hidden: int, placement: string, title: array<string, string>, body: array<string, string>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rows(DatabaseInterface $db, int $itemId): array
     {
@@ -154,7 +154,7 @@ final class ItemSections
      *
      * @return list<array{id: int, page_section_id: int, hidden: int, placement: string, ordering: int, title: array<string, string>, body: array<string, string>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function posted(mixed $posted): array
     {
@@ -197,7 +197,7 @@ final class ItemSections
      *
      * @return list<int> The places of the rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function untitledRows(mixed $posted): array
     {
@@ -236,7 +236,7 @@ final class ItemSections
      *
      * @return list<int> The places of the rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusedPlacements(mixed $posted): array
     {
@@ -265,7 +265,7 @@ final class ItemSections
      *
      * @return list<int> The places of the rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusedReplacements(mixed $posted): array
     {
@@ -322,7 +322,7 @@ final class ItemSections
      *
      * @return array<int, string> Section id => reason, in the posted order; empty when the save may go on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusedNewReplacing(DatabaseInterface $db, mixed $posted, array $stored, array $categoryIds): array
     {
@@ -352,7 +352,7 @@ final class ItemSections
      *
      * @param array<string> $body The bodies: per language, or in the order the product page weighs them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hasContent(array $body): bool
     {
@@ -373,7 +373,7 @@ final class ItemSections
      * The language tables and columns of the product sections, made before a save's transaction opens: DDL commits
      * implicitly, so nothing of it may run inside one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ensureSchema(): void
     {
@@ -389,7 +389,7 @@ final class ItemSections
      * @param int $itemId The product.
      * @param list<array{id: int, page_section_id: int, hidden: int, placement: string, ordering: int, title: array<string, string>, body: array<string, string>}> $rows The sections, as {@see self::posted()} gives them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replace(DatabaseInterface $db, int $itemId, array $rows): void
     {
@@ -472,7 +472,7 @@ final class ItemSections
      * @param DatabaseInterface $db The database.
      * @param list<int> $itemIds The deleted products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function deleteFor(DatabaseInterface $db, array $itemIds): void
     {
@@ -486,7 +486,7 @@ final class ItemSections
      * @param DatabaseInterface $db The database.
      * @param list<int> $pageSectionIds The deleted page sections.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function deleteReplacing(DatabaseInterface $db, array $pageSectionIds): void
     {
@@ -504,7 +504,7 @@ final class ItemSections
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forDisplay(DatabaseInterface $db, int $itemId): array
     {
@@ -541,7 +541,7 @@ final class ItemSections
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function idsWhere(DatabaseInterface $db, string $column, array $values): array
     {
@@ -565,7 +565,7 @@ final class ItemSections
      * @param DatabaseInterface $db The database.
      * @param list<int> $ids The rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function remove(DatabaseInterface $db, array $ids): void
     {
@@ -588,7 +588,7 @@ final class ItemSections
      *
      * @return list<array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function list(mixed $posted): array
     {
@@ -607,7 +607,7 @@ final class ItemSections
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function texts(mixed $map): array
     {

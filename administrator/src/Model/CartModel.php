@@ -176,7 +176,7 @@ class CartModel extends ItemModel
         $selections = $db->setQuery(
             $db->getQuery(true)
                 ->select([$db->quoteName('f.id_cart_item'), $db->quoteName('f.id_item_field'), $db->quoteName('f.id_item_field_value')])
-                ->select($db->quoteName('f.payload'))
+                ->select($db->quoteName(['f.payload', 'f.value_text']))
                 ->from($db->quoteName('#__alfa_cart_item_fields', 'f'))
                 ->whereIn($db->quoteName('f.id_cart_item'), array_map(static fn ($l) => (int) $l->id, $lines))
                 ->order($db->quoteName('f.id') . ' ASC'),
@@ -197,7 +197,9 @@ class CartModel extends ItemModel
             $fieldId = (int) $selection->id_item_field;
             $valueId = $selection->id_item_field_value !== null ? (int) $selection->id_item_field_value : null;
             $selection->field_label = MultilingualHelper::resolveLangMap($fieldLabelMaps[$fieldId] ?? []);
-            $selection->value_name = $valueId !== null ? MultilingualHelper::resolveLangMap($valueTextMaps[$valueId] ?? []) : '';
+            // What was typed or composed reads by its plugin's words, a choice by its value's name.
+            $selection->value_name = MultilingualHelper::resolveLangMap($selection->value_text)
+                ?: ($valueId !== null ? MultilingualHelper::resolveLangMap($valueTextMaps[$valueId] ?? []) : '');
             $byLine[(int) $selection->id_cart_item][$fieldId] = $selection;
         }
 
@@ -565,7 +567,7 @@ class CartModel extends ItemModel
      *
      * @return int
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function profileIdOf(int $userId): int
     {

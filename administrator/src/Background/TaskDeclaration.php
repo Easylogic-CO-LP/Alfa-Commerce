@@ -18,28 +18,28 @@ namespace Alfa\Component\Alfa\Administrator\Background;
  *
  * @api WRITE: the declaration of one task, read when the plugin is installed, updated, saved or enabled.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class TaskDeclaration
 {
     /**
      * Its name in Background: a key of the plugin's own language file. Required.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $label = '';
 
     /**
      * Whether a second run duplicates nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private bool $repeatable = false;
 
     /**
      * Whether a failure shows as danger.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private bool $urgent = false;
 
@@ -48,7 +48,7 @@ final class TaskDeclaration
      *
      * @param string $languageKey The key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function label(string $languageKey): self
     {
@@ -61,7 +61,7 @@ final class TaskDeclaration
      * Running it twice duplicates nothing: an interrupted run is run again and an unexpected failure is retried.
      * Without it, both are held for staff.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function repeatable(): self
     {
@@ -73,7 +73,7 @@ final class TaskDeclaration
     /**
      * A failure shows in the attention notice as danger, not as a warning.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function urgent(): self
     {
@@ -89,7 +89,7 @@ final class TaskDeclaration
      *
      * @internal
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function describe(): array
     {

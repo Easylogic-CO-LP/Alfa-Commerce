@@ -32,16 +32,17 @@ use Joomla\Database\ParameterType;
  * ({@see self::by()}): the catalogue shows the product to that customer (the product's and the categories' audiences,
  * the categories' publishing), and a price applies to them, from the quantity the product page opens with or from a
  * larger one, as the notify button asks it. A customer is the account the request was made with, or a guest, at the
- * place the product page was priced for, or with no place known; priced in the shop's default currency.
+ * place the product page was priced for, or with no place known; priced in the shop's default currency. An account
+ * that may not sign in buys nothing.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class BuyableUnit
 {
     /**
      * @param DatabaseInterface $db The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
@@ -53,7 +54,7 @@ final class BuyableUnit
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onSale(int $itemId, int $combinationId): bool
     {
@@ -95,7 +96,7 @@ final class BuyableUnit
      * @param int $userId The customer's account, 0 for a guest.
      * @param int $placeId The place the product page was priced for, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function by(int $itemId, int $combinationId, int $userId, int $placeId): bool
     {
@@ -104,6 +105,12 @@ final class BuyableUnit
         }
 
         $customer = $userId > 0 ? new User(identifier: $userId) : new User();
+
+        // An account Joomla does not let in: gone, blocked, or not activated yet, which it keeps blocked until then.
+        if ($userId > 0 && ((int) $customer->id !== $userId || (int) $customer->block === 1)) {
+            return false;
+        }
+
         $query = $this->db->getQuery(true)
             ->select($this->db->quoteName(['a.id', 'a.quantity_min']))
             ->from($this->db->quoteName('#__alfa_items', 'a'))

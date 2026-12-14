@@ -102,7 +102,7 @@ final class SearchResult
          * waiting than one search reads through the live tables ({@see WordIndex::LIVE_ITEMS}). The listing, the
          * type-ahead and the REST catalogue say so. False whenever every product was searched.
          *
-         * @since 2.3.0
+         * @since 3.0.0
          */
         public readonly bool $partial = false,
     ) {

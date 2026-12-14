@@ -180,7 +180,7 @@ class AlfaFiltersHelper
      *
      * @param Registry $params The module parameters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function showsDiscount(Registry $params): bool
     {

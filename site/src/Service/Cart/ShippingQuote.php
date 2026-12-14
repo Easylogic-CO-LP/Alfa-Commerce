@@ -143,7 +143,7 @@ final class ShippingQuote
      * or that it cannot carry the cart. Placement refuses an order with it, and the order builder says it to staff
      * when the settle at the moment of placing withdrew the chosen carrier.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function refusalCode(): string
     {

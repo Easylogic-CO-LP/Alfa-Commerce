@@ -370,7 +370,7 @@ final class ClearDataExtensions
      *
      * @return array{rows: list<array<string, mixed>>, busy: bool, verdicts: array<string, array{key: string, name: string, verdict: string, range: ?AlfaCoreRange, why: string}>|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function listing(User $user): array
     {
@@ -407,7 +407,7 @@ final class ClearDataExtensions
     /**
      * What a Clear Data or a Remove extension and its data answers when the typed phrase is not the one asked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function phraseRefusal(): string
     {
@@ -422,7 +422,7 @@ final class ClearDataExtensions
      * @param string $task The request.
      * @param Throwable $error What was thrown.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function logUnexpected(string $task, Throwable $error): void
     {

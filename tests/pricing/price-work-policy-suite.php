@@ -41,6 +41,19 @@
  *   [WP6]  ★ a rule's change (syncReach(), the discount's scope): within the budget written now and told so; past it
  *          marked and left, the operator told that the background work follows, as information.
  *   [WP7]  ★ the seconds: a write past its deadline finishes the chunk under way and leaves the next marked and owed.
+ *   [WP8]  ★ a price that is the first to name a currency or a place, in a shop whose rows name none: within the budget
+ *          the context it asks for is prepared before the product is written, so its visitors read the product's price
+ *          from the save on, a changed product's and a new one's. Past the budget the product is owed: its visitors
+ *          keep the price they read, never none, while the context waits, and read the new one once the two jobs have
+ *          run, the context's first. Another product saved meanwhile, whose own prices name nothing new, is written in
+ *          its request as ever.
+ *   [WP9]  ★ a change of the whole catalogue saved while a context is being prepared is in every product's price once
+ *          the preparation ends, whichever moment it came at: between a chunk's reading of the checkpoint and its
+ *          writing, the chunk writes nothing and the walk starts from the first product; between the last product and
+ *          the context's being marked prepared, it is not marked; between the change's reading of the live contexts and
+ *          its starting their next generation, a generation switched live is started again. The moment is made on one
+ *          connection: a second handle of the product's driver, whose watch runs the other side's work before the
+ *          statement named.
  *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *          own meanwhile (harness BackgroundTables), and no table of the run is left; nothing of the run's products is
  *          in the shop's tables, in those tables either; no row of the shop's changed (ProcessSeam::untouched()).
@@ -64,12 +77,16 @@ use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceSetPrepareJob;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseDriver;
+use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
@@ -185,12 +202,12 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
     return (int) $itemModel->getState('item.id');
 };
 
-/** A published product of this run with one price row. */
-$product = static function (int $n) use ($saveItem, $named, $run, &$category): int {
+/** A published product of this run with one price row: for everyone, unless the terms say otherwise. */
+$product = static function (int $n, int $id = 0, array $terms = []) use ($saveItem, $named, $run, &$category): int {
     return $saveItem([
-        'id' => 0, 'state' => 1, 'sku' => 'WP-' . strtoupper($run) . '-' . $n,
+        'id' => $id, 'state' => 1, 'sku' => 'WP-' . strtoupper($run) . '-' . $n,
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
-        'prices' => [[
+        'prices' => [$terms + [
             'id' => 0, 'value' => '10.00000000', 'override_value' => '', 'override_type' => 'start', 'price_status' => '1',
             'country_id' => 0, 'usergroup_id' => 0, 'user_id' => 0, 'currency_id' => 0, 'quantity_start' => '', 'quantity_end' => '',
             'publish_up' => '', 'publish_down' => '',
@@ -325,7 +342,156 @@ try {
         'outcome' => [$timedOutcome->products, $timedOutcome->pending, $timedOutcome->large],
     ];
 
-    $result = ['reach' => $reach, 'fit' => $fit, 'manager' => $manager, 'before' => $before5, 'rule' => $rule, 'deadline' => $deadline, 'three' => $three, 'last' => $runIds[50]];
+    // [WP8] a price that names a currency or a place no other row names, as the item screen saves it.
+    PriceDataLoader::forgetLoaded();
+    [$first, $second, $third] = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_currencies` WHERE state = 1 ORDER BY id", 0, 3)->loadColumn());
+    $place = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_places` WHERE state = 1 AND parent_id = 0")->loadResult();
+    // What a guest of a currency and a place reads of a product now: the index row of the context their lists read.
+    $reads = static function (int $item, int $currency, int $place = 0) use ($db, $p): ?float {
+        $context = PriceIndexSyncService::readContext(context: PriceContext::forIndex(currencyId: $currency, placeId: $place, usergroupId: 0))['context'] ?? 0;
+        $price = $db->setQuery("SELECT final_price FROM `{$p}alfa_items_price_index` WHERE context_id = {$context} AND item_id = {$item} AND combination_id = 0"
+            . ' AND valid_from <= UTC_TIMESTAMP() AND (valid_until IS NULL OR valid_until > UTC_TIMESTAMP())')->loadResult();
+
+        return $price === null ? null : (float) $price;
+    };
+    $waiting = static fn (): array => array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_price_contexts` WHERE prepared_at IS NULL ORDER BY id")->loadColumn() ?: []);
+    // Every product written first, as the shop holds it before the change.
+    (new ProjectionManager(policy: $policyOf(100)))->syncItems(itemIds: $runIds);
+    [$changed, $owed] = [$runIds[10], $runIds[11]];
+    $named8 = ['before' => [$reads($changed, $first), $reads($owed, $second)]];
+    $product(n: 11, id: $changed, terms: ['value' => '12.00000000', 'currency_id' => $first]);
+    $named8['changed'] = [$reads($changed, $first), $waiting()];
+    $new = $runIds[] = $product(n: 60, terms: ['value' => '13.00000000', 'currency_id' => $third]);
+    $named8['new'] = [$reads($new, $third), $waiting()];
+    $placed = $runIds[] = $product(n: 61, terms: ['value' => '14.00000000', 'country_id' => $place]);
+    $named8['place'] = [$reads($placed, $first, $place), $waiting()];
+
+    // Past the budget: the product fits, a context over the whole catalogue does not.
+    $db->setQuery("UPDATE `{$p}alfa_items_prices` SET value = 15, currency_id = {$second} WHERE item_id = {$owed}")->execute();
+    $unmark($runIds);
+    $unqueue();
+    PriceDataLoader::forgetLoaded();
+    (new ProjectionManager(policy: $policyOf(4)))->syncItem($owed);
+    $named8['past'] = [$reads($owed, $second), \count($waiting()) > 0, $markedOf($runIds) === [$owed], $jobWaits()];
+    // Another product meanwhile, its one price for everyone.
+    $other = $runIds[12];
+    $db->setQuery("UPDATE `{$p}alfa_items_prices` SET value = 16 WHERE item_id = {$other}")->execute();
+    PriceDataLoader::forgetLoaded();
+    (new ProjectionManager(policy: $policyOf(4)))->syncItem($other);
+    $named8['other'] = [$reads($other, $second), \count($waiting()) > 0, $markedOf([$other])];
+
+    // The two jobs, in the order the runner takes them: the contexts' (priority 50), then the catalogue's (30).
+    $index = new PriceIndexSyncService();
+
+    foreach ($waiting() as $context) {
+        while ($index->prepareContextChunk(contextId: $context, limit: 200)['state'] === 'chunk') {
+            continue;
+        }
+    }
+
+    $named8['between'] = $reads($owed, $second);
+    (new ProjectionManager())->syncItemsOrFail(itemIds: [$owed]);
+    $named8['after'] = [$reads($owed, $second), $reads($owed, $first), (new PriceSetPrepareJob())->policy()->priority > (new CatalogueRebuildJob())->policy()->priority];
+
+    // [WP9] A change of the whole catalogue, saved at three moments of a preparation under way.
+    $whole = $runIds[5];
+    $property = new \ReflectionProperty(PriceIndexSyncService::class, 'db');
+    $rewrite = new \ReflectionMethod(PriceIndexSyncService::class, 'rewriteAsGenerations');
+    // What a rule of the whole catalogue does when it is saved, its work left to the jobs.
+    $changeAll = static function (int $item, int $value, ?PriceIndexSyncService $service = null) use ($db, $p, $rewrite): void {
+        $db->setQuery("UPDATE `{$p}alfa_items_prices` SET value = {$value} WHERE item_id = {$item}")->execute();
+        PriceDataLoader::forgetLoaded();
+        $rewrite->invoke($service ?? new PriceIndexSyncService(policy: new PriceIndexWorkPolicy(rows: 1, seconds: 0.0)));
+    };
+    // A service on a second handle of the same connection, $meanwhile run once, before the first statement that holds
+    // the words.
+    $interrupted = static function (string $words, callable $meanwhile, callable $work) use ($db, $property): mixed {
+        $handle = clone $db;
+        $service = new PriceIndexSyncService(policy: new PriceIndexWorkPolicy(rows: 1, seconds: 0.0));
+        $property->setValue($service, $handle);
+        $monitor = new class ($words, $meanwhile) implements QueryMonitorInterface {
+            public bool $ran = false;
+
+            public function __construct(private readonly string $words, private readonly \Closure $meanwhile)
+            {
+            }
+
+            public function startQuery(string $sql, ?array $boundParams = null): void
+            {
+                if (!$this->ran && str_contains($sql, $this->words)) {
+                    $this->ran = true;
+                    ($this->meanwhile)();
+                }
+            }
+
+            public function stopQuery(): void
+            {
+            }
+        };
+
+        try {
+            $answer = ProcessSeam::monitored($handle, $monitor, static fn (): mixed => $work($service));
+        } finally {
+            // The connection is the process's: the second handle lets go of it, so its end does not close it.
+            (new \ReflectionProperty(DatabaseDriver::class, 'connection'))->setValue($handle, null);
+        }
+
+        return $monitor->ran ? $answer : 'the statement was not met';
+    };
+    // The generation being prepared beside the one a guest of the first currency reads.
+    $beside = static function () use ($db, $p, $first): int {
+        $live = (int) (PriceIndexSyncService::readContext(context: PriceContext::forIndex(currencyId: $first, placeId: 0, usergroupId: 0))['context'] ?? 0);
+
+        return (int) $db->setQuery("SELECT n.id FROM `{$p}alfa_price_contexts` AS n INNER JOIN `{$p}alfa_price_contexts` AS l ON l.id = {$live} AND l.currency_id = n.currency_id"
+            . ' AND l.rule_place_id = n.rule_place_id AND l.price_place_id = n.price_place_id AND l.group_set_id = n.group_set_id AND l.user_id = n.user_id WHERE n.prepared_at IS NULL')->loadResult();
+    };
+    // Every context that waits, prepared to its end.
+    $finish = static function () use ($waiting): void {
+        $index = new PriceIndexSyncService();
+
+        for ($round = 0; $waiting() !== [] && $round < 50; $round++) {
+            foreach ($waiting() as $context) {
+                $index->prepareContextChunk(contextId: $context, limit: 200);
+            }
+        }
+    };
+    $published = (new PriceIndexSyncService())->publishedItemCount();
+    $of = static fn (array $answer): array => [$answer['state'], $answer['written'], $answer['through']];
+    $raced = [];
+
+    // Between a chunk's checkpoint and its products' locks.
+    $changeAll($whole, 10);
+    $context = $beside();
+    (new PriceIndexSyncService())->prepareContextChunk(contextId: $context, limit: 20);
+    $raced['chunk'] = $interrupted('GET_LOCK', static fn () => $changeAll($whole, 21), static fn (PriceIndexSyncService $service): array => $of($service->prepareContextChunk(contextId: $context, limit: 20)));
+    $finish();
+    $raced['chunk price'] = $reads($whole, $first);
+
+    // Between the last product and the mark.
+    $changeAll($whole, 21);
+    $context = $beside();
+    (new PriceIndexSyncService())->prepareContextChunk(contextId: $context, limit: $published);
+    $raced['mark'] = $interrupted('group_list', static fn () => $changeAll($whole, 22), static fn (PriceIndexSyncService $service): array => $of($service->prepareContextChunk(contextId: $context, limit: $published)));
+    $finish();
+    $raced['mark price'] = $reads($whole, $first);
+
+    // Between a change's reading of the live contexts and their next generation: those under way, every product walked
+    // before the change, end and switch.
+    $changeAll($whole, 22);
+
+    foreach ($waiting() as $context) {
+        (new PriceIndexSyncService())->prepareContextChunk(contextId: $context, limit: $published);
+    }
+
+    $raced['switch'] = $interrupted('priced_at_place_id', $finish, static function (PriceIndexSyncService $service) use ($changeAll, $whole, $waiting): bool {
+        $changeAll($whole, 23, $service);
+
+        return $waiting() !== [];
+    });
+    $finish();
+    $raced['switch price'] = $reads($whole, $first);
+
+    $result = ['raced' => $raced, 'named' => $named8, 'reach' => $reach, 'fit' => $fit, 'manager' => $manager, 'before' => $before5, 'rule' => $rule, 'deadline' => $deadline, 'three' => $three, 'last' => $runIds[50]];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -366,6 +532,22 @@ if (isset($result['error'])) {
     echo "\nthe seconds\n";
     $check('[WP7] ★ past its deadline the write finishes the first chunk of 50 and leaves the 51st marked and owed', [$result['deadline']['written'], $result['deadline']['last']], [50, [0, [$result['last']]]]);
     $check('[WP7] the outcome counts the 50 and says the rest follow, by the policy', $result['deadline']['outcome'], [50, true, true]);
+
+    echo "\na price that names a currency or a place for the first time\n";
+    $check('[WP8] before it, a visitor of either currency reads the price for everyone', $result['named']['before'], [10.0, 10.0]);
+    $check('[WP8] ★ a product changed to the first price in a currency: its visitors read it from the save on, and no context waits', $result['named']['changed'], [12.0, []]);
+    $check('[WP8] ★ a new product whose price is the first in a currency: the same', $result['named']['new'], [13.0, []]);
+    $check('[WP8] ★ a new product whose price is the first to name a place: the same for a visitor there', $result['named']['place'], [14.0, []]);
+    $check('[WP8] ★ past the budget its visitors keep the price they read while the context waits, and the product alone is marked, the catalogue job waiting', $result['named']['past'], [10.0, true, true, true]);
+    $check('[WP8] ★ another product saved meanwhile, whose own price names nothing new, is written in its request and owes nothing', $result['named']['other'], [16.0, true, []]);
+    $check('[WP8] ★ and the new price is read once the context is prepared, before and after the catalogue job, which the runner takes after it; the other currency no longer reads one', [$result['named']['between'], $result['named']['after']], [15.0, [15.0, null, true]]);
+
+    echo "\na change of the whole catalogue saved while a context is being prepared\n";
+    $check('[WP9] ★ between a chunk\'s checkpoint and its writing: the chunk writes nothing, the walk starts from the first product', $result['raced']['chunk'], ['chunk', 0, 0]);
+    $check('[WP9] ★ and the product\'s price is the new one once it ends', $result['raced']['chunk price'], 21.0);
+    $check('[WP9] ★ between the last product and the mark: not marked prepared, more to come', $result['raced']['mark'], ['chunk', 0, 0]);
+    $check('[WP9] ★ and the product\'s price is the new one once it ends', $result['raced']['mark price'], 22.0);
+    $check('[WP9] ★ a generation that switched live as the change began is started again, and the price is the new one', [$result['raced']['switch'], $result['raced']['switch price']], [true, 23.0]);
 }
 
 // [T1] The run's products, by the ids it knows, in every table that references them, then every table as it was.

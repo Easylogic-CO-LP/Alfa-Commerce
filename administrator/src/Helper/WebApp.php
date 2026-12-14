@@ -27,7 +27,7 @@ use LogicException;
  * Code that also runs outside a web request (a service a CLI task uses) narrows with instanceof itself and does what
  * the other case needs.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WebApp
 {
@@ -38,7 +38,7 @@ final class WebApp
      *
      * @throws LogicException When it is not a web application (a command-line run).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(CMSApplicationInterface $app): CMSApplication
     {

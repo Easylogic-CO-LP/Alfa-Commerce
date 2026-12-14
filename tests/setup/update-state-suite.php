@@ -1,7 +1,7 @@
 <?php
 
 /**
- * AN INSTALL OR AN UPDATE FROM 2.2.0 OR 2.2.1 LEAVES THE SHOP IN THE STATE THE 2.3.0 CHANGELOG DESCRIBES.
+ * AN INSTALL OR AN UPDATE FROM 2.2.0 OR 2.2.1 LEAVES THE SHOP IN THE STATE THE 3.0.0 CHANGELOG DESCRIBES.
  *
  * The state is read as it is, in the database and on disk: true on a shop updated long ago and right after an update in
  * the install and update gate. Each arm names the changelog entry it proves.
@@ -38,6 +38,8 @@
  *        The steps a shop takes once on coming to this line (the thumbnail box raised, the address fields added, the
  *        products of an unpublished category counted) run on the update from 2.2.0 or 2.2.1, and not on one from a
  *        build of this line, nor on an installation: what staff changed since is never made again.
+ *        Data kept by an uninstall at another schema is refused, naming the release to install for it; at the schema the
+ *        test builds of 3.0.0 wrote, 2.3.0, which no release has, it names 3.0.0's test build, never a release 2.3.0.
  *   [U8] ★ (changelog: the exact price of one piece on an order line) the order lines hold the exact figures of a
  *        piece, exact_base_unit_tax_incl, exact_reference_unit_tax_incl and exact_final_unit_tax_incl, as DECIMAL(24,8)
  *        that may be NULL, in that order after stated_unit_tax_incl; every line with whole-line money and a quantity
@@ -46,8 +48,8 @@
  *        either is named by its id.
  *
  * How [U7] asks. The Alfa Commerce floor is asked of the pure check the installer itself calls,
- * AlfaVersion::of($installed)->atLeast(UPDATE_FLOOR), with 2.1.4, 2.2.0, 2.2.1 and 2.3.0. Joomla and PHP have no pure
- * check (preflight() compares JVERSION and PHP_VERSION inline): their floors are read as the installer declares them
+ * AlfaVersion::of($installed)->atLeast(UPDATE_FLOOR), with 2.1.4, 2.2.0, 2.2.1, 2.3.0 and 3.0.0. Joomla and PHP have no
+ * pure check (preflight() compares JVERSION and PHP_VERSION inline): their floors are read as the installer declares them
  * ($minimumJoomla, $untestedJoomla, $minimumPhp, UPDATE_FLOOR, PREVIOUS_LINE_RELEASE), and the installer's own
  * preflight() is asked of an update with 6.1.4, 6.2.0, 6.2.5, 7.0.0, PHP 8.2.29, 8.3.0, 8.4.1 and Alfa Commerce 2.1.4,
  * 2.2.0 and 2.2.1, through a subclass that answers its version readers. A case the floors let through is stopped
@@ -412,12 +414,12 @@ try {
 
     $floorSays = [];
 
-    foreach (['2.1.4', '2.2.0', '2.2.1', '2.3.0'] as $version) {
+    foreach (['2.1.4', '2.2.0', '2.2.1', '2.3.0', '3.0.0'] as $version) {
         $floorSays[$version] = AlfaVersion::of(version: $version)->atLeast(minimum: $floor);
     }
 
-    $check('[U7] ★ the update floor refuses 2.1.4 and lets 2.2.0, 2.2.1 and 2.3.0 through (AlfaVersion, as preflight asks it)',
-        $floorSays, ['2.1.4' => false, '2.2.0' => true, '2.2.1' => true, '2.3.0' => true]);
+    $check('[U7] ★ the update floor refuses 2.1.4 and lets 2.2.0, 2.2.1, 2.3.0 and 3.0.0 through (AlfaVersion, as preflight asks it)',
+        $floorSays, ['2.1.4' => false, '2.2.0' => true, '2.2.1' => true, '2.3.0' => true, '3.0.0' => true]);
 
     $onceFrom = [];
 
@@ -429,6 +431,34 @@ try {
 
     $check('[U7] ★ the steps a shop takes once on coming to this line run on the update from 2.2.0 or 2.2.1, not from a build of this line, nor on an installation',
         $onceFrom, [true, true, false, false, false, false]);
+
+    $refusals = [];
+
+    foreach (['2.2.1', '2.3.0', (string) $script->getConstant('SCHEMA_VERSION')] as $schema) {
+        // The words of its own language file, which the installer reads from the package.
+        $installer = new class () extends com_alfaInstallerScript {
+            public ?string $kept = null;
+
+            public function __construct()
+            {
+            }
+
+            protected function keptSchema(): array
+            {
+                return ['tables' => 1, 'schema' => $this->kept, 'prefix' => 'x_alfa_'];
+            }
+        };
+        $installer->kept = $schema;
+        (new ReflectionProperty(com_alfaInstallerScript::class, 'packageVersion'))->setValue($installer, '3.0.1');
+        $refusal = (new ReflectionMethod(com_alfaInstallerScript::class, 'keptDataRefusal'))->invoke($installer);
+        $refusals[$schema] = $refusal === null ? null : [
+            'release' => preg_match('/Alfa Commerce ' . preg_quote($schema, '/') . ' to reconnect/', $refusal) === 1,
+            'test build of 3.0.0' => str_contains($refusal, 'test build of 3.0.0') && str_contains($refusal, 'Install that test build again'),
+        ];
+    }
+
+    $check('[U7] ★ data kept at 2.2.1 names that release to install, at 2.3.0 the test build of 3.0.0 and no release of that name; at this schema it is reconnected',
+        $refusals, ['2.2.1' => ['release' => true, 'test build of 3.0.0' => false], '2.3.0' => ['release' => false, 'test build of 3.0.0' => true], (string) $script->getConstant('SCHEMA_VERSION') => null]);
 
     /** What the installer has written that a preflight could write: the job runner's pause and Joomla's schema record. */
     $written = static fn (): array => [

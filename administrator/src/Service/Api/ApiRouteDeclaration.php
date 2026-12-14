@@ -16,7 +16,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Api;
  * One route an alfa plugin declared and core accepted: what the router answers it with and what ExtController
  * reads to serve it, without asking the plugin again.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ApiRouteDeclaration
 {
@@ -33,7 +33,7 @@ final class ApiRouteDeclaration
      * @param int $maxBody The largest body it takes, in bytes.
      * @param bool $formatDeclared Whether the route names its format; false when it takes Joomla's default, JSON:API.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly string $element,
@@ -55,7 +55,7 @@ final class ApiRouteDeclaration
      *
      * @return array{0: string, 1: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function permissionParts(): array
     {
@@ -67,7 +67,7 @@ final class ApiRouteDeclaration
      *
      * @param string $variable The variable's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isNumeric(string $variable): bool
     {

@@ -41,28 +41,28 @@ use Joomla\Database\DatabaseDriver;
  * reconciliation, as the list always listed it. A change made while a run is on leaves its result out of date, and the
  * run owes the next one. Light: it reads, and writes the result only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ReconciliationJob extends StoredResultJob implements TaskSettleListener
 {
     /**
      * The handler's name, and its one scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'order.reconciliation';
 
     /**
      * The orders a first step reads: a batch, from which the runner sizes the next by the time it took.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FIRST_BATCH = 100;
 
     /**
      * Owe a check: the job, or the one already waiting or running.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueue(): Enqueued
     {
@@ -166,7 +166,7 @@ final class ReconciliationJob extends StoredResultJob implements TaskSettleListe
      *
      * @param TaskSettlement $settlement What happened.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function settled(TaskSettlement $settlement): void
     {
@@ -178,7 +178,7 @@ final class ReconciliationJob extends StoredResultJob implements TaskSettleListe
      *
      * @param DatabaseDriver $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function orderCount(DatabaseDriver $db): int
     {

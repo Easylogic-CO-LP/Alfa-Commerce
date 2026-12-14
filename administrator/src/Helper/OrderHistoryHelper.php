@@ -107,6 +107,7 @@ final class OrderHistoryHelper
                 'payment.charged_back' => self::payment(key: 'COM_ALFA_ORDER_HISTORY_PAYMENT_CHARGED_BACK', context: $context, order: $order, reference: 'id_refunded_payment'),
                 'payment.refund_reversed' => self::payment(key: 'COM_ALFA_ORDER_HISTORY_PAYMENT_REFUND_REVERSED', context: $context, order: $order, reference: 'id_reversed_payment'),
                 'payment.chargeback_reversed' => self::payment(key: 'COM_ALFA_ORDER_HISTORY_PAYMENT_CHARGEBACK_REVERSED', context: $context, order: $order, reference: 'id_reversed_payment'),
+                'payment.refund_report_reconciled', 'payment.refund_report_dismissed' => self::reportResolved(context: $context),
                 'shipment.added' => self::shipmentAdded(context: $context, order: $order),
                 'shipment.deleted' => self::shipmentDeleted(context: $context, order: $order),
                 'order.status_changed' => self::statusChanged(context: $context, entry: $entry),
@@ -176,6 +177,32 @@ final class OrderHistoryHelper
         $id = self::id(value: $context[$reference] ?? null);
 
         return $id === null ? null : Text::sprintf($key, $amount, $method, $id);
+    }
+
+    /**
+     * A refund the payment provider reports that staff resolved without booking one: which, how, and why.
+     *
+     * @param array $context The entry's context; with id_refund, the refund in the books it was found to be.
+     *
+     * @return string|null Null when the context names no report.
+     *
+     * @since  3.0.0
+     */
+    private static function reportResolved(array $context): ?string
+    {
+        $reference = self::name(context: $context, key: 'reference');
+
+        if ($reference === null) {
+            return null;
+        }
+
+        $amount = trim((string) ($context['provider_amount'] ?? '') . ' ' . (string) ($context['provider_currency'] ?? ''));
+        $refundId = self::id(value: $context['id_refund'] ?? null);
+        $reason = (string) ($context['reason'] ?? '');
+
+        return $refundId !== null
+            ? Text::sprintf('COM_ALFA_ORDER_HISTORY_PAYMENT_REPORT_RECONCILED', $reference, $amount, $refundId, $reason)
+            : Text::sprintf('COM_ALFA_ORDER_HISTORY_PAYMENT_REPORT_DISMISSED', $reference, $amount, $reason);
     }
 
     /**
@@ -289,7 +316,7 @@ final class OrderHistoryHelper
      *
      * @return string|null Null when the edit changed anything else, or the note's change is not readable.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function edited(array $context): ?string
     {

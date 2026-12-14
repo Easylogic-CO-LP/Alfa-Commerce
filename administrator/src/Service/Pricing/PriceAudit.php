@@ -61,38 +61,38 @@ use Throwable;
  *                        in the same scope: the sale was typed on the wrong row;
  * - index:               the counters of the price index check (missing rows, stale rows, gaps, products left out).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceAudit
 {
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_UNPRICED = 'unpriced';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_SALE_ABOVE = 'sale_above';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_SALE_LARGE = 'sale_large';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_SALE_BELOW_RULES = 'sale_below_rules';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_SALE_OPEN = 'sale_open_ended';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_RULES_PERIOD = 'rules_out_of_period';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_UNTAXED = 'untaxed';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_STACKED = 'stacked';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_INVERTED = 'inverted_rows';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const SECTION_INDEX = 'index';
 
     /**
@@ -100,7 +100,7 @@ final class PriceAudit
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SECTIONS = [
         self::SECTION_UNPRICED,
@@ -119,7 +119,7 @@ final class PriceAudit
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SET_SECTIONS = [
         self::SECTION_UNPRICED,
@@ -134,7 +134,7 @@ final class PriceAudit
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SALE_SECTIONS = [
         self::SECTION_SALE_ABOVE,
@@ -146,35 +146,35 @@ final class PriceAudit
     /**
      * The option that lists published products without a price.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PARAM_NO_PRICE = 'price_audit_no_price';
 
     /**
      * The option that lists published products priced at 0.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PARAM_ZERO = 'price_audit_zero';
 
     /**
      * The option that lists sales without an end date.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PARAM_OPEN_SALE = 'price_audit_open_sale';
 
     /**
      * The option that sets the share of the price, in percent, above which a sale or a stacked discount is a finding.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PARAM_LARGE_SHARE = 'price_audit_large_share';
 
     /**
      * The share the option starts at, in percent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LARGE_SHARE_DEFAULT = 50;
 
@@ -184,7 +184,7 @@ final class PriceAudit
      * @param array{id: int|null, currency_id: int, groups: int[]} $context The index context of the anonymous visitor.
      * @param array{no_price: bool, zero: bool, open_sale: bool, large_share: float} $options The options as the check began.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         private readonly DatabaseDriver $db,
@@ -200,7 +200,7 @@ final class PriceAudit
      *
      * @param DatabaseDriver|null $db The connection; the site's when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function begin(?DatabaseDriver $db = null): self
     {
@@ -215,7 +215,7 @@ final class PriceAudit
      * @param DatabaseDriver $db The connection.
      * @param array $state The checkpoint's now, context and options.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function resume(DatabaseDriver $db, array $state): self
     {
@@ -227,7 +227,7 @@ final class PriceAudit
      *
      * @return array{no_price: bool, zero: bool, open_sale: bool, large_share: float}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function options(): array
     {
@@ -245,7 +245,7 @@ final class PriceAudit
     /**
      * The moment the check reads at.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function now(): string
     {
@@ -257,7 +257,7 @@ final class PriceAudit
      *
      * @return array{id: int|null, currency_id: int, groups: int[]}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function context(): array
     {
@@ -269,7 +269,7 @@ final class PriceAudit
      *
      * @return array{no_price: bool, zero: bool, open_sale: bool, large_share: float}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function optionsUsed(): array
     {
@@ -281,7 +281,7 @@ final class PriceAudit
      *
      * @param string $section A set section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function available(string $section): bool
     {
@@ -294,7 +294,7 @@ final class PriceAudit
      *
      * @param string $section A set section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function reports(string $section): bool
     {
@@ -309,7 +309,7 @@ final class PriceAudit
      *
      * @return array{count: int, taxes?: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function count(string $section): array
     {
@@ -345,7 +345,7 @@ final class PriceAudit
      *                                                     rule => [kind, id, name] or null, row_id, detail; and the order
      *                                                     key of the last of them, null when there are none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function page(string $section, ?array $after, int $limit): array
     {
@@ -372,7 +372,7 @@ final class PriceAudit
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function findings(string $section, array $rows): array
     {
@@ -421,7 +421,7 @@ final class PriceAudit
      * How many sale rows the check judges: published price rows with a custom discount, of published products, whose
      * period has not ended.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function saleCount(): int
     {
@@ -436,7 +436,7 @@ final class PriceAudit
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function saleRows(int $after, int $limit): array
     {
@@ -465,7 +465,7 @@ final class PriceAudit
      *                                                                                engine runs, and the rows the
      *                                                                                engine could not price (logged).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function judgeSales(array $rows): array
     {
@@ -577,7 +577,7 @@ final class PriceAudit
      *
      * @return array{available: bool, complete: bool, units: int, contexts: int, missing: int, stale: int, gaps: int, left_out: int[], pointers: int, read: int|null, building: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function index(): array
     {
@@ -621,7 +621,7 @@ final class PriceAudit
      *
      * @return array<string, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function counts(array $summary): array
     {
@@ -647,7 +647,7 @@ final class PriceAudit
      *
      * @param array $summary The stored summary.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sentence(array $summary): array
     {
@@ -665,7 +665,7 @@ final class PriceAudit
      * @param bool $building Whether the price index is being built after the update.
      * @param string $share The share of the price the sales and the stacked rules were judged against, in percent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sentenceOf(array $counts, bool $building = false, string $share = ''): array
     {
@@ -701,7 +701,7 @@ final class PriceAudit
      *
      * @return list<array> The same rows, every item and rule named.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function named(DatabaseDriver $db, array $rows): array
     {
@@ -748,7 +748,7 @@ final class PriceAudit
      *
      * @return array{id: int|null, currency_id: int, groups: int[]}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function readContext(): array
     {
@@ -780,7 +780,7 @@ final class PriceAudit
      *
      * @param string $section A set section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function setSql(string $section): string
     {
@@ -876,7 +876,7 @@ final class PriceAudit
      *
      * @param string $section A set section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function setOrder(string $section): string
     {
@@ -899,7 +899,7 @@ final class PriceAudit
      *
      * @return list<int|string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function orderKey(string $section, object $row): array
     {
@@ -918,7 +918,7 @@ final class PriceAudit
      * @param string $section A set section.
      * @param array $after The order key of the last row read (orderKey()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function afterSql(string $section, array $after): string
     {
@@ -946,7 +946,7 @@ final class PriceAudit
      *
      * @param string $value The decimal.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function decimalLiteral(string $value): string
     {
@@ -961,7 +961,7 @@ final class PriceAudit
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stackedRows(array $rows): array
     {
@@ -988,7 +988,7 @@ final class PriceAudit
      * The sale rows the check judges, as the FROM and WHERE of a statement over alias p: published price rows with a
      * custom discount, of published products, whose period has not ended.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function salesSql(): string
     {
@@ -1009,7 +1009,7 @@ final class PriceAudit
      *
      * @return array|null See AlfapricesField::rowPreview().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function preview(object $row): ?array
     {
@@ -1039,7 +1039,7 @@ final class PriceAudit
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function rulesNamed(DatabaseDriver $db, array $rows): array
     {
@@ -1097,7 +1097,7 @@ final class PriceAudit
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ruleNames(DatabaseInterface $db, string $kind, array $ids): array
     {
@@ -1128,7 +1128,7 @@ final class PriceAudit
      * @param string $alias The index table's alias.
      * @param int $contextId The context.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function coveringSql(string $alias, int $contextId): string
     {
@@ -1143,7 +1143,7 @@ final class PriceAudit
     /**
      * A discount rule (alias d) that lowers a price now: published, in its period, with a value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function activeDiscountSql(): string
     {
@@ -1156,7 +1156,7 @@ final class PriceAudit
     /**
      * How many taxes are published and in their period now: the untaxed section judges nothing while there is none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function taxCount(): int
     {
@@ -1168,7 +1168,7 @@ final class PriceAudit
     /**
      * A tax (alias t) published and in its period now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function activeTaxSql(): string
     {
@@ -1181,7 +1181,7 @@ final class PriceAudit
      * @param string $decimal The decimal.
      * @param float $factor The factor.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function times(string $decimal, float $factor): string
     {
@@ -1193,7 +1193,7 @@ final class PriceAudit
      *
      * @param string $message What happened.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function log(string $message): void
     {
@@ -1203,7 +1203,7 @@ final class PriceAudit
     /**
      * @param string $message What happened.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function warn(string $message): void
     {

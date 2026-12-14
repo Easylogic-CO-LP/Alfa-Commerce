@@ -504,7 +504,7 @@ final class IncrementalCorrection
      *
      * @param object $proposal A proposal that is not available ({@see self::propose()}).
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     public static function refusalSentence(object $proposal): string
     {

@@ -25,7 +25,7 @@ use Throwable;
 /**
  * The Stock alerts list's one task: delete the chosen requests. A request is never edited: it is the customer's.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class StockalertsController extends BaseController
 {
@@ -37,7 +37,7 @@ class StockalertsController extends BaseController
      *
      * @throws NotAllowed When the user may not delete requests.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(): void
     {

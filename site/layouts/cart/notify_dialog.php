@@ -32,7 +32,7 @@
  *   signInUrl    string  the sign-in page's address, before its return
  *   captcha      string  the site's captcha, '' when it has none
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 \defined('_JEXEC') or die;

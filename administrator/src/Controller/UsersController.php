@@ -53,7 +53,7 @@ class UsersController extends AdminController
      *
      * @return void Emits JSON and closes the application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function search(): void
     {

@@ -12,7 +12,8 @@
  * the fallback when no plugin owns the field. Its look is cart-field.css, loaded
  * here, so every cart that draws it shows it the same.
  *
- * @var array $displayData ['label' => string, 'value' => string, 'has_payload' => bool]
+ * @var array $displayData ['label' => string, 'value' => string, 'has_payload' => bool]: the value's name, or the words
+ *            the field's plugin says for what was typed or composed; has_payload with no value is one it says none for.
  */
 
 defined('_JEXEC') or die;
@@ -30,4 +31,4 @@ $value      = $displayData['value'] ?? '';
 $hasPayload = !empty($displayData['has_payload']);
 ?>
 <span class="cart-item-field-label"><?php echo htmlspecialchars((string) $label); ?>:</span>
-<span class="cart-item-field-value"><?php echo $hasPayload ? Text::_('COM_ALFA_CART_FIELD_CUSTOM') : htmlspecialchars((string) $value); ?></span>
+<span class="cart-item-field-value"><?php echo (string) $value === '' && $hasPayload ? Text::_('COM_ALFA_CART_FIELD_CUSTOM') : htmlspecialchars((string) $value); ?></span>

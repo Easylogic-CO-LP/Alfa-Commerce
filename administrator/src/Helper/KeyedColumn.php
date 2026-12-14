@@ -23,7 +23,7 @@ use Joomla\Database\QueryInterface;
  * none. Here a NULL is NULL, and every other value is what loadAssocList() gives: as there, a later row of the same key
  * replaces an earlier one, and the map keeps the order the rows come in.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class KeyedColumn
 {
@@ -37,7 +37,7 @@ final class KeyedColumn
      *
      * @return array<int|string, mixed> By the key's value, as loadAssocList() keys it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function read(DatabaseInterface $db, QueryInterface|string $query, string $key, string $column): array
     {

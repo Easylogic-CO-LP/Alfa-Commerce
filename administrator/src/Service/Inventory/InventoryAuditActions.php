@@ -42,7 +42,7 @@ use Throwable;
  *
  * Who may: a Super User, which the page and the routes ask before calling here.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class InventoryAuditActions
 {
@@ -51,14 +51,14 @@ final class InventoryAuditActions
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REPAIR_SOURCE = 'inventory_repair';
 
     /**
      * The most characters of a reason the inventory service records.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REASON_MAX = 255;
 
@@ -68,7 +68,7 @@ final class InventoryAuditActions
      *
      * @var array<string, array{0: string, 1: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const LINE_REFUSALS = [
         InventoryLineResolutionException::REASON_REQUIRED => ['/reason', Refusal::INVALID],
@@ -81,7 +81,7 @@ final class InventoryAuditActions
     /**
      * @param int $userId The operator, a Super User.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly int $userId)
     {
@@ -98,7 +98,7 @@ final class InventoryAuditActions
      *
      * @throws RefusedException When the product does not exist (422 at /item_id) or the repair is refused (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function repair(int $itemId): array
     {
@@ -139,7 +139,7 @@ final class InventoryAuditActions
      * @throws RefusedException For a section the check does not have (422 at /section), no product (422 at /item_ids), or
      *                          more products than a job holds (422 at /item_ids).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function repairAll(string $section, array $itemIds): array
     {
@@ -213,7 +213,7 @@ final class InventoryAuditActions
      *                          /item_id or /combination_id), or while its stock is still offered for sale, reserved,
      *                          claimed or relied on by open order lines (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function writeOff(int $itemId, int $combinationId, string $reason): array
     {
@@ -278,7 +278,7 @@ final class InventoryAuditActions
      *
      * @throws RefusedException When refused: the request's values 422 at their pointer, the line's state 409.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resolveLine(int $lineId, string $action, int $combinationId, string $reason, ?int $supersedes): array
     {
@@ -355,7 +355,7 @@ final class InventoryAuditActions
      *                          when another stock change held the same rows at that moment (409, nothing written: try
      *                          again).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function serveFirst(int $orderId, string $reason): array
     {
@@ -424,7 +424,7 @@ final class InventoryAuditActions
      *
      * @return Enqueued|null The job, or null when it could not be queued.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checkAgain(): ?Enqueued
     {
@@ -444,7 +444,7 @@ final class InventoryAuditActions
      *
      * @return array{operation_id: string, corrected: int, corrections: array, holds_released: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function reconcile(int $itemId): array
     {
@@ -459,7 +459,7 @@ final class InventoryAuditActions
      *
      * @throws RefusedException When it is empty or longer (422 at /reason).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function reason(string $reason, string $required): string
     {
@@ -485,7 +485,7 @@ final class InventoryAuditActions
      * @param string $pointer Where the request names what it acts on.
      * @param string $words The refusal in the page's words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function refused(RuntimeException $e, string $pointer, string $words): ?RefusedException
     {
@@ -514,7 +514,7 @@ final class InventoryAuditActions
      *
      * @param RuntimeException $e The refusal.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function words(RuntimeException $e): string
     {
@@ -534,7 +534,7 @@ final class InventoryAuditActions
      * @param int $itemId The product.
      * @param int $combinationId The combination, 0 for the product itself.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function writeOffWords(RuntimeException $e, int $itemId, int $combinationId): string
     {
@@ -560,7 +560,7 @@ final class InventoryAuditActions
      *
      * @return array{applied: int, refused: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function drain(array $obligations, string $what): array
     {
@@ -592,7 +592,7 @@ final class InventoryAuditActions
      * @param int $resolutionId The recorded resolution.
      * @param bool $asUnit Name the stock unit whatever the action (a correction).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function resolvedLabel(bool $parent, int $resolutionId, bool $asUnit): string
     {
@@ -616,7 +616,7 @@ final class InventoryAuditActions
     /**
      * The page's model, which reads what the words need.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function model(): InventoryauditModel
     {

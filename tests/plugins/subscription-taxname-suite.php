@@ -442,7 +442,7 @@ try {
     // The activation source is the SUBSCRIPTION ITEM FIELD frozen on the line,
     // so the fixture carries its own field definition, its own value and its
     // own billing terms rather than borrowing the shop's.
-    // A 2.2.x docroot still has the field key column, NOT NULL and unique, which 2.3.0 dropped: written only there,
+    // A 2.2.x docroot still has the field key column, NOT NULL and unique, which 3.0.0 dropped: written only there,
     // never read.
     $fieldKey = array_key_exists('field_name', $db->getTableColumns('#__alfa_item_fields'));
     $field = (object) (($fieldKey ? ['field_name' => 'subtax-plan-' . $itemId] : []) + ['type' => 'subscription',

@@ -18,7 +18,7 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  * language, the address it opens when the reader may follow it, its severity and group, whether it can be dismissed,
  * when it was made, read (and by whom) and dismissed, and when it goes.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class JsonApiView extends BaseApiView
 {
@@ -26,7 +26,7 @@ class JsonApiView extends BaseApiView
      * The fields of a notification.
      *
      * @var array
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderList = [
         'id',
@@ -50,7 +50,7 @@ class JsonApiView extends BaseApiView
      *
      * @return object
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function prepareItem($item)
     {

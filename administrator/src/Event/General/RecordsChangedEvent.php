@@ -24,21 +24,21 @@ use Joomla\CMS\Event\AbstractImmutableEvent;
  * onContentAfterDelete, onContentChangeState, context com_alfa.<entity>), a product's variant by
  * onAlfaCombinationsChanged; together they are every change of a record of the catalogue and its settings.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RecordsChangedEvent extends AbstractImmutableEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaRecordsChanged';
 
     /**
      * The kind of record, as the contexts of Joomla's events name it: item, category, manufacturer, itemfield.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function entity(): string
     {
@@ -50,7 +50,7 @@ final class RecordsChangedEvent extends AbstractImmutableEvent
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function ids(): array
     {
@@ -60,7 +60,7 @@ final class RecordsChangedEvent extends AbstractImmutableEvent
     /**
      * Whether the write changed the records' price rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pricesChanged(): bool
     {

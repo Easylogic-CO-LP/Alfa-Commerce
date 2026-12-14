@@ -21,14 +21,14 @@ use Joomla\Database\DatabaseInterface;
  * stock that moved meanwhile (a sale, a return, another screen's change), and is refused whole
  * ({@see self::assertUnchanged()}), so a figure typed over stale ones never undoes that move unseen.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockState
 {
     /**
      * The shape of a state as it is published and taken back: the digest's 32 lower-case hex digits.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PATTERN = '/^[0-9a-f]{32}$/D';
 
@@ -37,7 +37,7 @@ final class StockState
      *
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(int $itemId): string
     {
@@ -55,7 +55,7 @@ final class StockState
      *
      * @throws StockStateChanged When the stock moved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function assertUnchanged(DatabaseInterface $db, int $itemId, string $expected): void
     {
@@ -71,7 +71,7 @@ final class StockState
      * @param int $itemId The product.
      * @param bool $lock Read the current rows under a lock (inside a transaction).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function read(DatabaseInterface $db, int $itemId, bool $lock): string
     {

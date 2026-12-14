@@ -552,7 +552,7 @@ class ItemModel extends BaseItemModel
      * The catalogue's access lists as they admit the model's visitor ({@see self::getCurrentUser()}): the identity of the
      * request on a page, or the visitor a page section's Try on a product reads the page for.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function accessPolicy(): CatalogAccessPolicy
     {

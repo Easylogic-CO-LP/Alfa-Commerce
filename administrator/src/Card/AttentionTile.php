@@ -44,82 +44,82 @@ use InvalidArgumentException;
  *
  * @api HOOK: a tile of the Dashboard's attention strip, declared in onAlfaCollectCards.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AttentionTile
 {
     /**
      * Where a tile lands that names no place: after core's tiles, whose places run from 100 to 1100.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ORDERING_DEFAULT = 5000;
 
     /**
      * The weights a tile may have, as its tint: red, amber, blue.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SEVERITIES = ['danger', 'warning', 'info'];
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?StoredResult $result = null;
 
     /**
      * @var callable|null fn(): bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private $visibility = null;
 
     /**
      * @var callable|null fn(AttentionTile $tile, array $status): void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private $content = null;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $ordering = self::ORDERING_DEFAULT;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $severity = 'warning';
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $kind = '';
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $figure = '';
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $sentence = '';
 
     /**
      * @var list<array{text: string, url: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $lines = [];
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $go = '';
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $url = '';
 
@@ -127,7 +127,7 @@ final class AttentionTile
      * @param string $owner The contributing plugin, group.element (core's tiles: core.com_alfa).
      * @param string $id Stable id, unique within the contributor.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly string $owner, public readonly string $id)
     {
@@ -139,7 +139,7 @@ final class AttentionTile
      *
      * @param StoredResult $result The result.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reads(StoredResult $result): static
     {
@@ -153,7 +153,7 @@ final class AttentionTile
      *
      * @param callable $visible fn(): bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function when(callable $visible): static
     {
@@ -169,7 +169,7 @@ final class AttentionTile
      *
      * @param int $ordering The place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function ordering(int $ordering): static
     {
@@ -184,7 +184,7 @@ final class AttentionTile
      *
      * @param callable $content The reader.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function shows(callable $content): static
     {
@@ -200,7 +200,7 @@ final class AttentionTile
      *
      * @throws InvalidArgumentException For any other weight.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function severity(string $severity): static
     {
@@ -218,7 +218,7 @@ final class AttentionTile
      *
      * @param string $kind Plain text, already in the reader's language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function kind(string $kind): static
     {
@@ -232,7 +232,7 @@ final class AttentionTile
      *
      * @param string $figure Plain text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function figure(string $figure): static
     {
@@ -246,7 +246,7 @@ final class AttentionTile
      *
      * @param string $sentence Plain text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function sentence(string $sentence): static
     {
@@ -261,7 +261,7 @@ final class AttentionTile
      * @param string $text Plain text.
      * @param string $url Where the line leads, routed; '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function line(string $text, string $url = ''): static
     {
@@ -278,7 +278,7 @@ final class AttentionTile
      * @param string $label The verb, plain text.
      * @param string $url Routed; '' leaves the tile without a link (a viewer who may not open the page).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function link(string $label, string $url): static
     {
@@ -291,7 +291,7 @@ final class AttentionTile
     /**
      * The tile's owner and id, owner:id, as the Dashboard's Check again names it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function key(): string
     {
@@ -301,7 +301,7 @@ final class AttentionTile
     /**
      * The stored result it reads, or null before reads().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function result(): ?StoredResult
     {
@@ -311,7 +311,7 @@ final class AttentionTile
     /**
      * Its place among the tiles.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function place(): int
     {
@@ -321,7 +321,7 @@ final class AttentionTile
     /**
      * Whether it says what it reads and how: a tile without both is never drawn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isValid(): bool
     {
@@ -331,7 +331,7 @@ final class AttentionTile
     /**
      * Whether this viewer sees it. A throwing when() is the caller's to catch: the strip leaves the tile out, logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isVisible(): bool
     {
@@ -346,7 +346,7 @@ final class AttentionTile
      *
      * @return array{severity: string, kind: string, value: string, text: string, lines: list<array{text: string, url: string}>, go: string, url: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resolve(array $status): ?array
     {

@@ -85,7 +85,7 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
     /**
      * The placeholder read from another field of the form (hint_from), shown as it is written; '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $hintText = '';
 
@@ -95,7 +95,7 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $storedMap = [];
 
@@ -204,7 +204,7 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
      * A field that falls back to another value (hint_from) is not shown on a site of one content language: Joomla then
      * draws its input alone (FormField::renderField()), which carries what it holds as hidden inputs.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function hideWhereNotNeeded(): void
     {
@@ -217,7 +217,7 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
      * What a field not shown carries: one hidden input per language it holds, every language's in JSON mode, so a save
      * keeps the texts of a language not published now as well.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function carriedInputs(): string
     {

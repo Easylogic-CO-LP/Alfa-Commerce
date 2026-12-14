@@ -21,14 +21,14 @@ use Throwable;
  * caller says the refusal's sentence. The same save sent again a few seconds later finds the rows free; the REST API
  * answers it 409 with Retry-After.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemSaveBusyException extends RuntimeException
 {
     /**
      * The seconds the REST API's Retry-After asks a client to wait before it sends the save again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RETRY_AFTER = 2;
 
@@ -36,7 +36,7 @@ final class ItemSaveBusyException extends RuntimeException
      * @param Refusal $refusal The refusal, busy, 409.
      * @param Throwable|null $previous The database's failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly Refusal $refusal, ?Throwable $previous = null)
     {

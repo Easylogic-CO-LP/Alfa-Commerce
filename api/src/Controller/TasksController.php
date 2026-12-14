@@ -62,7 +62,7 @@ class TasksController extends ApiController
     /**
      * The code of each of TaskStaff's refusals, as an answer's error names it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const REFUSAL_CODES = [
         TaskStaff::REFUSED_GONE => 'not_failed_or_held',
@@ -187,7 +187,7 @@ class TasksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resend()
     {
@@ -201,7 +201,7 @@ class TasksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function runAgain()
     {
@@ -215,7 +215,7 @@ class TasksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resolve()
     {
@@ -229,7 +229,7 @@ class TasksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function retry()
     {
@@ -246,7 +246,7 @@ class TasksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cancel()
     {
@@ -266,7 +266,7 @@ class TasksController extends ApiController
      * @throws ResourceNotFound When there is no such task, or the caller may not read it.
      * @throws NotAllowed When the caller may read it but may not use Tools.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete($id = null)
     {
@@ -296,7 +296,7 @@ class TasksController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -323,7 +323,7 @@ class TasksController extends ApiController
      * @throws NotAllowed When the caller may read it but may not use Tools.
      * @throws Save When a reasoned action's body is not a JSON object (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function staffAction(string $action, bool $reasoned)
     {
@@ -384,7 +384,7 @@ class TasksController extends ApiController
      * @throws ResourceNotFound When there is no such task, or the caller may not read it.
      * @throws NotAllowed When the caller may read it but may not use Tools.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function toolsOn(int $id): array
     {

@@ -49,14 +49,14 @@ use Throwable;
  * values when it runs, so the component's administrator language is loaded for it, as the administrator page it was
  * written for had it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SetupChecklistJob extends StoredResultJob
 {
     /**
      * The handler's name, and its one scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'setup.checklist';
 

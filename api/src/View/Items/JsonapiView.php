@@ -167,7 +167,7 @@ class JsonApiView extends ApiItemView
      *
      * @return string The document.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList(?array $items = null)
     {
@@ -344,7 +344,7 @@ class JsonApiView extends ApiItemView
      *
      * @return array{0: string, 1: string, 2: string[]}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function translationSource(): array
     {

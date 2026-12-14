@@ -29,7 +29,7 @@ defined('_JEXEC') or die;
  * cart, its totals, the placement and the order carry every amount, and the order's own pages, e-mails and documents
  * show them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CartShows
 {
@@ -41,7 +41,7 @@ final class CartShows
      * @param bool $total The total row, with the fee and cart rule rows.
      * @param bool $coupon The coupon field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         public readonly bool $linePrice,
@@ -56,7 +56,7 @@ final class CartShows
     /**
      * The switches as the shop set them, from the component's own Options.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function options(): self
     {
@@ -80,7 +80,7 @@ final class CartShows
      *
      * @return SummaryRow[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rows(array $rows): array
     {
@@ -94,7 +94,7 @@ final class CartShows
      *
      * @throws UnexpectedValueException For a row of a type none of the switches covers.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function shows(SummaryRow $row): bool
     {

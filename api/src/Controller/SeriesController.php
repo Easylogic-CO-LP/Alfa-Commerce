@@ -25,7 +25,7 @@ use Joomla\Database\DatabaseInterface;
  * type demotes the type's other default, and a series that numbered documents is never deleted. A new series names
  * doc_type, code and seller_name (the issuer its documents print), as the form requires; one without them is refused.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class SeriesController extends ApiController
 {
@@ -36,7 +36,7 @@ class SeriesController extends ApiController
     /**
      * The sorts the list offers, as its columns do.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const ORDERINGS = ['a.id', 'a.doc_type', 'a.code', 'a.title', 'a.next_number', 'a.is_default', 'a.state'];
 
@@ -44,7 +44,7 @@ class SeriesController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'series';
 
@@ -52,14 +52,14 @@ class SeriesController extends ApiController
      * The default view for the display method.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'series';
 
     /**
      * Series are managed on the Documents screens, under the 'documents' section's permissions, as their screen asks.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -74,7 +74,7 @@ class SeriesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -120,7 +120,7 @@ class SeriesController extends ApiController
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preprocessSaveData(array $data): array
     {
@@ -138,7 +138,7 @@ class SeriesController extends ApiController
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function positionsAsComposed(array $data): array
     {

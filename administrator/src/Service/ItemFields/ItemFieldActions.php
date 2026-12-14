@@ -30,14 +30,15 @@ use RuntimeException;
  * screen's field action buttons (ItemController::executeFieldAction()) and the REST API's field action routes run them
  * through this one code.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemFieldActions
 {
     /**
-     * The rows an action is for: the product, one of its variants, one of its options, or an order's line.
+     * The rows an action is for: the product, one of its variants, one of its options, or an order's line. A screen
+     * draws the variants' and the options'; the REST API answers all four.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SCOPES = ['item', 'combination', 'option', 'order'];
 
@@ -46,7 +47,7 @@ final class ItemFieldActions
      *
      * @param array $data The action's data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scopeOf(array $data): string
     {
@@ -61,7 +62,7 @@ final class ItemFieldActions
      * @param string $scope The action's scope.
      * @param User|null $user The user.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mayAct(string $scope, ?User $user): bool
     {
@@ -74,7 +75,7 @@ final class ItemFieldActions
      *
      * @param int $fieldId The field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function field(int $fieldId): ?object
     {
@@ -102,7 +103,7 @@ final class ItemFieldActions
      *
      * @return array The actions (PluginAction objects).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function offered(object $field, string $scope, int $scopeId, int $itemId): array
     {
@@ -123,7 +124,7 @@ final class ItemFieldActions
      * @throws RuntimeException When the request is not a POST for an action that changes state (405), or the field's
      *                          plugin is not there or does not take actions; the handler's exception is the action's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function run(object $field, string $action, array $data, bool $isPost): ExecuteFieldActionEvent
     {

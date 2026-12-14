@@ -95,7 +95,7 @@ class OrderstatusModel extends AdminOrderstatusModel implements AnswersItem
      *
      * @return array{email_positions_customer: array<string, array<string, string>>, email_positions_admin: array<string, array<string, string>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function emailPositionsOf(int $statusId): array
     {

@@ -37,7 +37,7 @@ use Joomla\Database\DatabaseInterface;
  *
  *   <field name="labels" type="itemlabels" filter="array" label="..." />
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ItemlabelsField extends FormField
 {
@@ -45,7 +45,7 @@ class ItemlabelsField extends FormField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Itemlabels';
 
@@ -53,7 +53,7 @@ class ItemlabelsField extends FormField
      * The layout: a table of the labels, their ticks, their places and their corners.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $layout = 'form.field.itemlabels';
 
@@ -63,7 +63,7 @@ class ItemlabelsField extends FormField
      *
      * @param string $layoutId The layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getRenderer($layoutId = 'default')
     {
@@ -79,7 +79,7 @@ class ItemlabelsField extends FormField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getInput()
     {
@@ -94,7 +94,7 @@ class ItemlabelsField extends FormField
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLayoutData()
     {

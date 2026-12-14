@@ -46,7 +46,7 @@ class OrderstatusesController extends ApiController
     /**
      * The e-mails' parts a write takes, in the read's shape: {"<language>": {"<part>": text}}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const EMAIL_PARTS = ['email_positions_customer', 'email_positions_admin'];
 
@@ -108,7 +108,7 @@ class OrderstatusesController extends ApiController
      *
      * @throws Save When they cannot (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseUnwrittenKeys(bool $update): void
     {
@@ -150,7 +150,7 @@ class OrderstatusesController extends ApiController
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preprocessSaveData(array $data): array
     {
@@ -180,7 +180,7 @@ class OrderstatusesController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -199,7 +199,7 @@ class OrderstatusesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function emailPreview()
     {
@@ -230,7 +230,7 @@ class OrderstatusesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function testEmail()
     {
@@ -286,7 +286,7 @@ class OrderstatusesController extends ApiController
      *
      * @throws ResourceNotFound When there is none (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireStatus(): int
     {
@@ -305,7 +305,7 @@ class OrderstatusesController extends ApiController
      *
      * @param mixed $value The value sent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function emailRecipient(mixed $value): ?string
     {
@@ -318,7 +318,7 @@ class OrderstatusesController extends ApiController
      *
      * @param mixed $value The value sent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function emailLanguage(mixed $value): ?string
     {

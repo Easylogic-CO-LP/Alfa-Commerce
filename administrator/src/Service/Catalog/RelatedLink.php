@@ -26,7 +26,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
  * the product's current combinations and options ({@see RelatedItems::refusals()}), and the storefront judges it again
  * on every read against what the visitor may buy.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final readonly class RelatedLink
 {
@@ -35,7 +35,7 @@ final readonly class RelatedLink
      * @param int $combinationId The combination its card opens on; 0 for none.
      * @param array<int, int> $values The values its card opens with: field id to value id, in field id order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         public int $itemId,
@@ -49,7 +49,7 @@ final readonly class RelatedLink
      *
      * @param int $itemId The linked product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function to(int $itemId): self
     {
@@ -61,7 +61,7 @@ final readonly class RelatedLink
      *
      * @param int $combinationId The combination; 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onCombination(int $combinationId): self
     {
@@ -75,7 +75,7 @@ final readonly class RelatedLink
      * @param int $fieldId The item field.
      * @param int $valueId Its value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function withValue(int $fieldId, int $valueId): self
     {
@@ -91,7 +91,7 @@ final readonly class RelatedLink
      *
      * @param array<int, int> $values Field id to value id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function withValues(array $values): self
     {
@@ -107,7 +107,7 @@ final readonly class RelatedLink
     /**
      * Whether the card opens on something chosen: a combination or values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isPreselected(): bool
     {
@@ -120,7 +120,7 @@ final readonly class RelatedLink
      *
      * @return array{item_id: int, combination_id: int, values: array<int, int>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function toRow(): array
     {

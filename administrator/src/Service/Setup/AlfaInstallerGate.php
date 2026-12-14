@@ -33,7 +33,7 @@ use Throwable;
  * component: it runs from a package being installed and while the component's data may be half made.
  *
  * THE RANGE OF ALFA COMMERCE LINES. An extension declares the lines of Alfa Commerce it is built for in its manifest
- * (`<alfacore min="2.3" max="2.3"/>`, {@see AlfaCoreRange}) and is refused outside them by this gate, which reads the
+ * (`<alfacore min="3.0" max="3.0"/>`, {@see AlfaCoreRange}) and is refused outside them by this gate, which reads the
  * range from the extension's own manifest, the one place core's notice after an update reads it too.
  *
  * AN EXTENSION'S INSTALL SCRIPT, exactly (the warning on uninstall is given by Alfa Commerce for every Alfa extension).
@@ -84,7 +84,7 @@ use Throwable;
  *
  * The refusal is plain English: no language file exists yet at an install's preflight.
  *
- * THE POLICY. Every Alfa extension declares both min and max, max being the last line it was tested on (2.3, never a
+ * THE POLICY. Every Alfa extension declares both min and max, max being the last line it was tested on (3.0, never a
  * patch release). One that installs on its own enforces the range in its preflight exactly as above, so its install,
  * update and discover_install are refused outside the range, from the command line too, and its uninstall never is. One
  * that ships inside Alfa Commerce's package declares the range and calls no gate: it arrives with the core it is built
@@ -293,7 +293,7 @@ final class AlfaInstallerGate
 
         try {
             Log::addLogger(['text_file' => self::LOG['file']], AlfaLog::priorities(), [self::LOG['category']]);
-            Log::add($notice . ' (' . $key . ')', Log::WARNING, self::LOG['category']);
+            Log::add(sprintf(self::LEFTOVERS, $name) . ' (' . $key . ')', Log::WARNING, self::LOG['category']);
         } catch (Throwable) {
             // The page says it; the log is the second copy.
         }

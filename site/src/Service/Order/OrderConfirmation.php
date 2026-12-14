@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
+use Alfa\Component\Alfa\Administrator\Service\Order\LineChoices;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
@@ -87,7 +88,7 @@ final class OrderConfirmation
      * @param string $created When the order was placed, UTC, as stored.
      * @param string $status The name a customer reads for the order's status, in the current language
      *                       (OrderStatusHelper::customerName()).
-     * @param object[] $lines Each line: name, options (each label and value), quantity, total (Money).
+     * @param object[] $lines Each line: name, options (LineChoices::printed()), quantity, total (Money).
      * @param SummaryRow[] $summary The money summary rows.
      * @param object[] $delivery The delivery address: each field shown, label and value.
      * @param object[] $invoice The invoice address, read the same way.
@@ -201,7 +202,7 @@ final class OrderConfirmation
      *
      * @return string '' for a guest's order that carries no key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pageUrl(object $order): string
     {
@@ -319,10 +320,7 @@ final class OrderConfirmation
             lines: array_map(
                 static fn (object $item): object => (object) [
                     'name' => (string) $item->name,
-                    'options' => array_map(
-                        static fn (object $field): object => (object) ['label' => (string) $field->label, 'value' => (string) $field->value],
-                        (array) ($item->fields ?? []),
-                    ),
+                    'options' => LineChoices::printed(line: $item),
                     'quantity' => (int) $item->quantity,
                     'total' => $item->total_price_tax_incl,
                 ],
@@ -369,7 +367,7 @@ final class OrderConfirmation
      * The address of the order's Pay now, while its buyer may pay it again (PayAgain): the order's payment step, never
      * a new order; '' while it may not.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function payAgainUrl(): string
     {
@@ -579,7 +577,7 @@ final class OrderConfirmation
      *
      * @return object[] Each: carrier, tracking.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function parcels(int $orderId): array
     {

@@ -36,7 +36,7 @@ use Throwable;
 /**
  * Page section controller class: one of the shop's page sections, edited.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionController extends FormController
 {
@@ -56,7 +56,7 @@ class PagesectionController extends FormController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function variables(): void
     {
@@ -97,7 +97,7 @@ class PagesectionController extends FormController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function trial(): void
     {

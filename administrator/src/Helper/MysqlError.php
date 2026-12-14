@@ -83,7 +83,7 @@ final class MysqlError
      *
      * @param Throwable $error The failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function busy(Throwable $error): bool
     {

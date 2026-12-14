@@ -42,25 +42,25 @@ use stdClass;
  * component's models and services, and drawn by the module's own layouts, so an override of a card or a list
  * changes the module and nothing in the shop.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AlfaCatalogHelper
 {
     /**
      * @var int Screens up to this width are tablets: the second column count / slides-per-view applies.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLET = 1023;
 
     /**
      * @var int Screens up to this width are phones: the third column count / slides-per-view applies.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MOBILE = 767;
 
     /**
      * @var array<int, array{key: string, max: int}> The module's two breakpoints, widest first: what a card setting may be set again for.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BREAKPOINTS = [
         ['key' => 'tablet', 'max' => self::TABLET],
@@ -69,7 +69,7 @@ final class AlfaCatalogHelper
 
     /**
      * @var string Group key prefix of a tab (followed by its row index).
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const TAB_KEY = 'tab-';
 
@@ -77,7 +77,7 @@ final class AlfaCatalogHelper
      * The row field that holds the subjects of an automatic row, and the letter its tabs' keys carry, by subject type.
      *
      * @var array<string, array{0: string, 1: string}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const AUTO = [
         Subjects::CATEGORY => ['categories', 'c'],
@@ -87,7 +87,7 @@ final class AlfaCatalogHelper
 
     /**
      * @var array<string, string> The name of a kind's own layouts: its card and its list.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const LAYOUT = [
         Providers::KIND_PRODUCTS => 'product',
@@ -97,13 +97,13 @@ final class AlfaCatalogHelper
 
     /**
      * @var array<string, string> Layout files resolved this request, by name.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $layoutPaths = [];
 
     /**
      * @var array<string, string> The card endpoint of each place a card is shown, routed once per request.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $cardEndpoints = [];
 
@@ -119,7 +119,7 @@ final class AlfaCatalogHelper
      *
      * @return list<array{key: string, label: string, kind: string, display: string, query: array, link: string, look: array, subject: array|null, eager: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function definitions(Registry $params): array
     {
@@ -204,7 +204,7 @@ final class AlfaCatalogHelper
      *
      * @param array $row The stored tab row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function auto(array $row): string
     {
@@ -224,7 +224,7 @@ final class AlfaCatalogHelper
      * @param string $kind The tab's kind.
      * @param array $query The tab's query.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function label(array $row, string $kind, array $query): string
     {
@@ -270,7 +270,7 @@ final class AlfaCatalogHelper
      *
      * @return string A routed URL, or '' when there is nowhere to go.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function viewAllUrl(string $kind, array $query): string
     {
@@ -333,7 +333,7 @@ final class AlfaCatalogHelper
      *
      * @return list<array> Each a definition (definitions()) with `items` (its records, or null) and `lazy`.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function getGroups(Registry $params, int $moduleId, ?string $onlyKey = null): array
     {
@@ -384,7 +384,7 @@ final class AlfaCatalogHelper
      *
      * @return list<object> Records, in display order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function records(int $moduleId, Registry $params, array $definition): array
     {
@@ -424,7 +424,7 @@ final class AlfaCatalogHelper
      * @param array $query The tab's query.
      * @param array $varies What the kind's provider says the result depends on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cacheId(int $moduleId, string $kind, array $query, array $varies): string
     {
@@ -440,7 +440,7 @@ final class AlfaCatalogHelper
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function read(string $kind, array $query, Registry $params): array
     {
@@ -457,7 +457,7 @@ final class AlfaCatalogHelper
      * @param Registry $params Module parameters.
      * @param array $group A group as getGroups() builds it, with its records.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function renderGroup(object $module, Registry $params, array $group): string
     {
@@ -498,7 +498,7 @@ final class AlfaCatalogHelper
      * @param string $place The card's place, which its rules are written for (CardLook::css).
      * @param int $moduleId Module instance id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function renderCard(array $group, object $record, Registry $params, string $place, int $moduleId): string
     {
@@ -538,7 +538,7 @@ final class AlfaCatalogHelper
      *
      * @return string The path, or '' when no such layout exists.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function listLayout(Registry $params, string $kind, string $part = ''): string
     {
@@ -556,7 +556,7 @@ final class AlfaCatalogHelper
      *
      * @return string A rooted, SEF-aware URL; '' when the product has nothing to choose.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reloadUrl(int $moduleId, string $tab, object $item): string
     {
@@ -582,7 +582,7 @@ final class AlfaCatalogHelper
      *
      * @return string The path, or '' when no such layout exists.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function layoutPath(Registry $params, string $suffix): string
     {
@@ -608,7 +608,7 @@ final class AlfaCatalogHelper
      *
      * @return string CSS.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lookCss(int $moduleId, Registry $params, array $tabs): string
     {
@@ -634,7 +634,7 @@ final class AlfaCatalogHelper
      *
      * @return string CSS.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function responsiveCss(int $moduleId, Registry $params, array $tabs): string
     {
@@ -696,7 +696,7 @@ final class AlfaCatalogHelper
      *
      * @return array{script: bool, slider: bool, shop: bool, buy: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function needs(array $tabs): array
     {
@@ -722,7 +722,7 @@ final class AlfaCatalogHelper
      *
      * @return string A rooted, SEF-aware URL.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lazyUrl(int $moduleId): string
     {
@@ -738,7 +738,7 @@ final class AlfaCatalogHelper
      * AJAX endpoint: render one group of a published module instance and return it as JSON. The instance is
      * resolved by id and gated by its access level, so a tab can only ever show what the page itself would.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getTabAjax(): void
     {
@@ -785,7 +785,7 @@ final class AlfaCatalogHelper
      * visible to this visitor, priced for the selection in the request) in the tab's listing context, so the card
      * comes back as the tab draws it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getCardAjax(): void
     {
@@ -838,7 +838,7 @@ final class AlfaCatalogHelper
      *
      * @return object|null id, module, params, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function loadModule(int $moduleId): ?object
     {
@@ -881,7 +881,7 @@ final class AlfaCatalogHelper
      * @param string $filter Joomla's filter: int, cmd or string.
      * @param int|string $default The value when the request carries none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function requestValue(Input $input, string $name, string $filter, int|string $default): mixed
     {
@@ -896,7 +896,7 @@ final class AlfaCatalogHelper
      * Answer a request that sent a list where one value is expected: 400, with this module's sentence and no file
      * of the site named.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function refuseRequestValue(): void
     {

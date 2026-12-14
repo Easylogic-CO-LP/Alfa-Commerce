@@ -218,7 +218,7 @@ final class Runner
      *
      * @var array<string, JobHandler>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $extensionHandlers = [];
 
@@ -349,7 +349,7 @@ final class Runner
      * with no cron and no other page load. One read on the due index; null when none starts within the stretch, and a
      * failure answers null, logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function startsIn(): ?int
     {
@@ -381,7 +381,7 @@ final class Runner
      * @param bool $remains Whether work is due now (remains()).
      * @param int|null $startsIn In how many seconds the first waiting job starts (startsIn()); null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function kickDelayMs(bool $remains, ?int $startsIn): ?int
     {
@@ -761,7 +761,7 @@ final class Runner
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function coreHandlerNames(): array
     {
@@ -1187,7 +1187,7 @@ final class Runner
      * @param int $id The job.
      * @param string $owner The claim.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function cancelRequested(DatabaseDriver $db, int $id, string $owner): bool
     {
@@ -1211,7 +1211,7 @@ final class Runner
      *
      * @return string cancelled, or lost when the claim is no longer this tick's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function settleCancelled(DatabaseDriver $db, int $id, string $owner, string $jobOwner, string $handler): string
     {
@@ -1279,7 +1279,7 @@ final class Runner
      *
      * @return string waits.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function waitForOwner(DatabaseDriver $db, JobRun $run, string $owner, string $why): string
     {
@@ -1438,7 +1438,7 @@ final class Runner
      *
      * @return string The reason, or '' when none was given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function cancelReason(array $history): string
     {

@@ -22,7 +22,7 @@ use Joomla\CMS\Language\Text;
  * value the options do not have is listed too, selected, and said in words ("#12 (deleted)"). Saving the form
  * unchanged writes it back; the operator who takes it off the part does so on purpose.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait HasHeldDeletedOptionsTrait
 {
@@ -35,7 +35,7 @@ trait HasHeldDeletedOptionsTrait
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function withHeldDeleted(array $options, ?callable $nameOf = null): array
     {

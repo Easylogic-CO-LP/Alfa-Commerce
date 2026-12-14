@@ -36,7 +36,7 @@ class OrderProcessViewEvent extends PaymentsLayoutEvent
      * The payment's block on this page. Fluent:
      * orderProcess()->setLayout('default_order_process')->setData([...]).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function orderProcess(): SurfaceBuilder
     {

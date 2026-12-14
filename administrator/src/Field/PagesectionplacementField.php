@@ -22,7 +22,7 @@ use Joomla\CMS\Language\Text;
  *
  *   <field name="placement" type="pagesectionplacement" default="sections" validate="options" ... />
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionplacementField extends ListField
 {
@@ -30,7 +30,7 @@ class PagesectionplacementField extends ListField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Pagesectionplacement';
 
@@ -39,7 +39,7 @@ class PagesectionplacementField extends ListField
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {

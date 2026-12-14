@@ -264,7 +264,7 @@ final class Tasks
      *
      * @var array<string, TaskHandler>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $extensionHandlers = [];
 
@@ -318,7 +318,7 @@ final class Tasks
      * How many runs of {@see self::mailInBackground()} are open in this request: while one is, a run leaves the
      * e-mails it meets to the background.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static int $mailInBackground = 0;
 
@@ -423,7 +423,7 @@ final class Tasks
      * @throws InvalidArgumentException When no handler has that name.
      * @throws RuntimeException When the waiting task kept ending and starting again under the write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function writeOnce(string $handler, string $subjectType, int $subjectId, array $payload, string $owner, string $onceKey): array
     {
@@ -1096,7 +1096,7 @@ final class Tasks
      *
      * @return mixed What the work returns.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mailInBackground(callable $work): mixed
     {
@@ -1118,7 +1118,7 @@ final class Tasks
      * ({@see \Alfa\Component\Alfa\Administrator\Service\Order\EmailService::deliverForStatus()}). A process with no
      * application sends none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function sendsMailNow(): bool
     {
@@ -1483,7 +1483,7 @@ final class Tasks
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function coreHandlerNames(): array
     {
@@ -1805,7 +1805,7 @@ final class Tasks
      *
      * @param string $stored The stored line.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function errorWords(string $stored): NotificationText|string
     {
@@ -1821,7 +1821,7 @@ final class Tasks
      *
      * @return array{key: string, args: list<int|string>}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ownError(string $stored): ?array
     {
@@ -2307,7 +2307,7 @@ final class Tasks
      *
      * @param array<string, mixed> $single Its handler and owner.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function sendsMail(array $single): bool
     {
@@ -2323,7 +2323,7 @@ final class Tasks
      * @param int $id The single.
      * @param string $lease The run's claim.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function leaveToBackground(DatabaseDriver $db, int $id, string $lease): void
     {
@@ -2741,7 +2741,7 @@ final class Tasks
      *
      * @return bool False when the claim was no longer this run's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function settleTelling(DatabaseDriver $db, array $row, string $lease, string $state, array $history, string $error, int $failures, int $delay, ?string $result): bool
     {

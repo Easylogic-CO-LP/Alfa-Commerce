@@ -30,7 +30,7 @@ defined('_JEXEC') or die;
  * A product with no price (none applies for the shopper, or the shop shows its catalogue only) cannot be bought, so it
  * has its own setting (`unpriced_display`): the same text, by default, or nothing.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceDisplay
 {
@@ -38,7 +38,7 @@ final class PriceDisplay
      * What a price of zero prints instead of its figure: null to print the figure, '' to print nothing, else the
      * shop's text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function zero(): ?string
     {
@@ -52,7 +52,7 @@ final class PriceDisplay
     /**
      * What a product with no price shows where its price would be: the shop's text, or '' for nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function unpriced(): string
     {
@@ -66,7 +66,7 @@ final class PriceDisplay
      *
      * @param Money $price The price.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function price(Money $price): string
     {
@@ -80,7 +80,7 @@ final class PriceDisplay
      * @param string $formatted The figure as it would print.
      * @param bool $zero Whether the price is zero.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function figure(string $formatted, bool $zero): string
     {
@@ -95,7 +95,7 @@ final class PriceDisplay
      *
      * @return SummaryRow[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function summary(array $rows): array
     {
@@ -114,7 +114,7 @@ final class PriceDisplay
      *
      * @param SummaryRow $row The row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isPrice(SummaryRow $row): bool
     {

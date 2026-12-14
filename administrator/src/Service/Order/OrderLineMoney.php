@@ -280,7 +280,7 @@ final class OrderLineMoney
      * @throws InvalidArgumentException When the quantity is not positive.
      * @throws DomainException When the final pair is not stated, or a pair is stated in half.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofStatedLine(object|array $line, Currency $currency): self
     {
@@ -1029,7 +1029,7 @@ final class OrderLineMoney
      * @param float $percent 0-100.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function exactlyCut(ExactAmount $amount, float $percent): ExactAmount
     {
@@ -1056,7 +1056,7 @@ final class OrderLineMoney
      *
      * @return float The percentage, at two decimals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function statedRate(?string $base, ?string $final): float
     {
@@ -1076,7 +1076,7 @@ final class OrderLineMoney
      * @param ExactAmount $amount The figure.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function held(ExactAmount $amount): string
     {
@@ -1091,7 +1091,7 @@ final class OrderLineMoney
      * @param int $quantity The line's quantity.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function perPiece(ExactAmount $line, int $quantity): ?string
     {
@@ -1108,7 +1108,7 @@ final class OrderLineMoney
      * @param Currency $currency The line's currency.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function chargedUnit(?string $rate, int $quantity, Money $gross, Currency $currency): ?string
     {
@@ -1129,7 +1129,7 @@ final class OrderLineMoney
      *
      * @return array{0: string|null, 1: string|null, 2: string|null} [base, reference, final].
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function storedUnits(object $row, int $quantity): array
     {
@@ -1242,7 +1242,7 @@ final class OrderLineMoney
      *
      * @param mixed $value The column's value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function storedText(mixed $value): ?string
     {

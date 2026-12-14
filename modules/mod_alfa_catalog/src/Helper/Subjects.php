@@ -27,7 +27,7 @@ use Joomla\CMS\Factory;
  * lists (published categories this visitor may see, the manufacturers the shop shows, the labels a product may show
  * now), in the page's language. What a list does not return has no name here, so no tab is made for it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Subjects
 {
@@ -37,19 +37,19 @@ final class Subjects
 
     /**
      * @var string[] What an automatic tab may be about.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TYPES = [self::CATEGORY, self::MANUFACTURER, self::LABEL];
 
     /**
      * @var array<string, array<int, string|null>> The names read this request, by type then id; null = not shown to this visitor.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $names = [self::CATEGORY => [], self::MANUFACTURER => [], self::LABEL => []];
 
     /**
      * @var int How many reads were made this request, one per type and call that had something still unread.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static int $reads = 0;
 
@@ -59,7 +59,7 @@ final class Subjects
      * @param string $type One of TYPES.
      * @param int[] $ids The ids.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function prime(string $type, array $ids): void
     {
@@ -85,7 +85,7 @@ final class Subjects
      *
      * @return array<int, string> Id => name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function names(string $type, array $ids): array
     {
@@ -104,7 +104,7 @@ final class Subjects
     /**
      * How many reads were made so far this request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reads(): int
     {
@@ -114,7 +114,7 @@ final class Subjects
     /**
      * Forget every name read: a long-running process that changes the catalogue reads again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -130,7 +130,7 @@ final class Subjects
      *
      * @return array<int, string> Id => name, only what the list returns.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function read(string $type, array $ids): array
     {

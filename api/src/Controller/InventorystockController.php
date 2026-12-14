@@ -23,7 +23,7 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  * GET v1/alfa/inventory/stock: the stock records, one a unit and location, with the quantity open orders reserve and
  * what is left there ({@see StockRecords}). Read only; stock changes through POST v1/alfa/inventory/adjustments.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class InventorystockController extends ApiController
 {
@@ -33,7 +33,7 @@ class InventorystockController extends ApiController
      * The content type of the answer.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'inventorystock';
 
@@ -41,14 +41,14 @@ class InventorystockController extends ApiController
      * The default view.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'inventorystock';
 
     /**
      * Stock is the products' own: reading it asks alfa.items.view.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -64,7 +64,7 @@ class InventorystockController extends ApiController
      *
      * @throws Save When a filter or a page key cannot be read (400), or the SKU names no unit (its refusal's status).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {

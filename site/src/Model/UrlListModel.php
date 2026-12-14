@@ -80,7 +80,7 @@ abstract class UrlListModel extends ListModel
      * handed ({@see self::filterAs()}).
      *
      * @var array<string, mixed>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected ?array $addressFilters = null;
 
@@ -344,7 +344,7 @@ abstract class UrlListModel extends ListModel
      *
      * @return $this
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function filterAs(array $filters): static
     {
@@ -367,7 +367,7 @@ abstract class UrlListModel extends ListModel
      *
      * @param array<string, mixed> $filters The filters, by the address's key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function readAddressFilters(array $filters): void
     {

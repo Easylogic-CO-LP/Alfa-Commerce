@@ -21,7 +21,7 @@ use Joomla\CMS\Helper\UserGroupsHelper;
  * and stays selected, so saving the form unchanged keeps the part as it is stored and never turns it into every group
  * ({@see HasHeldDeletedOptionsTrait}). A held group the list leaves out for another reason keeps its title.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ScopeusergroupsField extends UsergrouplistField
 {
@@ -31,7 +31,7 @@ class ScopeusergroupsField extends UsergrouplistField
      * Field type id: must match the filename and the XML `type`.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Scopeusergroups';
 
@@ -40,7 +40,7 @@ class ScopeusergroupsField extends UsergrouplistField
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {

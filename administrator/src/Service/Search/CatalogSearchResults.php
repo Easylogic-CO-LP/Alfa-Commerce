@@ -92,7 +92,7 @@ final class CatalogSearchResults
          * them yet and more of them wait than one search reads directly ({@see SearchResult::$partial}). A surface says
          * so beside the results.
          *
-         * @since 2.3.0
+         * @since 3.0.0
          */
         public readonly bool $partial = false,
     ) {

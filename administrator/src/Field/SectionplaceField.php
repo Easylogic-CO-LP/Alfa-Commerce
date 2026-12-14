@@ -28,7 +28,7 @@ use Joomla\CMS\Language\Text;
  *
  * Posts nothing.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class SectionplaceField extends FormField
 {
@@ -36,14 +36,14 @@ class SectionplaceField extends FormField
      * The form field type.
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     protected $type = 'Sectionplace';
 
     /**
      * Whether the page has the stylesheet rules already: one set serves every row, the rows added later too.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private static bool $styled = false;
 
@@ -52,7 +52,7 @@ class SectionplaceField extends FormField
      *
      * @return string
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     protected function getInput()
     {

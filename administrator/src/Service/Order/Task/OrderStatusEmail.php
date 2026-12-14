@@ -102,7 +102,7 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
      *
      * @throws Throwable When the record or the single could not be written (nothing was sent).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sendAgain(int $orderId, int $statusId, string $note, int $userId): int
     {
@@ -144,7 +144,7 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function work(TaskRun $run): void
     {
@@ -261,7 +261,7 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
      * @param array $what The e-mail, as a text.
      * @param string $recipient How the recipient is named.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function recordSkipped(int $orderId, int $taskId, array $what, string $recipient): void
     {
@@ -283,7 +283,7 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
      *
      * @return list<array{unit: string, at: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected static function sentUnits(array $history): array
     {

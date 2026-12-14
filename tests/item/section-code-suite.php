@@ -23,7 +23,7 @@
  *   [SC3] ★ the placement and REST: manual is a placement, no slot, the only one not drawn by itself; the placement
  *         list offers every placement, so v1/alfa/pagesections takes manual; a product's own row placed manual is kept
  *         and not refused, so v1/alfa/items takes it; no page of the template leaves it out; the stored columns say so
- *         alike in the install SQL, the 2.3.0 update and the installer.
+ *         alike in the install SQL, the 3.0.0 update and the installer.
  *   [SC4] ★ the product page: a section placed manual is neither under the product nor at a place, and never takes the
  *         methods block out of the buy form; the code in the description prints the section's block where it stands,
  *         taking its paragraph's place, its field variable filled; by its key the same; the code of a section placed
@@ -366,7 +366,7 @@ namespace {
     $comment = static fn (string $sql, string $table): string => preg_match('/CREATE TABLE IF NOT EXISTS `#__' . $table . '` \((.*?)\n\) ENGINE/s', $sql, $m) === 1
         && preg_match("/\n  `placement` (varchar\\(32\\) NOT NULL DEFAULT 'sections' COMMENT '.*?'),\n/s", $m[1], $c) === 1 ? $c[1] : '';
     $install = $read('administrator/sql/install.mysql.utf8.sql');
-    $update = $read('administrator/sql/updates/mysql/2.3.0.sql');
+    $update = $read('administrator/sql/updates/mysql/3.0.0.sql');
     $script = $read('script.php');
     $stored = [];
 
@@ -375,7 +375,7 @@ namespace {
         $stored[$table] = [str_contains($column, 'or manual ('), $column !== '' && $comment($update, $table) === $column, $column !== '' && str_contains($script, "'placement' => [\"" . $column . '"')];
     }
 
-    $check('[SC3] the stored columns say manual, alike in the install SQL, the 2.3.0 update and the installer', $stored, [
+    $check('[SC3] the stored columns say manual, alike in the install SQL, the 3.0.0 update and the installer', $stored, [
         'alfa_page_sections' => [true, true, true],
         'alfa_item_sections' => [true, true, true],
     ]);
@@ -550,7 +550,7 @@ namespace {
         [$said('COM_ALFA_RECORD_NOTE_NEW')],
         [$said('COM_ALFA_RECORD_NOTE_NEW_OWN')],
     ]);
-    $pageForm = simplexml_load_string($read('administrator/forms/pagesection.xml'));
+    $pageForm = simplexml_load_string($read('administrator/forms/pagesection.xml')) ?: null;
     $rowOf = static fn (?\SimpleXMLElement $field): array => $field === null ? [] : array_filter([
         'type' => (string) $field['type'], 'kind' => (string) $field['kind'], 'class' => (string) $field['class'],
         'showon' => (string) $field['showon'], 'description' => (string) $field['description'],
@@ -579,7 +579,7 @@ namespace {
         !str_contains($list, '<?php if (!$placement->drawnByItself()) : ?>'),
         str_contains($list, '<code class="user-select-all"><?php echo $this->escape(TextTokens::sectionCode(section: (int) $item->id)); ?></code>'),
     ], [true, true]);
-    $form = simplexml_load_string($read('administrator/forms/item.xml'));
+    $form = simplexml_load_string($read('administrator/forms/item.xml')) ?: null;
     $ownRow = static fn (string $name): array => $rowOf($form?->xpath('//field[@name="sections"]/form/field[@name="' . $name . '"]')[0] ?? null);
     $check('[SC6] ★ a product\'s own row: its note whatever its placement, and Joomla\'s note that it shows only where it is printed while placed Not shown automatically, by the row\'s own showon; no code field or stylesheet rule of its own', [
         $ownRow('record_note'),

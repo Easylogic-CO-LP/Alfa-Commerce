@@ -18,7 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
  * A notification's attributes in the REST API, as the bell shows it to its reader: the list and the answers of Mark
  * read and Dismiss.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class NotificationAttributes
 {
@@ -29,7 +29,7 @@ final class NotificationAttributes
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(object $row): array
     {

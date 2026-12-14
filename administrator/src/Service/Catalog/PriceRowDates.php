@@ -23,7 +23,7 @@ use Joomla\CMS\Form\Form;
  * the two controllers hand each posted row to stored() before the model reads it. The REST API never passes here:
  * it sends UTC text, which the stores take as it is.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceRowDates
 {
@@ -33,7 +33,7 @@ final class PriceRowDates
      * @param string $control The row's POST base, e.g. jform[prices][0]; the fields are named under it.
      * @param array $row The row as stored (publish_up and publish_down as UTC text, or empty).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function form(string $control, array $row): Form
     {
@@ -55,7 +55,7 @@ final class PriceRowDates
      *
      * @return array The row, its publish_up and publish_down replaced.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stored(array $row): array
     {
@@ -78,7 +78,7 @@ final class PriceRowDates
      * The two fields: a date and time in the user's time zone and in the user's language's date order, labelled for
      * the row's Active cell.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function definition(): string
     {
@@ -91,7 +91,7 @@ final class PriceRowDates
     /**
      * A stored date for the field: the null date of an old row shows as no date.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shown(mixed $value): string
     {
@@ -103,7 +103,7 @@ final class PriceRowDates
     /**
      * A posted date for the filter: text as typed, anything else as no date.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function typed(mixed $value): string
     {

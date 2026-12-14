@@ -25,7 +25,7 @@ use Throwable;
  * screen's prices editor (ItemController::pricePreview()) and the REST API's preview route ask it through this one code.
  * Nothing is written.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PricePreview
 {
@@ -52,7 +52,7 @@ final class PricePreview
      * @throws RuntimeException When a stored product's preview is refused.
      * @throws \InvalidArgumentException When the combination is not the product's, or the variant's choice is none of the three.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function answer(int $itemId, array $row, ?array $form, int $combinationId = 0, ?string $variantRules = null): array|RuntimeException
     {

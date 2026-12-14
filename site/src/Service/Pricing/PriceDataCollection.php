@@ -33,7 +33,7 @@ class PriceDataCollection
      *
      * @var array<int, object[]>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $ruleDiscounts = [];
 
@@ -42,7 +42,7 @@ class PriceDataCollection
      *
      * @var array<int, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $excluded = [];
 
@@ -105,7 +105,7 @@ class PriceDataCollection
     /**
      * The discount rules matched to a product by their scope, before its own switch, whatever units of it they name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getRuleDiscountsFor(int $productId): array
     {
@@ -115,7 +115,7 @@ class PriceDataCollection
     /**
      * Whether a product's own switch lets the discount rules apply to it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rulesApplyFor(int $productId): bool
     {
@@ -136,7 +136,7 @@ class PriceDataCollection
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getUnitDiscountsFor(int $productId, ?int $switch, int $combinationId = 0): array
     {
@@ -158,7 +158,7 @@ class PriceDataCollection
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function forUnit(array $rules, int $combinationId): array
     {
@@ -171,7 +171,7 @@ class PriceDataCollection
      * @param int $productId The product.
      * @param int|null $switch The unit's own switch.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rulesApplyForUnit(int $productId, ?int $switch): bool
     {

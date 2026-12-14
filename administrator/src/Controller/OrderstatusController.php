@@ -463,7 +463,7 @@ class OrderstatusController extends FormController
      * @param string $heading The tool's heading, e.g. "Could not send the test" for Send test.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireEmailToolRights(string $heading): void
     {
@@ -488,7 +488,7 @@ class OrderstatusController extends FormController
      * @param string $heading The tool's heading, e.g. "The email preview could not be shown" for Preview email.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireSavedStatus(int $statusId, string $heading): void
     {
@@ -512,7 +512,7 @@ class OrderstatusController extends FormController
      * @param int $status The answer's HTTP status: 403 for a refusal, 200 for anything else.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function framePage(string $heading, string $sentence, string $reason = '', int $status = 200): void
     {

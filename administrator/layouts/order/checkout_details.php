@@ -28,7 +28,7 @@
  *   toggleName      string                 the toggle's input name in its form
  *   toggleId        string                 the toggle's element id
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 defined('_JEXEC') or die;

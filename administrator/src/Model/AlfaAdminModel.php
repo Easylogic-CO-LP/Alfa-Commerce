@@ -28,6 +28,7 @@ use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StoredDates;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
@@ -40,7 +41,6 @@ use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeDeleteEvent;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Form\Field\SubformField;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -161,7 +161,7 @@ abstract class AlfaAdminModel extends AdminModel
      * commands are not Alfa's). The REST API offers POST <resource>/batch for such a model alone.
      *
      * @var array<string, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $batch_commands = [];
 
@@ -171,7 +171,7 @@ abstract class AlfaAdminModel extends AdminModel
      * model alone.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = false;
 
@@ -179,7 +179,7 @@ abstract class AlfaAdminModel extends AdminModel
      * Whether this model runs a list's Batch: it declares batch commands of its own. Read from the class, without a
      * model made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hasBatch(): bool
     {
@@ -192,7 +192,7 @@ abstract class AlfaAdminModel extends AdminModel
      * REST API offers POST <resource>/state for such a model alone, taking these values only.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [];
 
@@ -202,7 +202,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function listStates(): array
     {
@@ -218,7 +218,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array{0: list<int>, 1: list<Refusal>} The rows, and the refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function judgeSelection(array $records): array
     {
@@ -243,7 +243,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array<int, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function listValues(array $ids, string $column): array
     {
@@ -271,7 +271,7 @@ abstract class AlfaAdminModel extends AdminModel
      * Whether this model's list has a Check-in: its records carry an edit lock. Read from the class, without a model
      * made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hasCheckin(): bool
     {
@@ -283,7 +283,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function batchFields(): array
     {
@@ -302,7 +302,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return bool True on success; false with the model's error, a BatchRefusedException for refused values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function batch($commands, $pks, $contexts)
     {
@@ -343,7 +343,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array{0: array, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function judgeBatch(array $commands, array $pks): array
     {
@@ -360,7 +360,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array{0: mixed, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function batchIdList(mixed $value, string $field, string $table): array
     {
@@ -404,7 +404,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @param mixed $value The value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected static function batchId(mixed $value): ?int
     {
@@ -423,7 +423,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function listRows(array $ids): array
     {
@@ -441,7 +441,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function batchRowsOf(string $table, array $ids, string $key = 'id'): array
     {
@@ -563,32 +563,27 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
-     * The publish dates of a form, and a product's New until, as the REST API reads them: Joomla's Date parsing, never
-     * the date order of the operator's language (a calendar's translateformat), in the form and in every subform it
-     * holds, whose rows are filtered by a form of their own (a product's own labels and their periods).
+     * The fields that hold a stored record's values, in data this model validates that was written by code rather than
+     * typed on its edit screen ({@see self::readsStoredDates()}); null for a screen's post.
      *
-     * @param Form $form The form.
-     *
-     * @since  2.3.0
+     * @var string[]|null
+     * @since  3.0.0
      */
-    private static function apiPublishDates(Form $form): void
+    private ?array $alfaLaidBack = null;
+
+    /**
+     * Say that the data this model validates is not its edit screen's: code gives it, or lays a record's stored values
+     * back. Its dates are then never read in the date order of the operator's language, and a field laid back keeps
+     * the moment the record holds ({@see StoredDates}). A form the REST API loads reads dates so with nothing said;
+     * its writes say which fields they laid back.
+     *
+     * @param string[] $laidBack The fields that hold the stored record's values.
+     *
+     * @since  3.0.0
+     */
+    public function readsStoredDates(array $laidBack = []): void
     {
-        foreach (['publish_up', 'publish_down', 'new_until'] as $name) {
-            if ($form->getFieldAttribute($name, 'translateformat') === 'true') {
-                $form->setFieldAttribute($name, 'translateformat', 'false');
-            }
-        }
-
-        $subforms = $form->getXml()->xpath("//field[translate(@type, 'SUBFORM', 'subform') = 'subform']") ?: [];
-
-        foreach ($subforms as $element) {
-            $groups = array_map('strval', $element->xpath('ancestor::fields[@name]/@name') ?: []);
-            $field = $form->getField((string) $element['name'], $groups === [] ? null : implode('.', $groups));
-
-            if ($field instanceof SubformField) {
-                self::apiPublishDates(form: $field->loadSubForm());
-            }
-        }
+        $this->alfaLaidBack = array_values(array_unique(array_merge($this->alfaLaidBack ?? [], $laidBack)));
     }
 
     /**
@@ -630,13 +625,6 @@ abstract class AlfaAdminModel extends AdminModel
             }
         }
 
-        // The edit screen's publish calendars follow the operator's language. The REST API has no screen: its publish
-        // dates keep Joomla's Date parsing (text with an offset or Z is that moment, text without one is read in the
-        // API user's time zone), so the bodies the API takes do not change with the shop's language.
-        if (Factory::getApplication()->isClient('api')) {
-            self::apiPublishDates(form: $form);
-        }
-
         // SCHEMA FIRST. A field must exist before a value can be bound to it, and loadForm() binds
         // immediately after this method returns.
         if ($this->alfaDispatches(AdminFormEvent::NAME)) {
@@ -652,6 +640,14 @@ abstract class AlfaAdminModel extends AdminModel
                 isNew: $isNew,
                 data: $values,
             )));
+        }
+
+        // The edit screen's calendars follow the operator's language. The REST API has no screen: every date of its
+        // bodies, and every stored one a PATCH lays back, keeps Joomla's Date parsing (text with an offset or Z is that
+        // moment, text without one is read in the API user's time zone), so what it takes does not change with the
+        // shop's language. After the event, so a contributor's calendar is read so too.
+        if (Factory::getApplication()->isClient('api')) {
+            StoredDates::always(form: $form);
         }
 
         // LAST, so a translatable field a contributor just added through the form event gets its
@@ -715,7 +711,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array|null Null when preprocessForm() left the data as it was.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function takePreparedData(): ?array
     {
@@ -729,7 +725,7 @@ abstract class AlfaAdminModel extends AdminModel
      * The table this model made last ({@see self::getTable()}): the one its save binds and checks, so a refusal the
      * table states for one of its fields is the save's ({@see self::save()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?Table $alfaTable = null;
 
@@ -744,7 +740,7 @@ abstract class AlfaAdminModel extends AdminModel
      * @return Table
      *
      * @throws \Exception
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getTable($name = '', $prefix = '', $options = [])
     {
@@ -770,7 +766,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return bool Always false.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseField(string $pointer, string $sentence, int $status = Refusal::INVALID, string $code = 'invalid'): bool
     {
@@ -785,6 +781,9 @@ abstract class AlfaAdminModel extends AdminModel
      * Plugins are asked only once the component's own rules have passed: there is nothing useful
      * to say about data that is already invalid.
      *
+     * A write built in code has no screen ({@see self::readsStoredDates()}): its dates are read as the REST API's are,
+     * whose forms are loaded so ({@see self::preprocessForm()}), and the fields laid back keep what the record holds.
+     *
      * @param Form $form The form to validate against.
      * @param array $data The data to validate.
      * @param string $group The name of the field group to validate.
@@ -795,7 +794,12 @@ abstract class AlfaAdminModel extends AdminModel
      */
     public function validate($form, $data, $group = null)
     {
-        $validated = parent::validate($form, $data, $group);
+        $validate = fn (): array|bool => parent::validate($form, $data, $group);
+        $validated = $this->alfaLaidBack !== null ? StoredDates::read(form: $form, work: $validate) : $validate();
+
+        if (\is_array($validated) && (array) $this->alfaLaidBack !== []) {
+            $validated = StoredDates::putBack(form: $form, valid: $validated, stored: (array) $data, laidBack: (array) $this->alfaLaidBack);
+        }
 
         if (!\is_array($validated) || !$this->alfaDispatches(AdminValidateEvent::NAME)) {
             return $validated;
@@ -1110,7 +1114,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @param PriceIndexSyncOutcome $outcome What the sync did.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function alfaSayRepriced(PriceIndexSyncOutcome $outcome): void
     {
@@ -1128,7 +1132,7 @@ abstract class AlfaAdminModel extends AdminModel
      * are brought up to date in the catalogue by the background work: the work policy left them, the change being
      * larger than a request works (PriceIndexWorkPolicy). The REST API has no screen for a message.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function alfaSayCatalogueFollows(): void
     {

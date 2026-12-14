@@ -30,7 +30,7 @@ use Throwable;
  * see reads, core's tiles and the plugins' alike. Its top line says how fresh they are, and Update all runs them; all
  * of it in the background, every check in bounded steps, nothing of it computed while a page is served.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DashboardChecks
 {
@@ -39,7 +39,7 @@ final class DashboardChecks
      *
      * @return array<class-string<StoredResult>, StoredResult>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sources(): array
     {
@@ -55,7 +55,7 @@ final class DashboardChecks
      *
      * @return list<array{key: string, label: string, status: array}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function statuses(array $sources): array
     {
@@ -77,7 +77,7 @@ final class DashboardChecks
      *
      * @param StoredResult $source The result.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function label(StoredResult $source): string
     {
@@ -96,7 +96,7 @@ final class DashboardChecks
      * @return array{queued: int, joined: int, failed: int, jobs: list<int>, message: string} How many checks were
      *         asked for (joined among them) and how many could not be, the runs, and what the Dashboard says after it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function updateAll(): array
     {
@@ -138,7 +138,7 @@ final class DashboardChecks
      *
      * @throws RuntimeException When the check could not be queued (logged; the sentence says so).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function recheck(string $tile): ?array
     {
@@ -174,7 +174,7 @@ final class DashboardChecks
      *
      * @param list<int> $jobs The runs.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ended(array $jobs): bool
     {

@@ -122,7 +122,7 @@ abstract class AlfaListModel extends ListModel
      * @param string         $direction The direction it applied.
      * @param string         $key       The primary key column, with the table alias.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function orderByKeyLast(QueryInterface $query, string $column, string $direction, string $key = 'a.id'): void
     {

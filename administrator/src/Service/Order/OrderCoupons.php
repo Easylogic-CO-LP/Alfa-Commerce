@@ -58,7 +58,7 @@ use Throwable;
  * of this class's); replaced names the code it took the place of, when it did. OrderCoupons::remove(orderId: 42,
  * orderRuleId: 7) answers self::REMOVED or the reason it did not.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderCoupons
 {
@@ -66,7 +66,7 @@ final class OrderCoupons
      * The code was removed from the order.
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const REMOVED = 'removed';
 
@@ -74,7 +74,7 @@ final class OrderCoupons
      * The code is already on the order.
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const ON_ORDER = 'on_order';
 
@@ -82,7 +82,7 @@ final class OrderCoupons
      * A rule of the code's class is on the order, and the two do not both combine with that class.
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const NOT_COMBINABLE = 'not_combinable';
 
@@ -90,7 +90,7 @@ final class OrderCoupons
      * The code's rule takes nothing off the order: the lines it covers are left out of it, or have nothing left.
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const NOTHING_OFF = 'nothing_off';
 
@@ -98,7 +98,7 @@ final class OrderCoupons
      * The order holds a discount frozen before shares were kept: its coupons stay as they are.
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const SHARES_NOT_KEPT = 'shares_not_kept';
 
@@ -106,7 +106,7 @@ final class OrderCoupons
      * The coupon named is not on the order (removed meanwhile, or never there).
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const GONE = 'gone';
 
@@ -116,7 +116,7 @@ final class OrderCoupons
      *
      * @param string $outcome A CouponOutcome constant or one of this class's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusalKey(string $outcome): string
     {
@@ -151,7 +151,7 @@ final class OrderCoupons
      *
      * @throws Throwable What stopped the write; nothing on the order moved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function add(int $orderId, string $code, int $replaces = 0): object
     {
@@ -301,7 +301,7 @@ final class OrderCoupons
      *
      * @throws Throwable What stopped the write; nothing on the order moved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function remove(int $orderId, int $orderRuleId): string
     {
@@ -364,7 +364,7 @@ final class OrderCoupons
      *                                                         code, value_tax_incl, value_tax_excl, discount_class,
      *                                                         free_shipping, line_shares.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function onOrder(int $orderId): object
     {
@@ -384,7 +384,7 @@ final class OrderCoupons
      *
      * @return array<int, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function heldRules(DatabaseDriver $db, int $orderId): array
     {
@@ -410,7 +410,7 @@ final class OrderCoupons
      *
      * @param array<int, object> $held The rules the order holds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function sharesNotKept(array $held): bool
     {
@@ -436,7 +436,7 @@ final class OrderCoupons
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lineSnapshot(DatabaseDriver $db, int $orderId, int $without, Currency $currency): array
     {
@@ -496,7 +496,7 @@ final class OrderCoupons
      * @param AppliedCartRule $rule The rule the code applies.
      * @param array<int, object> $held The rules the order keeps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function combines(DatabaseDriver $db, AppliedCartRule $rule, array $held): bool
     {
@@ -536,7 +536,7 @@ final class OrderCoupons
      * @param DatabaseDriver $db The connection, inside the transaction.
      * @param int $orderRuleId The coupon's row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function markRemoved(DatabaseDriver $db, int $orderRuleId): void
     {
@@ -558,7 +558,7 @@ final class OrderCoupons
      *
      * @throws RuntimeException When the order does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lockOrder(DatabaseDriver $db, int $orderId): object
     {
@@ -572,7 +572,7 @@ final class OrderCoupons
      *
      * @param Money $money The amount.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function figure(Money $money): string
     {
@@ -582,7 +582,7 @@ final class OrderCoupons
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

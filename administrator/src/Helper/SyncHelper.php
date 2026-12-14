@@ -552,7 +552,7 @@ final class SyncHelper
      *
      * @return array<string, array{pk: string, fields: string[], aliasFields: string[], aliasScope: string[], defaultOnly: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function backfillSchema(): array
     {

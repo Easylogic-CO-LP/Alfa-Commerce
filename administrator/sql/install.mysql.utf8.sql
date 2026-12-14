@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_meta` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Alfa Commerce facts it keeps beside its data: the schema version, the download store path and its protection';
 
 INSERT INTO `#__alfa_meta` (`name`, `value`)
-SELECT 'schema_version', '2.3.0' FROM DUAL
+SELECT 'schema_version', '3.0.0' FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_meta` WHERE `name` = 'schema_version');
 
 -- How far the stored price periods that began are announced (onAlfaPricesChanged, cause window): from the
@@ -90,10 +90,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_cart` (
   -- anywhere in the tree and is deliberately NOT indexed.
   KEY `idx_updated` (`updated`),
   -- Every cart load resolves the shopper: a visitor by the browser's key, a
-  -- member by their id. Nothing prunes abandoned carts, so without these the
+  -- member by their id. Without these the
   -- lookup scans the whole table on every page that shows the mini-cart.
   KEY `idx_recognize_key` (`recognize_key`),
-  KEY `idx_customer` (`id_customer`)
+  KEY `idx_customer` (`id_customer`),
+  -- Typed details are deleted once no order and no cart names them (Service\Customer\UnusedGuestDetails).
+  KEY `idx_user_info_delivery` (`id_user_info_delivery`),
+  KEY `idx_user_info_invoice` (`id_user_info_invoice`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Live shopping carts -- operational state only; deleted at placement, never an archive';
 
 --
@@ -127,6 +130,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_cart_item_fields` (
   `id_item_field` int(11) UNSIGNED DEFAULT NULL COMMENT 'FK #__alfa_item_fields.id',
   `id_item_field_value` int(11) UNSIGNED DEFAULT NULL COMMENT 'FK #__alfa_item_field_values.id: the chosen value',
   `payload` longtext DEFAULT NULL COMMENT 'Opaque plugin config (configurator); NULL for plain selections',
+  `value_text` longtext DEFAULT NULL COMMENT 'What the field''s plugin says was typed or composed, {lang:text} map; NULL = a plain selection, or it said nothing',
   PRIMARY KEY (`id`),
   KEY `idx_id_cart_item` (`id_cart_item`),
   KEY `idx_id_item_field` (`id_item_field`),
@@ -878,14 +882,14 @@ CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `id_item` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
   `id_combination` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The variant (#__alfa_item_combinations); 0 for a product without variants',
-  `email` varchar(254) NOT NULL COMMENT 'The address to tell, in lower case',
+  `email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s',
   `id_user` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The customer''s Joomla account when the request was made signed in; 0 for a guest',
   `id_place` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The place (#__alfa_places) the product page was priced for; 0 when none was known',
   `language` varchar(20) NOT NULL DEFAULT '' COMMENT 'The language the request was made in (el-GR): the e-mail is written in it',
   `ip_hash` char(64) NOT NULL DEFAULT '' COMMENT 'A keyed hash of the address the request came from, for the limit per address; never the address itself',
   `created` datetime NOT NULL COMMENT 'When it was asked (UTC)',
-  `notified` datetime DEFAULT NULL COMMENT 'When the e-mail was sent (UTC); NULL while it waits',
-  `waiting` tinyint(1) UNSIGNED DEFAULT 1 COMMENT '1 while it waits, NULL once sent: one waiting request per address and product or variant',
+  `notified` datetime DEFAULT NULL COMMENT 'When the e-mail was sent (UTC); NULL until then',
+  `waiting` tinyint(1) UNSIGNED DEFAULT 1 COMMENT '1 while it waits, NULL once its e-mail is written (one with no notified is one that did not go): one waiting request per address and product or variant',
   `token` char(64) DEFAULT NULL COMMENT 'The SHA-256 of the secret in the e-mail''s unsubscribe link, written with the e-mail; NULL before',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`),
@@ -2146,7 +2150,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_item_fields` (
   `id_item_field` int(11) UNSIGNED DEFAULT NULL COMMENT 'Soft FK - definition may be deleted later',
   `id_item_field_value` int(11) UNSIGNED DEFAULT NULL,
   `field_label` longtext DEFAULT NULL COMMENT 'Frozen field label, {lang:text} map across all content languages',
-  `value_text` longtext DEFAULT NULL COMMENT 'Frozen value name, {lang:text} map across all content languages',
+  `value_text` longtext DEFAULT NULL COMMENT 'Frozen value name, {lang:text} map across all content languages; for a plugin''s field the words it said for the choice',
   `payload` longtext DEFAULT NULL,
   `operation` enum('+','-','%','-%') DEFAULT NULL COMMENT 'Frozen price-delta rule (NULL = variant/no delta); % = +%',
   `amount` decimal(24,8) DEFAULT NULL COMMENT 'Frozen rule amount (currency for +/-, percent for %)',

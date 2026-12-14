@@ -129,7 +129,7 @@ class EmailService
      * administrator is not sent the order's details ({@see AccountSearch::staffCondition()}). Reported once, before
      * anything is sent, with how the recipient is named as its error; settled, never attempted again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OUTCOME_SKIPPED = 'skipped';
 
@@ -137,7 +137,7 @@ class EmailService
      * How the unit of a recipient not sent to begins, before its role and address (skipped:admin:...): never the unit
      * of one sent to.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const UNIT_SKIPPED = 'skipped:';
 
@@ -167,7 +167,7 @@ class EmailService
      * the intro in the shipped layout); it is never authored on the status, so discovery leaves it out of the
      * composer and no default is seeded for it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOTE_POSITION = 'note';
 
@@ -831,7 +831,7 @@ class EmailService
      *
      * @return string An EXISTS (...) condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function staffRecipientsSql(string $statusColumn): string
     {
@@ -924,7 +924,7 @@ class EmailService
         $offError = 'Sending mail is switched off for the site (Global Configuration, Send Mail: No).';
         $notSent = static function (string $unit) use ($outcome, $offError, $orderId, $statusId): void {
             Log::add(
-                entry:    Text::sprintf('COM_ALFA_ORDEREMAIL_LOG_SEND_FAILED', $orderId, $statusId, $offError),
+                entry:    self::notSentLine(orderId: $orderId, statusId: $statusId, reason: $offError),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderemail',
             );
@@ -1029,7 +1029,7 @@ class EmailService
      *
      * @throws RuntimeException When the order may not be paid again, or it or its status cannot be read (nothing sent).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sendPaymentLink(int $orderId): array
     {
@@ -1099,7 +1099,7 @@ class EmailService
      * @throws RuntimeException When the site's mailer is not Joomla's: the shop's e-mails need its HTML and
      *                          attachments.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mailer(): Mail
     {
@@ -1133,7 +1133,7 @@ class EmailService
      *
      * @return array{0: string, 1: string} The outcome (self::OUTCOME_*) and its error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sendStaffMessage(string $recipient, string $subject, string $text, int $orderId, string $language): array
     {
@@ -1173,7 +1173,7 @@ class EmailService
      * @param string $link The order's address on the administrator.
      * @param string $language The text's language, a tag.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function staffMessageHtml(string $subject, string $text, string $link, string $language): string
     {
@@ -1327,12 +1327,7 @@ class EmailService
             return [self::OUTCOME_SENT, ''];
         } catch (Throwable $e) {
             Log::add(
-                entry:    Text::sprintf(
-                    'COM_ALFA_ORDEREMAIL_LOG_SEND_FAILED',
-                    $orderId,
-                    $statusId,
-                    ErrorText::of($e),
-                ),
+                entry:    self::notSentLine(orderId: $orderId, statusId: $statusId, reason: ErrorText::of($e)),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderemail',
             );
@@ -1340,6 +1335,20 @@ class EmailService
             // Anything before the send (rendering, the mailer) handed nothing over.
             return [$watch?->outcome(sent: $sent) ?? self::OUTCOME_FAILED, ErrorText::of($e)];
         }
+    }
+
+    /**
+     * The log's line of a status e-mail that was not sent: English in every process, one that loaded no language too.
+     *
+     * @param int $orderId The order.
+     * @param int $statusId The status whose e-mail it was.
+     * @param string $reason Why, cleaned ({@see ErrorText::of()}).
+     *
+     * @since  3.0.0
+     */
+    private static function notSentLine(int $orderId, int $statusId, string $reason): string
+    {
+        return \sprintf('Order #%d: the e-mail of status #%d was not sent: %s', $orderId, $statusId, $reason);
     }
 
     /**
@@ -1401,7 +1410,9 @@ class EmailService
         string $langTag,
         bool $withDownloadLinks = false,
     ): array {
-        $items = is_array($order->items ?? null) ? $order->items : [];
+        // The order was read in the language of whoever sends (a member of the staff, the background work): its lines
+        // are said in the e-mail's, as the order froze them.
+        $items = OrderHelper::linesIn(items: is_array($order->items ?? null) ? $order->items : [], language: $langTag);
         $orderId = (int) ($order->id ?? 0);
         $currency = self::resolveCurrency(order: $order);
 
@@ -1654,7 +1665,7 @@ class EmailService
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withNote(array $positions, string $note, string $langTag): array
     {
@@ -2283,7 +2294,7 @@ class EmailService
      * @return array{send: list<string>, skip: array<string, string>} The addresses sent to; the addresses not sent to,
      *                                                                 each with its recipient's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function adminRecipients(int $statusId): array
     {
@@ -2631,7 +2642,7 @@ class EmailService
      *
      * @return array<int, object{label: string, amount: \Alfa\Component\Alfa\Site\Service\Pricing\Money}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shippingTaxParts(int $orderId, mixed $charged): array
     {

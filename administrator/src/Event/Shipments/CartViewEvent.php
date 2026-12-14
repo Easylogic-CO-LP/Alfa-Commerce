@@ -37,7 +37,7 @@ class CartViewEvent extends ShipmentsLayoutEvent
      * The method's panel under its row in the cart's shipment methods. Fluent:
      * shipmentMethods()->setLayout('default_cart_view')->setData([...]).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function shipmentMethods(): SurfaceBuilder
     {

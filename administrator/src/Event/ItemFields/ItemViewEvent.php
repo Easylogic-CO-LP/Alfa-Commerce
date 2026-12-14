@@ -122,7 +122,7 @@ class ItemViewEvent extends LayoutEvent
     /**
      * A surface after the price block: a note, a unit, a badge. Passive.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function price(): SurfaceBuilder
     {
@@ -133,7 +133,7 @@ class ItemViewEvent extends LayoutEvent
      * One row of the Specifications section's table, under the two columns: the layout draws the cells of a
      * table row (a header cell with the label, a data cell with the value). Passive.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function specificationsSection(): SurfaceBuilder
     {
@@ -145,7 +145,7 @@ class ItemViewEvent extends LayoutEvent
      * under 'title' (and optionally its key under 'key'), the layout draws the body. Passive. A field is shown as a
      * section by a page section of the shop's own, {afield 3}, never by its placement.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function sections(): SurfaceBuilder
     {
@@ -156,7 +156,7 @@ class ItemViewEvent extends LayoutEvent
      * A slot no template prints: the surface exists for a template override that prints the field where it
      * wants, through the item's fields or Surface::render on this slot.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function manual(): SurfaceBuilder
     {
@@ -171,7 +171,7 @@ class ItemViewEvent extends LayoutEvent
      * form's builder, as buyForm() is, and in catalogue-only mode core lists its values read only in the
      * Specifications section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function placement(): SurfaceBuilder
     {

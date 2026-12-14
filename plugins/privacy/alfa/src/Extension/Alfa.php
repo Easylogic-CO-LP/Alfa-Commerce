@@ -35,7 +35,7 @@ use RuntimeException;
  * request is confirmed in one way: the person signed in with that address enters the token Joomla mailed to it, within
  * a day. So the address also finds what was done with it without an account.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Alfa extends PrivacyPlugin implements SubscriberInterface
 {
@@ -45,7 +45,7 @@ final class Alfa extends PrivacyPlugin implements SubscriberInterface
      *
      * @return array<string, string|array{0: string, 1: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function getSubscribedEvents(): array
     {
@@ -61,7 +61,7 @@ final class Alfa extends PrivacyPlugin implements SubscriberInterface
      *
      * @param CollectCapabilitiesEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onPrivacyCollectAdminCapabilities(CollectCapabilitiesEvent $event): void
     {
@@ -86,7 +86,7 @@ final class Alfa extends PrivacyPlugin implements SubscriberInterface
      *
      * @throws RuntimeException While the shop is being cleared: an export without its data would look complete.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onPrivacyExportRequest(ExportRequestEvent $event): void
     {
@@ -129,7 +129,7 @@ final class Alfa extends PrivacyPlugin implements SubscriberInterface
      *
      * @throws RuntimeException While the shop is being cleared.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onPrivacyRemoveData(RemoveDataEvent $event): void
     {
@@ -148,7 +148,7 @@ final class Alfa extends PrivacyPlugin implements SubscriberInterface
      *
      * @throws RuntimeException With the sentence for the administrator.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function refuseInMaintenance(): void
     {
@@ -163,7 +163,7 @@ final class Alfa extends PrivacyPlugin implements SubscriberInterface
      *
      * @param string $value The text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function xmlText(string $value): string
     {

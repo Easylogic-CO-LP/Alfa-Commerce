@@ -29,15 +29,15 @@ use Joomla\CMS\Language\Text;
  *
  * The controller that uses it takes HasApiGuards' displayItem as guardedDisplayItem.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait ConfirmsMethodLists
 {
     /**
      * The method models this request made, for the answer's warnings.
      *
-     * @var KeepsProductMethodLists[]
-     * @since 2.3.0
+     * @var \Alfa\Component\Alfa\Administrator\Model\KeepsProductMethodLists[]
+     * @since 3.0.0
      */
     private array $methodModels = [];
 
@@ -51,7 +51,7 @@ trait ConfirmsMethodLists
      *
      * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel|bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getModel($name = '', $prefix = '', $config = [])
     {
@@ -73,7 +73,7 @@ trait ConfirmsMethodLists
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -93,7 +93,7 @@ trait ConfirmsMethodLists
      *
      * @return list<array{code: string, title: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function stateWarnings(): array
     {

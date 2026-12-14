@@ -163,7 +163,7 @@ final class ShipmentLedger
      * letter case set aside, newest first, of which the first holding it exactly answers.
      *
      * @var int
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const REFERENCE_CANDIDATES = 20;
 
@@ -1065,6 +1065,7 @@ final class ShipmentLedger
                     'assigned_items' => self::getItemQuantities($newId),
                 ],
                 $newId,
+                byHand: $entered,
             );
 
             // The order's shipping method follows its latest live parcel (OrderMethods), in this transaction.
@@ -1089,7 +1090,7 @@ final class ShipmentLedger
      * @param int $methodId The parcel's method; none judges nothing.
      * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methodRefusal(int $orderId, int $methodId, array $items): ?string
     {
@@ -1106,7 +1107,7 @@ final class ShipmentLedger
      * @param int $methodId The parcel's method; none judges nothing.
      * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemListRefusal(int $orderId, int $methodId, array $items): ?string
     {
@@ -1140,7 +1141,7 @@ final class ShipmentLedger
      * @param int $methodId The parcel's method; none judges nothing.
      * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function categoryRefusal(int $orderId, int $methodId, array $items): ?string
     {
@@ -1523,7 +1524,7 @@ final class ShipmentLedger
      *
      * @param array $data The call's fields.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function chargeCarried(array $data): bool
     {
@@ -1550,7 +1551,7 @@ final class ShipmentLedger
      *
      * @return ShippingCharge|null Null when the input is not an amount of the order's money (said to staff).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemsCharge(array $data, ?object $stored, int $orderId, ShippingPriceEntryMode $entry, ShippingTaxMode $mode, array $frozen): ?ShippingCharge
     {
@@ -1585,7 +1586,7 @@ final class ShipmentLedger
      *
      * @return array<int, array{rate: string, name: string, net: Money}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function orderGoods(int $orderId, Currency $currency): array
     {
@@ -1621,7 +1622,7 @@ final class ShipmentLedger
      * @param ShippingCharge $charge The charge the input makes.
      * @param bool $absentToo True when a figure not sent is one left out, false when it is a stored figure's to keep.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function takeFromCharge(array &$data, ShippingCharge $charge, bool $absentToo): void
     {
@@ -1646,7 +1647,7 @@ final class ShipmentLedger
      *
      * @param ShippingCharge $charge The charge.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function chargeRateText(ShippingCharge $charge): string
     {
@@ -1662,7 +1663,7 @@ final class ShipmentLedger
      *
      * @return string|null The refusal as the operator reads it, naming the split.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemsRateRefusal(array $data, ShippingCharge $charge): ?string
     {
@@ -1688,7 +1689,7 @@ final class ShipmentLedger
      *
      * @return string|null The refusal as the operator reads it, naming the figures and the split.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemsChargeRefusal(array $data, ShippingCharge $charge, int $orderId): ?string
     {
@@ -1730,7 +1731,7 @@ final class ShipmentLedger
      * @param ShippingTaxMode $mode The shipping tax it states.
      * @param int $orderId Its order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function carrierPartsRefusal(array $data, array $parts, ShippingTaxMode $mode, int $orderId): ?string
     {
@@ -1772,7 +1773,7 @@ final class ShipmentLedger
      *
      * @param array $data The write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function partsRefusal(array $data): string
     {
@@ -1785,7 +1786,7 @@ final class ShipmentLedger
      *
      * @param array $data The write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function taxModeRefusal(array $data): string
     {
@@ -1800,7 +1801,7 @@ final class ShipmentLedger
      *
      * @param ShippingCharge $charge The charge.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function splitShown(ShippingCharge $charge): string
     {
@@ -1820,7 +1821,7 @@ final class ShipmentLedger
      *
      * @param ShippingTaxPart[] $parts The parts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function splitRatesShown(array $parts): string
     {
@@ -2154,7 +2155,7 @@ final class ShipmentLedger
                 return false;
             }
 
-            self::writeConsequences(orderId: $orderId, written: $written);
+            self::writeConsequences(orderId: $orderId, written: $written, byHand: self::byHand(staff: $entered, writer: $writer));
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
 
@@ -2396,6 +2397,21 @@ final class ShipmentLedger
     }
 
     /**
+     * Whether a write is a person's, which the timeline's entry tells its listeners: one of core's staff entry points
+     * ($staff), or a button of the Standard method, whose parcels only staff move. Another shipping plugin's write is
+     * the plugin's own.
+     *
+     * @param bool $staff The write of a staff entry point.
+     * @param string $writer The shipping plugin writing, '' for none.
+     *
+     * @since  3.0.0
+     */
+    private static function byHand(bool $staff, string $writer): bool
+    {
+        return $staff || $writer === 'standard';
+    }
+
+    /**
      * What a written update owes, written inside its transaction before the commit, so it commits with the row:
      * its timeline entry, then, when the write changed the status and the method maps the new one, the
      * shipment.automation single, run once the outermost transaction committed and Alfa's named locks are released
@@ -2404,10 +2420,11 @@ final class ShipmentLedger
      *
      * @param int $orderId The shipment's order.
      * @param array $written What writeUpdate() answered.
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()}).
      *
      * @since  2.2.0
      */
-    private static function writeConsequences(int $orderId, array $written): void
+    private static function writeConsequences(int $orderId, array $written, bool $byHand): void
     {
         $id = (int) $written['data'][self::PK];
         $data = $written['data'];
@@ -2451,6 +2468,7 @@ final class ShipmentLedger
                 "Edited shipment #{$id}: {$changedKeys}",
                 $changes,
                 $id,
+                byHand: $byHand,
             );
         }
 
@@ -2707,7 +2725,7 @@ final class ShipmentLedger
      *
      * @throws OrderCurrencyException When the order names no currency: nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function updateIfStatusWrite(int $id, array $data, string $expectedStatus, string $writer = '', ?Closure $payloadMerge = null): int
     {
@@ -2769,7 +2787,7 @@ final class ShipmentLedger
             }
 
             // What the write owes commits with it.
-            self::writeConsequences(orderId: $orderId, written: $written);
+            self::writeConsequences(orderId: $orderId, written: $written, byHand: self::byHand(staff: false, writer: $writer));
         } catch (Throwable $e) {
             // A failure that ended the caller's transaction too is the
             // caller's to hear: a refusal would let it commit work the server
@@ -2855,9 +2873,12 @@ final class ShipmentLedger
                     [
                         'shipping_cost_tax_incl' => (float) ($shipment->shipping_cost_tax_incl ?? 0),
                         'shipment_method_name' => $methodName,
+                        'id_shipment_method' => (int) ($shipment->id_shipment_method ?? 0),
                         'tracking_number' => $shipment->tracking_number ?? '',
                     ],
                     $id,
+                    // A plugin names itself; only staff's doors delete without a name.
+                    byHand: self::byHand(staff: $writer === '', writer: $writer),
                 );
             }
         } catch (Throwable $e) {
@@ -2939,7 +2960,7 @@ final class ShipmentLedger
      * @return object|null The shipment with ->params, as {@see self::get()} loads it; null when no shipment of the
      *                     plugin holds the reference, or either is empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function byReference(string $reference, string $element): ?object
     {
@@ -3122,7 +3143,7 @@ final class ShipmentLedger
      *
      * @param int $orderId Order PK
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lockOrderRow(int $orderId): void
     {
@@ -3143,7 +3164,7 @@ final class ShipmentLedger
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lineIdsOf(int $orderId): array
     {
@@ -3165,7 +3186,7 @@ final class ShipmentLedger
      * @param int $asked The units asked for.
      * @param int $assigned The units the parcel carries now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function noteCut(int $itemId, int $asked, int $assigned): void
     {
@@ -3231,7 +3252,7 @@ final class ShipmentLedger
      * @return array<int, array<int, int>> [ shipmentId => [ orderItemId => quantity ] ], the lines in id order; a parcel
      *                                     that carries no line is absent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function itemQuantitiesOfOrder(int $orderId): array
     {

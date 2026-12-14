@@ -33,7 +33,7 @@
  *
  * Native PHP only (zip and sodium): the two classes are loaded from this repository alone, with no Joomla.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 namespace Alfa\Build\Integrity;
@@ -60,7 +60,7 @@ spl_autoload_register(static function (string $class): void {
 /**
  * Signs a release's checksums. sign() is the whole of it; main() is the command line around it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ReleaseSigner
 {
@@ -77,7 +77,7 @@ final class ReleaseSigner
      *
      * @throws RuntimeException When anything is refused or a check fails; nothing is left written then.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sign(string $zip, string $version, string $keyFile, string $outFolder, ?array $trustedKeys = null): array
     {
@@ -156,7 +156,7 @@ final class ReleaseSigner
      *
      * @param list<string> $argv The command line.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function main(array $argv): int
     {
@@ -192,7 +192,7 @@ final class ReleaseSigner
      *
      * @return string The installed tree's root.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function installed(string $zip, string $root): string
     {
@@ -232,7 +232,7 @@ final class ReleaseSigner
      * @param string $installed The package laid out as it installs.
      * @param list<string> $trustedKeys The keys the signature must verify against.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function check(string $jsonFile, string $sigFile, string $version, string $installed, array $trustedKeys): ?string
     {
@@ -260,7 +260,7 @@ final class ReleaseSigner
      *
      * @param string $keyFile The private key file.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function secretKey(string $keyFile): string
     {
@@ -299,7 +299,7 @@ final class ReleaseSigner
      *
      * @param string $manifest The extracted alfa.xml.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function packageVersion(string $manifest): string
     {
@@ -313,7 +313,7 @@ final class ReleaseSigner
      *
      * @param string $folder The folder.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function remove(string $folder): void
     {

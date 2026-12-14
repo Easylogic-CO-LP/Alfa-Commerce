@@ -11,10 +11,13 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
+use Throwable;
 
 /**
  * The state of a unit's own price rows as one digest: every row's id and stored columns, in id order
@@ -26,14 +29,14 @@ use Joomla\Database\DatabaseInterface;
  * ({@see self::assertUnchanged()}), so neither overwrites the other's change unseen. A write sent without a state is
  * written as sent: the last write wins.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PricesState
 {
     /**
      * The shape of a state as it is published and taken back: the digest's 32 lower-case hex digits.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PATTERN = '/^[0-9a-f]{32}$/D';
 
@@ -46,7 +49,7 @@ final class PricesState
      *
      * @return array<int, string> Product id => state; a product with no row has the state of no rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofItems(array $itemIds): array
     {
@@ -81,7 +84,7 @@ final class PricesState
      *
      * @return array<string, string> "product:combination" => state.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofUnits(array $units): array
     {
@@ -126,6 +129,45 @@ final class PricesState
     }
 
     /**
+     * A unit's state before a write of it, for what is told of the write ({@see self::changedSince()}). The write never
+     * fails for it: a reading the database refuses is logged and answers null.
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The combination; 0 for the product's own rows.
+     *
+     * @since  3.0.0
+     */
+    public static function toTell(int $itemId, int $combinationId = 0): ?string
+    {
+        try {
+            return self::ofUnits(units: [$itemId => [$combinationId => true]])[$itemId . ':' . $combinationId] ?? null;
+        } catch (Throwable $e) {
+            Log::add(
+                'The prices of product #' . $itemId . ($combinationId > 0 ? ', variant #' . $combinationId : '') . ' were not read for what is told of their save: ' . ErrorText::of($e),
+                Log::WARNING,
+                'com_alfa.catalog',
+            );
+
+            return null;
+        }
+    }
+
+    /**
+     * Whether a write changed a unit's price rows, for what is told of it: their state now against the one before
+     * ({@see self::toTell()}). Where either could not be read, the write is told as one that changed them.
+     *
+     * @param string|null $before The state before the write.
+     * @param int $itemId The product.
+     * @param int $combinationId The combination; 0 for the product's own rows.
+     *
+     * @since  3.0.0
+     */
+    public static function changedSince(?string $before, int $itemId, int $combinationId = 0): bool
+    {
+        return $before === null || self::toTell(itemId: $itemId, combinationId: $combinationId) !== $before;
+    }
+
+    /**
      * Refuse a write of a unit's own prices made on a state that is no longer stored: the rows are read under a lock
      * the caller's transaction holds until it commits, so no other write of them can come between this check and the
      * caller's write.
@@ -137,7 +179,7 @@ final class PricesState
      *
      * @throws PricesStateChanged When the stored rows have another state.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function assertUnchanged(DatabaseDriver $db, int $itemId, string $expected, int $combinationId = 0): void
     {
@@ -162,7 +204,7 @@ final class PricesState
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

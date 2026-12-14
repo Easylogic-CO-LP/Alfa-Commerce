@@ -21,14 +21,14 @@ use Joomla\CMS\Language\Text;
  * that apply. A run goes on while its steps make progress; it stops when a step made none (a job another process
  * holds, nothing left) or after ERROR_STEPS_MAX steps in a row that only failed, and then never says it finished.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PendingRun
 {
     /**
      * The session key the run's counts are kept under.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STATE = 'com_alfa.tools.pending';
 
@@ -39,7 +39,7 @@ final class PendingRun
      * background work goes on by itself with its own retries while the row names the failure. A run is never stopped
      * for its length: it goes on as long as a step makes progress.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ERROR_STEPS_MAX = 3;
 
@@ -48,14 +48,14 @@ final class PendingRun
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const COUNTS = ['jobs', 'stock', 'prices', 'errors', 'streak'];
 
     /**
      * Begin a run: every count at zero.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function start(): void
     {
@@ -67,7 +67,7 @@ final class PendingRun
      *
      * @return array<string, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function counts(): array
     {
@@ -87,7 +87,7 @@ final class PendingRun
      * @param string $count The count ({@see self::COUNTS}).
      * @param int $more How many more.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function add(string $count, int $more): void
     {
@@ -102,7 +102,7 @@ final class PendingRun
      *
      * @param bool $erredOnly Whether this step ended in an error and made no progress.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function errorStreak(bool $erredOnly): int
     {
@@ -116,7 +116,7 @@ final class PendingRun
     /**
      * How many of the run's records were done so far, for its progress.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function done(): int
     {
@@ -131,7 +131,7 @@ final class PendingRun
      * @param int $pending What is still pending.
      * @param bool $stopped Whether a limit stopped the run before everything pending was done.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function finish(int $pending, bool $stopped): string
     {
@@ -151,7 +151,7 @@ final class PendingRun
      * @param int $pending What is still pending.
      * @param bool $stopped Whether a limit stopped the run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function message(array $counts, int $pending, bool $stopped): string
     {

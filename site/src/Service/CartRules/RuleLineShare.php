@@ -22,7 +22,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
  * share against its order line (#__alfa_order_item_cart_rule). Shipping rules have no shares: they reduce the shipping,
  * not a line.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RuleLineShare
 {
@@ -31,7 +31,7 @@ final class RuleLineShare
      * @param Money $taxIncl The share, tax included: what came off the line.
      * @param Money $taxExcl The share, tax excluded.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly int $lineId,

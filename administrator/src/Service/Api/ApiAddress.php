@@ -16,7 +16,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Api;
  * One address of the REST API as the API routes page lists it: who adds it, its methods and pattern, the
  * permissions it asks and who holds them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ApiAddress
 {
@@ -36,7 +36,7 @@ final class ApiAddress
      * @param bool $defaultFormat Whether it answers Joomla's default format (JSON:API) because it names none: an
      *                            extension's route that declares no format.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly string $source,
@@ -58,7 +58,7 @@ final class ApiAddress
     /**
      * Whether it is added by a plugin rather than by Alfa Commerce.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function fromPlugin(): bool
     {

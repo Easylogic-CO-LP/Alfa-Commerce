@@ -10,6 +10,7 @@
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
@@ -47,7 +48,7 @@ final class CartLineConfiguration
     /**
      * The stored selection rows of a line, keyed by field id.
      *
-     * @return array<int, array{value_id: ?int, payload: ?string}>
+     * @return array<int, array{value_id: ?int, payload: ?string, words?: ?string}>
      *
      * @since  2.0.0
      */
@@ -59,6 +60,7 @@ final class CartLineConfiguration
             $rows[(int) $row->id_item_field] = [
                 'value_id' => $row->id_item_field_value !== null ? (int) $row->id_item_field_value : null,
                 'payload' => $row->payload,
+                'words' => $row->value_text,
             ];
         }
 
@@ -74,9 +76,9 @@ final class CartLineConfiguration
      * @param object $item The line's product as loaded now.
      * @param int $lineId The line.
      *
-     * @return array<int, array{value_id: ?int, payload: ?string}>
+     * @return array<int, array{value_id: ?int, payload: ?string, words?: ?string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rowsOf(object $item, int $lineId): array
     {
@@ -112,7 +114,10 @@ final class CartLineConfiguration
             $summary[] = (object) [
                 'field_id' => $fieldId,
                 'field' => $fieldName[$fieldId] ?? '',
-                'value' => $valueName[(int) $row['value_id']] ?? '',
+                // A composition reads by its plugin's words, empty when it said none; a choice by its value's name.
+                'value' => $row['payload'] !== null
+                    ? MultilingualHelper::resolveLangMap($row['words'] ?? null)
+                    : ($valueName[(int) $row['value_id']] ?? ''),
                 'has_payload' => $row['payload'] !== null,
             ];
         }

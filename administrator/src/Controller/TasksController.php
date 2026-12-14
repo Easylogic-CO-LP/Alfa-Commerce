@@ -48,7 +48,7 @@ class TasksController extends BaseController
     /**
      * Where every action returns to: the Background screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const PAGE = 'index.php?option=com_alfa&view=tasks';
 
@@ -96,7 +96,7 @@ class TasksController extends BaseController
      * Cancel an extension's job that waits or runs, with the reason given: a waiting one at once, a running one once
      * its step has ended.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cancel(): void
     {
@@ -160,7 +160,7 @@ class TasksController extends BaseController
      *
      * @throws NotAllowed When the user may not use Tools.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(): void
     {

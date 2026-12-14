@@ -36,14 +36,14 @@ use Throwable;
  * leads to the page the screen was opened from when that page said so (return), else to the Webhooks list, and the
  * Webhooks button beside it leads there always.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends BaseHtmlView
 {
     /**
      * The admin-contract entity of this screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'delivery';
 
@@ -52,7 +52,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $items;
 
@@ -61,7 +61,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\CMS\Pagination\Pagination
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $pagination;
 
@@ -70,7 +70,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\Registry\Registry
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $state;
 
@@ -79,7 +79,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\CMS\Form\Form
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $filterForm;
 
@@ -88,7 +88,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $activeFilters;
 
@@ -97,7 +97,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array{rows: list<array<string, mixed>>, unreadable: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $consumers = ['rows' => [], 'unreadable' => false];
 
@@ -106,7 +106,7 @@ class HtmlView extends BaseHtmlView
      * ''. Back leads there, and the screen's own forms carry it on, so the way back stays while the list is filtered,
      * paged or acted on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public string $returnAddress = '';
 
@@ -117,7 +117,7 @@ class HtmlView extends BaseHtmlView
      *
      * @throws NotAllowed When the user may not use Tools.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null)
     {
@@ -149,7 +149,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array{rows: list<array<string, mixed>>, unreadable: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function consumers(): array
     {
@@ -165,7 +165,7 @@ class HtmlView extends BaseHtmlView
     /**
      * Whether Back leads to the Webhooks list: no page to go back to, or that list itself.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function backIsWebhooks(): bool
     {
@@ -181,7 +181,7 @@ class HtmlView extends BaseHtmlView
     /**
      * The toolbar: the way back first, then Delete for the finished entries checked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function addToolbar(): void
     {

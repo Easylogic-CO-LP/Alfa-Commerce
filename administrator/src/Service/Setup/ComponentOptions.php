@@ -54,7 +54,7 @@ final class ComponentOptions
      *
      * @var array<string, scalar>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_ON_FORM = [
         'setup_completed' => 0,
@@ -68,7 +68,7 @@ final class ComponentOptions
      *
      * @var array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $defaults = null;
 
@@ -84,7 +84,7 @@ final class ComponentOptions
      *
      * @throws RuntimeException When the Options form cannot be read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function defaults(): array
     {
@@ -121,7 +121,7 @@ final class ComponentOptions
      *
      * @param SimpleXMLElement $field The field of the Options form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function asSaved(SimpleXMLElement $field): mixed
     {
@@ -268,7 +268,7 @@ final class ComponentOptions
      * @param array<string, mixed> $before The Options before the write.
      * @param array<string, mixed> $after The Options written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function followStoredPages(array $before, array $after): void
     {

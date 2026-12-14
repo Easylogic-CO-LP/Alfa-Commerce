@@ -30,7 +30,7 @@ class Dispatcher extends AbstractModuleDispatcher
     /**
      * The module, with its title in the page's language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function dispatch(): void
     {

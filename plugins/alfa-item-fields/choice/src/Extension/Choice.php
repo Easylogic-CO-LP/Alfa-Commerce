@@ -319,7 +319,7 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
      *
      * @param ItemViewEvent|ItemListPrepareEvent $event The surface event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function specificationSlot($event): SurfaceBuilder
     {
@@ -333,7 +333,7 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
      * @param ItemViewEvent|ItemListPrepareEvent $event The surface event.
      * @param object $field The informational field's definition (->informational, ->placement).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function specificationLayout($event, object $field): string
     {

@@ -21,7 +21,7 @@ use Alfa\Component\Alfa\Api\Helper\ApiInclude;
  * read asks for it (include=translations). A write takes the name per language in the translations object, as every
  * translated resource does.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PlaceModel extends AdminPlaceModel implements AnswersItem
 {
@@ -34,7 +34,7 @@ class PlaceModel extends AdminPlaceModel implements AnswersItem
      *
      * @return mixed Object on success, false on failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getApiItem($pk = null)
     {

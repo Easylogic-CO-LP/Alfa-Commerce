@@ -43,7 +43,7 @@ use Throwable;
  *
  * One row of #__alfa_meta: a read is one read by its primary key.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CatalogueRevision
 {
@@ -52,7 +52,7 @@ final class CatalogueRevision
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META = 'catalogue.revision';
 
@@ -61,7 +61,7 @@ final class CatalogueRevision
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const ENTITIES = ['item', 'category', 'manufacturer', 'itemfield', 'label', 'discount'];
 
@@ -74,7 +74,7 @@ final class CatalogueRevision
      *
      * @param DatabaseInterface|null $db The connection; Joomla's when none is given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function current(?DatabaseInterface $db = null): int
     {
@@ -95,7 +95,7 @@ final class CatalogueRevision
      * @param string $entity The administrator's entity (AlfaAdminModel's alfaEntity).
      * @param DatabaseDriver|null $db The connection the change is written on, when it is the caller's own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function changedFor(string $entity, ?DatabaseDriver $db = null): void
     {
@@ -109,7 +109,7 @@ final class CatalogueRevision
      *
      * @param DatabaseDriver|null $db The connection the change is written on; Joomla's when none is given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function moved(?DatabaseDriver $db = null): void
     {
@@ -129,7 +129,7 @@ final class CatalogueRevision
      *
      * @param DatabaseDriver $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function write(DatabaseDriver $db): void
     {
@@ -149,7 +149,7 @@ final class CatalogueRevision
      *
      * @param Throwable $e The failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function failed(Throwable $e): void
     {

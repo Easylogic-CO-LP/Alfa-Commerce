@@ -67,7 +67,7 @@ final class OwnCatalogue
      *
      * @throws \InvalidArgumentException When the name is empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function category(DatabaseInterface $db, string $name, int $parent = 0, bool $published = true): int
     {
@@ -85,7 +85,7 @@ final class OwnCatalogue
      *
      * @throws \InvalidArgumentException When the name is empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function manufacturer(DatabaseInterface $db, string $name, bool $published = true): int
     {
@@ -104,7 +104,7 @@ final class OwnCatalogue
      *
      * @throws \InvalidArgumentException When the name is empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function make(DatabaseInterface $db, string $table, string $name, array $row): int
     {

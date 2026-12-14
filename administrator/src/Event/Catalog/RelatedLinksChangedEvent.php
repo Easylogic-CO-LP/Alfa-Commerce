@@ -37,42 +37,42 @@ use Joomla\CMS\Event\AbstractImmutableEvent;
  * carry `related` in the item's data besides. Heard by the plugins of the alfa and alfa-search groups, dispatched
  * isolated: a listener that fails is logged and the next one still hears it. A signal, not a job: no retry.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RelatedLinksChangedEvent extends AbstractImmutableEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaRelatedLinksChanged';
 
     /**
      * The products' save changed their links.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CAUSE_SAVE = 'save';
 
     /**
      * A combination a link named was deleted or archived.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CAUSE_COMBINATION = 'combination';
 
     /**
      * An option or a value a link named was removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CAUSE_VALUE = 'value';
 
     /**
      * A linked product was deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CAUSE_DELETE = 'delete';
 
@@ -80,7 +80,7 @@ final class RelatedLinksChangedEvent extends AbstractImmutableEvent
      * @param list<int> $itemIds The products whose links changed.
      * @param string $cause Why ({@see self::CAUSE_SAVE} and the others).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(array $itemIds, string $cause): self
     {
@@ -92,7 +92,7 @@ final class RelatedLinksChangedEvent extends AbstractImmutableEvent
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function itemIds(): array
     {
@@ -102,7 +102,7 @@ final class RelatedLinksChangedEvent extends AbstractImmutableEvent
     /**
      * Why: save, combination, value or delete.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cause(): string
     {

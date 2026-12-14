@@ -170,7 +170,7 @@ class OrdersModel extends AlfaListModel
      *
      * @return array|null See ReconciliationStore::status(); null while neither filter is on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getReconciliationStatus(): ?array
     {
@@ -427,7 +427,7 @@ class OrdersModel extends AlfaListModel
      *
      * @return \Joomla\CMS\Form\Form|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getFilterForm($data = [], $loadData = true)
     {
@@ -443,7 +443,7 @@ class OrdersModel extends AlfaListModel
     /**
      * Whether any card dispute was ever recorded on an order of this shop.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function anyDisputeRecorded(): bool
     {
@@ -480,7 +480,7 @@ class OrdersModel extends AlfaListModel
      * @param \Joomla\Database\DatabaseInterface $db The connection.
      * @param string $filter The value: undecided, inquiry, open, under_review, won, lost, closed or due.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function disputeCondition(\Joomla\Database\DatabaseInterface $db, string $filter): ?string
     {
@@ -749,7 +749,7 @@ class OrdersModel extends AlfaListModel
      * @param DatabaseInterface $db The connection.
      * @param string $search The search as typed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function searchedSql(DatabaseInterface $db, string $search): string
     {

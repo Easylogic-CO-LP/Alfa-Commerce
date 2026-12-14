@@ -44,28 +44,28 @@ use Joomla\Database\DatabaseInterface;
  * visitor sees it in, as the page sections read them. The New check and the product's own labels read the created,
  * publish_up, new_label, new_until and label_settings columns the list already selects.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Labels
 {
     /**
      * The New label's look, in the component params.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PARAM_NEW_LABEL = 'new_label';
 
     /**
      * The key of the automatic New label.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEY_NEW = 'new';
 
     /**
      * The key of a product's own labels: custom-1, custom-2 and so on, in the product's order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEY_CUSTOM = 'custom';
 
@@ -73,7 +73,7 @@ final class Labels
      * The shop's published labels, by id, in their order; null until read.
      *
      * @var array<int, Label>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $predefined = null;
 
@@ -81,7 +81,7 @@ final class Labels
      * The shop's published labels the filters offer, by id, in their order; null until read.
      *
      * @var array<int, Label>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $filterable = null;
 
@@ -89,7 +89,7 @@ final class Labels
      * The New label's look; read once, whatever the days.
      *
      * @var Label|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?Label $new = null;
 
@@ -98,7 +98,7 @@ final class Labels
      * card and of the product page for it (NULL = the label's own); [] for a product with none.
      *
      * @var array<int, array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $rows = [];
 
@@ -107,7 +107,7 @@ final class Labels
      * product with none.
      *
      * @var array<int, list<int>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $hidden = [];
 
@@ -115,7 +115,7 @@ final class Labels
      * The categories of the shop's published labels that name some, by id; null until read.
      *
      * @var array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $scopes = null;
 
@@ -125,7 +125,7 @@ final class Labels
      *
      * @return array<int, Label>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function predefined(): array
     {
@@ -151,7 +151,7 @@ final class Labels
      *
      * @return array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scopes(): array
     {
@@ -167,7 +167,7 @@ final class Labels
      *
      * @return array<int, Label>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function filterable(): array
     {
@@ -193,7 +193,7 @@ final class Labels
      *
      * @return array<int, object{id: int, state: int, publish_up: string|null, publish_down: string|null, label: Label}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function all(): array
     {
@@ -218,7 +218,7 @@ final class Labels
      * shop counts no product as new too. Until the Options are saved once, it is the look their form gives as its
      * default.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function newLabel(): Label
     {
@@ -237,7 +237,7 @@ final class Labels
      *
      * @param int[] $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function warm(array $itemIds): void
     {
@@ -274,7 +274,7 @@ final class Labels
      *
      * @return list<Label>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(object $item, bool $isListing, ?string $now = null): array
     {
@@ -302,7 +302,7 @@ final class Labels
      *
      * @return list<Label>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function carried(object $item, ?string $now = null): array
     {
@@ -353,7 +353,7 @@ final class Labels
      * @param object $item The rendered item (carries ->price and ->surfaces).
      * @param bool $isListing True for a catalogue card (ItemListSurface slots), false for the product page (ItemSurface).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function contribute(object $item, bool $isListing): void
     {
@@ -405,7 +405,7 @@ final class Labels
      *
      * @param AppliedDiscount $discount The applied discount.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function saleTag(AppliedDiscount $discount): Label
     {
@@ -431,7 +431,7 @@ final class Labels
      *
      * @return list<array{key: string, name: string, corner: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forWire(array $labels, bool $isListing): array
     {
@@ -445,7 +445,7 @@ final class Labels
      * Forget what was read: the shop's labels and the products' ticks. For a process that changes the labels, the
      * Options or the ticks and reads again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -465,7 +465,7 @@ final class Labels
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function records(bool $publishedOnly): array
     {
@@ -503,7 +503,7 @@ final class Labels
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function categoriesOf(object $item): array
     {
@@ -518,7 +518,7 @@ final class Labels
      *
      * @param object $row The row, its name resolved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function fromRecord(object $row): Label
     {
@@ -540,7 +540,7 @@ final class Labels
      * @param Label $label The label.
      * @param bool $isListing The context.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function group(array &$groups, Label $label, bool $isListing): void
     {
@@ -558,7 +558,7 @@ final class Labels
      *                                                                                             NULL or '' for the
      *                                                                                             label's own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function placed(Label $label, array $choice): Label
     {
@@ -583,7 +583,7 @@ final class Labels
      * @param array<string, mixed> $settings The label's settings (publish_up, publish_down as UTC texts, '' = none).
      * @param string $now The moment (UTC).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function within(array $settings, string $now): bool
     {
@@ -600,7 +600,7 @@ final class Labels
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function settingsOf(mixed $stored): array
     {

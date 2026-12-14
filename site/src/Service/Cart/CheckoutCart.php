@@ -104,7 +104,7 @@ final class CheckoutCart
      *
      * @param int|null $placeId Where the checkout says the cart is going.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function settleMoney(?int $placeId): CartSnapshot
     {
@@ -119,7 +119,7 @@ final class CheckoutCart
      *
      * @param int|null $placeId Where the checkout says the cart is going.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function bind(?int $placeId): void
     {

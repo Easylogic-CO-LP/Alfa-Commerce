@@ -5,7 +5,7 @@
  *
  * Whoever has a premium plugin knows they have it; Alfa Commerce neither mentions it nor depends on it. The words of an
  * item field's placement sent the shop to "the editor's Alfa Commerce button, on its Fields tab", which only a premium
- * plugin adds; the forms, the docblocks and the 2.3.0 notes named that plugin, its codes and its button's key, and the
+ * plugin adds; the forms, the docblocks and the 3.0.0 notes named that plugin, its codes and its button's key, and the
  * API routes' search gave a premium connector's routes as its example. Each now says what the core itself does; where
  * a code needs a name to show its form, the name is made up (system.mycodes, {mycard 12}, plg_alfa_mypack).
  *
@@ -18,7 +18,7 @@
  *   [NP4] ★ the words: the item field's placement says its code in a product's text, the one its note gives, or a
  *         section of it shows its values elsewhere too, and names no editor button and no example code; no language file holds a premium plugin's codes
  *         ({aitem}, {acategory}, {amanufacturer}, a field of another product) or its button and window.
- *   [NP5] ★ the 2.3.0 notes say what the core changed with no premium plugin's name or codes, and no code asks
+ *   [NP5] ★ the 3.0.0 notes say what the core changed with no premium plugin's name or codes, and no code asks
  *         Joomla whether a premium plugin is installed or enabled: every plugin a check names is Joomla's or ours.
  *
  * The changelog travels in the package beside the manifest; Joomla's installer copies the files the manifest declares,
@@ -295,9 +295,9 @@ foreach (PREMIUM_CODES as $code => $pattern) {
 }
 
 if ($noChangelog) {
-    echo "  --    the 2.3.0 notes are the package's changelog, which this installed site has not: they are read in the repository\n";
+    echo "  --    the 3.0.0 notes are the package's changelog, which this installed site has not: they are read in the repository\n";
 } else {
-    $check('[NP5] the first notes are 2.3.0\'s', str_contains($current, '<version>2.3.0</version>'), true);
+    $check('[NP5] the first notes are 3.0.0\'s', str_contains($current, '<version>3.0.0</version>'), true);
     $check('[NP5] ★ they name no premium plugin, nor its codes, its button or a premium plugin at all', [
         $namesIn($current),
         $notes,

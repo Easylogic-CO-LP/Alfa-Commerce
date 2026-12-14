@@ -265,7 +265,7 @@ class Currency
      *
      * @throws RuntimeException When a published currency's stored decimals are not a supported scale (fromDatabase()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function published(): array
     {
@@ -776,7 +776,7 @@ class Currency
      * @param bool $includeSymbol Whether to include the currency symbol.
      * @param bool|null $auto Null: the shop's setting. True: the Auto form whatever the setting.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public function formatLineUnit(
         float|int|string $unit,

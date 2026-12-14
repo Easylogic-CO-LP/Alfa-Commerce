@@ -51,7 +51,7 @@ class CollectCardsEvent extends AbstractEvent
 
     /**
      * @var AttentionTile[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $tiles = [];
 
@@ -193,7 +193,7 @@ class CollectCardsEvent extends AbstractEvent
      *
      * @throws InvalidArgumentException When the contributor is not group.element.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function attention(string $contributor, string $id): AttentionTile
     {
@@ -209,7 +209,7 @@ class CollectCardsEvent extends AbstractEvent
      *
      * @return list<AttentionTile>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function tiles(): array
     {

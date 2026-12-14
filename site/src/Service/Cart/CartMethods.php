@@ -83,7 +83,7 @@ final class CartMethods
      *
      * @var array<int, ShippingQuote>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $withheld = [];
 
@@ -93,7 +93,7 @@ final class CartMethods
      *
      * @var array{id?: int, code?: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $withdrawnChosen = [];
 
@@ -101,7 +101,7 @@ final class CartMethods
      * Whether the carriers are being asked right now: a question a carrier's answer puts back to this list gets the
      * list before the carriers were asked, never a second round of questions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private bool $asking = false;
 
@@ -111,7 +111,7 @@ final class CartMethods
      *
      * @var array<string, array<int, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $refusals = [];
 
@@ -260,7 +260,7 @@ final class CartMethods
      *
      * @return array The methods the storefront offers, keyed by id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function servable(array $scoped): array
     {
@@ -293,7 +293,7 @@ final class CartMethods
      *
      * @param int $id The method id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function withheld(int $id): ?ShippingQuote
     {
@@ -314,7 +314,7 @@ final class CartMethods
      *
      * @return list<string> The facts, 'country' before 'postcode'.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function needs(MethodKind $kind): array
     {
@@ -358,7 +358,7 @@ final class CartMethods
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function refusals(MethodKind $kind): array
     {
@@ -408,7 +408,7 @@ final class CartMethods
      *
      * @param MethodKind $kind The kind of method.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function notSharedNotice(MethodKind $kind): string
     {
@@ -447,7 +447,7 @@ final class CartMethods
      *
      * @return array Keyed by method id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function scoped(MethodKind $kind, array $lines, bool $categoryScope = true, bool $itemScope = true): array
     {
@@ -476,7 +476,7 @@ final class CartMethods
      *
      * @param ShippingQuote $answer The carrier's answer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function waitsForFact(ShippingQuote $answer): bool
     {
@@ -517,7 +517,7 @@ final class CartMethods
      *
      * @param MethodKind $kind The kind of method.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function applies(MethodKind $kind): bool
     {
@@ -537,7 +537,7 @@ final class CartMethods
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function unavailableReasons(MethodKind $kind): array
     {
@@ -646,7 +646,11 @@ final class CartMethods
         // already have entered would be a lie, so this goes where the person
         // who CAN fix it will read it, with the reason in words.
         $message = Text::sprintf('COM_ALFA_CART_DESTINATION_NOT_RESOLVABLE', Text::_(self::destinationStateKey(state: $state)));
-        Log::add($message, Log::WARNING, 'com_alfa.cart');
+        Log::add('A method delivers to some places only, and the checkout cannot tell where this order goes: its place field is ' . match ($state) {
+            FieldsHelper::DESTINATION_MISSING => 'missing',
+            FieldsHelper::DESTINATION_AMBIGUOUS => 'not chosen, and it has several',
+            default => 'deleted, unpublished or hidden',
+        } . '.', Log::WARNING, 'com_alfa.cart');
 
         $app = Factory::getApplication();
 
@@ -810,7 +814,7 @@ final class CartMethods
      * @param int $id The carrier.
      * @param ShippingQuote $answer Its answer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function withdrawChosen(int $id, ShippingQuote $answer): void
     {
@@ -822,7 +826,7 @@ final class CartMethods
      *
      * @return array{id?: int, code?: string} Empty when it withdrew none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function withdrawnChosen(): array
     {

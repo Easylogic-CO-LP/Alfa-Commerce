@@ -29,7 +29,7 @@ use Joomla\CMS\Session\Session;
  * html/layouts/com_alfa/form/field/discountvariant.php.
  * It posts the combination id, or '' for the whole product.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class DiscountVariantField extends FormField
 {
@@ -37,7 +37,7 @@ class DiscountVariantField extends FormField
      * The form field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'DiscountVariant';
 
@@ -45,7 +45,7 @@ class DiscountVariantField extends FormField
      * The layout.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $layout = 'form.field.discountvariant';
 
@@ -55,7 +55,7 @@ class DiscountVariantField extends FormField
      *
      * @param string $layoutId The layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getRenderer($layoutId = 'default')
     {
@@ -70,7 +70,7 @@ class DiscountVariantField extends FormField
      * The layout's data: the row's product, its current variants ({@see RelatedItems::choices()}), the cell's value and
      * the address that draws the cell again for another product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLayoutData()
     {

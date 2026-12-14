@@ -39,7 +39,7 @@ use Joomla\Database\ParameterType;
  * it. The stock is read with its state ({@see StockState}): a save made on stock that moved since, at any location, is
  * refused whole.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockWindow
 {
@@ -47,49 +47,49 @@ final class StockWindow
      * Display bound: the most stock cells the window edits, a variant's at each location (variants times locations);
      * past it the window lists the variants. Work bound of its save too: a post with more figures is refused.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CELLS = 100;
 
     /**
      * Display bound: the most variants the window lists, with their stock, past the grid's bound.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LISTED_VARIANTS = PriceWindow::LISTED_VARIANTS;
 
     /**
      * No variant.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VARIANTS_NONE = 'none';
 
     /**
      * The variants grid's stock cells.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VARIANTS_GRID = 'grid';
 
     /**
      * The variants listed with their stock.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VARIANTS_LIST = 'list';
 
     /**
      * The product form's tab of a product's variants (the tab ids of tmpl/item/edit.php): Prices & variants.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRODUCT_TAB_VARIANTS = 'combinations';
 
     /**
      * The product form's tab of a product's own stock: Stock.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRODUCT_TAB_STOCK = 'logistics';
 
@@ -116,7 +116,7 @@ final class StockWindow
      * @param array<int, string> $locationTitles Location titles by id.
      * @param string $sku The product's own SKU, what a variant's empty SKU box shows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         public readonly int $itemId,
@@ -146,7 +146,7 @@ final class StockWindow
      * @param int $itemId The product.
      * @param int $userId The user.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function open(int $itemId, int $userId): self
     {
@@ -258,7 +258,7 @@ final class StockWindow
      *
      * @return list<array{id: int, title: string, enabled: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function locationsOf(DatabaseInterface $db, int $itemId, array $enabledLocationIds): array
     {
@@ -293,7 +293,7 @@ final class StockWindow
     /**
      * Whether the window may save: the product exists and no other user holds it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function editable(): bool
     {
@@ -305,7 +305,7 @@ final class StockWindow
      * variants, else the tab of its own stock. Joomla's tabs open the tab its fragment names. Back from the form to the
      * products list.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function productLink(): string
     {
@@ -320,7 +320,7 @@ final class StockWindow
      *
      * @param object $combination The variant.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onHand(object $combination): string
     {

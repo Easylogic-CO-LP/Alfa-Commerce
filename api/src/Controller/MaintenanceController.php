@@ -41,7 +41,7 @@ use Throwable;
  * the download store's Check again, Export package, and Reset to default. The tools of the tool registry are
  * v1/alfa/tools.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class MaintenanceController extends ApiController
 {
@@ -51,7 +51,7 @@ class MaintenanceController extends ApiController
      * The content type of the answers; each task names its own.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'maintenance';
 
@@ -59,7 +59,7 @@ class MaintenanceController extends ApiController
      * The view the answers use.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'maintenance';
 
@@ -69,7 +69,7 @@ class MaintenanceController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -89,7 +89,7 @@ class MaintenanceController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cronKey()
     {
@@ -110,7 +110,7 @@ class MaintenanceController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recheckIntegrity()
     {
@@ -145,7 +145,7 @@ class MaintenanceController extends ApiController
      *
      * @throws Save When the check failed (500).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function checkDownloadStore()
     {
@@ -185,7 +185,7 @@ class MaintenanceController extends ApiController
      *
      * @throws Save When the export failed (500).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function exportPackage(): void
     {
@@ -218,7 +218,7 @@ class MaintenanceController extends ApiController
      *
      * @throws Save When the endpoints could not be read (500), or a filter is a list (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function apiRoutes()
     {
@@ -307,7 +307,7 @@ class MaintenanceController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resetPreview()
     {
@@ -329,7 +329,7 @@ class MaintenanceController extends ApiController
      *
      * @throws Save When the reset failed (500).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resetDefaults()
     {
@@ -373,7 +373,7 @@ class MaintenanceController extends ApiController
      *
      * @return array{options: list<array{key: string, current: mixed, default: mixed}>, groups: list<array<string, mixed>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function resetSaid(array $preview): array
     {
@@ -392,7 +392,7 @@ class MaintenanceController extends ApiController
      *
      * @param string $text The sentence, with its markup.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function plain(string $text): string
     {

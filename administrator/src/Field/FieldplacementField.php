@@ -22,7 +22,7 @@ use Joomla\CMS\Language\Text;
  *
  *   <field name="placement" type="fieldplacement" default="specifications" validate="options" ... />
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class FieldplacementField extends ListField
 {
@@ -30,7 +30,7 @@ class FieldplacementField extends ListField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Fieldplacement';
 
@@ -39,7 +39,7 @@ class FieldplacementField extends ListField
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {

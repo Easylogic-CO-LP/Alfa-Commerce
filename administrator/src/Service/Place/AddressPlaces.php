@@ -30,21 +30,21 @@ use Throwable;
  * Every read is bounded by a key: each place column carries one that starts with it (ensureKeys()), and the orders are
  * reached from those addresses through their delivery and invoice address keys.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AddressPlaces
 {
     /**
      * The longest key name MySQL and MariaDB accept.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const KEY_NAME_MAX = 64;
 
     /**
      * The addresses' table: the customers' details.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_user_info';
 
@@ -58,7 +58,7 @@ final class AddressPlaces
      *
      * @return list<string> The column names, as the table has them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function columns(DatabaseInterface $db, string $table = self::TABLE): array
     {
@@ -87,7 +87,7 @@ final class AddressPlaces
      *
      * @return array<string, string> Column => why it has no key; empty when every place column has one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ensureKeys(DatabaseInterface $db, string $table = self::TABLE): array
     {
@@ -142,7 +142,7 @@ final class AddressPlaces
      *
      * @throws LogicException When no transaction is open.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holdersOf(DatabaseDriver $db, array $placeIds): array
     {

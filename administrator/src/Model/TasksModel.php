@@ -24,7 +24,7 @@ use Joomla\Database\QueryInterface;
  * ({@see TaskStaff::describe()}). Filters: a search (an id, a handler, an order, a scope or an error), the state of
  * work, the kind of work (its handler) and when it was created.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class TasksModel extends AlfaListModel
 {
@@ -33,7 +33,7 @@ class TasksModel extends AlfaListModel
     /**
      * The admin-contract entity of this screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'task';
 
@@ -42,7 +42,7 @@ class TasksModel extends AlfaListModel
      *
      * @var array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $historyUsers = [];
 
@@ -52,7 +52,7 @@ class TasksModel extends AlfaListModel
      * @param array<string, mixed> $config The model's configuration.
      * @param MVCFactoryInterface|null $factory The MVC factory.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct($config = [], ?MVCFactoryInterface $factory = null)
     {
@@ -70,7 +70,7 @@ class TasksModel extends AlfaListModel
      * @param string $ordering The default ordering.
      * @param string $direction The default direction.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function populateState($ordering = 'rank', $direction = 'ASC')
     {
@@ -85,7 +85,7 @@ class TasksModel extends AlfaListModel
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItems()
     {
@@ -106,7 +106,7 @@ class TasksModel extends AlfaListModel
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getHistoryUsers(): array
     {
@@ -116,7 +116,7 @@ class TasksModel extends AlfaListModel
     /**
      * The list's query.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getListQuery(): QueryInterface
     {

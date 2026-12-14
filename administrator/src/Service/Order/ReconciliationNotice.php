@@ -24,21 +24,21 @@ use Alfa\Component\Alfa\Administrator\Service\Setup\ConditionNotice;
  * and the failure, not the counts, so a count that moves within the same kinds does not ring the bell again. Seen by who
  * may view orders; it opens the orders list with the filter of the first kind found.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ReconciliationNotice
 {
     /**
      * The notice's dedup key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEY = 'order-reconciliation';
 
     /**
      * The fact of a last run that failed, beside the kinds found.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FACT_FAILED = 'failed';
 
@@ -49,7 +49,7 @@ final class ReconciliationNotice
      *
      * @return list<string> The facts it names; empty when it is withdrawn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function follow(array $status): array
     {

@@ -35,14 +35,14 @@ use Joomla\CMS\Event\AbstractEvent;
  * method as the argument's setter.) Dispatched isolated: a listener that fails is logged, the next one runs and the
  * related products are shown from the links as the failing listener left them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RelatedResolveEvent extends AbstractEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaRelatedResolve';
 
@@ -50,7 +50,7 @@ final class RelatedResolveEvent extends AbstractEvent
      * @param int $itemId The product whose page shows the links.
      * @param list<RelatedLink> $links Its links, in staff order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(int $itemId, array $links): self
     {
@@ -60,7 +60,7 @@ final class RelatedResolveEvent extends AbstractEvent
     /**
      * The product whose page shows the links.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function itemId(): int
     {
@@ -72,7 +72,7 @@ final class RelatedResolveEvent extends AbstractEvent
      *
      * @return list<RelatedLink>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function links(): array
     {
@@ -85,7 +85,7 @@ final class RelatedResolveEvent extends AbstractEvent
      * @param RelatedLink $link The link.
      * @param int|null $at Its place; null for the end.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function add(RelatedLink $link, ?int $at = null): self
     {
@@ -101,7 +101,7 @@ final class RelatedResolveEvent extends AbstractEvent
      *
      * @param int $itemId The linked product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function remove(int $itemId): self
     {
@@ -115,7 +115,7 @@ final class RelatedResolveEvent extends AbstractEvent
      *
      * @param list<RelatedLink> $links The links.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function replaceWith(array $links): self
     {

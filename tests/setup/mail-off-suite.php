@@ -256,6 +256,11 @@ if (isset($options['send']) || isset($options['look'])) {
         (new \ReflectionProperty($installed, 'installed'))->setValue(null, [$installed::ADMINISTRATOR => ['en-GB' => true]]);
     }
 
+    // The component's settings, which the shop's mailer reads its Reply-To from: Joomla would read them from the
+    // database, and this process has none.
+    require_once \dirname(__DIR__) . '/harness/Components.php';
+    Components::set(['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+
     [$outcome, $error] = \Alfa\Component\Alfa\Administrator\Service\Order\EmailService::sendStaffMessage(
         recipient: 'test@easylogic.gr',
         subject: 'MO a staff message ' . (isset($options['started']) ? 'of the suite' : 'of a process it started'),

@@ -24,13 +24,13 @@ use Joomla\CMS\Toolbar\ToolbarHelper;
  * The Stock alerts list: the customers' requests to be told when a product can be bought again. Read and deleted,
  * never edited.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends BaseHtmlView
 {
     /**
      * @var string The entity a plugin targets with $context->targets('stockalert').
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'stockalert';
 
@@ -48,7 +48,7 @@ class HtmlView extends BaseHtmlView
      * May the user delete requests.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public bool $canDelete = false;
 
@@ -56,7 +56,7 @@ class HtmlView extends BaseHtmlView
      * May the user open a customer's record: a registered customer's name is a link then.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public bool $canEditCustomers = false;
 
@@ -67,7 +67,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null)
     {
@@ -95,7 +95,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function addToolbar()
     {

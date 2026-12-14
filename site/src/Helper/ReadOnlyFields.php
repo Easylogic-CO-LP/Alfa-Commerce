@@ -28,14 +28,14 @@ defined('_JEXEC') or die;
  * result: the lists are dropped and drawn again. What an informational field draws is left where its plugin drew it,
  * as are the display slots (the badges, the descriptions, the specifications).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ReadOnlyFields
 {
     /**
      * The layout that draws one field's values as text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LAYOUT = 'item.fields_readonly';
 
@@ -43,7 +43,7 @@ final class ReadOnlyFields
      * Core's cart main slot in catalogue-only mode: no layout, which the cart wrapper renders as nothing. The child
      * slot (a wish list and the like) stays as the plugins set it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NO_CART = [
         'layout' => '',
@@ -67,7 +67,7 @@ final class ReadOnlyFields
      * @return array<string, list<array<string, mixed>>> The slots: the buy slots stripped to what informational fields
      *                                                   drew there, and the lists added to the slot they are drawn in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replace(array $slots, array $fields, array $buySlots, ?array $listed = null, ?string $into = null): array
     {

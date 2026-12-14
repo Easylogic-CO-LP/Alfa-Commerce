@@ -34,7 +34,7 @@
  *          takes off only labels given one by one and places only those.
  *   [LC9]  ★ two languages: the label a product shows by its categories is named in the request's language, in English
  *          and in Greek, and a name missing in Greek falls back to English; the products are the same.
- *   [LC10] ★ the update from a site without the tables: the install SQL, 2.3.0.sql and the installer's NEW_TABLES and
+ *   [LC10] ★ the update from a site without the tables: the install SQL, 3.0.0.sql and the installer's NEW_TABLES and
  *          NEW_COLUMNS state the two tables and the two columns alike, and the installer, on a site that lacks them,
  *          creates both tables from the install SQL and adds both columns after the columns they follow.
  *   [LC11] ★ the screens: the Label form holds the sections' three fields, of the same types and choices, drawn
@@ -203,10 +203,12 @@ namespace {
     use Joomla\CMS\Factory;
     use Joomla\Database\DatabaseInterface;
     use Joomla\Database\Monitor\DebugMonitor;
+    use Joomla\Database\StatementInterface;
 
     /**
-     * SQLite in memory, reading MySQL's INSERT IGNORE, which the labels' batch writes, as INSERT OR IGNORE. While a card
-     * is held, the row a read of one object answers is kept and none is handed back: the single card's own statement
+     * SQLite in memory, reading MySQL's INSERT IGNORE, which the labels' batch writes, as INSERT OR IGNORE, and MySQL's
+     * GROUP_CONCAT(x ORDER BY x ASC), the single card's ids, as an aggregate of its own: SQLite reads an ORDER BY there
+     * from 3.44 on, and a server may hold an older one (build 102: "near ORDER: syntax error"). While a card is held, the row a read of one object answers is kept and none is handed back: the single card's own statement
      * runs, and its model stops there.
      */
     final class LabelCategoriesDatabase extends \Joomla\Database\Sqlite\SqliteDriver
@@ -214,6 +216,31 @@ namespace {
         public bool $holdCard = false;
 
         public ?object $card = null;
+
+        public function connect()
+        {
+            $new = !$this->connection;
+            parent::connect();
+
+            if ($new && $this->connection instanceof \PDO) {
+                $this->connection->sqliteCreateAggregate(
+                    'ORDERED_IDS',
+                    static fn (mixed $ids, int $row, mixed $id): array => $id === null ? (array) $ids : [...(array) $ids, (int) $id],
+                    static function (mixed $ids, int $rows): ?string {
+                        $ids = (array) $ids;
+                        sort($ids);
+
+                        return $ids === [] ? null : implode(',', $ids);
+                    },
+                    1,
+                );
+            }
+        }
+
+        protected function prepareStatement(string $query): StatementInterface
+        {
+            return parent::prepareStatement((string) preg_replace('/GROUP_CONCAT\(\s*([`\w.]+)\s+ORDER BY\s+\1\s+ASC\s*\)/i', 'ORDERED_IDS($1)', $query));
+        }
 
         /** The row the held read answered, null for none. */
         public function heldCard(): ?object
@@ -684,7 +711,7 @@ namespace {
     // ── LC10 ────────────────────────────────────────────────────────────────
     echo "LC10 the update from a site without the tables\n";
     $install = $read('administrator/sql/install.mysql.utf8.sql');
-    $update = $read('administrator/sql/updates/mysql/2.3.0.sql');
+    $update = $read('administrator/sql/updates/mysql/3.0.0.sql');
     $create = static fn (string $sql, string $table): string => preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \(.*?\) ENGINE=[^\n]*;[ \t]*$/ms', $sql, $found) === 1 ? $found[0] : '';
     $tables = ['#__alfa_label_categories', '#__alfa_label_excluded_categories'];
 
@@ -713,7 +740,7 @@ namespace {
 
         return $out;
     });
-    $check('[LC10] ★ the install SQL and 2.3.0.sql make the two tables alike, NEW_TABLES lists them; the two columns stand alike in the install SQL, 2.3.0.sql\'s CREATE and ALTER and NEW_COLUMNS, after the columns they follow', $stated, [
+    $check('[LC10] ★ the install SQL and 3.0.0.sql make the two tables alike, NEW_TABLES lists them; the two columns stand alike in the install SQL, 3.0.0.sql\'s CREATE and ALTER and NEW_COLUMNS, after the columns they follow', $stated, [
         '#__alfa_label_categories' => [true, true, true], '#__alfa_label_excluded_categories' => [true, true, true],
         'with_subcategories' => [true, true, true, true], 'hidden' => [true, true, true, true],
     ]);

@@ -22,17 +22,17 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
  *
  * A price row, a discount or a tax saved marks the result out of date with one write (the moment of the change).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceAuditStore extends StoredResult
 {
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const META_SUMMARY = 'price_audit.result';
 
-    /** The prefix of a section's kept rows: the section's key and the piece complete it. @since 2.3.0 */
+    /** The prefix of a section's kept rows: the section's key and the piece complete it. @since 3.0.0 */
     public const META_ROWS = 'price_audit.rows.';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const META_STALE = 'price_audit.stale';
 
     public static function key(): string

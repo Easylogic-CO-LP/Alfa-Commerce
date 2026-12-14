@@ -491,10 +491,10 @@ try {
     );
     $check(
         '[UC11] ★ the update says the count and where the setting is, one product or many',
-        [sprintf($english->_($updateKey), 23, '2.3.0'), sprintf($english->_($updateKey . '_1'), 1, '2.3.0')],
+        [sprintf($english->_($updateKey), 23, '3.0.0'), sprintf($english->_($updateKey . '_1'), 1, '3.0.0')],
         [
-            'Alfa Commerce 2.3.0: 23 products are now hidden because all their categories are unpublished, or inside an unpublished category. To show them, Options > General > Catalog > Products of an unpublished category > Shown.',
-            'Alfa Commerce 2.3.0: 1 product is now hidden because all its categories are unpublished, or inside an unpublished category. To show it, Options > General > Catalog > Products of an unpublished category > Shown.',
+            'Alfa Commerce 3.0.0: 23 products are now hidden because all their categories are unpublished, or inside an unpublished category. To show them, Options > General > Catalog > Products of an unpublished category > Shown.',
+            'Alfa Commerce 3.0.0: 1 product is now hidden because all its categories are unpublished, or inside an unpublished category. To show it, Options > General > Catalog > Products of an unpublished category > Shown.',
         ],
     );
 

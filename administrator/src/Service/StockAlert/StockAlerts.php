@@ -13,8 +13,10 @@ namespace Alfa\Component\Alfa\Administrator\Service\StockAlert;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\Task\StockAlertEmail;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsDailyJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Mail\MailHelper;
@@ -29,63 +31,65 @@ use Throwable;
  * The shop's back-in-stock alerts (#__alfa_stock_alerts): a visitor's request to be told by e-mail when a product, or a
  * variant of it, can be bought again. The one place the table is read and written.
  *
- * A request is taken only for a unit the storefront offers it for (out of stock, its stock action Notify, a price that
- * applies to the visitor, the shop selling online: the item's cart state, showNotify), with the visitor's consent and a
- * well-formed address, within the limits that keep the form from being used to mail strangers: requests from one
- * network address in an hour, new requests for one e-mail address in an hour, and waiting requests one address holds.
- * One address waits once for a unit: asking again answers as the first time and writes nothing, so the answer never
- * says whether an address had asked. No address is ever written to a log, by this class or its callers: a request is
- * named by its id.
+ * A request is taken only for a unit the storefront offers it for (out of stock, its stock action Notify, a price
+ * that applies to the visitor, the shop selling online: the item's cart state, showNotify), with the visitor's
+ * consent and a well-formed address, within the limits that keep the form from being used to mail strangers: requests
+ * from one network address in an hour, new requests for one e-mail address in an hour, and waiting requests one
+ * address holds. One address waits once for a unit: asking again answers as the first time, so the answer never says
+ * whether an address had asked, and the request keeps the newer asking ({@see self::askedAnew()}). No address is ever
+ * written to a log, by this class or its callers: a request is named by its id.
  *
  * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail
  * ({@see self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought
- * ({@see StockAlertsJob}, {@see BuyableUnit}), and the e-mail marks it sent: notified, and no longer waiting, so it is
- * sent once. A unit in stock that could not be bought at its rise (unpublished, no price) is looked at again once a day
- * ({@see StockAlertsDailyJob}), which owes it to the same job.
+ * ({@see StockAlertsJob}, {@see BuyableUnit}). A request waits until its e-mail is written ({@see self::written()}),
+ * and the e-mail marks it sent: from then on what becomes of the e-mail is its own task's and, when it does not go,
+ * the staff's, and no later rise writes another for the request. A request whose e-mail was written and which is not
+ * marked sent is one that did not go. A unit in stock that could not be bought at its rise (unpublished, no price) is
+ * looked at again once a day ({@see StockAlertsDailyJob}), which owes it to the same job.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlerts
 {
     /**
      * The table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_stock_alerts';
 
     /**
      * The requests one network address may make in an hour.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PER_ADDRESS_HOUR = 10;
 
     /**
      * The new requests one e-mail address may be given in an hour.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PER_EMAIL_HOUR = 5;
 
     /**
      * The waiting requests one e-mail address may hold.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WAITING_PER_EMAIL = 20;
 
     /**
      * How many days a sent request is kept when Options say nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEEP_DAYS = 30;
 
     /**
      * Taken: written, or the address already waits for the unit (the same answer).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ASKED = 'asked';
 
@@ -93,49 +97,49 @@ final class StockAlerts
      * Refused: the unit offers no alert now (it can be bought, its stock action is not Notify, no price applies to the
      * visitor, or the shop shows its catalogue only).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_OFFERED = 'not_offered';
 
     /**
      * Refused: the shop takes requests from signed-in customers only, and the visitor is not signed in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SIGN_IN = 'sign_in';
 
     /**
      * Refused: the consent box was not ticked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NO_CONSENT = 'no_consent';
 
     /**
      * Refused: the e-mail address is not one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BAD_EMAIL = 'bad_email';
 
     /**
      * Refused: a limit was reached.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TOO_MANY = 'too_many';
 
     /**
      * Who may ask, Options (Stock): everyone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WHO_EVERYONE = 'everyone';
 
     /**
      * Who may ask, Options (Stock): signed-in customers only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WHO_MEMBERS = 'members';
 
@@ -143,14 +147,14 @@ final class StockAlerts
      * The log category of the requests and their e-mails, the stock's (com_alfa_inventory.php): lines name a request by
      * its id, a product by its id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LOG = 'com_alfa.inventory';
 
     /**
      * @param DatabaseInterface $db The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
@@ -161,7 +165,7 @@ final class StockAlerts
      *
      * @param string $email The address as typed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function normalEmail(string $email): string
     {
@@ -176,7 +180,7 @@ final class StockAlerts
      *
      * @return string 64 hexadecimal characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function addressHash(string $address, string $secret): string
     {
@@ -192,7 +196,7 @@ final class StockAlerts
      *                               the product could not be read.
      * @param int $combinationId The variant asked for, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function offeredBy(?object $cartState, int $combinationId): bool
     {
@@ -217,7 +221,7 @@ final class StockAlerts
      *
      * @return string self::ASKED, or the refusal: NOT_OFFERED, SIGN_IN, NO_CONSENT, BAD_EMAIL or TOO_MANY.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function ask(int $itemId, int $combinationId, string $email, bool $consent, bool $offered, bool $membersOnly, int $userId, int $placeId, string $language, string $addressHash, string $now): string
     {
@@ -239,8 +243,10 @@ final class StockAlerts
             return self::BAD_EMAIL;
         }
 
-        // Asked again: the same answer, nothing written, nothing counted.
+        // Asked again: the same answer, nothing counted; the request that waits keeps the newer asking.
         if ($this->waits(itemId: $itemId, combinationId: $combinationId, email: $email)) {
+            $this->askedAnew(itemId: $itemId, combinationId: $combinationId, email: $email, userId: max(0, $userId), placeId: max(0, $placeId), language: substr($language, 0, 20));
+
             return self::ASKED;
         }
 
@@ -269,6 +275,8 @@ final class StockAlerts
         } catch (ExecutionFailureException $e) {
             // The same request made at the same moment: the unique key kept one, and it waits.
             if ($this->waits(itemId: $itemId, combinationId: $combinationId, email: $email)) {
+                $this->askedAnew(itemId: $itemId, combinationId: $combinationId, email: $email, userId: $row->id_user, placeId: $row->id_place, language: $row->language);
+
                 return self::ASKED;
             }
 
@@ -276,6 +284,42 @@ final class StockAlerts
         }
 
         return self::ASKED;
+    }
+
+    /**
+     * An address that waits for a unit asks for it again: its request takes the account, the place and the language of
+     * the newer asking, as a customer who asked as a guest and now signs in may be one the product is sold to only so.
+     * A request an account made is never taken by a guest or by another account, who may have typed its address.
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The variant, 0 for none.
+     * @param string $email The address, normal ({@see self::normalEmail()}).
+     * @param int $userId The visitor's account, 0 for a guest.
+     * @param int $placeId The place the product page was priced for, 0 when none was known.
+     * @param string $language The language the request is made in.
+     *
+     * @since  3.0.0
+     */
+    private function askedAnew(int $itemId, int $combinationId, string $email, int $userId, int $placeId, string $language): void
+    {
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('id_user') . ' = :asks')
+            ->set($this->db->quoteName('id_place') . ' = :place')
+            ->set($this->db->quoteName('language') . ' = :language')
+            ->where($this->db->quoteName('id_item') . ' = :item')
+            ->where($this->db->quoteName('id_combination') . ' = :combination')
+            ->where($this->db->quoteName('email') . ' = :email')
+            ->where($this->db->quoteName('waiting') . ' = 1')
+            ->whereIn($this->db->quoteName('id_user'), [0, $userId])
+            ->bind(':asks', $userId, ParameterType::INTEGER)
+            ->bind(':place', $placeId, ParameterType::INTEGER)
+            ->bind(':language', $language)
+            ->bind(':item', $itemId, ParameterType::INTEGER)
+            ->bind(':combination', $combinationId, ParameterType::INTEGER)
+            ->bind(':email', $email);
+
+        $this->db->setQuery($query)->execute();
     }
 
     /**
@@ -287,7 +331,7 @@ final class StockAlerts
      *
      * @phpstan-impure
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function waits(int $itemId, int $combinationId, string $email): bool
     {
@@ -312,7 +356,7 @@ final class StockAlerts
      * @param string $value Its value.
      * @param string $since The moment, UTC.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function countSince(string $column, string $value, string $since): int
     {
@@ -332,7 +376,7 @@ final class StockAlerts
      *
      * @param string $email The address, normal.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function waitingOf(string $email): int
     {
@@ -360,7 +404,7 @@ final class StockAlerts
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for a product without variants.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owe(DatabaseDriver $db, int $itemId, int $combinationId): void
     {
@@ -388,7 +432,7 @@ final class StockAlerts
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitingFor(int $itemId, int $combinationId): int
     {
@@ -415,7 +459,7 @@ final class StockAlerts
      *
      * @return array<int, array{user: int, place: int}> By the request's id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitingAfter(int $itemId, int $combinationId, int $afterId, int $limit): array
     {
@@ -448,7 +492,7 @@ final class StockAlerts
      *
      * @return list<array{item: int, combination: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitingUnits(array $after, int $limit): array
     {
@@ -466,7 +510,7 @@ final class StockAlerts
      *
      * @param array{item: int, combination: int} $after The last unit looked at, zeros at the start.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function countWaitingUnits(array $after): int
     {
@@ -478,7 +522,7 @@ final class StockAlerts
      *
      * @param array{item: int, combination: int} $after The unit.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function unitsAfter(array $after): QueryInterface
     {
@@ -499,7 +543,7 @@ final class StockAlerts
      *
      * @return object|null Its row; null when there is none (unsubscribed, or deleted).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function find(int $id): ?object
     {
@@ -523,7 +567,7 @@ final class StockAlerts
      *
      * @return string 64 hexadecimal characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function unsubscribeSecret(int $id, string $secret): string
     {
@@ -537,7 +581,7 @@ final class StockAlerts
      *
      * @return string 64 hexadecimal characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tokenOf(string $secret): string
     {
@@ -550,7 +594,7 @@ final class StockAlerts
      * @param int $id The request.
      * @param string $secret The link's secret ({@see self::unsubscribeSecret()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function keepToken(int $id, string $secret): void
     {
@@ -566,13 +610,78 @@ final class StockAlerts
     }
 
     /**
+     * The e-mails of these requests are written: they wait no longer, so each gets one e-mail whatever becomes of it,
+     * also once its task is gone, and the address may ask for the unit anew. Called in the transaction that writes the
+     * e-mails' tasks.
+     *
+     * @param list<int> $ids The requests.
+     *
+     * @since  3.0.0
+     */
+    public function written(array $ids): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('waiting') . ' = NULL')
+            ->whereIn($this->db->quoteName('id'), $ids);
+
+        $this->db->setQuery($query)->execute();
+    }
+
+    /**
+     * A request whose e-mail was written and not sent, as its customer could not buy the unit when it ran, waits for
+     * the unit again. Where the address has asked for the unit anew meanwhile, that newer request is the one that waits
+     * and this one goes.
+     *
+     * @param object $alert The request ({@see self::find()}).
+     *
+     * @since  3.0.0
+     */
+    public function waitAgain(object $alert): void
+    {
+        if ($alert->waiting !== null || $alert->notified !== null) {
+            return;
+        }
+
+        $id = (int) $alert->id;
+        $anew = fn (): bool => $this->waits(itemId: (int) $alert->id_item, combinationId: (int) $alert->id_combination, email: (string) $alert->email);
+
+        if ($anew()) {
+            $this->delete(ids: [$id]);
+
+            return;
+        }
+
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('waiting') . ' = 1')
+            ->where($this->db->quoteName('id') . ' = :id')
+            ->bind(':id', $id, ParameterType::INTEGER);
+
+        try {
+            $this->db->setQuery($query)->execute();
+        } catch (ExecutionFailureException $e) {
+            // Asked anew at the same moment: the unique key kept the newer one.
+            if (!$anew()) {
+                throw $e;
+            }
+
+            $this->delete(ids: [$id]);
+        }
+    }
+
+    /**
      * Mark a request sent: notified at the moment, no longer waiting, so no later rise of the unit's stock sends it
      * again, and the address may ask for the unit anew.
      *
      * @param int $id The request.
      * @param string $now The moment, UTC (Y-m-d H:i:s).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function markSent(int $id, string $now): void
     {
@@ -592,7 +701,7 @@ final class StockAlerts
      *
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitingForProduct(int $itemId): int
     {
@@ -613,7 +722,7 @@ final class StockAlerts
      *
      * @return int How many were deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(array $ids): int
     {
@@ -639,7 +748,7 @@ final class StockAlerts
      *
      * @return bool True when there was one; false when the link names none (deleted already, or never made).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function forget(string $secret): bool
     {
@@ -667,7 +776,7 @@ final class StockAlerts
      *
      * @return int How many were deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function forgetCustomer(int $userId, string $email): int
     {
@@ -700,7 +809,7 @@ final class StockAlerts
      * @param int $itemId The product.
      * @param list<int> $combinationIds The variants.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function forgetCombinations(int $itemId, array $combinationIds): void
     {
@@ -723,7 +832,7 @@ final class StockAlerts
     /**
      * How many days a sent request is kept (Options, Stock: Keep sent requests for).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function keepDays(): int
     {
@@ -731,43 +840,58 @@ final class StockAlerts
     }
 
     /**
-     * The requests sent before a moment: what the daily cleanup has to delete.
+     * The requests that ended: what the daily cleanup has to delete ({@see self::ended()}).
      *
      * @param string $before The moment, UTC (Y-m-d H:i:s).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
-    public function countSentBefore(string $before): int
+    public function countEnded(string $before): int
     {
         $query = $this->db->getQuery(true)
             ->select('COUNT(*)')
-            ->from($this->db->quoteName(self::TABLE))
-            ->where($this->db->quoteName('notified') . ' < :before')
+            ->from($this->db->quoteName(self::TABLE, 'a'))
+            ->where($this->ended())
             ->bind(':before', $before);
 
         return (int) $this->db->setQuery($query)->loadResult();
     }
 
     /**
-     * Delete the requests sent before a moment, the oldest first, at most a bite of them. One that waits is never
-     * among them.
+     * Delete the requests that ended, the oldest first, at most a bite of them. One that waits is never among them.
      *
      * @param string $before The moment, UTC (Y-m-d H:i:s).
      * @param int $limit The bite.
      *
      * @return int How many were deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
-    public function deleteSentBefore(string $before, int $limit): int
+    public function deleteEnded(string $before, int $limit): int
     {
         $query = $this->db->getQuery(true)
-            ->select($this->db->quoteName('id'))
-            ->from($this->db->quoteName(self::TABLE))
-            ->where($this->db->quoteName('notified') . ' < :before')
-            ->order($this->db->quoteName('notified') . ' ASC')
+            ->select($this->db->quoteName('a.id'))
+            ->from($this->db->quoteName(self::TABLE, 'a'))
+            ->where($this->ended())
+            ->order($this->db->quoteName('a.id') . ' ASC')
             ->bind(':before', $before);
 
         return $this->delete(ids: array_map('intval', $this->db->setQuery($query, 0, max(1, $limit))->loadColumn() ?: []));
+    }
+
+    /**
+     * What ended is: a request sent before :before, or one whose e-mail did not go and has no task left that could
+     * send it, settled by staff and past the Background screen's days: nothing uses its address any more.
+     *
+     * @since  3.0.0
+     */
+    private function ended(): string
+    {
+        $name = $this->db->quoteName(...);
+
+        return '(' . $name('a.notified') . ' < :before OR (' . $name('a.waiting') . ' IS NULL AND ' . $name('a.notified') . ' IS NULL AND NOT EXISTS ('
+            . 'SELECT 1 FROM ' . $name(Tasks::TABLE, 't') . ' WHERE ' . $name('t.subject_type') . ' = ' . $this->db->quote('item')
+            . ' AND ' . $name('t.subject_id') . ' = ' . $name('a.id_item') . ' AND ' . $name('t.handler') . ' = ' . $this->db->quote(StockAlertEmail::NAME)
+            . ' AND JSON_EXTRACT(' . $name('t.payload') . ", '$.alert') = " . $name('a.id') . ')))';
     }
 }

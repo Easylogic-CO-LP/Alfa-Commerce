@@ -80,7 +80,7 @@ class HtmlView extends BaseHtmlView
     /**
      * The modal layout's own address, which its search, ordering and pages post to.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pickAddress(): string
     {

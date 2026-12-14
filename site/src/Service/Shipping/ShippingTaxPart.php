@@ -32,7 +32,7 @@ defined('_JEXEC') or die;
  * {"rate": "6", "name": "VAT 6%", "items_net": "10.00", "net": "0.83", "tax": "0.05"}:
  * the rate as its exact decimal text, the money at the order currency's scale.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ShippingTaxPart
 {
@@ -41,7 +41,7 @@ final class ShippingTaxPart
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const KEYS = ['rate', 'name', 'items_net', 'net', 'tax'];
 
@@ -54,7 +54,7 @@ final class ShippingTaxPart
      *
      * @throws InvalidArgumentException When the rate is not one, a figure is below zero, or the money is in two currencies.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly string $rate,
@@ -89,7 +89,7 @@ final class ShippingTaxPart
     /**
      * The part's gross: its net and its tax.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function gross(): Money
     {
@@ -102,7 +102,7 @@ final class ShippingTaxPart
      *
      * @return array{rate: string, name: string, items_net: string, net: string, tax: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function toArray(): array
     {
@@ -121,7 +121,7 @@ final class ShippingTaxPart
      *
      * @param ShippingTaxPart[] $parts The parts, in order; empty for a charge at one rate.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function listText(array $parts): string
     {
@@ -142,7 +142,7 @@ final class ShippingTaxPart
      *
      * @return ShippingTaxPart[]|null The parts, in the order written; null when the value is not a list of parts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function listOf(mixed $value, Currency $currency): ?array
     {
@@ -217,7 +217,7 @@ final class ShippingTaxPart
      *
      * @param string|int|float $value The rate, in percent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rateText(string|int|float $value): ?string
     {

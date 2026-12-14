@@ -52,7 +52,7 @@ class DiscountController extends FormController
      * on it), the answer {state: working, percent, retry_after} until it ends, then {state: done, html} from the stored
      * check. A POST with the form token, by a user who may edit discounts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reach(): void
     {
@@ -95,7 +95,7 @@ class DiscountController extends FormController
      * layout discount.trial).
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function trial(): void
     {
@@ -151,7 +151,7 @@ class DiscountController extends FormController
      *
      * @return void Emits JSON and closes the application.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function variantCell(): void
     {

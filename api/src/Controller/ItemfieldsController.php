@@ -92,7 +92,7 @@ class ItemfieldsController extends ApiController
      *
      * @throws Save When it cannot (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseUnwrittenKeys(bool $update): void
     {
@@ -117,7 +117,7 @@ class ItemfieldsController extends ApiController
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preprocessSaveData(array $data): array
     {

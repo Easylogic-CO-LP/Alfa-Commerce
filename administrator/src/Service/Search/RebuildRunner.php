@@ -220,7 +220,7 @@ final class RebuildRunner
      *
      * @throws RuntimeException When the rebuild is incomplete or a document could not be rewritten.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reconcile(RebuildProgress $progress, array $records): int
     {
@@ -276,7 +276,7 @@ final class RebuildRunner
      *                          that protects asynchronous engines, whose batch accepted with 202 and rejected minutes
      *                          later is invisible to write().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function settle(RebuildProgress $progress, float $timeoutSeconds): bool
     {
@@ -305,7 +305,7 @@ final class RebuildRunner
      * @param RebuildProgress $progress The checkpoint to finish.
      * @param int $reconciled The documents reconcile() rewrote, counted with the written ones.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function activate(RebuildProgress $progress, int $reconciled = 0): RebuildProgress
     {

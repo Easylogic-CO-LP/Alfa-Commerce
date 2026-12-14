@@ -35,7 +35,7 @@ use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
  * An extension that lists a product's values (an editor's window, for example) reads them with the same reader
  * ({@see self::carried()}), so the values it lists beside a field are the values the code prints.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class FieldValues
 {
@@ -50,7 +50,7 @@ final class FieldValues
      *
      * @return array<int, array<int, list<string>>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(array $itemIds, array $fieldIds, int $pageItemId = 0): array
     {
@@ -83,7 +83,7 @@ final class FieldValues
      * @return array<int, array<int, list<string>>> Product id => field id => the names, in the product's order; a
      *                                              product or a field with nothing to show is absent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function carried(array $itemIds, array $fieldIds): array
     {
@@ -123,7 +123,7 @@ final class FieldValues
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function labels(array $fieldIds): array
     {
@@ -139,7 +139,7 @@ final class FieldValues
     /**
      * Forget what this request answered: after a product changed in the same request, and between the runs of a test.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -160,7 +160,7 @@ final class FieldValues
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function names(object $field, object $data): array
     {
@@ -194,7 +194,7 @@ final class FieldValues
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function named(array $values, int $fieldId): array
     {
@@ -216,7 +216,7 @@ final class FieldValues
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ids(array $values): array
     {

@@ -341,7 +341,7 @@ final class CartTakeover
      * @param User $actor The operator.
      * @param int $cartId The cart.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mayPriceCustomCart(User $actor, int $cartId): bool
     {

@@ -112,7 +112,7 @@ class FormfieldsController extends ApiController
      *
      * @throws Save When it cannot (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseUnwrittenKeys(bool $update): void
     {
@@ -137,7 +137,7 @@ class FormfieldsController extends ApiController
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preprocessSaveData(array $data): array
     {
@@ -167,7 +167,7 @@ class FormfieldsController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -188,7 +188,7 @@ class FormfieldsController extends ApiController
      * @throws ResourceNotFound When the field does not exist (404).
      * @throws Save When another user has the field open (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function visibility()
     {

@@ -20,7 +20,7 @@ use Throwable;
  * Price rows, discounts and taxes carry one. A period whose end is at or before its start would never apply, so a
  * save that states one is refused; the comparison is made here once, on the stored UTC text.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PublishPeriod
 {
@@ -31,7 +31,7 @@ final class PublishPeriod
      * @param mixed $start The start as stored (UTC text), or empty.
      * @param mixed $end The end as stored (UTC text), or empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function endsAfterStart(mixed $start, mixed $end): bool
     {
@@ -44,7 +44,7 @@ final class PublishPeriod
     /**
      * The UTC moment of a stored date as a timestamp; null for no date.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function moment(mixed $text): ?int
     {

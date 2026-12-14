@@ -102,7 +102,7 @@ class CartrulesController extends ApiController
      * rule in another state answers 409; the list's Trash, POST v1/alfa/cartrules/state with state -2, moves it there
      * first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function deletesFromTrash(): bool
     {

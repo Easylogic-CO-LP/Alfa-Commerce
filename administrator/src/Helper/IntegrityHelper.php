@@ -237,7 +237,7 @@ class IntegrityHelper
      * @param string $signature The .sig file's text.
      * @param list<string>|null $publicKeys Base64 ed25519 public keys; null for the bundled ones.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function signatureVerifies(string $bytes, string $signature, ?array $publicKeys = null): bool
     {
@@ -267,7 +267,7 @@ class IntegrityHelper
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function trustedPublicKeys(): array
     {
@@ -457,7 +457,7 @@ class IntegrityHelper
      *
      * @return array The fresh verdict, as {@see self::verifyAgainstOfficial()} answers it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function recheck(): array
     {
@@ -476,7 +476,7 @@ class IntegrityHelper
      * @param array $verdict A verdict, as {@see self::verifyAgainstOfficial()} answers it.
      * @param bool $html Whether the sentence goes into a page (the version escaped) or into plain text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function verdictSentence(array $verdict, bool $html): string
     {

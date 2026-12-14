@@ -71,14 +71,14 @@ use RuntimeException;
  * those of the language tried, else of the default language, as the storefront names them
  * ({@see self::translatedNames()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SectionTrial
 {
     /**
      * How many customers or user groups a refusal names before it says how many more.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FEW = 3;
 
@@ -91,7 +91,7 @@ final class SectionTrial
      *
      * @return array<string, string> Code (lower-snake) => name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function languages(): array
     {
@@ -116,7 +116,7 @@ final class SectionTrial
      *
      * @return string The language, lower-snake.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function language(string $posted): string
     {
@@ -137,7 +137,7 @@ final class SectionTrial
      *
      * @return array{id: int, key: string, placement: string, state: int, access: int, publish_up: ?string, publish_down: ?string, with_subcategories: bool, categories: list<int>, excluded: list<int>, title: string, body: string, default_title: string, default_body: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sectionOf(array $data, string $language): array
     {
@@ -189,7 +189,7 @@ final class SectionTrial
      *
      * @return array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>, code: array{id: int, code: string, call: string}, manual: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function run(DatabaseInterface $db, array $section, int $itemId, User $visitor, string $visitorName, string $language): array
     {
@@ -261,7 +261,7 @@ final class SectionTrial
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function productClosed(DatabaseInterface $db, int $itemId, array $groups, string $visitorName, string $now, string $language): array
     {
@@ -320,7 +320,7 @@ final class SectionTrial
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function audienceRefusals(DatabaseInterface $db, ?array $audience, string $visitorName, string $language): array
     {
@@ -355,7 +355,7 @@ final class SectionTrial
      * @param array<int, string> $names The names by number.
      * @param list<int> $ids The numbers.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function few(array $names, array $ids): string
     {
@@ -379,7 +379,7 @@ final class SectionTrial
      *
      * @throws RuntimeException When the model cannot be made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function item(int $itemId, User $visitor): object
     {
@@ -429,7 +429,7 @@ final class SectionTrial
      *
      * @return array The answer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function judge(DatabaseInterface $db, array $section, object $item, User $visitor, array $groups, string $language, array $answer): array
     {
@@ -545,7 +545,7 @@ final class SectionTrial
      * @param object $item The product, as the storefront reads it (sections).
      * @param int $sectionId The page section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function replacedByProduct(object $item, int $sectionId): bool
     {
@@ -580,7 +580,7 @@ final class SectionTrial
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function textReasons(string $language, string $title, bool $hasText, bool $shows, bool $fallsBack, bool $defaultHasText): array
     {
@@ -623,7 +623,7 @@ final class SectionTrial
      * @param object $item The product as the page read it.
      * @param TextToken $token The code.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function codeNote(DatabaseInterface $db, object $item, TextToken $token): string
     {
@@ -680,7 +680,7 @@ final class SectionTrial
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function codesOf(object $item, array $section): array
     {
@@ -719,7 +719,7 @@ final class SectionTrial
      *
      * @return list<array{kind: string, name: string, shown: bool, reasons: list<string>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methods(DatabaseInterface $db, string $text, object $item, User $visitor, array $groups, string $language): array
     {
@@ -775,7 +775,7 @@ final class SectionTrial
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methodReasons(DatabaseInterface $db, string $kind, array $method, ?object $loaded, array $line, User $visitor, array $groups, string $language, bool $switchCounts = true): array
     {
@@ -814,7 +814,7 @@ final class SectionTrial
      * @param array{categories: int[], manufacturers: int[], shipments: int[], payments: int[]} $line The product.
      * @param string $language The language tried, lower-snake: the names of categories and manufacturers are in it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function refusalText(DatabaseInterface $db, string $kind, string $code, object $method, array $line, string $language): string
     {
@@ -862,7 +862,7 @@ final class SectionTrial
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function names(DatabaseInterface $db, string $table, string $key, string $column, array $ids): array
     {
@@ -900,7 +900,7 @@ final class SectionTrial
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function translatedNames(DatabaseInterface $db, string $table, string $key, array $ids, string $language): array
     {
@@ -928,7 +928,7 @@ final class SectionTrial
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function categoryNames(DatabaseInterface $db, array $ids, string $language): array
     {
@@ -941,7 +941,7 @@ final class SectionTrial
      * @param array<int, string> $names The names by number.
      * @param list<int> $ids The numbers, in order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function list(array $names, array $ids): string
     {
@@ -954,7 +954,7 @@ final class SectionTrial
      * @param DatabaseInterface $db The database.
      * @param int $id The level.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function levelName(DatabaseInterface $db, int $id): string
     {
@@ -968,7 +968,7 @@ final class SectionTrial
      *
      * @param mixed $value The stored value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function moment(mixed $value): ?string
     {
@@ -982,7 +982,7 @@ final class SectionTrial
      *
      * @param string $utc The moment, UTC.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function date(string $utc): string
     {

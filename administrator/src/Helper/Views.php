@@ -21,7 +21,7 @@ use UnexpectedValueException;
  * The MVC factory hands a view back typed as any view could be; here the code names the class and gets that class back,
  * checked, as {@see Models} does for models.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Views
 {
@@ -41,7 +41,7 @@ final class Views
      * @throws InvalidArgumentException When the class is not a view of com_alfa.
      * @throws UnexpectedValueException When the factory gives no view of that class.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function create(string $class, array $config = []): AbstractView
     {

@@ -22,7 +22,7 @@ use Joomla\CMS\Form\Field\ListField;
  * since is listed as "#45 (deleted)" and stays selected, so saving the form unchanged keeps the part as it is stored and
  * never turns it into every customer.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ScopeusersField extends ListField
 {
@@ -32,7 +32,7 @@ class ScopeusersField extends ListField
      * Field type id: must match the filename and the XML `type`.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $type = 'Scopeusers';
 
@@ -40,14 +40,14 @@ class ScopeusersField extends ListField
      * The layout.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $layout = 'form.field.accounts';
 
     /**
      * Every account of the site.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function audience(): string
     {
@@ -57,7 +57,7 @@ class ScopeusersField extends ListField
     /**
      * The search box's words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function searchHint(): string
     {

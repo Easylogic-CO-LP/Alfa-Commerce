@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
@@ -80,7 +81,7 @@ trait HasApiGuards
      * Tasks list already held. A page[limit] above it is served at it and the answer says so
      * ({@see self::boundListPage()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LIST_PAGE_MOST = 100;
 
@@ -90,7 +91,7 @@ trait HasApiGuards
      * composition fatal.
      *
      * @var list<object>|null
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private ?array $alfaModelsOfSave = null;
 
@@ -226,7 +227,7 @@ trait HasApiGuards
      * reads the rest with page[offset] and links.next instead of taking a short page for the whole list. The bounded
      * page is the page served ({@see self::servePage()}); an offset below 0 is the first page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function boundListPage(): void
     {
@@ -258,7 +259,7 @@ trait HasApiGuards
      *
      * @param array<string, int> $page The page: its offset, and its limit when the list takes one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function servePage(array $page): void
     {
@@ -277,7 +278,7 @@ trait HasApiGuards
      *
      * @throws Save When it is neither 1 nor 0 (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function featuredFilter(array $filters): ?int
     {
@@ -341,7 +342,7 @@ trait HasApiGuards
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -360,7 +361,7 @@ trait HasApiGuards
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -388,7 +389,7 @@ trait HasApiGuards
      *
      * @param string $action view | create | edit | edit.state | delete
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function actionPermission(string $action): string
     {
@@ -466,7 +467,7 @@ trait HasApiGuards
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -517,7 +518,7 @@ trait HasApiGuards
      * @throws RuntimeException What core's save and the model raise besides (no model, table or form; a write the
      *                          model gave up).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function save($recordKey = null)
     {
@@ -591,7 +592,7 @@ trait HasApiGuards
      *
      * @return RefusedException|null The refusal, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refusalOfSave(): ?RefusedException
     {
@@ -615,7 +616,7 @@ trait HasApiGuards
      *
      * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel|false The model, false when none is made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function createModel($name, $prefix = '', $config = [])
     {
@@ -637,7 +638,7 @@ trait HasApiGuards
      *
      * @param int $told How many messages the queue held before the model ran.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function queuedRefusal(int $told): string
     {
@@ -683,7 +684,7 @@ trait HasApiGuards
      *
      * @throws Save When the body carries a key ending in the suffix of a language of the site (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseLanguageKeys(): void
     {
@@ -716,7 +717,7 @@ trait HasApiGuards
      *
      * @param string $key The key as sent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function shownKey(string $key): string
     {
@@ -1025,7 +1026,7 @@ trait HasApiGuards
      *
      * @return array<string, array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function fetchedMedia(array $rows, int $recordId): array
     {
@@ -1043,7 +1044,7 @@ trait HasApiGuards
      *
      * @return bool Whether an image was refused and the answer is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function answerMediaRefusals(int $recordId): bool
     {
@@ -1229,9 +1230,19 @@ trait HasApiGuards
             return $data;
         }
 
+        $laidBack = [];
+
         foreach ($missing as $key) {
             if (isset($current->$key)) {
                 $data[$key] = $current->$key;
+                $laidBack[] = $key;
+            }
+        }
+
+        // Core puts back the stored dates it fills itself; a list laid back here has its own (a label's period).
+        foreach ($this->alfaModelsOfSave ?? [] as $model) {
+            if ($model instanceof AlfaAdminModel) {
+                $model->readsStoredDates(laidBack: $laidBack);
             }
         }
 
@@ -1289,7 +1300,7 @@ trait HasApiGuards
      *
      * @return Form|null The form, or null when the model cannot make it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function adminFormOf(FormModel $model, array $data): ?Form
     {
@@ -1315,7 +1326,7 @@ trait HasApiGuards
      *
      * @param array $data The incoming save data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function withScreenDefaults(array $data): array
     {

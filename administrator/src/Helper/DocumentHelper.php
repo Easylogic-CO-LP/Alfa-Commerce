@@ -492,7 +492,7 @@ final class DocumentHelper
      *
      * @param string $docType The type alias.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function requiresOriginal(string $docType): bool
     {

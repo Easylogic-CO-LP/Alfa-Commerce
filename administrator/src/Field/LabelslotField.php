@@ -31,7 +31,7 @@ use SimpleXMLElement;
  *   <field name="list_slot" type="labelslot" context="list" none="COM_ALFA_LABEL_SLOT_NONE" default="image" label="..." />
  *   <field name="item_slot" type="labelslot" context="item" none="COM_ALFA_LABEL_SLOT_NONE" default="image" label="..." />
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelslotField extends ListField
 {
@@ -39,7 +39,7 @@ class LabelslotField extends ListField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Labelslot';
 
@@ -49,7 +49,7 @@ class LabelslotField extends ListField
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {
@@ -76,7 +76,7 @@ class LabelslotField extends ListField
      * @param mixed $value The value the form hands the field (its default in place of an empty one).
      * @param string|null $group The field's group.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setup(SimpleXMLElement $element, $value, $group = null)
     {
@@ -100,7 +100,7 @@ class LabelslotField extends ListField
      *
      * @return mixed
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function filter($value, $group = null, ?Registry $input = null)
     {
@@ -114,7 +114,7 @@ class LabelslotField extends ListField
     /**
      * Whether the field offers the empty choice (none="...").
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function offersNone(): bool
     {
@@ -124,7 +124,7 @@ class LabelslotField extends ListField
     /**
      * Where the field's value lies in the form's data: the names of its fields groups in the form's XML, then its own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function dataPath(): string
     {
@@ -140,7 +140,7 @@ class LabelslotField extends ListField
      * @param Registry $data The form's data.
      * @param string $path The value's path in it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function givenEmpty(Registry $data, string $path): bool
     {

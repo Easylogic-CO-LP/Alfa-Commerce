@@ -157,8 +157,9 @@ abstract class ItemFieldsPlugin extends Plugin
     }
 
     /**
-     * Register action buttons for a backend surface (variation/option/order
-     * row). Default: no actions.
+     * Offer actions on a row of the product: its variants and its options,
+     * whose screens draw them as buttons, and the product itself and an
+     * order's line, which the REST API alone answers. Default: no actions.
      *
      * An action changes state unless it is declared ->readOnly(), and a
      * state-changing action answers only a POST: on the action page with a
@@ -236,7 +237,9 @@ abstract class ItemFieldsPlugin extends Plugin
 
     /**
      * Validate the posted configuration: accept it, or refuse it with the
-     * reason the shopper reads. The snapshot is stored by onPrepareForCart.
+     * reason the shopper reads. The snapshot is stored by onPrepareForCart,
+     * which also says in words what was chosen (PrepareForCartEvent::setWords()):
+     * the cart, the order's pages and its e-mails print those words.
      *
      * @param object $event ValidateCartAddEvent (type-guard before acting)
      *

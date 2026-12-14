@@ -27,7 +27,7 @@ use Joomla\Database\DatabaseInterface;
  * with the shop's customers: the accounts the record holds, named with one query, and the accounts a search finds as
  * typed, a page at a time, through UsersController::search() (Joomla's fancy select with remote search).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AccountSearch
 {
@@ -35,21 +35,21 @@ final class AccountSearch
      * Page size: the most accounts one search answers, the REST lists' page size. A search that finds more is narrowed by
      * typing more of the name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PAGE = 100;
 
     /**
      * The shortest term searched.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MIN_TERM = 2;
 
     /**
      * Every account of the site.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ALL = 'all';
 
@@ -57,7 +57,7 @@ final class AccountSearch
      * The staff: the accounts not blocked that can log in to the administrator, as Joomla decides it (a Super User, or
      * an account whose groups allow the administrator login and none denies it).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STAFF = 'staff';
 
@@ -65,7 +65,7 @@ final class AccountSearch
      * The sections whose forms pick accounts, by the accounts they pick. Who may create or edit in one of a kind's
      * sections may search that kind.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SECTIONS = [
         self::ALL => ['items', 'categories', 'discounts', 'taxes', 'cartrules', 'payments', 'shipments', 'formfields'],
@@ -79,7 +79,7 @@ final class AccountSearch
      * @param string $audience self::ALL or self::STAFF.
      * @param User|null $user The user, or null for the current identity.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function permitted(string $audience, ?User $user = null): bool
     {
@@ -98,7 +98,7 @@ final class AccountSearch
      *
      * @param string $audience self::ALL or self::STAFF.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function url(string $audience = self::ALL): string
     {
@@ -116,7 +116,7 @@ final class AccountSearch
      *
      * @return array<int, string> By account id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function labels(array $userIds, string $audience = self::ALL): array
     {
@@ -162,7 +162,7 @@ final class AccountSearch
      *
      * @return list<array{value: string, text: string}> As Joomla's fancy select takes its remote choices.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function search(string $term, string $audience = self::ALL): array
     {
@@ -207,7 +207,7 @@ final class AccountSearch
      * @param DatabaseInterface $db The database.
      * @param string $accountColumn The account id column of the query it goes into, e.g. 'u.id'.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function staffCondition(DatabaseInterface $db, string $accountColumn): string
     {
@@ -250,7 +250,7 @@ final class AccountSearch
      * @param object $user The account's name, username and e-mail.
      * @param string $audience The picker's: self::ALL or self::STAFF.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function label(object $user, string $audience): string
     {

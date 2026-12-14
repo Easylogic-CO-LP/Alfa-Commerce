@@ -193,7 +193,7 @@ class PluginLayoutHelper
      *
      * @param string $name The layout name, without .php.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isLayoutName(string $name): bool
     {

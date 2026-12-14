@@ -426,7 +426,7 @@ final class NotificationText implements JsonSerializable
      *
      * @return array{0: string, 1: string} The text and its language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function snapshotWithLanguage(self $text): array
     {
@@ -448,7 +448,7 @@ final class NotificationText implements JsonSerializable
      *
      * @return array{k: string, a: list<mixed>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function parameter(): array
     {
@@ -462,7 +462,7 @@ final class NotificationText implements JsonSerializable
      *
      * @param self|string $text The text, or literal text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function read(self|string $text): string
     {
@@ -488,7 +488,7 @@ final class NotificationText implements JsonSerializable
      *
      * @param mixed $parameter The value: a parameter of a core text, or a literal.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function readParameter(mixed $parameter): string
     {

@@ -38,7 +38,7 @@ use Joomla\Database\ParameterType;
  *
  * @api WRITE: enqueue, find and cancel the background work an alfa plugin declared in onAlfaDeclareWork.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class BackgroundWork
 {
@@ -46,7 +46,7 @@ final class BackgroundWork
      * @param string $owner com_alfa, or the plugin as group.element.
      * @param PluginId|null $plugin The plugin; null for core.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(private readonly string $owner, private readonly ?PluginId $plugin)
     {
@@ -62,7 +62,7 @@ final class BackgroundWork
      * @throws InvalidArgumentException When it is not of an alfa group, is not the instance Joomla booted for its
      *                                  group and element, or is not installed and enabled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(CMSPlugin $plugin): self
     {
@@ -96,7 +96,7 @@ final class BackgroundWork
      *
      * @internal
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function core(): self
     {
@@ -110,7 +110,7 @@ final class BackgroundWork
      *
      * @throws InvalidArgumentException When the owner declares no task of that name, or the name is a job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function task(string $name): TaskRequest
     {
@@ -126,7 +126,7 @@ final class BackgroundWork
      *
      * @throws InvalidArgumentException When the owner declares no job of that name, or the name is a task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function job(string $name): JobRequest
     {
@@ -141,7 +141,7 @@ final class BackgroundWork
      *
      * @param int $id The task or job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function find(int $id): ?WorkStatus
     {
@@ -171,7 +171,7 @@ final class BackgroundWork
      *
      * @param int $id The task or job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cancel(int $id): bool
     {
@@ -187,7 +187,7 @@ final class BackgroundWork
      *
      * @throws InvalidArgumentException When the owner has no such work of that kind.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function assertKind(string $name, string $kind): void
     {
@@ -213,7 +213,7 @@ final class BackgroundWork
      *
      * @param PluginId $plugin The plugin.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function enabled(PluginId $plugin): bool
     {

@@ -22,7 +22,7 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  * owed to, what it is about, its state, what the consumer answered, its tries and the next one, and what was sent.
  * Times are UTC.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class JsonApiView extends BaseApiView
 {
@@ -30,7 +30,7 @@ class JsonApiView extends BaseApiView
      * The fields of a change, the same in the list and the record.
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FIELDS = [
         'id',
@@ -65,7 +65,7 @@ class JsonApiView extends BaseApiView
      * The fields to render item in the documents
      *
      * @var array
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderItem = self::FIELDS;
 
@@ -73,7 +73,7 @@ class JsonApiView extends BaseApiView
      * The fields to render items in the documents
      *
      * @var array
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderList = self::FIELDS;
 
@@ -84,7 +84,7 @@ class JsonApiView extends BaseApiView
      *
      * @return object|false
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function prepareItem($item)
     {

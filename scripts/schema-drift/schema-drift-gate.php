@@ -29,20 +29,21 @@
  *   SD1  every table the install SQL makes is on the updated shop, and no other Alfa table
  *   SD2  every column has the install SQL's type, nullability, default, auto increment and on update
  *   SD3  every key has the install SQL's columns, order, uniqueness and prefix lengths
- *   SD4  a shop already at this tree's schema version, made by a build of it before this tree (FIRST_BUILD, and each
- *        build of SHOP_BUILDS a shop is known to be made from: its update file of that version as that build had it,
- *        which Joomla never runs again), from each release and from a shop made before 2.0.0, has the tables of a
- *        fresh install: what a version's update file changed after a build is made by script.php too. A shop made
- *        before 2.0.0 is 2.0.0's tables with the one difference of such shops that changes what a shop does, the
- *        variants' weight, width, height and depth at a default of 0 (the demo, 4 Dec): the 2.3.0 file alone gave them
- *        the install SQL's NULL, and a shop at 2.3.0 kept the 0. Its other differences (the demo, build 57: key names of
- *        before 2.0.0 over the same columns, a default of 0 on decimal columns every writer sets, the coupons tables of
- *        2024 that nothing reads) change nothing it does, and are cleaned on that shop by hand.
+ *   SD4  a test shop made by a build that was not released (BUILDS, by the schema version the build recorded), updated
+ *        to this tree from each release and from a shop made before 2.0.0, has the tables of a fresh install. One at
+ *        this tree's own schema version never runs its update file again, so what the file gained after that build is
+ *        made by script.php too. One at 2.3.0, the name this release had until 14 Dec, runs 3.0.0.sql over the
+ *        2.3.0.sql of its build. A shop made before 2.0.0 is 2.0.0's tables with the one difference of such shops that
+ *        changes what a shop does, the variants' weight, width, height and depth at a default of 0 (the demo, 4 Dec):
+ *        the first 2.3.0 file alone gave them the install SQL's NULL, and a shop at 2.3.0 kept the 0. Its other
+ *        differences (the demo, build 57: key names of before 2.0.0 over the same columns, a default of 0 on decimal
+ *        columns every writer sets, the coupons tables of 2024 that nothing reads) change nothing it does, and are
+ *        cleaned on that shop by hand.
  *        A step script.php makes once, on the update from the line before (addAddressFields(), from 2.2.1 or earlier),
  *        is made on such a shop only by the build's own script.php, on its update from a release: this tree's runs it
- *        from the version the shop holds, which is of this line. A shop made by a build before the step (FIRST_BUILD,
- *        the demo) lacks the address, city and postcode columns of the addresses, and SD4 names exactly them for it:
- *        they are added on that shop by hand, by AddressFieldsUpdate run there, as an update from 2.2.1 does.
+ *        from the version the shop holds, which is of this line. A shop made by a build before the step (the first
+ *        one, the demo) lacks the address, city and postcode columns of the addresses, and SD4 names exactly them for
+ *        it: they are added on that shop by hand, by AddressFieldsUpdate run there, as an update from 2.2.1 does.
  *   SD5  no step of script.php is measured against a version later than the last release: a shop that holds a build of
  *        this tree's version would take it again when the version is named anew
  *
@@ -69,26 +70,22 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/releases.php';
 
 /**
- * The first build of the version this tree makes, by its schema version: the commit that made its update file. A shop
- * that installed a build of it holds that version in #__schemas, and Joomla runs only the update files above it, so
- * whatever the file gained after that build reaches such a shop only through script.php (SD4). A new version names its
- * first build here.
+ * The builds that were not released a shop is known to be made from, or to hold before this tree, by the schema version
+ * each recorded: commit => which, the first of each version first. Such a shop holds the update file as its build had
+ * it. At this tree's own version Joomla never runs the file again, so whatever it gained after that build (a table's
+ * new column: the product's own sections' placement, after build 56) reaches the shop only through script.php. A new
+ * version names the commit that made its update file here, and a build installed on a shop is named here.
  */
-const FIRST_BUILD = [
-    '2.3.0' => '6ac595f518b24ed3a20ddd93b2a0c89a9541de3a',
-];
-
-/**
- * Later builds of the version this tree makes that a shop is known to be made from, by its schema version: commit =>
- * which. Such a shop holds the update file as that build had it: a table that build's file made and a later one gave
- * a column (the product's own sections' placement, after build 56) reaches it only through script.php's NEW_COLUMNS,
- * which the first build's shop cannot show, as script.php makes that table whole there. A build installed on a shop
- * is named here.
- */
-const SHOP_BUILDS = [
+const BUILDS = [
     '2.3.0' => [
-        // After the address step: a shop this build made has the address columns. The demo is not such a shop (FIRST_BUILD).
+        '6ac595f518b24ed3a20ddd93b2a0c89a9541de3a' => 'the first build, before the address step, as the demo',
+        // After the address step: a shop made by one of these has the address columns. The demo is not such a shop.
         'b1e539482785f74e22f8b49a4896fd6937efa83d' => 'build 56 (4 Dec)',
+        '05419303300c64ed58d33347a154410c3ca1c17f' => 'build 101 (14 Dec)',
+        'acdd5374edb476519ccbe19989c25fc478cf5074' => 'build 102 (14 Dec)',
+    ],
+    '3.0.0' => [
+        '1cf723bce498a594595a92fb9d2e73adffa4e577' => 'the commit that named it, before its first build',
     ],
 ];
 
@@ -100,7 +97,7 @@ const SHOP_BUILDS = [
 const ADDRESS_STEP = '870f70d1aa4ba16d39dbee7ed6b2952bee6f3d7c';
 
 if (in_array('--commits', $argv, true)) {
-    echo implode(' ', [...array_values(RELEASES), ...array_values(FIRST_BUILD), ...array_merge([], ...array_map('array_keys', array_values(SHOP_BUILDS))), ADDRESS_STEP]), "\n";
+    echo implode(' ', [...array_values(RELEASES), ...array_merge([], ...array_map('array_keys', array_values(BUILDS))), ADDRESS_STEP]), "\n";
     exit(0);
 }
 
@@ -597,9 +594,9 @@ function drift(array $fresh, array $shop): array
 
 /**
  * A shop installed from a release and updated release by release to this tree, as tables. $tree stands for this tree's
- * update files, $from for the release's install SQL (a shop made before it). $built is the commit of the build of this
- * tree's version the shop was updated to from its last release (SD4): its script.php made its steps then, those of
- * them that run once from below a version among them, and this tree's script.php updates it from that version.
+ * update files, $from for the release's install SQL (a shop made before it). $built is the commit of the build the shop
+ * was updated to from its last release (SD4): its script.php made its steps then, those of them that run once from below
+ * a version among them, and this tree's script.php updates it from that build's version.
  */
 function updatedShop(string $root, string $release, ?string $install = null, ?array $tree = null, ?string $from = null, ?string $built = null): ?array
 {
@@ -721,8 +718,6 @@ $before200 = static function () use ($root): ?string {
     );
 };
 $version = (string) array_key_last(updatesAt($root, null));
-$firstBuild = isset(FIRST_BUILD[$version]) ? readAt($root, FIRST_BUILD[$version], UPDATES . '/' . $version . '.sql') : null;
-$atFirstBuild = $firstBuild === null ? null : array_replace(updatesAt($root, null), [$version => $firstBuild]);
 $check('[SD0] a shop made before 2.0.0 holds the variants\' sizes at a default of 0, its other tables as 2.0.0', drift(run([], (string) readAt($root, RELEASES['2.0.0'], INSTALL_SQL)), run([], (string) $before200())), [
     '#__alfa_item_combinations weight: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'0\'',
     '#__alfa_item_combinations width: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'0\'',
@@ -749,50 +744,40 @@ foreach (array_keys(RELEASES) as $release) {
 // The arms' names say what their shops hold: the demo, a shop made before the address step, is named only on an arm of a
 // build before it, never on one whose script.php made the address columns.
 $step = substr(ADDRESS_STEP, 0, 9);
+$first = (string) array_key_first(BUILDS['2.3.0']);
 $check("[SD0] the address step came with {$step}: its script.php has it, the first build's has not", [
     addressStepRuns((string) readAt($root, ADDRESS_STEP, 'script.php'), $last),
-    isset(FIRST_BUILD[$version]) && $byHand(FIRST_BUILD[$version]) !== [],
+    $byHand($first) !== [],
 ], [true, true]);
-$firstName = "its first build, a build before {$step} (the address step), as the demo";
-$arms = (isset(FIRST_BUILD[$version]) ? [FIRST_BUILD[$version] => $firstName] : []) + (SHOP_BUILDS[$version] ?? []);
 $check("[SD4] the demo is named only on an arm of a build before the address step ({$step}): it lacks the address columns until they are added there by hand", array_values(array_filter(
-    $arms,
+    array_merge([], ...array_values(BUILDS)),
     static fn (string $name, string $commit): bool => str_contains($name, 'the demo') && $byHand($commit) === [],
     ARRAY_FILTER_USE_BOTH,
 )), []);
+$check("[SD4] the commit that made this tree's update file, {$version}.sql, is named (BUILDS)", isset(BUILDS[$version]), true);
 
-echo "\nA shop already at {$version}, made by {$firstName}\n";
+foreach (BUILDS as $schema => $builds) {
+    foreach ($builds as $commit => $which) {
+        echo "\nA shop at {$schema}, made by {$which}\n";
+        $built = readAt($root, $commit, UPDATES . '/' . $schema . '.sql');
 
-if ($atFirstBuild === null) {
-    $check("[SD4] the first build of {$version} is named (FIRST_BUILD) and its commit is readable", false, true);
-} else {
-    foreach ([...array_keys(RELEASES), 'before 2.0.0'] as $start) {
-        $shop = $start === 'before 2.0.0'
-            ? updatedShop($root, '2.0.0', null, $atFirstBuild, $before200(), FIRST_BUILD[$version])
-            : updatedShop($root, $start, null, $atFirstBuild, null, FIRST_BUILD[$version]);
-        $lacks = $byHand(FIRST_BUILD[$version]);
-        $check("[SD4] from {$start}: every table, column and key as a fresh install makes it" . ($lacks === [] ? '' : ', but the address columns added there by hand'), $shop === null ? ['its commit is not readable'] : drift($fresh, $shop), $lacks);
-    }
-}
+        if ($built === null) {
+            $check("[SD4] {$schema}, {$which}: its commit is readable", false, true);
 
-foreach (SHOP_BUILDS[$version] ?? [] as $commit => $which) {
-    echo "\nA shop already at {$version}, made by {$which}\n";
-    $built = readAt($root, $commit, UPDATES . '/' . $version . '.sql');
+            continue;
+        }
 
-    if ($built === null) {
-        $check("[SD4] {$which}: its commit is readable", false, true);
-
-        continue;
-    }
-
-    $atBuild = array_replace(updatesAt($root, null), [$version => $built]);
-
-    foreach ([...array_keys(RELEASES), 'before 2.0.0'] as $start) {
-        $shop = $start === 'before 2.0.0'
-            ? updatedShop($root, '2.0.0', null, $atBuild, $before200(), $commit)
-            : updatedShop($root, $start, null, $atBuild, null, $commit);
+        // The file of its version as that build had it, in this tree's place of it or before this tree's newer ones.
+        $files = array_replace(updatesAt($root, null), [$schema => $built]);
+        uksort($files, 'version_compare');
         $lacks = $byHand($commit);
-        $check("[SD4] {$which}, from {$start}: every table, column and key as a fresh install makes it" . ($lacks === [] ? '' : ', but the address columns added there by hand'), $shop === null ? ['its commit is not readable'] : drift($fresh, $shop), $lacks);
+
+        foreach ([...array_keys(RELEASES), 'before 2.0.0'] as $start) {
+            $shop = $start === 'before 2.0.0'
+                ? updatedShop($root, '2.0.0', null, $files, $before200(), $commit)
+                : updatedShop($root, $start, null, $files, null, $commit);
+            $check("[SD4] {$schema}, {$which}, from {$start}: every table, column and key as a fresh install makes it" . ($lacks === [] ? '' : ', but the address columns added there by hand'), $shop === null ? ['its commit is not readable'] : drift($fresh, $shop), $lacks);
+        }
     }
 }
 

@@ -22,7 +22,7 @@ use Throwable;
  * inventory service states them (for a screen that words them itself); the kernel's exception that ended the
  * transaction; or a line whose unit no longer takes stock.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class InventoryAdjustment
 {
@@ -38,7 +38,7 @@ final class InventoryAdjustment
      * @param bool $replayed The same request was applied before under its key: these are its lines, nothing applied now.
      * @param list<array{code: string, title: string, pointer: string}> $warnings Keys of a line the adjustment does not take.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly bool $applied,
@@ -58,7 +58,7 @@ final class InventoryAdjustment
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function problemsAsStated(): array
     {
@@ -68,7 +68,7 @@ final class InventoryAdjustment
     /**
      * How many lines moved stock (an operation recorded them).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function operations(): int
     {
@@ -78,7 +78,7 @@ final class InventoryAdjustment
     /**
      * The status a REST answer of the refusal takes: the first refusal's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function status(): int
     {

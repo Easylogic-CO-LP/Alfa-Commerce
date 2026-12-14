@@ -37,14 +37,14 @@ use Joomla\CMS\Language\Text;
  * later too. The form is handed a mask that says only whether one is set. A save clears the redirect fault the
  * address answered, if any: its waiting changes are sent again.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class WebhookModel extends AlfaAdminModel
 {
     /**
      * The admin-contract entity of this screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'webhook';
 
@@ -52,14 +52,14 @@ class WebhookModel extends AlfaAdminModel
      * The states its list's Change status sets: Enable (published) and Pause (unpublished).
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0];
 
     /**
      * @var string Message prefix for translations.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $text_prefix = 'COM_ALFA_WEBHOOK';
 
@@ -68,7 +68,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const PROTECTED_COLUMNS = [
         'kind', 'plugin', 'secret', 'previous_secret', 'previous_until', 'fault_status', 'fault_location', 'last_attempt_at', 'last_ok', 'last_result',
@@ -81,7 +81,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FORM_ONLY = ['new_secret', 'rotation', 'end_overlap', 'secret_mask'];
 
@@ -89,7 +89,7 @@ class WebhookModel extends AlfaAdminModel
      * The choice that stops a replaced secret at once (it may have leaked); any other keeps it signing for the overlap,
      * the planned change.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ROTATION_NOW = 'now';
 
@@ -100,7 +100,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @var array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $made = [];
 
@@ -110,7 +110,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @param int $id The webhook.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function takeMadeSecret(int $id): ?string
     {
@@ -128,7 +128,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @return \Joomla\CMS\Form\Form|false
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getForm($data = [], $loadData = true)
     {
@@ -143,7 +143,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @return mixed
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function loadFormData()
     {
@@ -170,7 +170,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @return object|false
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItem($pk = null)
     {
@@ -207,7 +207,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function save($data)
     {
@@ -323,7 +323,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(&$pks)
     {
@@ -353,7 +353,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function publish(&$pks, $value = 1)
     {
@@ -382,7 +382,7 @@ class WebhookModel extends AlfaAdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function listRows(array $ids): array
     {

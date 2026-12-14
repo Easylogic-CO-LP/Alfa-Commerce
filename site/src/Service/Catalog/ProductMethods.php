@@ -25,7 +25,7 @@ use WeakMap;
  * On a product's page: the methods that apply to the product and to the visitor, as the product model judged them when
  * it read the product ({@see self::judge()}). A method's own switch for the product page (show_on_product) governs the
  * block alone, the buy box's or the one a text prints whole ({@see self::inBlock()}), and the page's lists of methods
- * hold the block's, as they did before 2.3.0 ($item->payment_methods, $item->shipment_methods): a code that names a
+ * hold the block's, as they did before 3.0.0 ($item->payment_methods, $item->shipment_methods): a code that names a
  * method by its number shows it whatever that switch says, while the product and the visitor can use it (the owner's
  * decision 1, b, ruling R2), and reads it here, never from those lists. A method that does not apply is never shown,
  * whatever names it. In any other text, which names no product: the methods that apply to every product and to the
@@ -34,7 +34,7 @@ use WeakMap;
  *
  *   a product page, Card (switch on) and Bank (switch off): {apayment} -> Card; {apayment 2} (Bank) -> Bank
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ProductMethods
 {
@@ -49,7 +49,7 @@ final class ProductMethods
      *
      * @var array<string, list<object>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $shopWide = [];
 
@@ -59,7 +59,7 @@ final class ProductMethods
      *
      * @var WeakMap<object, array<string, array>>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?WeakMap $judged = null;
 
@@ -77,7 +77,7 @@ final class ProductMethods
      *
      * @return array The methods keyed by number, in the shop's order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function judge(object $item, string $kind, array $groups, int $userId): array
     {
@@ -109,7 +109,7 @@ final class ProductMethods
      *
      * @return list<object> Each method: id, name, description, image and the rest of its row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(string $kind, ?object $item): array
     {
@@ -146,7 +146,7 @@ final class ProductMethods
      *
      * @param object $method The method (description).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function descriptionHtml(object $method): string
     {
@@ -166,7 +166,7 @@ final class ProductMethods
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forCode(array $methods, int $id, bool $onProductPage): array
     {
@@ -187,7 +187,7 @@ final class ProductMethods
      *
      * @return array<int|string, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function inBlock(array $methods): array
     {
@@ -205,7 +205,7 @@ final class ProductMethods
      *
      * @return array{categories: int[], manufacturers: int[], shipments: int[], payments: int[]}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function line(object $item): array
     {
@@ -220,7 +220,7 @@ final class ProductMethods
     /**
      * Forget what this request read, between the runs of a test.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -236,7 +236,7 @@ final class ProductMethods
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withImages(string $kind, array $methods): array
     {

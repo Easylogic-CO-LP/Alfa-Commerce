@@ -38,7 +38,7 @@ use Throwable;
  * It also keeps the Dashboard's last Update all (`<key>.update`): the jobs it ran, so the background-work card says the
  * update as one entry while any of them runs, and Background marks its jobs as part of it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DashboardFiguresStore extends StoredResult
 {
@@ -46,7 +46,7 @@ final class DashboardFiguresStore extends StoredResult
      * How old out of date figures may be before a Dashboard opened on them owes a run: a work bound, so a busy shop's
      * Dashboard is computed again at most this often by its own opening.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFRESH_MINUTES = 5;
 
@@ -63,7 +63,7 @@ final class DashboardFiguresStore extends StoredResult
     /**
      * The figures are kept in the summary; no section of rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sections(): array
     {
@@ -73,7 +73,7 @@ final class DashboardFiguresStore extends StoredResult
     /**
      * Nothing to act on of their own: the figures are the Dashboard, its signals its alert strip.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function counts(array $summary): array
     {
@@ -85,7 +85,7 @@ final class DashboardFiguresStore extends StoredResult
      *
      * @return array{date: string, tiles: array, any: array, periods: array<int, array{money: array, signals: list<array>}>}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function figures(): ?array
     {
@@ -97,7 +97,7 @@ final class DashboardFiguresStore extends StoredResult
     /**
      * The shop's day now, as the figures name it: Y-m-d in the site's time zone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shopDay(): string
     {
@@ -116,7 +116,7 @@ final class DashboardFiguresStore extends StoredResult
      *
      * @param array $status A status, as status() answers it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owedOnOpening(array $status): bool
     {
@@ -145,7 +145,7 @@ final class DashboardFiguresStore extends StoredResult
      *
      * @param array $summary The stored summary.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function outOfDateSince(array $summary): ?string
     {
@@ -185,7 +185,7 @@ final class DashboardFiguresStore extends StoredResult
      *
      * @param array $status The figures' status (status()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cardScope(array $status): string
     {
@@ -197,7 +197,7 @@ final class DashboardFiguresStore extends StoredResult
      *
      * @param list<int> $jobs The jobs, each a check's own, waiting or running.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function keepUpdate(array $jobs): void
     {
@@ -209,7 +209,7 @@ final class DashboardFiguresStore extends StoredResult
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function updateJobs(): array
     {
@@ -224,7 +224,7 @@ final class DashboardFiguresStore extends StoredResult
      *
      * @return array{jobs: list<int>, total: int, done: int, active: list<int>}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function update(): ?array
     {
@@ -249,7 +249,7 @@ final class DashboardFiguresStore extends StoredResult
     /**
      * The inventory version now, which a run keeps to read the stock commands after it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function inventoryVersion(): int
     {

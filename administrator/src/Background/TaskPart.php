@@ -25,7 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskRun;
  *
  * @api WRITE: the record of one part of a task, written at once.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class TaskPart
 {
@@ -35,7 +35,7 @@ final class TaskPart
      *
      * @internal Made by RunTaskEvent::part() only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly TaskRun $run, private readonly string $name)
     {
@@ -44,7 +44,7 @@ final class TaskPart
     /**
      * Whether the part was done in an earlier attempt, or by the task this one runs again: skip it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isDone(): bool
     {
@@ -54,7 +54,7 @@ final class TaskPart
     /**
      * The part took effect: recorded now, never attempted again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function done(): void
     {
@@ -66,7 +66,7 @@ final class TaskPart
      *
      * @param string $why What happened, for staff.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function failed(string $why): void
     {
@@ -79,7 +79,7 @@ final class TaskPart
      *
      * @param string $why What happened, for staff.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function unknown(string $why): never
     {

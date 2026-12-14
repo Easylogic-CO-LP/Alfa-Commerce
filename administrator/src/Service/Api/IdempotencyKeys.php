@@ -30,35 +30,35 @@ use Joomla\Database\ParameterType;
  * that is refused rolls its transaction back, the key with it, so its retry runs afresh. Keys are kept 30 days, each
  * user's own.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class IdempotencyKeys
 {
     /**
      * The keys.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_api_keys';
 
     /**
      * How long a key is kept.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEEP_DAYS = 30;
 
     /**
      * The longest key a client sends.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MAX_LENGTH = 255;
 
     /**
      * The seconds a request waits for its key's first request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WAIT_SECONDS = 10;
 
@@ -76,7 +76,7 @@ final class IdempotencyKeys
      * @throws IdempotencyRefusedException When the key was used for another request (422), or its first request is
      *                                     still running after the wait (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function claim(int $userId, string $scope, string $key, array $request): ?array
     {
@@ -150,7 +150,7 @@ final class IdempotencyKeys
      * @param string $key The Idempotency-Key.
      * @param array $result What the write answered: the ids and operation ids it wrote.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function complete(int $userId, string $scope, string $key, array $result): void
     {
@@ -176,7 +176,7 @@ final class IdempotencyKeys
      *
      * @param string $key The key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function wellFormed(string $key): bool
     {
@@ -189,7 +189,7 @@ final class IdempotencyKeys
      *
      * @param array $request The body.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function requestHash(array $request): string
     {
@@ -201,7 +201,7 @@ final class IdempotencyKeys
      *
      * @param string $key The key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shown(string $key): string
     {
@@ -215,7 +215,7 @@ final class IdempotencyKeys
      *
      * @param mixed $value The value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function canonical(mixed $value): mixed
     {
@@ -235,7 +235,7 @@ final class IdempotencyKeys
      *
      * @param DatabaseInterface $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function prune(DatabaseInterface $db): void
     {
@@ -248,7 +248,7 @@ final class IdempotencyKeys
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

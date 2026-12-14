@@ -22,7 +22,7 @@ use Alfa\Component\Alfa\Api\View\ListsTranslations;
  * with the categories below them), as a page section states its own; in the list, how many products show it
  * (item_count).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class JsonApiView extends ApiItemView
 {
@@ -32,7 +32,7 @@ class JsonApiView extends ApiItemView
      * The fields to render item in the documents
      *
      * @var array
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderItem = [
         'id',
@@ -59,7 +59,7 @@ class JsonApiView extends ApiItemView
      * The fields to render items in the documents
      *
      * @var array
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderList = [
         'id',
@@ -84,7 +84,7 @@ class JsonApiView extends ApiItemView
      *
      * @return array{0: string, 1: string, 2: string[]}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function translationSource(): array
     {
@@ -99,7 +99,7 @@ class JsonApiView extends ApiItemView
      *
      * @return object
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function prepareItem($item)
     {

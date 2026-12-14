@@ -27,7 +27,7 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  * read or dismissed (Notifications: View and Mark read and dismiss), through the code its buttons run. A reader sees
  * and changes only the notifications meant for them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class NotificationsController extends ApiController
 {
@@ -37,7 +37,7 @@ class NotificationsController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'notifications';
 
@@ -45,7 +45,7 @@ class NotificationsController extends ApiController
      * The default view for the display method.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'notifications';
 
@@ -55,7 +55,7 @@ class NotificationsController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -78,7 +78,7 @@ class NotificationsController extends ApiController
      *
      * @throws Save When a filter is not one of its values (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -127,7 +127,7 @@ class NotificationsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function markRead()
     {
@@ -145,7 +145,7 @@ class NotificationsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function dismiss()
     {
@@ -165,7 +165,7 @@ class NotificationsController extends ApiController
      *
      * @throws ResourceNotFound When there is none (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function changeable(): object
     {
@@ -185,7 +185,7 @@ class NotificationsController extends ApiController
      *
      * @throws ResourceNotFound When there is none (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function row(int $id): object
     {

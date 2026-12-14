@@ -163,7 +163,7 @@ final class SearchRebuildJob implements JobHandler
      *
      * @throws TaskError When the engine has not settled when the window ends.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function finish(JobRun $run, RebuildStore $store, RebuildRunner $runner, string $key, RebuildProgress $progress): JobChunk
     {

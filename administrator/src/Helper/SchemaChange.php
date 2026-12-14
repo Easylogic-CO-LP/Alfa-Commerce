@@ -33,14 +33,14 @@ use Joomla\Database\Mysql\MysqlDriver;
  * The caller's own transaction must not have read the table that is changed: the change would wait for that
  * transaction, which waits for the change, until LOCK_WAIT ends it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SchemaChange
 {
     /**
      * How long a schema change waits for the tables it changes, in seconds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LOCK_WAIT = 10;
 
@@ -58,7 +58,7 @@ final class SchemaChange
      *
      * @throws \RuntimeException The database's failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function apart(string $statement, int $lockWait = self::LOCK_WAIT): void
     {
@@ -82,7 +82,7 @@ final class SchemaChange
      *
      * @throws \RuntimeException When the connection cannot be made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function connection(int $lockWait = self::LOCK_WAIT): DatabaseDriver
     {

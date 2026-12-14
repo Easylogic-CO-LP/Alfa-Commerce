@@ -454,8 +454,9 @@ $live = rtrim(trim((string) $app->get('live_site')), '/');
 $site = ($live !== '' ? $live : 'https://alfa.demosites.gr') . '/';
 $base = rtrim((string) parse_url($site, PHP_URL_PATH), '/');
 $hexName = md5('aer' . $run);
-$asked = 'aer=' . $run . '&token=aertokv' . $run . '&password=aerpwv' . $run . '&' . $hexName . '=1&q=keep';
-$hidden = 'aer=' . $run . '&token=***&password=***&' . $hexName . '=***&q=keep';
+$asked = 'aer=' . $run . '&token=aertokv' . $run . '&password=aerpwv' . $run . '&' . $hexName . '=1&q=keep&filter[search]=aersearch+' . $run
+    . '&filter[state]=1&to=aermail' . $run . '@example.invalid';
+$hidden = 'aer=' . $run . '&token=***&password=***&' . $hexName . '=***&q=keep&filter[search]=(18 characters)&filter[state]=1&to=<address>';
 
 /** A sentence of System - Alfa Commerce Sync in a language, as the plugin loads its words. */
 $sentence = static function (string $tag, string $key, string ...$values) use ($container): string {

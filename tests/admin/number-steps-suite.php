@@ -13,7 +13,8 @@
  *   [NS1] ★ the standard shipping method's price rows (cost, amount from and to, the weight and size limits),
  *         drawn by Joomla from the plugin's params.xml as the method's edit screen draws them, checked in Chrome by
  *         the shop's validate engine as a save checks them: 0, 5, 50 and 5.25 pass and -1 is refused in each; a row
- *         of cost 0 from 50, the rest 0, is saved.
+ *         of cost 0 from 50, the rest 0, is saved. A new row starts with its limits on 0 and its cost empty, and is
+ *         not saved until the cost is typed: 0 is free shipping only where staff wrote it.
  *   [NS2] ★ the same for the payment method's fee (an amount, a percent up to 100) and the product's width, height,
  *         depth and weight: decimals pass, a negative is refused, a percent over 100 too.
  *   [NS3] ★ why: Joomla's number field draws step="any" as no step, and from min 0 the engine refuses 5.25 there; the
@@ -211,7 +212,7 @@ namespace {
             const form = document.getElementById('number-steps');
             const engine = form.__alfaValidateEngine;
             const values = ['0', '5', '50', '5.25', '0.5', '2.50', '100', '101', '-1', '12.345', '0.0125'];
-            const out = { engine: !!engine, boxes: {}, attributes: {} };
+            const out = { engine: !!engine, boxes: {}, attributes: {}, started: {} };
 
             if (!engine) {
                 return out;
@@ -226,6 +227,8 @@ namespace {
                     return;
                 }
 
+                // As the form opens it, before anything is typed.
+                out.started[key] = [input.value, engine.check(input)];
                 out.attributes[key] = { step: input.getAttribute('step'), min: input.getAttribute('min'), inputmode: input.getAttribute('inputmode') };
                 out.boxes[key] = {};
                 values.forEach((value) => {
@@ -277,6 +280,9 @@ namespace {
         $check('[NS1] ★ the validate engine guards the form', [$measured['engine'] ?? null, $measured['error'] ?? null], [true, null]);
         $check('[NS1] ★ 0, 5, 50 and 5.25 pass in each, -1 is refused', $boxesOf('shipping', ['0', '5', '50', '5.25', '-1']), $all($rows, ['0' => true, '5' => true, '50' => true, '5.25' => true, '-1' => false]));
         $check('[NS1] ★ a row of cost 0 from 50, the rest 0, is saved', $measured['saved'] ?? null, true);
+
+        $check('[NS1] ★ a new row: each limit starts on 0, its cost empty and refused until it is typed', array_intersect_key($measured['started'] ?? [], array_fill_keys(array_map(static fn (string $row): string => 'shipping:' . $row, $rows), true)),
+            ['shipping:cost' => ['', false]] + array_fill_keys(array_map(static fn (string $row): string => 'shipping:' . $row, array_slice($rows, 1)), ['0', true]));
 
         echo "\nNS2 the payment method's fee and the product's measures\n";
         $check('[NS2] ★ the fee: an amount takes 2.50 and 5.25, a percent up to 100; a negative and a percent over 100 are refused', $boxesOf('payment', ['0', '2.50', '5.25', '100', '101', '-1']), [

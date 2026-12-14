@@ -45,7 +45,7 @@ use Throwable;
  * form's part named file (its other fields as form fields). Reads ask Products: View; every write Products: Edit, as
  * the tab's buttons are edits of the product.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ItemdownloadsController extends ApiController
 {
@@ -54,33 +54,33 @@ class ItemdownloadsController extends ApiController
     /**
      * The keys a file's body takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BODY_KEYS = ['title', 'combination_id', 'max_downloads', 'days_valid', 'state', 'file'];
 
     /**
      * The longest title the file's row keeps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const TITLE_MOST = 255;
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'downloads';
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'downloads';
 
     /**
      * A product's files are the product's: the product's permissions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -92,7 +92,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -111,7 +111,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -128,7 +128,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -144,7 +144,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function upload()
     {
@@ -192,7 +192,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function change()
     {
@@ -228,7 +228,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function replace()
     {
@@ -259,7 +259,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function remove()
     {
@@ -279,7 +279,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shown(object $row): array
     {
@@ -310,7 +310,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return array{0: array<string, int|string>, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function metaOf(array $body, int $itemId): array
     {
@@ -367,7 +367,7 @@ class ItemdownloadsController extends ApiController
      *
      * @return array{0: array<string, mixed>, 1: array{path: string, name: string, upload: bool}|Refusal|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function sent(): array
     {
@@ -419,7 +419,7 @@ class ItemdownloadsController extends ApiController
      * A file's name as the store keeps it: its last part, without control characters, at most 255 characters; null
      * when nothing is left.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function fileName(string $name): ?string
     {
@@ -438,7 +438,7 @@ class ItemdownloadsController extends ApiController
      *
      * @throws Save When the store refuses it (500).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stored(array $file, callable $write): object
     {
@@ -463,7 +463,7 @@ class ItemdownloadsController extends ApiController
      *
      * @param mixed $file The file sent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function forget(mixed $file): void
     {
@@ -475,7 +475,7 @@ class ItemdownloadsController extends ApiController
     /**
      * Whether the variant is a current variant (published or unpublished, not archived) of the product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function isCurrentVariant(int $itemId, int $combinationId): bool
     {
@@ -496,7 +496,7 @@ class ItemdownloadsController extends ApiController
      *
      * @throws RefusedException When it has none (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireFile(int $itemId, int $downloadId): object
     {
@@ -514,7 +514,7 @@ class ItemdownloadsController extends ApiController
      *
      * @throws ResourceNotFound When it does not (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireItem(int $itemId): void
     {

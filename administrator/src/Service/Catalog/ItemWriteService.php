@@ -16,9 +16,6 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
-use Joomla\CMS\Factory;
-use Joomla\CMS\Form\Field\SubformField;
-use Joomla\CMS\Form\FormField;
 use RuntimeException;
 use Throwable;
 
@@ -62,7 +59,7 @@ use Throwable;
  *
  * @api CHANGE CATALOGUE: save a product with the item save's rules, refusals and transaction.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemWriteService
 {
@@ -70,7 +67,7 @@ final class ItemWriteService
      * The lists a product's save empties when its data leaves them out; a change built in code, and a REST PATCH, keep
      * the stored list instead.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEPT_WHEN_ABSENT = ['categories', 'manufacturers', 'allowedUsers', 'allowedUserGroups', 'prices', 'robots', 'related', 'sections', 'labels', ItemLabels::HIDDEN_FIELD];
 
@@ -78,7 +75,7 @@ final class ItemWriteService
      * The stored fields a change never lays back when it leaves them out: the stock figures, the images, and the lists
      * the variants and options are written by.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const NEVER_LAID_BACK = ['stock', 'inventory_stock', 'inventory_stock_baseline', 'available_quantity', 'media', 'options', 'combinations',
         'informational', 'combinations_default', 'deleted_combination_ids', 'deleted_option_value_ids', 'deleted_info_value_ids', 'info_values',
@@ -88,7 +85,7 @@ final class ItemWriteService
      * The fields given, by the item form's names.
      *
      * @var array<string, mixed>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $data = [];
 
@@ -96,33 +93,33 @@ final class ItemWriteService
      * The form as posted, when a controller gives the data it validated; null for a write built in code.
      *
      * @var array<string, mixed>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $form = null;
 
     /**
      * The image files uploaded with the form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $files = [];
 
     /**
      * The images the variants grid sent with the form, by variant id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $combinationFiles = [];
 
     /**
      * Whether the write saves a copy, and the product it copies.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private bool $copy = false;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $copyOf = 0;
 
@@ -131,14 +128,14 @@ final class ItemWriteService
      * combinations.
      *
      * @var array{values: list<array>, options: list<array>, informational: ?array, combinations: list<array>}
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $graph = ['values' => [], 'options' => [], 'informational' => null, 'combinations' => []];
 
     /**
      * Where the write comes from: admin, api or sync (the combinations' event and the stock movements record it).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $origin = 'admin';
 
@@ -146,28 +143,28 @@ final class ItemWriteService
      * The warnings the save gives as it goes.
      *
      * @var list<array{message: string, type: string}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $warnings = [];
 
     /**
      * The state the writer read the product's own prices in ({@see PricesState}), when it sends one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $pricesState = null;
 
     /**
      * The state the writer read the product's stock in, when it sent one ({@see StockState}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $stockState = null;
 
     /**
      * @param int $id The product changed; 0 for a new one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(private readonly int $id)
     {
@@ -176,7 +173,7 @@ final class ItemWriteService
     /**
      * A new product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function create(): self
     {
@@ -188,7 +185,7 @@ final class ItemWriteService
      *
      * @param int $id The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function change(int $id): self
     {
@@ -201,7 +198,7 @@ final class ItemWriteService
      * @param string $field The field (a translated one by its language key, name_en_gb).
      * @param mixed $value Its value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function set(string $field, mixed $value): self
     {
@@ -215,7 +212,7 @@ final class ItemWriteService
      *
      * @param array<string, mixed> $fields The fields.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function with(array $fields): self
     {
@@ -231,7 +228,7 @@ final class ItemWriteService
      * @param array<string, mixed> $data The validated data.
      * @param array<string, mixed> $form The form as posted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function validated(array $data, array $form): self
     {
@@ -246,7 +243,7 @@ final class ItemWriteService
      *
      * @param array $files The files.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function files(array $files): self
     {
@@ -262,7 +259,7 @@ final class ItemWriteService
      *
      * @param array $files The files, by variant id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function combinationImages(array $files): self
     {
@@ -276,7 +273,7 @@ final class ItemWriteService
      *
      * @param int $originalId The product copied.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function asCopyOf(int $originalId): self
     {
@@ -294,7 +291,7 @@ final class ItemWriteService
      * @param array<string, mixed> $fields The value's fields, by the Values tab's names (code, name_en_gb, state, ordering, valueparams).
      * @param string $pointer Where the value stands in the caller's request, for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function value(int $field, array $fields, string $pointer = ''): self
     {
@@ -312,7 +309,7 @@ final class ItemWriteService
      * @param string|null $applyOn start, final, or null to follow the shop's setting.
      * @param string $pointer Where the option stands in the caller's request, for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function option(int|array $value, ?string $operation = null, ?string $amount = null, ?string $applyOn = null, string $pointer = ''): self
     {
@@ -327,7 +324,7 @@ final class ItemWriteService
      * @param list<int|array{field: int, code: string}> $values The values: ids, or fields' ids and codes.
      * @param string $pointer Where the list stands in the caller's request, for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function informational(array $values, string $pointer = ''): self
     {
@@ -346,7 +343,7 @@ final class ItemWriteService
      * @param list<array{location_id: int, quantity: string}> $stock Each location's figure, set as its stock record's.
      * @param string $pointer Where the combination stands in the caller's request, for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function combination(array $values, array $fields = [], ?array $prices = null, array $stock = [], string $pointer = ''): self
     {
@@ -362,7 +359,7 @@ final class ItemWriteService
      *
      * @param string $state The state read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function expectPricesState(string $state): self
     {
@@ -378,7 +375,7 @@ final class ItemWriteService
      *
      * @param string $state The state read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function expectStockState(string $state): self
     {
@@ -392,7 +389,7 @@ final class ItemWriteService
      *
      * @param string $origin admin, api or sync.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function from(string $origin): self
     {
@@ -407,7 +404,7 @@ final class ItemWriteService
      * @param ItemModel|null $model The item model of the controller that saves (it keeps the saved id and the errors
      *                              for Joomla's controller); null for a write built in code.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function save(?ItemModel $model = null): ItemWriteResult
     {
@@ -451,7 +448,7 @@ final class ItemWriteService
      *
      * @internal ItemGraphWrite reads the write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function id(): int
     {
@@ -465,7 +462,7 @@ final class ItemWriteService
      *
      * @return list<array{message: string, type: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function warnings(): array
     {
@@ -477,7 +474,7 @@ final class ItemWriteService
      *
      * @internal ItemModel::write() reads the write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function data(): array
     {
@@ -489,7 +486,7 @@ final class ItemWriteService
      *
      * @internal ItemModel::write() reads the write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function form(): array
     {
@@ -499,7 +496,7 @@ final class ItemWriteService
     /**
      * @internal ItemModel::write() reads the write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function uploads(): array
     {
@@ -511,7 +508,7 @@ final class ItemWriteService
      *
      * @internal ItemModel::write() reads the write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function combinationUploads(): array
     {
@@ -521,7 +518,7 @@ final class ItemWriteService
     /**
      * @internal ItemModel::write() reads the write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isCopy(): bool
     {
@@ -531,7 +528,7 @@ final class ItemWriteService
     /**
      * @internal ItemModel::write() reads the write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function copyOf(): int
     {
@@ -546,7 +543,7 @@ final class ItemWriteService
      * @param string $msg The sentence.
      * @param string $type warning or error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function warn(string $msg, string $type = 'warning'): void
     {
@@ -564,7 +561,7 @@ final class ItemWriteService
      *
      * @return bool False when the form refuses the data (the model's errors say why).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function prepare(ItemModel $model): bool
     {
@@ -633,16 +630,12 @@ final class ItemWriteService
             return false;
         }
 
+        // No screen typed these: the dates laid back are the table's, the others what the code gives.
+        $model->readsStoredDates(laidBack: $laidBack);
         $valid = $model->validate($form, $data);
 
         if ($valid === false) {
             return false;
-        }
-
-        foreach (array_unique($laidBack) as $key) {
-            if (\array_key_exists($key, $valid) && self::holdsUtcDates(field: $form->getField($key))) {
-                $valid[$key] = $data[$key];
-            }
         }
 
         $this->data = $valid;
@@ -652,40 +645,9 @@ final class ItemWriteService
     }
 
     /**
-     * Whether a field of the item form holds a date its filter reads as the user's or the server's local time and turns
-     * into UTC (user_utc, server_utc): itself, or a field of its subform's rows, at any depth.
-     *
-     * @param FormField|false $field The field, false for a name the form has not.
-     *
-     * @since  2.3.0
-     */
-    private static function holdsUtcDates(FormField|false $field): bool
-    {
-        if ($field === false) {
-            return false;
-        }
-
-        if (\in_array(strtoupper((string) $field->getAttribute('filter')), ['USER_UTC', 'SERVER_UTC'], true)) {
-            return true;
-        }
-
-        if (!$field instanceof SubformField) {
-            return false;
-        }
-
-        foreach ($field->loadSubForm()->getFieldset() as $inner) {
-            if (self::holdsUtcDates(field: $inner)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * The administrator's item model, without the request's state.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function freshModel(): ItemModel
     {
@@ -701,7 +663,7 @@ final class ItemWriteService
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function errorsOf(ItemModel $model): array
     {

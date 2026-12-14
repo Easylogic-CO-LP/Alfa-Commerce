@@ -25,7 +25,7 @@ use Joomla\Database\DatabaseInterface;
  *
  * The installer asks it on an update (script.php postflight).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class MissingAddressesUpdate
 {
@@ -34,7 +34,7 @@ final class MissingAddressesUpdate
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLES = [
         '#__alfa_items'         => 'id_item',
@@ -45,7 +45,7 @@ final class MissingAddressesUpdate
     /**
      * The language rows read at a time.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BATCH = 200;
 
@@ -56,7 +56,7 @@ final class MissingAddressesUpdate
      *
      * @return array<string, int> By table, how many records got an address in at least one language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fill(?DatabaseInterface $db = null): array
     {

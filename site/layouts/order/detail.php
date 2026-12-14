@@ -35,7 +35,7 @@ use Joomla\CMS\Language\Text;
  *   payAgainUrl          string             the address of Pay now; '' while the order may not be paid again
  *   email                string             the address the confirmation went to, to name it; '' to leave it out
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 /** @var OrderConfirmation $order */
@@ -175,7 +175,7 @@ $columns = [
                     <?php if ($line->options !== []) : ?>
                     <ul class="order-item-options">
                         <?php foreach ($line->options as $option) : ?>
-                        <li><?php echo $this->escape($option->label); ?>: <?php echo $this->escape($option->value); ?></li>
+                        <li><?php echo $this->escape($option); ?></li>
                         <?php endforeach; ?>
                     </ul>
                     <?php endif; ?>

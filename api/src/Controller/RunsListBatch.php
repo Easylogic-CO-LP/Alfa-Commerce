@@ -31,14 +31,14 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  * messages the commands said; the values the model refuses answer 422, each at its pointer, nothing written; a batch
  * the commands refuse whole answers 409 with their sentence. Uses {@see AnswersFromServices}.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait RunsListBatch
 {
     /**
      * The most records one batch request names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BATCH_MOST = 1000;
 
@@ -49,7 +49,7 @@ trait RunsListBatch
      *
      * @throws ResourceNotFound When the resource's list has no Batch (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function batch()
     {
@@ -130,7 +130,7 @@ trait RunsListBatch
      *
      * @return array{0: list<int>, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function listRecords(mixed $value, string $purpose): array
     {
@@ -166,7 +166,7 @@ trait RunsListBatch
      *
      * @return list<array{type: string, title: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function listMessages(int $told): array
     {
@@ -189,7 +189,7 @@ trait RunsListBatch
      * @param mixed $error The model's error (a sentence or a throwable).
      * @param string $otherwise The sentence when the model gave none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected static function listRefusal(mixed $error, string $otherwise): string
     {

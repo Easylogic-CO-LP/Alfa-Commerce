@@ -34,13 +34,13 @@ use Throwable;
  * A module with nothing to show renders nothing at all: the groups are resolved before any asset is registered, so
  * an empty "recently viewed" costs the page neither markup nor scripts.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class Dispatcher extends AbstractModuleDispatcher
 {
     /**
      * @var array The resolved groups, built once in dispatch() and read by getLayoutData().
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $groups = [];
 
@@ -49,7 +49,7 @@ class Dispatcher extends AbstractModuleDispatcher
      *
      * A failure to read is logged and the module draws nothing: one module never takes the page down with it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function dispatch(): void
     {
@@ -86,7 +86,7 @@ class Dispatcher extends AbstractModuleDispatcher
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLayoutData()
     {
@@ -104,7 +104,7 @@ class Dispatcher extends AbstractModuleDispatcher
      * that drew it); a module whose product tabs are all drawn later, on demand, has no product yet and asks the
      * shop's switch.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function cardsSell(): bool
     {
@@ -133,7 +133,7 @@ class Dispatcher extends AbstractModuleDispatcher
      * @param Registry $params Module parameters.
      * @param int $moduleId Module instance id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function registerAssets(Registry $params, int $moduleId): void
     {

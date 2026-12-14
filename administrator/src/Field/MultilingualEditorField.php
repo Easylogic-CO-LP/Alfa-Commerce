@@ -264,7 +264,7 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
      *
      * @return mixed The filtered value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function filter($value, $group = null, ?\Joomla\Registry\Registry $input = null)
     {
@@ -285,7 +285,7 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
      * Value/JSON mode is active when no language table is bound: the field then carries a {lang: html} map
      * inline (Options, a subform row) instead of reading and writing language tables.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function isJsonMode(): bool
     {
@@ -298,7 +298,7 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
      *
      * @param string $formattedLangCode e.g. 'en_gb'.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function inputNameFor(string $formattedLangCode): string
     {

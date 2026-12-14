@@ -16,19 +16,25 @@
  *          digit the one the page prints, the address the canonical one; and its share tags.
  *   [PH2]  ★ a product with variants: one group by the product's own name, whichever variant the page displays, and
  *          each published variant with its own SKU, picture and address; the page opened at that address prints that
- *          variant's price and shows its stock status. An unpublished variant is not there.
+ *          variant's price and shows its stock status. An unpublished variant is not there. What they share stands
+ *          once: the group states the product's description and its pictures, a variant its own description or none,
+ *          its own pictures or the product's first.
  *   [PH3]  ★ a product no price applies to has no offer and no price tag, nowhere a zero and nowhere the shop's text.
  *   [PH4]  ★ a shop that shows its catalogue only: no offer, no price tag, of a product with variants or without.
  *   [PH5]  ★ a visitor whose group is not shown the final price: none, and no variant is priced for it.
  *   [PH6]  ★ a product out of stock and one on backorder say so, as their pages do, and keep their price.
  *   [PH7]  ★ a discount: the price after it; the price before it beside it only where the page prints one.
  *   [PH8]  ★ a price of zero is no offer.
+ *   [PH19] ★ a currency with no thousands separator: the price of the page, and no warning.
  *   [PH9]  ★ a second language: the names and the texts of that language.
  *   [PH10] ★ a name that closes the script and the tag: the page holds the one script and the tags it should, and they
  *          read back as the name was typed.
  *   [PH11] ★ each of the two Options switches its own part off, both leave the page as it was drawn.
  *   [PH12] ★ the breadcrumb trail: none of Alfa's on a page where Joomla's Breadcrumbs module prints its own, the same
- *          trail where it does not, of a product's and of a category's page.
+ *          trail where it does not, of a product's and of a category's page, one inside another category. Every
+ *          address is whole in Joomla's data and in Alfa's, the same in both, and the link beside the words goes there.
+ *   [PH18] ★ the shop's list of every product: the share tags a category's page has, from the page's title,
+ *          description and address, and no picture; none with the Option off, and a title the page holds stays.
  *   [PH13] ★ a share tag the page holds already stays, with the tags that belong to it; one in a comment is no tag.
  *   [PH14] the buy form's reload and a page without a head get nothing.
  *   [PH15] ★ twelve variants are told with the queries two are: none is read by itself.
@@ -77,6 +83,7 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
@@ -210,9 +217,11 @@ try {
     }
 
     $category = $fx->category(state: 1);
-    $categoryName = (string) $db->setQuery(
-        'SELECT ' . $db->quoteName('name') . ' FROM ' . $db->quoteName('#__alfa_categories_' . $first) . ' WHERE ' . $db->quoteName('id_category') . ' = ' . $category,
-    )->loadResult();
+    $inside = $fx->category(state: 1);
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_categories') . ' SET ' . $db->quoteName('parent_id') . ' = ' . $category . ' WHERE ' . $db->quoteName('id') . ' = ' . $inside)->execute();
+    [$categoryName, $insideName] = array_map(static fn (int $id): string => (string) $db->setQuery(
+        'SELECT ' . $db->quoteName('name') . ' FROM ' . $db->quoteName('#__alfa_categories_' . $first) . ' WHERE ' . $db->quoteName('id_category') . ' = ' . $id,
+    )->loadResult(), [$category, $inside]);
 
     /** The price settings of the visitor are resolved once a request: each draw is one. */
     $forget = static function (): void {
@@ -331,6 +340,22 @@ try {
         'product:price:currency' => 'EUR',
     ]);
 
+    // [PH19] The currency writes 1234,50: the two separators the data takes out and turns are one.
+    $separator = new ReflectionProperty(Currency::class, 'thousandSeparator');
+    $written = $separator->getValue(Currency::getDefault());
+    $separator->setValue(Currency::getDefault(), '');
+    $warned = [];
+    set_error_handler(static function (int $level, string $message) use (&$warned): bool {
+        $warned[] = $message;
+
+        return true;
+    }, E_WARNING | E_NOTICE);
+    $plain = $says($item($simple)[0]);
+    restore_error_handler();
+    $separator->setValue(Currency::getDefault(), $written);
+    $check('[PH19] ★ a currency with no thousands separator: the same price in the data and in the tags, and no warning',
+        [$plain['data']['Product']['offers']['price'] ?? null, $plain['tags']['product:price:amount'] ?? null, $warned], ['1234.50', '1234.50', []]);
+
     // [PH2] Variants: small in stock at the product's price, large at its own price and with its own name, SKU and
     // picture, medium out of stock, an unpublished one.
     $size = $fx->choiceField(['S', 'L', 'M', 'XS'], $category);
@@ -348,17 +373,20 @@ try {
     $fx->price($tee, $large, 25.0);
     OwnRows::insert($db, 'alfa_media', ['item_id' => $large, 'origin' => 'combination', 'type' => 'image', 'path' => 'media/com_alfa/images/placeholders/url.webp', 'thumbnail' => $picture, 'ordering' => 1]);
 
+    // A second picture of the product's, which the group alone states.
+    OwnRows::insert($db, 'alfa_media', ['item_id' => $tee, 'origin' => 'item', 'type' => 'image', 'path' => 'media/com_alfa/images/placeholders/url.webp', 'thumbnail' => $picture, 'ordering' => 2]);
+
     foreach ($tags as $tag) {
         if (MultilingualHelper::hasLanguageTable(tableName: '#__alfa_item_combinations', langTag: $tag)) {
-            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_item_combinations_' . $tag) . ' (' . $db->quoteName('id_item_combination') . ', ' . $db->quoteName('name')
-                . ') VALUES (' . $large . ', ' . $db->quote('PH tee, the large one') . ')')->execute();
+            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_item_combinations_' . $tag) . ' (' . implode(', ', $db->quoteName(['id_item_combination', 'name', 'short_desc']))
+                . ') VALUES (' . $large . ', ' . $db->quote('PH tee, the large one') . ', ' . $db->quote('Cut wide.') . ')')->execute();
         }
     }
 
     [$page] = $item($tee);
     $group = $says($page)['data']['ProductGroup'] ?? [];
     $told = array_column((array) ($group['hasVariant'] ?? []), null, 'name');
-    $check('[PH2] ★ a product with variants is one group, by its own name and SKU', array_diff_key($group, ['hasVariant' => 0, 'url' => 0]), [
+    $check('[PH2] ★ a product with variants is one group, by its own name and SKU', array_diff_key($group, ['hasVariant' => 0, 'url' => 0, 'image' => 0]), [
         '@context' => 'https://schema.org', '@type' => 'ProductGroup', 'name' => $named('PH tee'), 'description' => 'Soft wool.',
         'productGroupID' => 'PH-TEE-' . $run, 'brand' => ['@type' => 'Brand', 'name' => 'PH Keramos & Co ' . $run],
     ]);
@@ -367,6 +395,17 @@ try {
             $named('PH tee') . ' - S' => ['PH-S-' . $run, '4006381333948', 'no-image.webp'],
             'PH tee, the large one' => ['PH-L-' . $run, null, 'url.webp'],
             $named('PH tee') . ' - M' => [null, null, 'no-image.webp'],
+        ]);
+
+    $files = static fn (array $one): array => array_map(static fn (string $address): string => basename((string) strtok($address, '?')), (array) ($one['image'] ?? []));
+    $check('[PH2] ★ what they share stands once: the group has the product\'s text and both its pictures, a variant its own text or none, its own picture or the product\'s first',
+        [$files($group), array_map(static fn (array $one): array => [$files($one), $one['description'] ?? null], $told)], [
+            ['no-image.webp', 'url.webp'],
+            [
+                $named('PH tee') . ' - S' => [['no-image.webp'], null],
+                'PH tee, the large one' => [['url.webp'], 'Cut wide.'],
+                $named('PH tee') . ' - M' => [['no-image.webp'], null],
+            ],
         ]);
 
     $opened = [];
@@ -510,16 +549,26 @@ try {
     $module = (object) ['id' => 900001, 'module' => 'mod_breadcrumbs', 'title' => 'Breadcrumbs', 'position' => 'breadcrumbs', 'params' => '{"showHome":1}', 'showtitle' => 0, 'style' => '', 'menuid' => 0, 'name' => 'breadcrumbs', 'content' => ''];
     $trails = [];
     $twice = [];
+    $addresses = [];
+    $origin = Uri::getInstance()->toString(['scheme', 'host', 'port']);
 
-    foreach (['Item' => ['id' => $simple, 'category_id' => $category], 'Items' => ['category_id' => $category]] as $name => $query) {
+    foreach (['Item' => ['id' => $simple, 'category_id' => $category], 'Items' => ['category_id' => $inside]] as $name => $query) {
         $own = $says($draw($name, $query)[0])['data']['BreadcrumbList'] ?? [];
         ob_start();
         $app->bootModule('mod_breadcrumbs', 'site')->getDispatcher(module: clone $module, application: $app, input: $app->getInput())->dispatch();
-        ob_end_clean();
+        preg_match_all('/<a href="([^"]+)"[^>]*class="pathway"/', (string) ob_get_clean(), $links);
         $asset = $app->getDocument()->getWebAssetManager()->getAsset('script', 'inline.breadcrumbs-schemaorg');
         $joomlas = (array) json_decode((string) $asset->getOption('content'), true);
         $trails[$name] = [\array_slice($trail($own), 1), \array_slice($trail($joomlas), 1), array_column((array) ($own['itemListElement'] ?? []), 'position'),
             array_filter(array_column((array) ($own['itemListElement'] ?? []), 'item'), static fn (string $part): bool => preg_match('#^https?://#', $part) !== 1)];
+        // The categories' addresses, the home page's aside: in Joomla's data, in Alfa's, and where the words link to.
+        $ids = array_values(array_filter(array_map(static fn (array $part): string => (string) ($part['item']['@id'] ?? ''), \array_slice((array) ($joomlas['itemListElement'] ?? []), 1))));
+        $addresses[$name] = [
+            array_filter($ids, static fn (string $id): bool => !str_starts_with($id, $origin . '/')),
+            \array_slice(array_column((array) ($own['itemListElement'] ?? []), 'item'), 1) === $ids,
+            array_map(static fn (string $link): string => $origin . $link, \array_slice($links[1], 1)) === ($name === 'Item' ? $ids : \array_slice($ids, 0, -1)),
+            \count($ids),
+        ];
         $with = $draw($name, $query, '<script type="application/ld+json">' . $asset->getOption('content') . '</script>')[0];
         $older = $draw($name, $query, '<link data-crumbs="https://schema.org/BreadcrumbList" href="/x">')[0];
         $twice[$name] = [substr_count($with, '"BreadcrumbList"'), $says($older)['data']['BreadcrumbList'] ?? null];
@@ -527,13 +576,31 @@ try {
 
     $check('[PH12] ★ with no module, the trail is the one Joomla\'s module would print after the home page, each address whole', $trails, [
         'Item' => [[$categoryName, $named('PH mug')], [$categoryName, $named('PH mug')], [1, 2, 3], []],
-        'Items' => [[$categoryName], [$categoryName], [1, 2], []],
+        'Items' => [[$categoryName, $insideName], [$categoryName, $insideName], [1, 2, 3], []],
     ]);
+    $check('[PH12] ★ every category\'s address is whole in the module\'s data, the one Alfa states, and the one the words link to', $addresses, ['Item' => [[], true, true, 1], 'Items' => [[], true, true, 2]]);
     $check('[PH12] ★ with the module, its own trail is the only one, printed as data or beside the links', $twice, ['Item' => [1, null], 'Items' => [1, null]]);
     [$page] = $draw('Items', ['category_id' => $category]);
     $said = $says($page);
     $check('[PH12] ★ a category\'s page: its trail and its share tags, no product and no price', [array_keys($said['data']), $said['tags']['og:type'] ?? null, $said['tags']['og:title'] ?? null, isset($said['tags']['product:price:amount']), preg_match('#^https?://#', $said['tags']['og:url'] ?? '')],
         [['BreadcrumbList'], 'website', $categoryName, false, 1]);
+
+    // [PH18] The list of every product, as the menu item that shows it titles and describes it.
+    $shown = $app->getParams('com_alfa');
+    $shown->set('page_title', 'PH all & more');
+    $shown->set('menu-meta_description', 'PH everything');
+    [$page] = $draw('Items', []);
+    $list = $says($page)['tags'];
+    $options->set('share_tags', 0);
+    $off = $says($draw('Items', [])[0])['tags'];
+    $options->set('share_tags', 1);
+    $held = $says($draw('Items', [], '<meta property="og:title" content="Mine">')[0])['tags'];
+    $check('[PH18] ★ the list of every product says what a category\'s page does, and has no picture', $list, [
+        'og:type' => 'website', 'og:title' => 'PH all & more', 'og:description' => 'PH everything', 'og:url' => $origin . '/', 'og:site_name' => $siteName,
+    ]);
+    $check('[PH18] ★ none with the Option off, and a title the page holds stays', [$off, $held['og:title'] ?? null, $held['og:type'] ?? null], [[], 'Mine', 'website']);
+    $shown->set('page_title', '');
+    $shown->set('menu-meta_description', '');
 
     // [PH13] What the page holds already stays.
     [$page] = $item($simple, head: '<meta content="Mine" property="og:title"><meta name="og:image" content="https://shop.test/mine.jpg"><!-- <meta property="og:url" content="old"> --><meta property=\'product:price:amount\' content="1">');

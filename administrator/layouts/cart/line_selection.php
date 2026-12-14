@@ -13,7 +13,8 @@
  * The field and value names arrive already resolved by
  * {@see \Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolver}; nothing here rebuilds a name
  * from an id, queries a field definition, or knows what a Choice or a Subscription is: a field type that wants its own
- * presentation owns it in its own plugin. A value with no name of its own (a customer's typed text) reads as custom.
+ * presentation owns it in its own plugin. What a customer typed or composed reads by the words its
+ * field's plugin says for it, or as custom when it says none.
  *
  * Override html/layouts/com_alfa/cart/line_selection.php in the administrator template to change how a line's
  * configuration reads in the order builder.
@@ -21,7 +22,7 @@
  * Display data:
  *   selections  object[]  the line's resolved selections, each with field_label and value_name
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 defined('_JEXEC') or die;

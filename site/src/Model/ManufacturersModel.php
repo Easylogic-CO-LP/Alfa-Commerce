@@ -29,7 +29,7 @@ class ManufacturersModel extends UrlListModel
     /**
      * The Manufacturers menu item's option that shows the featured manufacturers alone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FEATURED_PARAM = 'manufacturers_featured';
 
@@ -70,7 +70,7 @@ class ManufacturersModel extends UrlListModel
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function populateState($ordering = null, $direction = null): void
     {
@@ -89,7 +89,7 @@ class ManufacturersModel extends UrlListModel
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function menuFeaturedOnly(Registry $params): bool
     {

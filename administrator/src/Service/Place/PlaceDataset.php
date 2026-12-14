@@ -35,28 +35,28 @@ use Throwable;
  *
  * The CDN is never asked by a storefront request: the shop's places and their names live in its database.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PlaceDataset
 {
     /**
      * The shape of the files this code reads.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SCHEMA = 1;
 
     /**
      * The only address the CDN files are taken from.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CDN_HOST = 'https://cdn.alfacommerce.gr/';
 
     /**
      * Seconds a download may take.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TIMEOUT = 15;
 
@@ -65,7 +65,7 @@ final class PlaceDataset
      *
      * @var array<string, array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $files = [];
 
@@ -75,7 +75,7 @@ final class PlaceDataset
      *
      * @var array<string, array<string, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $languages = [];
 
@@ -85,7 +85,7 @@ final class PlaceDataset
      *                            failure (a PlaceDataUnavailable it throws keeps its kind, any other is a CDN that
      *                            could not be reached); an HTTPS GET when absent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly ?string $folder = null, private readonly ?Closure $fetch = null)
     {
@@ -94,7 +94,7 @@ final class PlaceDataset
     /**
      * The version of the list.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function version(): string
     {
@@ -108,7 +108,7 @@ final class PlaceDataset
      *
      * @throws PlaceDataUnavailable When it cannot be read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function manifest(): array
     {
@@ -132,7 +132,7 @@ final class PlaceDataset
      *
      * @return array<string, array{key: string, code2: string, code3: string, numeric: string, currency: string, since: string, name: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function countries(): array
     {
@@ -150,7 +150,7 @@ final class PlaceDataset
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function retired(): array
     {
@@ -168,7 +168,7 @@ final class PlaceDataset
      *
      * @param string $country The country's key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function regionCount(string $country): int
     {
@@ -185,7 +185,7 @@ final class PlaceDataset
      *
      * @throws PlaceDataUnavailable When the country has no regions in the list, or the download failed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function regions(string $country): array
     {
@@ -228,7 +228,7 @@ final class PlaceDataset
      *
      * @return array{kind: string, id: string} kind 'cdn' with the file's tag, or 'english' with ''.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function languageSource(string $tag): array
     {
@@ -258,7 +258,7 @@ final class PlaceDataset
      *
      * @throws PlaceDataUnavailable When the download failed or brought another file.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function languageNames(string $id): array
     {
@@ -290,7 +290,7 @@ final class PlaceDataset
      *
      * @throws PlaceDataUnavailable When it is missing or not the manifest's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function packageFile(string $path): array
     {
@@ -325,7 +325,7 @@ final class PlaceDataset
      *
      * @throws PlaceDataUnavailable When the download failed or brought another file.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function download(array $entry): array
     {
@@ -360,7 +360,7 @@ final class PlaceDataset
      *
      * @throws PlaceDataUnavailable When the fetch failed or brought another file.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function fetched(string $base, string $file, array $entry): array
     {
@@ -402,7 +402,7 @@ final class PlaceDataset
      * @throws PlaceDataUnavailable When the answer is not the file ({@see self::answerOf()}).
      * @throws \RuntimeException When no answer came.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function get(string $url, string $file): string
     {
@@ -422,7 +422,7 @@ final class PlaceDataset
      *
      * @throws PlaceDataUnavailable When the answer is not a 200.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function answerOf(int $status, string $body, string $file): string
     {
@@ -440,7 +440,7 @@ final class PlaceDataset
     /**
      * The package part's folder.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function folder(): string
     {

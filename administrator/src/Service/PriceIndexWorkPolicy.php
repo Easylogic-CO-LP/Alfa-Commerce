@@ -32,7 +32,7 @@ use Joomla\Database\DatabaseInterface;
  * A customer's contexts are not counted: they hold rows only for the products the customer's own rules touch. The
  * seconds are the safety for them, and for a server slower than the one measured.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceIndexWorkPolicy
 {
@@ -40,7 +40,7 @@ final class PriceIndexWorkPolicy
      * The index rows a request writes at most: about 0.8 s at the 0.41 ms a row measured on the demo (1,000 products in
      * 2 contexts written in 829 ms).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const INLINE_ROWS = 2000;
 
@@ -48,7 +48,7 @@ final class PriceIndexWorkPolicy
      * The seconds a request starts chunks of price work for: the chunk under way finishes, the rest is owed to the
      * background work.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const INLINE_SECONDS = 1.0;
 
@@ -56,7 +56,7 @@ final class PriceIndexWorkPolicy
      * @param int $rows The index rows a request writes at most.
      * @param float $seconds The seconds a request starts chunks for.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly int $rows = self::INLINE_ROWS, public readonly float $seconds = self::INLINE_SECONDS)
     {
@@ -66,7 +66,7 @@ final class PriceIndexWorkPolicy
      * The contexts a change's rows are written in: every context of a set not retired (live, being prepared, or
      * complete and waiting for its switch); at least one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function contexts(): int
     {
@@ -83,7 +83,7 @@ final class PriceIndexWorkPolicy
      *
      * @param int $contexts The contexts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function units(int $contexts): int
     {
@@ -99,7 +99,7 @@ final class PriceIndexWorkPolicy
      *
      * @return int[]|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reach(string $condition, ?int $contexts = null): ?array
     {
@@ -121,7 +121,7 @@ final class PriceIndexWorkPolicy
      * @param int[] $itemIds The products.
      * @param int|null $contexts The contexts; read when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function fits(array $itemIds, ?int $contexts = null): bool
     {
@@ -141,7 +141,7 @@ final class PriceIndexWorkPolicy
      *
      * @param int $generations The generations.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function fitsCatalogue(int $generations): bool
     {
@@ -153,7 +153,7 @@ final class PriceIndexWorkPolicy
     /**
      * The moment, as microtime(true), after which a request starts no chunk of price work.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function deadline(): float
     {
@@ -163,7 +163,7 @@ final class PriceIndexWorkPolicy
     /**
      * The database.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

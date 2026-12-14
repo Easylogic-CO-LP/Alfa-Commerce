@@ -18,14 +18,14 @@ use RuntimeException;
  * A write gave a product or a combination a SKU another unit holds ({@see SkuIndex::keep()}): the write's transaction
  * rolls back, and its caller says the refusal's sentence.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SkuInUseException extends RuntimeException
 {
     /**
      * @param Refusal $refusal The refusal: taken, 422 at /sku.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly Refusal $refusal)
     {

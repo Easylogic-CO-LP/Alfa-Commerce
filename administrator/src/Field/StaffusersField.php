@@ -23,7 +23,7 @@ use Joomla\CMS\Form\Field\ListField;
  * "#45 (deleted)": each stays selected, so saving the form unchanged keeps the list as it is stored, and each says that
  * nothing is sent to it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class StaffusersField extends ListField
 {
@@ -33,7 +33,7 @@ class StaffusersField extends ListField
      * Field type id: must match the filename and the XML `type`.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $type = 'Staffusers';
 
@@ -41,14 +41,14 @@ class StaffusersField extends ListField
      * The layout.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $layout = 'form.field.accounts';
 
     /**
      * The staff.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function audience(): string
     {
@@ -58,7 +58,7 @@ class StaffusersField extends ListField
     /**
      * The search box's words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function searchHint(): string
     {

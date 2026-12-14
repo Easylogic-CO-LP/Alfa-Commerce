@@ -26,7 +26,7 @@ use Joomla\CMS\Router\Route;
  * the overlap or stopped at once, as staff chose); stopping a replaced secret that still signs; and its test: one change
  * of topic ping posted to its address, signed as every request, the answer shown.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class WebhookController extends FormController
 {
@@ -37,7 +37,7 @@ class WebhookController extends FormController
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $view_list = 'webhooks';
 
@@ -45,7 +45,7 @@ class WebhookController extends FormController
      * Save the webhook as Apply does, with a new signing secret: the model makes it and shows it once in the message,
      * and the screen stays open. The Webhooks edit permission, as every save.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function newsecret(): bool
     {
@@ -65,7 +65,7 @@ class WebhookController extends FormController
      * Save the webhook as Apply does, stopping the replaced secret that still signs alongside the secret: it may have
      * leaked after all. The Webhooks edit permission, as every save.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function endoverlap(): bool
     {
@@ -84,7 +84,7 @@ class WebhookController extends FormController
     /**
      * Send the webhook a test: POST with the form token, the Webhooks edit permission.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function test(): void
     {

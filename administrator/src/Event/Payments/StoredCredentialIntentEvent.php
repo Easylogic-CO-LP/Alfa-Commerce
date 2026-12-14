@@ -37,7 +37,7 @@ class StoredCredentialIntentEvent extends AbstractImmutableEvent
      *   $intent = AlfaPluginHelper::get()->dispatch(new StoredCredentialIntentEvent(StoredCredentialIntentEvent::NAME, ['order' => $order]));
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onPaymentCredentialIntent';
 

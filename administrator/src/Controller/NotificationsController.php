@@ -167,7 +167,7 @@ class NotificationsController extends BaseController
      *
      * @return object|null The row, or null when there is none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function changeableRow(): ?object
     {
@@ -189,7 +189,7 @@ class NotificationsController extends BaseController
      *
      * @return void Never returns: the application is closed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseRequest(string $sentence, int $status = 403): void
     {

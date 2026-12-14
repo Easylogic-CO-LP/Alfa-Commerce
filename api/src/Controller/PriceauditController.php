@@ -36,7 +36,7 @@ use Throwable;
  * - POST v1/alfa/priceaudit/recheck: Check again: the check due now, or the run already waiting or running joined;
  *   202 with where the check stands, Location naming the run's task, meta.message the page's sentence.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PriceauditController extends ApiController
 {
@@ -47,7 +47,7 @@ class PriceauditController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'priceaudit';
 
@@ -56,7 +56,7 @@ class PriceauditController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -73,7 +73,7 @@ class PriceauditController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -87,7 +87,7 @@ class PriceauditController extends ApiController
      *
      * @throws Save When filter[section] is none of the check's sections (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function findings()
     {
@@ -101,7 +101,7 @@ class PriceauditController extends ApiController
      *
      * @throws Save When the check could not be queued (500), logged as the page logs it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recheck()
     {
@@ -123,7 +123,7 @@ class PriceauditController extends ApiController
     /**
      * The page's model, which reads the stored result.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function model(): PriceauditModel
     {
@@ -137,7 +137,7 @@ class PriceauditController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function published(array $status): array
     {

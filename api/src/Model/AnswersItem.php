@@ -17,7 +17,7 @@ namespace Alfa\Component\Alfa\Api\Model;
  * reshapes for the wire (a translated name, the translations asked for, money as amounts). The resource's view answers
  * a read with getApiItem() ({@see \Alfa\Component\Alfa\Api\View\ApiItemView}); nothing else reads it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 interface AnswersItem
 {
@@ -28,7 +28,7 @@ interface AnswersItem
      *
      * @return object|false The record, or false when there is none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getApiItem($pk = null);
 }

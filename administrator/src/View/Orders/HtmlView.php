@@ -51,7 +51,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?array $reconciliationStatus = null;
 
@@ -60,21 +60,21 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<int, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $orderStatuses = [];
 
     /**
      * The name of the product the list is filtered by; null when no product filter is on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?string $filteredItemName = null;
 
     /**
      * The label of the waiting option when the filters can match no order; null when they can.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?string $unsatisfiableWaiting = null;
 

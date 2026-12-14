@@ -27,7 +27,7 @@ use Throwable;
  *
  * @api READ ONLY: a snapshot of one task or job of the asking owner.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WorkStatus
 {
@@ -42,7 +42,7 @@ final class WorkStatus
      * @param string $failure The last error, shortened; '' when none.
      * @param DateTimeImmutable|null $finishedAt When it ended, UTC; null while it has not.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         public readonly int $id,
@@ -60,7 +60,7 @@ final class WorkStatus
     /**
      * Whether nothing automatic is left: done, failed, held, resolved or cancelled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isFinished(): bool
     {
@@ -75,7 +75,7 @@ final class WorkStatus
      *
      * @internal
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fromRow(array $row): self
     {

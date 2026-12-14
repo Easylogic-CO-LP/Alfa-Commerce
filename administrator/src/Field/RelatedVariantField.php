@@ -26,7 +26,7 @@ use Joomla\CMS\Form\FormField;
  * It posts <name>[combination] ('' for the default, a combination id, or 'choose'), <name>[dims][<field id>] and
  * <name>[options][<field id>], read by {@see self::posted()}; the row's value is {combination_id, values}.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class RelatedVariantField extends FormField
 {
@@ -34,7 +34,7 @@ class RelatedVariantField extends FormField
      * The form field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'RelatedVariant';
 
@@ -42,14 +42,14 @@ class RelatedVariantField extends FormField
      * The layout.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $layout = 'form.field.relatedvariant';
 
     /**
      * The Variant select's value for Choose values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CHOOSE = 'choose';
 
@@ -61,7 +61,7 @@ class RelatedVariantField extends FormField
      *
      * @return array{combination_id: int, values: array<int, int>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function posted(array $variant): array
     {
@@ -89,7 +89,7 @@ class RelatedVariantField extends FormField
      *
      * @param string $layoutId The layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getRenderer($layoutId = 'default')
     {
@@ -103,7 +103,7 @@ class RelatedVariantField extends FormField
     /**
      * The layout's data: the row's product, what it offers ({@see RelatedItems::choices()}) and the cell's value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLayoutData()
     {

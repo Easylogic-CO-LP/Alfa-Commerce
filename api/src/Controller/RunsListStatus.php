@@ -35,14 +35,14 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
  * For a controller that uses {@see HasApiGuards}: it reads the selection and the model's messages as the list's Batch
  * does ({@see RunsListBatch}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait RunsListStatus
 {
     /**
      * The words of each state a list sets.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const STATE_WORDS = [1 => 'published', 0 => 'unpublished', 2 => 'archived', -2 => 'trashed'];
 
@@ -53,7 +53,7 @@ trait RunsListStatus
      *
      * @throws ResourceNotFound When the resource's list has no Change status (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function changeState()
     {
@@ -91,7 +91,7 @@ trait RunsListStatus
      *
      * @throws ResourceNotFound When the resource's list has no Feature (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function changeFeatured()
     {
@@ -123,7 +123,7 @@ trait RunsListStatus
      *
      * @throws ResourceNotFound When the resource has no record model of Alfa's (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function statusModel(): AlfaAdminModel
     {
@@ -142,7 +142,7 @@ trait RunsListStatus
      * @param mixed $value The value sent.
      * @param list<int> $values The values the list sets.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function listValue(mixed $value, array $values): ?int
     {
@@ -162,7 +162,7 @@ trait RunsListStatus
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function judgedRecords(AlfaAdminModel $model, mixed $value, string $purpose, array &$refusals): array
     {
@@ -195,7 +195,7 @@ trait RunsListStatus
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function answerListChange(AlfaAdminModel $model, string $name, int $value, bool $done, array $ids, array $before, array $after, int $told, array $warnings)
     {

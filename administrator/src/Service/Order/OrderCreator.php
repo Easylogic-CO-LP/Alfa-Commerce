@@ -25,7 +25,6 @@ use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
-use Joomla\Utilities\IpHelper;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -103,7 +102,10 @@ final class OrderCreator
      *                                takes it.
      *   id_language           int    Default 1.
      *   customer_note, note   string
-     *   ip_address            string Default: current request IP.
+     *   ip_address            string The customer's network address, where the
+     *                                customer placed the order; default none,
+     *                                as the request of a job, of staff or of
+     *                                a client is not the customer's.
      *   created_by            int    Default: current identity.
      *   source                string REQUIRED. Order origin, first-class on
      *                                the row AND the activity log: 'storefront',
@@ -530,7 +532,7 @@ final class OrderCreator
         // Guest order-tracking key: same contract as checkout placement.
         $order->secure_key = bin2hex(random_bytes(16));
 
-        $order->ip_address = (string) ($draft['ip_address'] ?? IpHelper::getIp());
+        $order->ip_address = isset($draft['ip_address']) ? (string) $draft['ip_address'] : null;
         $order->customer_note = (string) ($draft['customer_note'] ?? '');
         $order->note = (string) ($draft['note'] ?? '');
         $order->source = (string) $draft['source'];
@@ -559,7 +561,7 @@ final class OrderCreator
      *
      * @throws RuntimeException When the line's money is not an OrderLineMoney or not stated whole.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lineMoney(int|string $index, array $line, Currency $currency): OrderLineMoney
     {

@@ -48,7 +48,7 @@ final class OwnRows
      *
      * @return bool True on a run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function onRun(): bool
     {
@@ -63,7 +63,7 @@ final class OwnRows
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hold(DatabaseInterface $db, string ...$tables): void
     {
@@ -83,7 +83,7 @@ final class OwnRows
      *
      * @throws \LogicException When the process is on no run and the seam holds no copy of the table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function insert(DatabaseInterface $db, string $table, array $row): int
     {
@@ -114,7 +114,7 @@ final class OwnRows
      *
      * @throws \LogicException When the process is on no run and the seam holds no copy of the table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function link(DatabaseInterface $db, string $table, array $row): void
     {
@@ -142,7 +142,7 @@ final class OwnRows
      *
      * @throws \LogicException When the process is on no run and the seam holds no copy of the table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function update(DatabaseInterface $db, string $table, array $set, array $where): int
     {
@@ -175,7 +175,7 @@ final class OwnRows
      * @throws \InvalidArgumentException When the removal names no row.
      * @throws \LogicException           When the process is on no run and the seam holds no copy of the table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function delete(DatabaseInterface $db, string $table, array $where): int
     {
@@ -206,7 +206,7 @@ final class OwnRows
      *
      * @throws \LogicException When the process is on no run and the seam holds no copy of the groups.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function group(DatabaseInterface $db, string $title, int $parent): int
     {

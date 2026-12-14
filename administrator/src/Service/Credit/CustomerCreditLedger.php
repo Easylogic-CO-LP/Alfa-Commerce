@@ -64,7 +64,7 @@ final class CustomerCreditLedger
     /**
      * The most one manual entry adds or deducts, in the wallet's money: a fat finger's ceiling.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const MANUAL_MOST = 10000;
 
@@ -100,7 +100,7 @@ final class CustomerCreditLedger
      * takes no entry ({@see \Alfa\Component\Alfa\Administrator\Service\Customer\AccountDeletion}).
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const HOLDER_DELETED = "the order's customer account was deleted; its credit account is kept for the books and takes no new entries.";
 
@@ -224,7 +224,7 @@ final class CustomerCreditLedger
      * @throws CreditNoteRefusedException When the entry is refused: reason() is the plain sentence.
      * @throws RuntimeException When the entry could not be written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function manualEntry(int $userId, bool $add, Money $amount, string $reason, ?int $actorId = null): object
     {
@@ -260,7 +260,7 @@ final class CustomerCreditLedger
      * @throws CreditNoteRefusedException When the ledger refuses the spend ({@see self::spendOnOrder()}).
      * @throws RuntimeException When the order does not exist, or the spend fails.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function payOrder(int $orderId, Money $amount): object
     {
@@ -354,7 +354,7 @@ final class CustomerCreditLedger
      *
      * @return array{kind: string, name: string, email: string, deleted: ?string} deleted: when, UTC, if known.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holder(int $userId): array
     {
@@ -651,7 +651,7 @@ final class CustomerCreditLedger
      *
      * @return bool False for a guest's order and for an order that does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function orderOfDeletedAccount(int $orderId): bool
     {

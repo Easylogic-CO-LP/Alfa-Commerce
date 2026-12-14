@@ -20,14 +20,14 @@ use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
  * (tmpl=component, modal=1), because Joomla's filters and pagination post the one form named adminForm, and in the
  * edit screen that form is the webhook's. No toolbar: the frame has none.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends BaseHtmlView
 {
     /**
      * The admin-contract entity of this screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'webhookdelivery';
 
@@ -36,7 +36,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $items;
 
@@ -45,7 +45,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\CMS\Pagination\Pagination
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $pagination;
 
@@ -54,7 +54,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\Registry\Registry
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $state;
 
@@ -63,7 +63,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var \Joomla\CMS\Form\Form
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $filterForm;
 
@@ -72,14 +72,14 @@ class HtmlView extends BaseHtmlView
      *
      * @var array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $activeFilters;
 
     /**
      * The webhook whose deliveries are listed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected int $webhookId = 0;
 
@@ -88,7 +88,7 @@ class HtmlView extends BaseHtmlView
      *
      * @param string|null $tpl The template.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null)
     {

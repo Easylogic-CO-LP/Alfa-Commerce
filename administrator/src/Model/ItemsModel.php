@@ -65,14 +65,14 @@ class ItemsModel extends AlfaListModel
      *
      * @var array<string, int[]>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $searched = [];
 
     /**
      * What the list says of its search, a language key, or null ({@see self::searchNotice()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $searchNotice = null;
 
@@ -643,7 +643,7 @@ class ItemsModel extends AlfaListModel
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function searchedIds(string $keyword): array
     {
@@ -660,7 +660,7 @@ class ItemsModel extends AlfaListModel
      * What the list says of its search, a language key: the search could not read every product, or read a word to its
      * bound; null when it read them all.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function searchNotice(): ?string
     {

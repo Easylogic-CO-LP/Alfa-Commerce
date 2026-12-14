@@ -112,7 +112,7 @@ class HtmlView extends BaseHtmlView
      * could not be read (logged). The report itself, with its filters, is the API routes page.
      *
      * @var array{addresses: int, plugins: int, accounts: int, superUsers: int, unreadable: bool}
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $apiSummary = ['addresses' => 0, 'plugins' => 0, 'accounts' => 0, 'superUsers' => 0, 'unreadable' => false];
 
@@ -122,7 +122,7 @@ class HtmlView extends BaseHtmlView
      * unreadable when the tables could not be read (logged).
      *
      * @var array{work: array<string, int>, deliveries: array<string, int>, unreadable: bool}
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $background = ['work' => [], 'deliveries' => [], 'unreadable' => false];
 
@@ -190,7 +190,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array{work: array<string, int>, deliveries: array<string, int>, unreadable: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function background(): array
     {
@@ -209,7 +209,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array{addresses: int, plugins: int, accounts: int, superUsers: int, unreadable: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function apiSummary(): array
     {

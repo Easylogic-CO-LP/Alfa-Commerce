@@ -18,21 +18,21 @@ use Joomla\CMS\Event\AbstractImmutableEvent;
  * order (OrderModel::logOrderActivity()): created, edited, its status changed, a line, a payment or a parcel added.
  * Raised after the commit of the write it belongs to, in its request, to each listener on its own. Read only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderActivityEvent extends AbstractImmutableEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaOrderActivity';
 
     /**
      * The order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function orderId(): int
     {
@@ -42,7 +42,7 @@ final class OrderActivityEvent extends AbstractImmutableEvent
     /**
      * What happened, as the timeline names it: order.created, order.edited, order.status_changed, item.added.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function activity(): string
     {
@@ -50,9 +50,30 @@ final class OrderActivityEvent extends AbstractImmutableEvent
     }
 
     /**
+     * The line, payment or parcel the entry is about, 0 for the order itself.
+     *
+     * @since  3.0.0
+     */
+    public function entityId(): int
+    {
+        return (int) ($this->arguments['entityId'] ?? 0);
+    }
+
+    /**
+     * Of a payment or a parcel: whether a person wrote it, on a screen of the order or over the REST API. False for
+     * what a payment or shipping plugin wrote, and for what followed from another write.
+     *
+     * @since  3.0.0
+     */
+    public function byHand(): bool
+    {
+        return (bool) ($this->arguments['byHand'] ?? false);
+    }
+
+    /**
      * Who did it: a user's id, 0 for the system or a customer without an account.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function actorId(): int
     {
@@ -64,7 +85,7 @@ final class OrderActivityEvent extends AbstractImmutableEvent
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function facts(): array
     {

@@ -29,14 +29,14 @@ use Joomla\CMS\Event\AbstractEvent;
  *
  * @api HOOK: core calls onAlfaDeclareWork() on the one plugin; nothing is declared without it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DeclareWorkEvent extends AbstractEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaDeclareWork';
 
@@ -45,12 +45,12 @@ final class DeclareWorkEvent extends AbstractEvent
      *
      * @var list<array{0: string, 1: TaskDeclaration|JobDeclaration}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $declared = [];
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct()
     {
@@ -62,7 +62,7 @@ final class DeclareWorkEvent extends AbstractEvent
      *
      * @param string $name Its name, unique within the plugin (invoice.submit).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function task(string $name): TaskDeclaration
     {
@@ -77,7 +77,7 @@ final class DeclareWorkEvent extends AbstractEvent
      *
      * @param string $name Its name, unique within the plugin (catalog.sync).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function job(string $name): JobDeclaration
     {
@@ -94,7 +94,7 @@ final class DeclareWorkEvent extends AbstractEvent
      *
      * @internal
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function declared(): array
     {

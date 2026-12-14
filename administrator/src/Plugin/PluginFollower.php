@@ -20,7 +20,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\WorkDeclarations;
  * background work brought in step with it; a plugin no longer installed has both closed. Neither ever breaks the
  * caller: each logs its own failure.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PluginFollower
 {
@@ -30,7 +30,7 @@ final class PluginFollower
      *
      * @param int[] $extensionIds The extensions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function follow(array $extensionIds): void
     {
@@ -46,7 +46,7 @@ final class PluginFollower
      * @param int[] $extensionIds The extensions.
      * @param bool $enabled Whether they are being enabled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function switching(array $extensionIds, bool $enabled): void
     {
@@ -57,7 +57,7 @@ final class PluginFollower
      * Plugins uninstalled: the consumer rows of those no longer installed removed with what they were owed, and their
      * declared work closed (waiting work cancelled, failed and held kept for staff).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetMissing(): void
     {

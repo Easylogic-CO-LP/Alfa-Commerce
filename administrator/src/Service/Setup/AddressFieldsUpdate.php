@@ -39,7 +39,7 @@ use Throwable;
  * written takes its new column away again (the column is empty, made a moment before), so a field is either whole or
  * not there; the fields before it stay added.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AddressFieldsUpdate
 {
@@ -50,7 +50,7 @@ final class AddressFieldsUpdate
      *
      * @var array<string, array{row: array<string, int|string>, name: string, column: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FIELDS = [
         'address' => [
@@ -89,7 +89,7 @@ final class AddressFieldsUpdate
      * The #__alfa_user_info columns of a new shop, in the table's order: a column added goes after the last of those
      * before it that the table has.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const COLUMN_ORDER = ['id', 'id_user', 'name', 'email', 'phone', 'country', 'address', 'city', 'postcode'];
 
@@ -103,7 +103,7 @@ final class AddressFieldsUpdate
      *
      * @throws \RuntimeException When the fields or the columns the shop has cannot be read: nothing is added then.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function addMissing(DatabaseInterface $db): array
     {
@@ -148,7 +148,7 @@ final class AddressFieldsUpdate
      * @param string $role The field's role, its column's name.
      * @param array<string, mixed> $columns The table's columns, by lowercase name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function after(string $role, array $columns): ?string
     {
@@ -175,7 +175,7 @@ final class AddressFieldsUpdate
      *
      * @throws Throwable What stopped it; the shop is then as it was for this field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function add(DatabaseInterface $db, string $role, array $field, ?string $after, bool $named): void
     {

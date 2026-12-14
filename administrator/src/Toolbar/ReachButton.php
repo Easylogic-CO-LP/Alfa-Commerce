@@ -24,7 +24,7 @@ use Joomla\CMS\Toolbar\Toolbar;
  * items after it on the menu returned (a discount rule's Check again). The window's scripts are asked for here, so
  * every form that has the button has them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ReachButton
 {
@@ -37,7 +37,7 @@ final class ReachButton
      *
      * @return Toolbar The button's menu, for the form's own items.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function add(Toolbar $toolbar, string $kind, int $id): Toolbar
     {

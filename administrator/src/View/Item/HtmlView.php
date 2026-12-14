@@ -54,7 +54,7 @@ class HtmlView extends FormView
     /**
      * What the items list's price window shows (layout prices); null on the item's other layouts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?PriceWindow $priceWindow = null;
 
@@ -62,14 +62,14 @@ class HtmlView extends FormView
      * The product's price as the items list shows it, after the price window saved it: sent to the list behind the
      * window. Null otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?ItemPriceFigure $priceFigure = null;
 
     /**
      * What the items list's stock window shows (layout stock); null on the item's other layouts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?StockWindow $stockWindow = null;
 
@@ -78,7 +78,7 @@ class HtmlView extends FormView
      * markup): sent to the list behind the window. Empty otherwise.
      *
      * @var array<string, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $stockCells = [];
 
@@ -87,7 +87,7 @@ class HtmlView extends FormView
      *
      * @var object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $itemFieldsData = [];
 
@@ -96,7 +96,7 @@ class HtmlView extends FormView
      *
      * @var object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $itemCombinations = [];
 
@@ -105,7 +105,7 @@ class HtmlView extends FormView
      *
      * @var array<string, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $combinationOverrideFields = [];
 
@@ -114,7 +114,7 @@ class HtmlView extends FormView
      *
      * @var object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $itemDownloads = [];
 
@@ -123,7 +123,7 @@ class HtmlView extends FormView
      *
      * @var list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $contentLanguages = [];
 
@@ -131,7 +131,7 @@ class HtmlView extends FormView
      * The requests waiting to be told the product can be bought again, any of its variants, for its Stock tab: 0 for a
      * new product, or for a user who may not open the Stock alerts list.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public int $stockAlertsWaiting = 0;
 
@@ -146,7 +146,7 @@ class HtmlView extends FormView
      * @return list<array{id: string, icon: string, text: string, desc: string, url: string}> Each button: the window's
      *         id, the icon of the menu's it shows, its words, its title's language key and the grid's address.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function logisticsPanels(int $itemId, int $waiting): array
     {
@@ -185,14 +185,14 @@ class HtmlView extends FormView
      * Where the outcome of a save made in a variant's Edit window waits for the window drawn after it, in the user
      * state, one key per variant: {@see self::studioUrl()}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STUDIO_OUTCOME = 'com_alfa.studio.outcome';
 
     /**
      * The one combination the Studio popup edits; null on any other layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?object $studioCombination = null;
 
@@ -202,7 +202,7 @@ class HtmlView extends FormView
      *
      * @var array{saved: bool, close: bool}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?array $studioOutcome = null;
 
@@ -212,7 +212,7 @@ class HtmlView extends FormView
      *
      * @var array<string, array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $studioMethods = [];
 
@@ -355,7 +355,7 @@ class HtmlView extends FormView
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function initializePriceWindow(): void
     {
@@ -390,7 +390,7 @@ class HtmlView extends FormView
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function initializeStockWindow(): void
     {
@@ -434,7 +434,7 @@ class HtmlView extends FormView
      *
      * @return string The address, routed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function studioUrl(int $itemId, int $combinationId): string
     {
@@ -521,7 +521,7 @@ class HtmlView extends FormView
      *
      * @param bool $isNew Whether the product has no id yet
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addPreviewButton(bool $isNew): void
     {
@@ -565,7 +565,7 @@ class HtmlView extends FormView
      * marked default), in the site's default language when the shop is multilingual.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function previewUrl(): string
     {
@@ -586,7 +586,7 @@ class HtmlView extends FormView
      * open; Open in the product leaves the list for the product form, on its Prices & variants tab; Close closes the window (item-window.js). A
      * window shown read only (another user holds the product) has no Save.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addPriceWindowToolbar(): void
     {
@@ -622,7 +622,7 @@ class HtmlView extends FormView
      * Close closes the window (item-window.js). A
      * window shown read only (another user holds the product) has no Save.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addStockWindowToolbar(): void
     {

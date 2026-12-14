@@ -22,13 +22,13 @@ use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
  * The list of the shop's page sections: in their order, the order the product page shows them in at each place, each
  * with the categories it applies to and those it is not shown in, and the name of its access level.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionsModel extends AlfaListModel
 {
     /**
      * @var string The entity a plugin targets with $context->targets('pagesection').
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'pagesection';
 
@@ -36,7 +36,7 @@ class PagesectionsModel extends AlfaListModel
      * The page's rows with their categories, once read.
      *
      * @var array|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $enriched = null;
 
@@ -46,7 +46,7 @@ class PagesectionsModel extends AlfaListModel
      * @param array $config An optional associative array of configuration settings.
      * @param MVCFactoryInterface|null $factory The factory.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct($config = [], ?MVCFactoryInterface $factory = null)
     {
@@ -72,7 +72,7 @@ class PagesectionsModel extends AlfaListModel
      *
      * @return mixed Array of data items on success, false on failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItems()
     {
@@ -122,7 +122,7 @@ class PagesectionsModel extends AlfaListModel
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function populateState($ordering = 'a.ordering', $direction = 'ASC')
     {
@@ -136,7 +136,7 @@ class PagesectionsModel extends AlfaListModel
      *
      * @return string A store id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getStoreId($id = '')
     {
@@ -149,7 +149,7 @@ class PagesectionsModel extends AlfaListModel
      *
      * @return \Joomla\Database\QueryInterface
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getListQuery()
     {

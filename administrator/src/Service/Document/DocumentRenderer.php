@@ -168,7 +168,7 @@ final class DocumentRenderer
      *
      * @return array{decimal: string, thousands: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function separators(?object $document): array
     {
@@ -192,7 +192,7 @@ final class DocumentRenderer
      *
      * @return array{decimal: string, thousands: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function separatorsOf(Language $language): array
     {

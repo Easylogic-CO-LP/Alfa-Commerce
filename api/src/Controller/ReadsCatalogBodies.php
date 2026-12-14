@@ -25,7 +25,7 @@ use Joomla\Database\DatabaseInterface;
  * what cannot be read (with their JSON pointers) and the warnings of the keys a part does not take; and a product's or a
  * variant's shipping list, read as its form posts it. Uses {@see AnswersFromServices}.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait ReadsCatalogBodies
 {
@@ -38,7 +38,7 @@ trait ReadsCatalogBodies
      *
      * @return array{0: array<string, mixed>, 1: list<Refusal>, 2: list<array<string, string>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function valueFields(array $body, string $pointer = '', array $alsoTaken = []): array
     {
@@ -82,7 +82,7 @@ trait ReadsCatalogBodies
      *
      * @return array{0: array<string, ?string>, 1: list<Refusal>} The parts sent, and the refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function optionDelta(array $body, string $pointer = ''): array
     {
@@ -111,7 +111,7 @@ trait ReadsCatalogBodies
      *
      * @return array{0: array<string, mixed>, 1: list<array>|null, 2: list<Refusal>, 3: list<array<string, string>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function combinationFields(array $body, string $pointer = ''): array
     {
@@ -191,7 +191,7 @@ trait ReadsCatalogBodies
      *
      * @return array{0: list<array{location_id: int, quantity: string}>, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function stockFigures(mixed $lines, string $pointer): array
     {
@@ -232,7 +232,7 @@ trait ReadsCatalogBodies
      * @return array{0: array<string, mixed>, 1: list<Refusal>} The form's fields (none when nothing was sent), and the
      *                                                         refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function methodList(MethodKind $kind, array $body, array $held, bool $combination, string $pointer = ''): array
     {

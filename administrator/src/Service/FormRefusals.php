@@ -26,14 +26,14 @@ use Joomla\Registry\Registry;
  *   a discount with no value                   -> Field required: Value, at /value
  *   a delivery field the shop requires, empty  -> Field required: Postcode, at /fields/postcode
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class FormRefusals
 {
     /**
      * The code of a refusal by a form's rules.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CODE = 'invalid';
 
@@ -45,7 +45,7 @@ final class FormRefusals
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(Form $form, array $data): array
     {
@@ -96,7 +96,7 @@ final class FormRefusals
      *
      * @param \SimpleXMLElement $element The field's element.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function label(\SimpleXMLElement $element): string
     {

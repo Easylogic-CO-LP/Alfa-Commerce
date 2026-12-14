@@ -72,13 +72,13 @@ final class RuleScopeGuard
     /** @var string Manufacturers: #__alfa_discount_manufacturers, #__alfa_tax_manufacturers, cart-rule manufacturer conditions. @since 2.0.0 */
     public const AXIS_MANUFACTURER = 'manufacturer';
 
-    /** @var string Products: #__alfa_discount_items, #__alfa_tax_items. @since 2.3.0 */
+    /** @var string Products: #__alfa_discount_items, #__alfa_tax_items. @since 3.0.0 */
     public const AXIS_ITEM = 'item';
 
-    /** @var string Joomla's user groups, as the customer groups of a discount, tax, payment or shipping method. @since 2.3.0 */
+    /** @var string Joomla's user groups, as the customer groups of a discount, tax, payment or shipping method. @since 3.0.0 */
     public const AXIS_USERGROUP = 'usergroup';
 
-    /** @var string Joomla's accounts, as the customers of a discount, tax, payment or shipping method. @since 2.3.0 */
+    /** @var string Joomla's accounts, as the customers of a discount, tax, payment or shipping method. @since 3.0.0 */
     public const AXIS_USER = 'user';
 
     /**
@@ -234,7 +234,7 @@ final class RuleScopeGuard
      * The kinds that are methods: their refusal is its own sentence, in a method's words.
      *
      * @var list<string>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const METHODS = ['payment', 'shipment'];
 
@@ -442,7 +442,7 @@ final class RuleScopeGuard
      *
      * @throws LogicException When the axis is unknown.
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     public static function named(DatabaseDriver $db, string $axis, array $ids): array
     {

@@ -62,21 +62,21 @@ use Throwable;
  *
  * @api CHANGE CATALOGUE: create, change or remove a product's combination with the variant window's rules.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CombinationService
 {
     /**
      * The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $itemId;
 
     /**
      * The combination changed; 0 for a new one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $combinationId;
 
@@ -84,7 +84,7 @@ final class CombinationService
      * A new combination's values: field id => value id.
      *
      * @var array<int, int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $values = [];
 
@@ -92,7 +92,7 @@ final class CombinationService
      * The window's fields.
      *
      * @var array<string, mixed>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $row = [];
 
@@ -100,7 +100,7 @@ final class CombinationService
      * The price rows, null to leave them as they are.
      *
      * @var list<array>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $prices = null;
 
@@ -108,13 +108,13 @@ final class CombinationService
      * Tracked stock figures by location and the figures they were read with.
      *
      * @var array<int, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $stock = [];
 
     /**
      * @var array<int, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $stockBaseline = [];
 
@@ -123,19 +123,19 @@ final class CombinationService
      * already tracks stock.
      *
      * @var array<int, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $opening = [];
 
     /**
      * Where the write comes from, for onAlfaCombinationsChanged: admin, api or sync.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $origin = 'admin';
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(int $itemId, int $combinationId)
     {
@@ -148,7 +148,7 @@ final class CombinationService
      *
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function create(int $itemId): self
     {
@@ -161,7 +161,7 @@ final class CombinationService
      * @param int $itemId The product.
      * @param int $combinationId The combination.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function change(int $itemId, int $combinationId): self
     {
@@ -177,7 +177,7 @@ final class CombinationService
      * @param list<int> $combinationIds The combinations.
      * @param string $origin admin, api or sync.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function remove(int $itemId, array $combinationIds, string $origin = 'admin'): CombinationWriteResult
     {
@@ -244,7 +244,7 @@ final class CombinationService
      *
      * @param array<int|string, int|string> $values field id => value id
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function values(array $values): self
     {
@@ -262,7 +262,7 @@ final class CombinationService
      * @param string $field The field.
      * @param mixed $value Its value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function set(string $field, mixed $value): self
     {
@@ -276,7 +276,7 @@ final class CombinationService
      *
      * @param array<string, mixed> $fields The fields.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function with(array $fields): self
     {
@@ -292,7 +292,7 @@ final class CombinationService
      *
      * @param list<array> $rows The rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function prices(array $rows): self
     {
@@ -307,7 +307,7 @@ final class CombinationService
      * @param array<int, string> $figures location id => figure
      * @param array<int, string> $read location id => the figure read
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function stock(array $figures, array $read): self
     {
@@ -323,7 +323,7 @@ final class CombinationService
      *
      * @param array<int, string> $figures location id => figure
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function opening(array $figures): self
     {
@@ -337,7 +337,7 @@ final class CombinationService
      *
      * @param string $origin admin, api or sync.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function from(string $origin): self
     {
@@ -355,7 +355,7 @@ final class CombinationService
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function refusals(): array
     {
@@ -385,7 +385,7 @@ final class CombinationService
     /**
      * Save the combination.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function save(): CombinationWriteResult
     {
@@ -400,11 +400,10 @@ final class CombinationService
         $change = ProjectionManager::markChange(itemId: $this->itemId);
         $combinationId = $this->combinationId;
         $warnings = [];
-        // Whether the save changes the variant's price rows: their state before it and after it.
-        $pricesOf = fn (int $id): string => $id > 0 ? (PricesState::ofUnits([$this->itemId => [$id => true]])[$this->itemId . ':' . $id] ?? '') : '';
-        $pricesBefore = $this->prices === null ? '' : $pricesOf($combinationId);
 
         try {
+            // For what is told of the save: whether it changes the variant's price rows.
+            $pricesBefore = $this->prices === null || $combinationId === 0 ? null : PricesState::toTell(itemId: $this->itemId, combinationId: $combinationId);
             $db->transactionStart(true);
 
             try {
@@ -451,7 +450,7 @@ final class CombinationService
                     prices: match (true) {
                         $this->prices === null => false,
                         $this->combinationId === 0 => $this->prices !== [],
-                        default => $pricesOf($combinationId) !== $pricesBefore,
+                        default => PricesState::changedSince(before: $pricesBefore, itemId: $this->itemId, combinationId: $combinationId),
                     },
                 );
                 TransactionState::commitLevel(db: $db);
@@ -503,7 +502,7 @@ final class CombinationService
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function valueRefusals(): array
     {
@@ -575,7 +574,7 @@ final class CombinationService
      *
      * @return int The combination.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function make(DatabaseDriver $db): int
     {
@@ -600,7 +599,7 @@ final class CombinationService
      *
      * @return array{transition: ?string, targets: array<int, float>, refusals: string[]}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function plan(int $combinationId): array
     {
@@ -619,7 +618,7 @@ final class CombinationService
      *
      * @return list<array{message: string, type: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function convergeStock(int $combinationId): array
     {
@@ -649,7 +648,7 @@ final class CombinationService
      * Publication through the inventory service, which keeps the stock read models with it; the combination the
      * product opens on, one a product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function applyStateAndDefault(int $combinationId): void
     {
@@ -676,7 +675,7 @@ final class CombinationService
      *
      * @param array{item: int, lock: \Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock, held: int[]} $change What ProjectionManager::markChange() answered.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function afterChange(array $change, bool $nested): void
     {
@@ -699,7 +698,7 @@ final class CombinationService
      * @param list<int> $removed
      * @param bool $prices Whether the write changed the price rows of the combination it saved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function announce(DatabaseDriver $db, int $itemId, array $created, array $changed, array $archived, array $removed, string $origin, bool $prices = false): void
     {
@@ -724,7 +723,7 @@ final class CombinationService
      * A failure of the write as its refusal: a SKU another unit holds its own (422 at /sku), any other the window's
      * sentence, 409.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function refusalOf(RuntimeException $failure): Refusal
     {
@@ -740,7 +739,7 @@ final class CombinationService
      *
      * @return array<int, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function currentRows(int $itemId): array
     {
@@ -759,7 +758,7 @@ final class CombinationService
      *
      * @return array<int, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function archivedRows(int $itemId, array $ids): array
     {
@@ -777,7 +776,7 @@ final class CombinationService
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function storedPriceRows(int $itemId, int $combinationId): array
     {
@@ -798,7 +797,7 @@ final class CombinationService
     /**
      * A field's name in the language read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function fieldName(int $fieldId): string
     {
@@ -818,7 +817,7 @@ final class CombinationService
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

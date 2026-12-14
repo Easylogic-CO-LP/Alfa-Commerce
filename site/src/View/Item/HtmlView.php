@@ -108,7 +108,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $priceSettings = [];
 
@@ -230,7 +230,7 @@ class HtmlView extends BaseHtmlView
         // handed to the item as a read-only map after each method. The images of a block's methods are read in one call
         // per kind.
         //
-        // The item's lists of methods hold the block's, as they did before 2.3.0: those the shop set to show on the
+        // The item's lists of methods hold the block's, as they did before 3.0.0: those the shop set to show on the
         // product page by their own switch, keyed by number, for a template that lists them itself. The model read
         // every method that applies (ProductMethods::judge()); a code of the page's texts chooses among those
         // (ProductMethods::of()), never from these lists.
@@ -313,7 +313,7 @@ class HtmlView extends BaseHtmlView
      *                      the Options form's default.
      * @param string $categoryKey The key in the category's Layouts, where it differs from the product's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function chosen(string $key, string $param, string $categoryKey = ''): string
     {
@@ -341,7 +341,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array<int, string> The cards by product id, in their order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function relatedCards(int $itemId): array
     {
@@ -365,7 +365,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array<int, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function methodImages(string $kind, array $methods): array
     {
@@ -466,7 +466,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array<int, array<string, mixed>> Each as {@see CategoryHelper::getCategoryPath()} gives it, from the top.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function breadcrumbCategories(object $item, int $asked): array
     {
@@ -493,12 +493,7 @@ class HtmlView extends BaseHtmlView
         $pathway = $app->getPathway();
 
         // The categories down to the one the product's link goes through: never one whose page the visitor is refused.
-        foreach (self::breadcrumbCategories(item: $this->item, asked: (int) $this->category_id) as $category) {
-            $link = Route::_('index.php?option=com_alfa&view=items&category_id=' . $category['id']);
-            if (!in_array($category['name'], $pathway->getPathwayNames())) {
-                $pathway->addItem($category['name'], $link);
-            }
-        }
+        self::addToTrail(pathway: $pathway, categories: self::breadcrumbCategories(item: $this->item, asked: (int) $this->category_id));
 
         $breadcrumbTitle = $this->item->name;
 

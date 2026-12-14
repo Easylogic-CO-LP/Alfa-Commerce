@@ -37,6 +37,8 @@
  *         /number, in the form's order; nothing saved
  *   [RC6] ★ a table's own check of a field reaches the answer at the field: a currency code of four letters, 422 at
  *         /code (CurrencyTable::check(), 400 before); nothing saved
+ *   [RC7] ★ a shipping method's cost row: a cost left out, empty, 5,25 with a comma, a word or below zero, and a limit
+ *         with a comma, 422 saying which, nothing saved; 0 and 5.25 written are kept as they are written
  *   [RC9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
  *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
  *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
@@ -314,6 +316,40 @@ try {
     check('[RC4] ★ media of type "video", a list and "placeholder": 422 at media/0/type naming image and url (and the word sent); no category made', [
         $types, $count('#__alfa_categories'),
     ], [array_fill(0, 3, [422, true, true, true]), $categories]);
+
+    // [RC7] A cost is always written, and read as it is written: 0 is free only where it says 0.
+    $methods = $count('#__alfa_shipments');
+    $row = ['zip-start' => '0', 'zip-end' => '0', 'weight-max' => 0, 'amount-start' => 0];
+    $priced = static fn (array $cells): array => $ask('POST', 'v1/alfa/shipmentmethods', $named($run . ' priced') + ['state' => 0, 'type' => 'standard',
+        'shipmentsparams' => ['cost-per-place' => [['places' => [0], 'costs' => [$cells + $row]]]]]);
+    $words = Factory::getApplication()->getLanguage();
+    $words->load('plg_alfa-shipments_standard', JPATH_ADMINISTRATOR) || $words->load('plg_alfa-shipments_standard', JPATH_PLUGINS . '/alfa-shipments/standard');
+    $missing = Text::sprintf('JLIB_FORM_VALIDATE_FIELD_REQUIRED', Text::_('PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_COST'));
+    $notNumber = static fn (string $typed): string => Text::sprintf('COM_ALFA_ERROR_DECIMAL_NOT_A_NUMBER', $typed);
+    $refused = [
+        [[], $missing], [['cost' => ''], $missing], [['cost' => '5,25'], $notNumber('5,25')], [['cost' => 'free'], $notNumber('free')],
+        [['cost' => -1], Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_SMALL', '-1', '0')], [['cost' => 5, 'weight-max' => '2,5'], $notNumber('2,5')],
+    ];
+    $told = [];
+
+    foreach ($refused as [$cells, $why]) {
+        $asked = $priced($cells);
+        $title = ApiCall::errorTitle($asked);
+        $told[] = [(int) $asked['status'], str_contains($title, $why) ? $why : $title];
+    }
+
+    check('[RC7] ★ a cost left out, empty, with a comma, a word, below zero, and a limit with a comma: 422, each saying why; no method made', [
+        $told, $count('#__alfa_shipments'),
+    ], [array_map(static fn (array $row): array => [422, $row[1]], $refused), $methods]);
+    $kept = [];
+
+    foreach ([0, '5.25'] as $cost) {
+        $asked = $priced(['cost' => $cost]);
+        $params = json_decode((string) ($stored('#__alfa_shipments', $made($asked), ['params'])['params'] ?? ''), true);
+        $kept[] = [(int) $asked['status'], (string) (array_values(array_values((array) ($params['cost-per-place'] ?? []))[0]['costs'] ?? [])[0]['cost'] ?? 'none')];
+    }
+
+    check('[RC7] ★ a cost of 0 and one of 5.25: 201, kept as written', $kept, [[201, '0'], [201, '5.25']]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }

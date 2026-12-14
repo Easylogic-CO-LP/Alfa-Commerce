@@ -1307,7 +1307,7 @@ class NotificationHelper
      *
      * @throws NotAllowed When a permission is missing or the row is hidden from the reader (403).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function changeable(int $id, $user = null): ?object
     {

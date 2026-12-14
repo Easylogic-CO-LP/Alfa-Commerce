@@ -28,7 +28,7 @@ use Joomla\Database\DatabaseInterface;
  * as its policy names it, an extension's with its extension's name; a handler this version does not run is named by
  * its code.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class TaskkindField extends ListField
 {
@@ -37,7 +37,7 @@ class TaskkindField extends ListField
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'taskkind';
 
@@ -46,7 +46,7 @@ class TaskkindField extends ListField
      *
      * @return array The option set.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions(): array
     {

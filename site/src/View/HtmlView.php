@@ -13,8 +13,10 @@ namespace Alfa\Component\Alfa\Site\View;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\View\HtmlPage;
+use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\StockAlertDialog;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
+use Joomla\CMS\Pathway\Pathway;
 
 /**
  * View class for a list of Alfa.
@@ -28,9 +30,28 @@ class HtmlView extends BaseHtmlView
     /**
      * @var string The page's class on the wrapper, what the page is (items-list-page, orders, ...), set by the view;
      *             '' for none. A template's own rules name it beside the wrapper's class (.alfa-app.orders).
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $pageClass = '';
+
+    /**
+     * Add categories to the page's breadcrumb trail, a name it holds already aside. Each goes with its address not
+     * routed, as Joomla's own components give theirs: who prints the trail routes it, for a link beside the words and
+     * whole for search engines, and a routed one can no longer be made whole.
+     *
+     * @param Pathway $pathway The page's trail.
+     * @param array $categories From the top, each with its id and name ({@see CategoryHelper::getCategoryPath()}).
+     *
+     * @since  3.0.0
+     */
+    protected static function addToTrail(Pathway $pathway, array $categories): void
+    {
+        foreach ($categories as $category) {
+            if (!\in_array($category['name'], $pathway->getPathwayNames())) {
+                $pathway->addItem($category['name'], 'index.php?option=com_alfa&view=items&category_id=' . (int) $category['id']);
+            }
+        }
+    }
 
     /**
      * Render the view wrapped in the component's container. The id (alfa-app) names the component's page, once per

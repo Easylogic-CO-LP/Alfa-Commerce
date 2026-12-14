@@ -45,28 +45,28 @@ use Joomla\Database\DatabaseDriver;
  * It hears how its runs end (TaskSettleListener): a run that failed for good, and a failed one staff marked resolved,
  * bring the bell in line with where the check then stands, as the last step does with a stored result.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceAuditJob extends StoredResultJob implements TaskSettleListener
 {
     /**
      * The handler's name, and its one scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'price.audit';
 
     /**
      * The rows a first chunk reads: a batch, from which the runner sizes the next by the time it took.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FIRST_BATCH = 50;
 
     /**
      * Owe a check: the job, or the one already waiting or running.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueue(): Enqueued
     {
@@ -199,7 +199,7 @@ final class PriceAuditJob extends StoredResultJob implements TaskSettleListener
      *
      * @param TaskSettlement $settlement What happened.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function settled(TaskSettlement $settlement): void
     {

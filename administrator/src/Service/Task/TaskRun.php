@@ -28,7 +28,7 @@ final class TaskRun
     /**
      * What the work reported, as JSON, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $result = null;
 
@@ -88,7 +88,7 @@ final class TaskRun
     /**
      * Whose work it is: com_alfa, or the plugin that declared it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function owner(): string
     {
@@ -179,7 +179,7 @@ final class TaskRun
      *
      * @param string $unit The unit.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isDone(string $unit): bool
     {
@@ -197,7 +197,7 @@ final class TaskRun
      *
      * @param string $json The result.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function keepResult(string $json): void
     {
@@ -207,7 +207,7 @@ final class TaskRun
     /**
      * What the work reported, as JSON; null when it reported nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function result(): ?string
     {
@@ -260,7 +260,7 @@ final class TaskRun
      *
      * @param string $outcome The line's code, said where the history is read by COM_ALFA_TASKS_OUTCOME_ and the code.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function note(string $outcome): void
     {

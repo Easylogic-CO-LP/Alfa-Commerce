@@ -138,7 +138,16 @@ class com_alfaInstallerScript extends InstallerScript
      *
      * @var string
      */
-    public const SCHEMA_VERSION = '2.3.0';
+    public const SCHEMA_VERSION = '3.0.0';
+
+    /**
+     * The schema version the test builds of 3.0.0 wrote before the release was named so. No release carries it, so data
+     * kept at it is reconnected only by the build that left it ({@see self::keptDataRefusal()}).
+     *
+     * @var string
+     * @since 3.0.0
+     */
+    private const TEST_BUILD_SCHEMA = '2.3.0';
 
     /**
      * Whether this run completes an install that never finished: preflight ran
@@ -187,7 +196,7 @@ class com_alfaInstallerScript extends InstallerScript
      * a text with variables, {ashipping} or {afield 3}, and no longer of a type. The item fields' field_name: a field is
      * named by its id everywhere, and the visibility rules that named one by it are given its number first
      * ({@see self::showonRulesByNumber()}). The sets of pricing groups' requested_at, prepared_through and left_out (and
-     * idx_requested, a key of requested_at alone): a set's preparation before 2.3.0 wrote them, and nothing reads them
+     * idx_requested, a key of requested_at alone): a set's preparation before 3.0.0 wrote them, and nothing reads them
      * since a context is prepared instead; the set's prepared_at stays until the build of the price index has switched
      * ({@see self::migratePriceIndex()}). The document types' requires_original: whether a document names the one it
      * corrects is its type's family's (a credit does, every other type does not), and a stored copy said otherwise.
@@ -214,7 +223,7 @@ class com_alfaInstallerScript extends InstallerScript
      * The discounts' sale tag positions as the install SQL's CREATE has them: empty is no badge there, the default.
      *
      * @var array<string, string>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const DISCOUNT_TAG_SLOTS = [
         'tag_list_slot' => "varchar(50) NOT NULL DEFAULT '' COMMENT 'ItemListSurface slot of the discount name''s badge on catalogue cards; empty = no badge there'",
@@ -237,7 +246,7 @@ class com_alfaInstallerScript extends InstallerScript
      * table added to this release's file after a site recorded this schema would never be made there otherwise.
      *
      * @var list<string>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const NEW_TABLES = [
         '#__alfa_search_words',
@@ -268,6 +277,9 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.2.1
      */
     private const NEW_COLUMNS = [
+        '#__alfa_cart_item_fields' => [
+            'value_text' => ["longtext DEFAULT NULL COMMENT 'What the field''s plugin says was typed or composed, {lang:text} map; NULL = a plain selection, or it said nothing'", 'payload'],
+        ],
         '#__alfa_customer_credit_accounts' => [
             'customer_name' => ["varchar(400) NOT NULL DEFAULT '' COMMENT 'The holder''s name when the holder''s account was deleted, as an order keeps its customer; empty while the account exists'", 'modified'],
             'customer_email' => ["varchar(254) NOT NULL DEFAULT '' COMMENT 'The holder''s e-mail address when the holder''s account was deleted; empty while the account exists'", 'customer_name'],
@@ -419,7 +431,7 @@ class com_alfaInstallerScript extends InstallerScript
      * the install SQL creates them so for a new shop.
      *
      * @var array<string, array<string, string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const WIDER_COLUMNS = [
         '#__alfa_media' => [
@@ -429,13 +441,23 @@ class com_alfaInstallerScript extends InstallerScript
     ];
 
     /**
+     * The address of a back-in-stock request, exactly as the install SQL's CREATE has it: compared letter by letter, as
+     * an address that differs by an accent alone is another person's. A table an earlier build of this version made
+     * compared it as the database compares names; the installation gives it this definition
+     * ({@see self::exactAlertAddresses()}).
+     *
+     * @since 3.0.0
+     */
+    private const EXACT_ALERT_ADDRESS = "varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s'";
+
+    /**
      * Columns a release gives a default: table => column => its definition, exactly as the install SQL's CREATE has it.
      * Without one, a save that leaves the column out (a REST POST with no colours, a payment method saved from code)
      * failed with the database's error. The installation gives each one a table holds with no default its definition
      * ({@see self::giveColumnDefaults()}); the install SQL creates them so for a new shop. The defaults are the forms'.
      *
      * @var array<string, array<string, string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const DEFAULTED_COLUMNS = [
         '#__alfa_payments' => [
@@ -461,7 +483,7 @@ class com_alfaInstallerScript extends InstallerScript
      * default of 0; the installation gives them this definition ({@see self::inheritVariantSizes()}).
      *
      * @var array<string, string>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const VARIANT_SIZES = [
         'weight' => "decimal(24,8) DEFAULT NULL COMMENT 'NULL = inherit item'",
@@ -475,9 +497,13 @@ class com_alfaInstallerScript extends InstallerScript
      * SQL's CREATE has it. The installation adds each one a table lacks ({@see self::addMissingKeys()}).
      *
      * @var array<string, array<string, string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const NEW_KEYS = [
+        '#__alfa_cart' => [
+            'idx_user_info_delivery' => 'KEY `idx_user_info_delivery` (`id_user_info_delivery`)',
+            'idx_user_info_invoice' => 'KEY `idx_user_info_invoice` (`id_user_info_invoice`)',
+        ],
         '#__alfa_items' => [
             'idx_search_build' => 'KEY `idx_search_build` (`search_build`)',
             'idx_featured_state' => 'KEY `idx_featured_state` (`featured`, `state`)',
@@ -531,7 +557,7 @@ class com_alfaInstallerScript extends InstallerScript
      * checks allow exactly these drops.
      *
      * @var string[]
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const REMOVED_TABLES = ['#__alfa_inventory_transfers'];
 
@@ -542,7 +568,7 @@ class com_alfaInstallerScript extends InstallerScript
      * ({@see self::uninstallRemovedPlugins()}).
      *
      * @var array<string, list<string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const REMOVED_PLUGINS = [
         'content' => ['alfafields', 'alfaitems'],
@@ -555,7 +581,7 @@ class com_alfaInstallerScript extends InstallerScript
      * setup.shipping_options_move said the shipping Options were not moved onto the shipping methods.
      *
      * @var string[]
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const RETIRED_NOTICES = ['alfa.collation', 'setup.shipping_options_move'];
 
@@ -606,7 +632,7 @@ class com_alfaInstallerScript extends InstallerScript
      *   sections composer, decision 7).
      *
      * @var array{options: string[], menus: string[], modules: string[]}
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const RETIRED_SETTINGS = [
         'options' => ['item_methods', 'media_fetch_timeout', 'media_fetch_max_size'],
@@ -619,7 +645,7 @@ class com_alfaInstallerScript extends InstallerScript
      * product list.
      *
      * @var string[]
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const RETIRED_SETTINGS_VIEWS = ['item', 'items'];
 
@@ -630,22 +656,22 @@ class com_alfaInstallerScript extends InstallerScript
      * filters module's Discount rules (show_discount), decision 6 of 11 Dec ({@see self::switchesToChoices()}).
      *
      * @var array<string, string[]>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const SWITCHES_NOW_CHOICES = ['mod_alfa_filters' => ['show_discount']];
 
     /**
-     * Colour settings of the bundled modules whose manifest stored a fixed default until 2.3.0, by module, then
+     * Colour settings of the bundled modules whose manifest stored a fixed default until 3.0.0, by module, then
      * setting, then that old default. Joomla wrote the default into every module saved since, so an emptied box came
-     * back as the default and a stored one cannot be told from a choice. From 2.3.0 these store nothing by default and
+     * back as the default and a stored one cannot be told from a choice. From 3.0.0 these store nothing by default and
      * an empty one takes the storefront's colour for its role: the filters' checkbox, its border, the results button,
      * its colour under the pointer and its text, the button that opens the panel, the subcategory toggle and its
      * colour under the pointer, and the price slider's range. The Checkbox Disabled Color's old default was never read
-     * by the stylesheet, so no one ever saw it. An update empties each old default where it is stored; any other value
-     * is the shop's own choice and stays ({@see self::dropOldDefaults()}).
+     * by the stylesheet, so no one ever saw it. The update from the line before empties each old default where it is
+     * stored; any other value is the shop's own choice and stays ({@see self::dropOldDefaults()}).
      *
      * @var array<string, array<string, string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const OLD_DEFAULTS = ['mod_alfa_filters' => [
         'checkbox_color' => '#007bff',
@@ -1136,27 +1162,26 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
     /**
      * Give the columns of {@see self::DEFAULTED_COLUMNS} their definition where a table holds one with no default: the
      * default read from the database's catalogue decides, never the version recorded, so it runs on a shop already at
-     * this schema version too (2.3.0.sql does not run there again), and a fresh install, or an update run again, changes
+     * this schema version too (3.0.0.sql does not run there again), and a fresh install, or an update run again, changes
      * nothing. A column with a default of its own, set by hand, keeps it. Giving a default keeps every value. A table
      * that refuses is named in an error and the maintenance log, and the next installation gives it.
      *
      *   #__alfa_payments.color NOT NULL with no default -> DEFAULT 'rgba(0, 0, 0, 1)': a save without a colour is saved
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function giveColumnDefaults(): void
     {
@@ -1199,13 +1224,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_COLUMN_DEFAULTS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not give columns the default this version needs: %2$s. Install the package again; until then a payment method, a shipping method or an order status saved without its colours is refused.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1230,7 +1254,7 @@ class com_alfaInstallerScript extends InstallerScript
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function inheritVariantSizes(): void
     {
@@ -1297,13 +1321,12 @@ class com_alfaInstallerScript extends InstallerScript
                 $given = $giveBack();
             }
         } catch (\Throwable $e) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_VARIANT_SIZES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not let the variants\' weight and sizes follow their product: %2$s. Install the package again; until then a variant made without a weight weighs 0.',
                 values:   [$this->packageVersion, $table . ' (' . $e->getMessage() . ')'],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
             $failed = true;
         }
 
@@ -1340,7 +1363,7 @@ class com_alfaInstallerScript extends InstallerScript
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function namePartialZeroSizes(): void
     {
@@ -1381,7 +1404,7 @@ class com_alfaInstallerScript extends InstallerScript
      * and the maintenance log, and the next installation widens it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function widenColumns(): void
     {
@@ -1427,13 +1450,55 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_WIDER_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not make longer columns this version needs: %2$s. Install the package again; until then an image of a long address or file name cannot be saved.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
+        }
+    }
+
+    /**
+     * Give the address of the back-in-stock requests its definition ({@see self::EXACT_ALERT_ADDRESS}) where the table
+     * compares it otherwise: the collation read from the database's catalogue decides, never the version recorded, so
+     * a fresh install and an update run again change nothing. Every request stays: what two addresses were one under
+     * the old comparison, the table's key refused then. A table that refuses is named in an error and the maintenance
+     * log, and the next installation does it.
+     *
+     * @return  void
+     * @since   3.0.0
+     */
+    private function exactAlertAddresses(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $table = $db->replacePrefix('#__alfa_stock_alerts');
+
+        try {
+            $collation = $db->setQuery(
+                'SELECT ' . $db->quoteName('COLLATION_NAME') . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table)
+                . ' AND ' . $db->quoteName('COLUMN_NAME') . ' = ' . $db->quote('email'),
+            )->loadResult();
+
+            // No such column is not this step's to make.
+            if ($collation === null || $collation === 'utf8mb4_bin') {
+                return;
+            }
+
+            $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' MODIFY ' . $db->quoteName('email') . ' ' . self::EXACT_ALERT_ADDRESS)->execute();
+            self::maintenanceLog(
+                line: sprintf('Update to %s: %s compares its addresses letter by letter.', self::SCHEMA_VERSION, $table),
+                priority: \Joomla\CMS\Log\Log::INFO,
+            );
+        } catch (\Throwable $e) {
+            $this->sayAndLog(
+                key:      'COM_ALFA_INSTALL_ALERT_ADDRESSES_FAILED',
+                fallback: 'Alfa Commerce %1$s could not change how the back-in-stock requests compare their e-mail addresses: %2$s. Install the package again; until then two addresses that differ only by an accent count as one.',
+                values:   [$this->packageVersion, $table . ' (' . $e->getMessage() . ')'],
+                type:     'error',
+            );
         }
     }
 
@@ -1446,7 +1511,7 @@ class com_alfaInstallerScript extends InstallerScript
      * named in an error and the maintenance log, and the next installation keys it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function keyDiscountUnits(): void
     {
@@ -1482,13 +1547,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1500,7 +1564,7 @@ class com_alfaInstallerScript extends InstallerScript
      * corner, list_slot, item_slot). A table of today's shape, or none, is left alone.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function recreateItemLabels(): void
     {
@@ -1537,7 +1601,7 @@ class com_alfaInstallerScript extends InstallerScript
      * screens that read it need it, and the next installation creates it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function createMissingTables(): void
     {
@@ -1575,13 +1639,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_TABLES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not create tables this version needs: %2$s. Install the package again; the pages that read them need them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1592,7 +1655,7 @@ class com_alfaInstallerScript extends InstallerScript
      * the next installation adds it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function addMissingKeys(): void
     {
@@ -1614,13 +1677,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1633,7 +1695,7 @@ class com_alfaInstallerScript extends InstallerScript
      * the key, and the next installation adds the key.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function keyPlaceColumns(): void
     {
@@ -1653,13 +1715,12 @@ class com_alfaInstallerScript extends InstallerScript
             $named[] = $column . ' (' . $reason . ')';
         }
 
-        $message = $this->installerText(
+        $this->sayAndLog(
             key:      'COM_ALFA_INSTALL_PLACE_KEYS_FAILED',
             fallback: 'Alfa Commerce %1$s could not add the key that finds the addresses of a place to these columns: %2$s. Deleting a place still checks those addresses, more slowly; the next installation adds the key.',
             values:   [$this->packageVersion, implode('; ', $named)],
+            type:     'warning',
         );
-        Factory::getApplication()->enqueueMessage($message, 'warning');
-        self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
     }
 
     /**
@@ -1672,7 +1733,7 @@ class com_alfaInstallerScript extends InstallerScript
      * carry. It never fails the installation.
      *
      * @return  bool False when the table refused, so its switches stay.
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function discountTagPlaces(): bool
     {
@@ -1710,13 +1771,12 @@ class com_alfaInstallerScript extends InstallerScript
 
             return true;
         } catch (\Throwable $e) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_DISCOUNT_TAGS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not carry the discounts\' sale tag switches into their positions: %2$s. The discounts keep them; the next installation carries them.',
                 values:   [$this->packageVersion, $e->getMessage()],
+                type:     'warning',
             );
-            Factory::getApplication()->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
 
             return false;
         }
@@ -1730,7 +1790,7 @@ class com_alfaInstallerScript extends InstallerScript
      * (#__alfa_item_fields, #__alfa_item_field_overrides, #__alfa_item_combination_field_params), each in its params'
      * showon.
      *
-     * Each family is carried once, the rules written before 2.3.0 being the only ones by key: the operands are read
+     * Each family is carried once, the rules written before 3.0.0 being the only ones by key: the operands are read
      * against the family's keys as its fields hold them now, before field_name is dropped, and every operand whose field
      * part is one of those keys is given that field's number, whatever its shape: a key made only of digits (2026, from
      * a field named 2026) is a key too ({@see self::operandsByNumber()}). An operand that names no field of the family
@@ -1744,7 +1804,7 @@ class com_alfaInstallerScript extends InstallerScript
      * never fails the installation.
      *
      * @return  string[] The fields' tables whose rules still name keys: their keys stay this time.
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function showonRulesByNumber(): array
     {
@@ -1867,13 +1927,12 @@ class com_alfaInstallerScript extends InstallerScript
                     );
                 }
             } catch (\Throwable $e) {
-                $message = $this->installerText(
+                $this->sayAndLog(
                     key:      'COM_ALFA_INSTALL_SHOWON_BY_NUMBER_FAILED',
                     fallback: 'Alfa Commerce %1$s could not make the visibility rules of %2$s name their fields by number: %3$s. The rules and the fields\' keys stay as they are; the next installation carries them.',
                     values:   [$this->packageVersion, $db->replacePrefix($fieldsTable), $e->getMessage()],
+                    type:     'warning',
                 );
-                Factory::getApplication()->enqueueMessage($message, 'warning');
-                self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
                 $unmoved[] = $fieldsTable;
             }
         }
@@ -1893,7 +1952,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   array<array-key, int>  $ids   The family's fields: key => number (a key of digits is held as an int).
      *
      * @return  array The rule with its operands by number.
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private static function operandsByNumber(array $node, array $ids): array
     {
@@ -2028,13 +2087,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_LEFTOVER_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not drop columns no code reads: %2$s. The shop works with them; the next installation drops them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'warning',
             );
-            Factory::getApplication()->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
         }
     }
 
@@ -2097,7 +2155,8 @@ class com_alfaInstallerScript extends InstallerScript
      * {@see self::SCHEMA_VERSION} means a database this install SQL does not
      * describe: it would create what is missing and leave every other table in
      * its old shape, so the release that matches it has to be installed instead
-     * and updated from there.
+     * and updated from there. {@see self::TEST_BUILD_SCHEMA} names no release: there the
+     * test build that left the tables is the one to install.
      *
      * @return  string|null  The refusal, in the site's language when it can be.
      * @since   2.0.0
@@ -2118,6 +2177,18 @@ class com_alfaInstallerScript extends InstallerScript
                     . ' Nothing was modified: no file was replaced and no database change was made.'
                     . ' Back up the database, delete those tables, then install %1$s again.',
                 values:   [$this->packageVersion, $kept['prefix']],
+            );
+        }
+
+        if ($kept['schema'] === self::TEST_BUILD_SCHEMA) {
+            return $this->installerText(
+                key:      'COM_ALFA_INSTALL_ERROR_KEPT_DATA_TEST_BUILD',
+                fallback: 'Alfa Commerce %1$s cannot reconnect the Alfa Commerce data kept in this site\'s database:'
+                    . ' a test build of 3.0.0 left its tables, at database schema %2$s, which no release has.'
+                    . ' Reinstalling does not convert a database.'
+                    . ' Nothing was modified: no file was replaced and no database change was made.'
+                    . ' Install that test build again to reconnect the data, then update it to %1$s.',
+                values:   [$this->packageVersion, $kept['schema']],
             );
         }
 
@@ -2273,6 +2344,23 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
+     * Say a step that went wrong on the installation page, in the words of {@see self::installerText()}, and write it to
+     * the maintenance log in English, whatever language the administrator reads.
+     *
+     * @param string $key The language key.
+     * @param string $fallback The English text, its values numbered.
+     * @param array $values The values.
+     * @param string $type The message's type and the line's priority: warning or error.
+     *
+     * @since 3.0.0
+     */
+    private function sayAndLog(string $key, string $fallback, array $values, string $type): void
+    {
+        Factory::getApplication()->enqueueMessage($this->installerText(key: $key, fallback: $fallback, values: $values), $type);
+        self::maintenanceLog(line: vsprintf($fallback, $values), priority: $type === 'error' ? \Joomla\CMS\Log\Log::ERROR : \Joomla\CMS\Log\Log::WARNING);
+    }
+
+    /**
      * Install-time hook.
      *
      * Order matters: the component's namespace first (the bundled extensions'
@@ -2319,7 +2407,7 @@ class com_alfaInstallerScript extends InstallerScript
      * tries again. It never fails the installation.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function uninstallRemovedPlugins(): void
     {
@@ -2367,13 +2455,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_REMOVED_PLUGINS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not uninstall plugins it no longer ships: %2$s. The shop works without them; uninstall them in System > Manage > Extensions.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'warning',
             );
-            Factory::getApplication()->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
         }
     }
 
@@ -2624,16 +2711,15 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         // On update, a module's switch that is now a choice keeps a stored Yes or No as the module's own, and a filters
-        // module's numbers per group move onto their rows of its sections composer; a setting that goes is dropped where the release no longer declares it: the Options, the product and product list menu
-        // items, the modules of the package (a module's cache setting among them, so what the release declares decides
-        // whether Joomla caches it). A filters module's colours that still hold an old fixed default are emptied: they
-        // take the storefront's.
+        // module's numbers per group move onto their rows of its sections composer; a setting that goes is dropped
+        // where the release no longer declares it: the Options, the product and product list menu items, the modules of
+        // the package (a module's cache setting among them, so what the release declares decides whether Joomla caches
+        // it).
         if ($type === 'update')
         {
             $this->switchesToChoices();
             $this->moveGroupLengths();
             $this->retireSettings($parent);
-            $this->dropOldDefaults();
         }
 
         // File integrity is verified online against the signed canonical checksums on the
@@ -2719,6 +2805,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->createMissingTables();
         $this->addMissingColumns();
         $this->widenColumns();
+        $this->exactAlertAddresses();
         $this->giveColumnDefaults();
         $this->inheritVariantSizes();
         $this->keyDiscountUnits();
@@ -2742,10 +2829,13 @@ class com_alfaInstallerScript extends InstallerScript
         // The thumbnail box: a side stored below 500 is raised to 500; nothing else is changed or made.
         // The checkout's Address, City and Postcode, as a new shop has them, for a shop that has none of its own,
         // before the language sync names them in every content language.
+        // A filters module's colours that still hold an old fixed default are emptied: they take the storefront's. From
+        // 3.0.0 on such a colour is there only because staff chose it.
         if ($this->comesFromLineBefore(type: $type))
         {
             $this->raiseThumbnailBox();
             $this->addAddressFields();
+            $this->dropOldDefaults();
         }
 
         // Every SKU in use, once, in the registry the item saves and the REST API read: filled on every update (what
@@ -2955,7 +3045,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   string  $type  Install route, as {@see self::postflightType()} gives it.
      *
      * @return  bool
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function comesFromLineBefore(string $type): bool
     {
@@ -2972,7 +3062,7 @@ class com_alfaInstallerScript extends InstallerScript
      * failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function raiseThumbnailBox(): void
     {
@@ -3013,7 +3103,7 @@ class com_alfaInstallerScript extends InstallerScript
      * said, never a failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function addAddressFields(): void
     {
@@ -3080,13 +3170,12 @@ class com_alfaInstallerScript extends InstallerScript
 
         foreach ($byReason as $reason => $roles)
         {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_ADDRESS_FIELDS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add the checkout fields a new shop has and your shop lacks, %2$s: %3$s If the checkout needs them, add them in Configuration > Form Fields.',
                 values:   [$this->packageVersion, $list($names($roles)), (string) $reason],
+                type:     'warning',
             );
-            $app->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
         }
     }
 
@@ -3097,7 +3186,7 @@ class com_alfaInstallerScript extends InstallerScript
      * of its own) is said, never a failed install.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function sealWebhookSecrets(): void
     {
@@ -3132,7 +3221,7 @@ class com_alfaInstallerScript extends InstallerScript
      * failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function fillSkuRegistry(): void
     {
@@ -3266,7 +3355,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps  $steps  The installation's steps.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function importPlaces(\Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps $steps): void
     {
@@ -3287,13 +3376,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
         catch (\Throwable $e)
         {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_PLACES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not apply the list of countries and regions: %2$s The places are as they were; install Alfa Commerce again.',
                 values:   [$this->packageVersion, $e->getMessage()],
+                type:     'warning',
             );
-            $app->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
 
             return;
         }
@@ -3378,7 +3466,7 @@ class com_alfaInstallerScript extends InstallerScript
      * setting is; nothing when there are none, or when the shop chose Shown. A failure is said, never a failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function sayUnpublishedCategoryProducts(): void
     {
@@ -3431,7 +3519,7 @@ class com_alfaInstallerScript extends InstallerScript
      * record has its addresses. A failure is said, never a failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function fillMissingAddresses(): void
     {
@@ -3461,6 +3549,7 @@ class com_alfaInstallerScript extends InstallerScript
             ['#__alfa_manufacturers', 'COM_ALFA_INSTALL_ADDRESSES_MANUFACTURERS', '%d manufacturers', '%d manufacturer'],
         ];
         $counted = [];
+        $logged = [];
 
         foreach ($kinds as [$table, $key, $many, $one])
         {
@@ -3472,7 +3561,8 @@ class com_alfaInstallerScript extends InstallerScript
             }
 
             $phrase = Text::plural($key, $count);
-            $counted[] = $phrase === $key ? sprintf($count === 1 ? $one : $many, $count) : $phrase;
+            $logged[] = sprintf($count === 1 ? $one : $many, $count);
+            $counted[] = $phrase === $key ? end($logged) : $phrase;
         }
 
         if ($counted === [])
@@ -3488,7 +3578,7 @@ class com_alfaInstallerScript extends InstallerScript
         );
 
         self::maintenanceLog(
-            line: sprintf('Update to %s: web addresses made from their names for %s.', self::SCHEMA_VERSION, $list),
+            line: sprintf('Update to %s: web addresses made from their names for %s.', self::SCHEMA_VERSION, implode(', ', $logged)),
             priority: \Joomla\CMS\Log\Log::INFO,
         );
 
@@ -3700,7 +3790,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.1.1
      */
     public const OBSOLETE_FILES = [
-        '2.3.0' => [
+        '3.0.0' => [
             // The Standard methods' product page layouts: core draws every method there (its image, title and
             // description, layout methods.item), and the Standard methods add nothing below it. The copy every
             // earlier release installed (PackageHelper::contentHash()).
@@ -4040,19 +4130,27 @@ class com_alfaInstallerScript extends InstallerScript
                 'a4cefb5286a49a98ba513a68d21376567720a4f95e169150be691d608f4c2965',
                 '868db0d4fdc697d727646a6cf19366fb4203c4e69a427be2a8db303036b72c7f',
             ],
-            // The related products' table under a version number the release did not keep: 2.3.0.sql makes it.
+            // The related products' table under a version number the release did not keep: 3.0.0.sql makes it.
             // Joomla runs every update file it finds with a newer number, and this one only makes the table when it
             // is missing.
             'administrator/components/com_alfa/sql/updates/mysql/2.2.2.sql' => ['2143dee67a7c8f6ec2f2555ab36fbc9ba94b83feb868fddaaff2cf9586769c9a'],
-            // The page section form's live reach field and its layout: the toolbar's Reach lists the products a
-            // section reaches (e1c59fa8f).
-            'administrator/components/com_alfa/src/Field/SectionreachField.php' => [
-                '5e3b56d83a764c5dd6b78768265e1b9671205023dc50bb5ca5a17238b7b1640d',
-                '2c0def29801b5d6c789a27f760ee4e5c35785b9e8d3d13e956bfad3b168689a7',
-            ],
-            'administrator/components/com_alfa/layouts/pagesection/reach.php' => [
-                '03b0b98ed79710a739d26e4848ae4ac3b4e21cd89c034c5a23035ea24c258b7c',
-                '2cadd663caeebee73b384b406ed71135e9e2371f96449648f6e17545d87f5667',
+            // This release's update file under the name 2.3.0, which its test builds had before it was named 3.0.0. Joomla
+            // runs 3.0.0.sql on a shop that ran it, and it changes nothing there. The copies of the builds since 4 Dec,
+            // oldest first, the last one build 102's.
+            'administrator/components/com_alfa/sql/updates/mysql/2.3.0.sql' => [
+                'fb33bf68b86ed758c217da90b7d5b9df1dd3a54c24a7a2049a2537dc7ee61bbb',
+                'cb4ce431a96215303c3d509a92d8ce03b77fd54fc544e17c98229dd1f9fe28c7',
+                '0cd970553760d747e1db88f5c4b610fb05ef4aca8df82c950c2c538b6f3779b0',
+                '909c2140bf404dbea809428c7ea6078aef0a16212ed4090ea002113349fbbc64',
+                '5b44d76aa8f30883c52baf8787c1cd19dee2a2037ffef5b291b3ed7aafd4d801',
+                'cffd890fd91b873f1221296cd58f80221e60ea0a7930cf8093b6e3dd59f1275e',
+                'a12f2d776e54e29ee7ead61a8f4adbcdfb2cd8b7d7bdf87d335cedafa5b81197',
+                'b8744de650c0b8fe66538c74c5c89553e52a928ff06f4fe9daeeb222f9af3963',
+                '7376fa8fb5019e5affc9c42f3f9b2b5afcd5e437bc631c5733353d6a45fb3079',
+                'a7fd8a3b6c803cf698619ce76b2fdb0a9062ba65fd1c6a46452c9b788a588dfc',
+                '83984c34be76ab4de79998bf239285a7bde49d0f655952a27d4277858cee7f5b',
+                'a5b6d1e74c0c94da3417b669756b74057328d12effbacd9f6bd951d4371f42e9',
+                'cec754b2169ec2bb2951d915172ecdb382ec96a1ec9c7b46c041c2c5a12a21cc',
             ],
             // The order money field's own layout: the decimal field's layout draws it (form/field/decimal.php), with
             // the step of the order's currency. The one copy every release since 2.0.0 and every build of 2.3.0
@@ -4079,7 +4177,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.1.1
      */
     public const OBSOLETE_FOLDERS = [
-        '2.3.0' => [
+        '3.0.0' => [
             // Folders only earlier builds of 2.3.0 made.
             'administrator/components/com_alfa/files/places/names',
             'administrator/components/com_alfa/layouts/editorwindow',
@@ -4576,7 +4674,7 @@ class com_alfaInstallerScript extends InstallerScript
      * against their view's default.xml, each module of the package against its manifest. A key still declared stays,
      * so a setting is dropped in the release that takes its field away and never before; the other settings of a row
      * are not touched, and a row of no such key, or of settings that cannot be read, is not written. The filters and the
-     * search modules declared Joomla's cache setting until 2.3.0 (Use Global by default), and with the site's cache on
+     * search modules declared Joomla's cache setting until 3.0.0 (Use Global by default), and with the site's cache on
      * Joomla kept one copy of each and showed it on every page; a module saved before keeps "cache" and "cache_time",
      * and the search module "cachemode", until this step drops them. The files are read from the package being
      * installed (on a site already installed, from where Joomla laid them). The maintenance log names the place and how
@@ -4585,7 +4683,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   mixed  $parent  The installer adapter providing the package manifest.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function retireSettings($parent): void
     {
@@ -4691,7 +4789,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   string                                 $place  The place, as the log names it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function retireFrom(\Joomla\Database\DatabaseInterface $db, string $table, string $where, array $stale, string $place): void
     {
@@ -4744,7 +4842,7 @@ class com_alfaInstallerScript extends InstallerScript
      * maintenance log names the module and how many, never a value; a failure is written there and the update goes on.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function switchesToChoices(): void
     {
@@ -4825,7 +4923,7 @@ class com_alfaInstallerScript extends InstallerScript
      * maintenance log names how many modules, never a value; a failure is written there and the update goes on.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function moveGroupLengths(): void
     {
@@ -4906,7 +5004,7 @@ class com_alfaInstallerScript extends InstallerScript
      * written to the maintenance log and the update goes on.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function dropOldDefaults(): void
     {
@@ -4964,7 +5062,7 @@ class com_alfaInstallerScript extends InstallerScript
      * update: the notice stays until staff dismiss it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function clearRetiredNotices(): void
     {
@@ -5030,7 +5128,7 @@ class com_alfaInstallerScript extends InstallerScript
      * is said, never a failed install.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function wideMetaValues(): void
     {
@@ -5076,7 +5174,7 @@ class com_alfaInstallerScript extends InstallerScript
      * a failed install: such a line is read from its money until the next installation fills it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function fillExactLineUnits(): void
     {
@@ -5125,7 +5223,7 @@ class com_alfaInstallerScript extends InstallerScript
      * place, so 175.004 kept as 175.00399999999999 is 175.00400000. A failure is said, never a failed install.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function exactPriceValues(): void
     {
@@ -5181,7 +5279,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   string  $type  install or update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function beginWordIndex(string $type): void
     {
@@ -5236,7 +5334,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   string  $type  install or update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function migratePriceIndex(string $type): void
     {
@@ -5359,7 +5457,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   \Joomla\Database\DatabaseInterface  $db  The connection.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function priceIndexShape(\Joomla\Database\DatabaseInterface $db): void
     {
@@ -5411,7 +5509,7 @@ class com_alfaInstallerScript extends InstallerScript
      * failed install: the periods are then not announced, and the Clear everything checks name the missing row.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function seedPriceWindowsCursor(): void
     {
@@ -5502,7 +5600,7 @@ class com_alfaInstallerScript extends InstallerScript
      * message. A failure is said, never a failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function moveCustomerCancelStatusToRole(): void
     {

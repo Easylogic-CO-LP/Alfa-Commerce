@@ -35,7 +35,7 @@ use Joomla\Database\DatabaseInterface;
  * include=translations, every language's name and alias; a write takes the same translations object (the alias is made
  * from the name). Writes ask alfa.itemfields.edit (the task is edit for the three), reads alfa.itemfields.view.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ItemfieldvaluesController extends ApiController
 {
@@ -44,20 +44,20 @@ class ItemfieldvaluesController extends ApiController
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'itemfieldvalues';
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'itemfieldvalues';
 
     /**
      * A value is its field's: the item fields' permissions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -69,7 +69,7 @@ class ItemfieldvaluesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -97,7 +97,7 @@ class ItemfieldvaluesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -110,7 +110,7 @@ class ItemfieldvaluesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function edit()
     {
@@ -160,7 +160,7 @@ class ItemfieldvaluesController extends ApiController
      *
      * @param array $row A row of ItemFieldValueService::read().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shown(array $row): array
     {
@@ -179,7 +179,7 @@ class ItemfieldvaluesController extends ApiController
      *
      * @throws RefusedException When it does not (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireField(): int
     {
@@ -198,7 +198,7 @@ class ItemfieldvaluesController extends ApiController
      *
      * @throws RefusedException When the field has no such value (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireValue(int $fieldId, int $valueId): array
     {

@@ -25,7 +25,7 @@ use Joomla\Database\DatabaseInterface;
  * them, as Joomla gives an account's levels ({@see \Joomla\CMS\Access\Access::getAuthorisedViewLevels()}). A visitor who
  * is not logged in is Joomla's guest, new User(): the guest group of the Users options and its levels.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SectionTrialVisitor extends User
 {
@@ -35,7 +35,7 @@ final class SectionTrialVisitor extends User
      * @param DatabaseInterface $db The database.
      * @param int $groupId The user group, 0 for a visitor who is not logged in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(DatabaseInterface $db, int $groupId): ?User
     {
@@ -65,7 +65,7 @@ final class SectionTrialVisitor extends User
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function levels(DatabaseInterface $db, array $groups): array
     {

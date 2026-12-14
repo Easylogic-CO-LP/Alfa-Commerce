@@ -21,9 +21,10 @@ use Joomla\Event\Priority;
 use Throwable;
 
 /**
- * What a product's and a category's page says of itself in its head, beside Joomla's title, description and the
- * canonical address: the data search engines read ({@see ProductData}, {@see BreadcrumbData}; the Option
- * structured_data) and the tags a service that shows a shared link reads ({@see ShareTags}; the Option share_tags).
+ * What a product's page, a category's and the shop's list of every product say of themselves in their head, beside
+ * Joomla's title, description and the canonical address: the data search engines read ({@see ProductData},
+ * {@see BreadcrumbData}; the Option structured_data) and the tags a service that shows a shared link reads
+ * ({@see ShareTags}; the Option share_tags).
  *
  * NOTHING TWICE. It is written once the whole page is drawn (onAfterRender, after every other listener), because only
  * then is it known what the page holds already: a share tag the template or an extension wrote stays as it is and
@@ -33,7 +34,7 @@ use Throwable;
  *
  * A page that cannot be described is shown without the description: the failure is logged, never shown.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PageHead
 {
@@ -41,7 +42,7 @@ final class PageHead
      * How the data is written, as Joomla writes its own: no text of the shop can close the script element or be read
      * as anything but text. A byte that is no letter of any alphabet is replaced, never a failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const JSON = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR
         | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
@@ -49,7 +50,7 @@ final class PageHead
     /**
      * The one listener of the request, so a page described twice is written once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?Closure $writer = null;
 
@@ -63,7 +64,7 @@ final class PageHead
      * @param string $description The page's description.
      * @param string $address The page's canonical address, absolute.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofProduct(CMSApplication $app, object $item, array $settings, string $title, string $description, string $address): void
     {
@@ -83,17 +84,17 @@ final class PageHead
     }
 
     /**
-     * Describe a category's page.
+     * Describe a page that lists products: a category's, or the shop's list of every product.
      *
      * @param CMSApplication $app The application.
-     * @param object $category The category (its medias).
+     * @param array $medias The category's pictures, none for a list of every product.
      * @param string $title The page's title, without the site's name.
      * @param string $description The page's description.
      * @param string $address The page's canonical address, absolute.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
-    public static function ofCategory(CMSApplication $app, object $category, string $title, string $description, string $address): void
+    public static function ofList(CMSApplication $app, array $medias, string $title, string $description, string $address): void
     {
         self::describe(
             app: $app,
@@ -104,7 +105,7 @@ final class PageHead
                 description: $description,
                 address: $address,
                 siteName: (string) $app->get('sitename'),
-                medias: (array) ($category->medias ?? []),
+                medias: $medias,
             ),
         );
     }
@@ -120,7 +121,7 @@ final class PageHead
      *
      * @return string The page; as it was when it has no head.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function write(string $page, array $data, array $tags, ?array $breadcrumbs): string
     {
@@ -163,7 +164,7 @@ final class PageHead
      *                                                   breadcrumb trail.
      * @param Closure(): list<array<string, string>> $tags Makes the page's share tags.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function describe(CMSApplication $app, ?Closure $data, Closure $tags): void
     {
@@ -208,7 +209,7 @@ final class PageHead
      *
      * @param Throwable $e Why.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function failed(Throwable $e): void
     {

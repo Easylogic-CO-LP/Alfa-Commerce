@@ -562,7 +562,7 @@ class CategoryHelper
      *
      * @return array<int, list<object>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function getChildren(array $parentIds, bool $byName = false, int $limit = 0, bool $featuredOnly = false): array
     {
@@ -625,7 +625,7 @@ class CategoryHelper
      *
      * @return array<int, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function getProductCounts(array $categoryIds, bool $subcategories = true): array
     {

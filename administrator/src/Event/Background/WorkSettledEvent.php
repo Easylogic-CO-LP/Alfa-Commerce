@@ -25,14 +25,14 @@ use Joomla\CMS\Event\AbstractEvent;
  *
  * @api HOOK: core calls onAlfaWorkSettled() on the one plugin when its work ends.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WorkSettledEvent extends AbstractEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaWorkSettled';
 
@@ -42,7 +42,7 @@ final class WorkSettledEvent extends AbstractEvent
      *
      * @internal Made by core's runner only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly WorkStatus $status, private readonly string $reason)
     {
@@ -52,7 +52,7 @@ final class WorkSettledEvent extends AbstractEvent
     /**
      * The task or job as it ended.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getStatus(): WorkStatus
     {
@@ -62,7 +62,7 @@ final class WorkSettledEvent extends AbstractEvent
     /**
      * Staff's reason when they marked it resolved or cancelled it; '' otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getReason(): string
     {

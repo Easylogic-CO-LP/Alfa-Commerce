@@ -11,12 +11,14 @@ namespace Alfa\Component\Alfa\Administrator\Service\Customer;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
@@ -40,14 +42,14 @@ use Joomla\Database\ParameterType;
  * its field, as the customer's order page names it, its content left for the extension to give. Dates are in UTC.
  * Amounts are in the currency beside them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CustomerData
 {
     /**
      * @param DatabaseInterface $db The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
@@ -62,7 +64,7 @@ final class CustomerData
      *
      * @return array<string, list<array<string, int|string|null>>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function of(int $userId, string $email): array
     {
@@ -118,7 +120,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function customer(int $userId): array
     {
@@ -144,7 +146,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addresses(array $rows): array
     {
@@ -159,7 +161,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function orders(int $userId, string $email): array
     {
@@ -195,7 +197,8 @@ final class CustomerData
                 'payment_method' => $row['payment_method_name'],
                 'shipping_method' => $row['shipment_method_name'],
                 'customer_note' => $row['customer_note'],
-                'ip_address' => $row['ip_address'],
+                // Only where the customer placed the order: on any other it is the address of who placed it for them.
+                'ip_address' => OrderSource::placedByCustomer(source: (string) $row['source']) ? $row['ip_address'] : null,
                 'source' => $row['source'],
             ] + $this->details(row: $this->address(id: $delivery), prefix: 'delivery_')
               + ($invoice === $delivery ? [] : $this->details(row: $this->address(id: $invoice), prefix: 'invoice_'));
@@ -211,7 +214,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function orderLines(array $orderIds): array
     {
@@ -246,7 +249,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function storeCredit(int $userId): array
     {
@@ -272,7 +275,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function cartLines(array $cartIds): array
     {
@@ -293,7 +296,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stockAlerts(int $userId, string $email): array
     {
@@ -321,7 +324,7 @@ final class CustomerData
      *
      * @return array<string, int|string|null>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function details(?array $row, string $prefix = ''): array
     {
@@ -346,7 +349,7 @@ final class CustomerData
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function address(int $id): ?array
     {
@@ -358,7 +361,7 @@ final class CustomerData
      *
      * @param int $id The place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function placeName(int $id): string
     {
@@ -371,7 +374,7 @@ final class CustomerData
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function productName(int $itemId, int $combinationId): string
     {
@@ -388,7 +391,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function ofOrders(string $table, array $columns, array $orderIds, array $money = []): array
     {
@@ -428,7 +431,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function rowsOf(string $table, array $columns, string $column, int $userId): array
     {
@@ -445,7 +448,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function byAddress(string $table, array $columns, string $column, string $email): array
     {
@@ -479,7 +482,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function in(string $table, array $columns, string $column, array $ids): array
     {
@@ -502,14 +505,17 @@ final class CustomerData
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function currencyCodes(): array
     {
-        return array_map('strval', $this->db->setQuery(
-            $this->db->getQuery(true)
+        return array_map('strval', KeyedColumn::read(
+            db: $this->db,
+            query: $this->db->getQuery(true)
                 ->select($this->db->quoteName(['id', 'code']))
                 ->from($this->db->quoteName('#__alfa_currencies')),
-        )->loadAssocList('id', 'code') ?: []);
+            key: 'id',
+            column: 'code',
+        ));
     }
 }

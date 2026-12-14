@@ -17,14 +17,14 @@ namespace Alfa\Component\Alfa\Site\Helper;
  * is complete (its fields, its payment and shipping methods and their parts), before any of its texts runs the content
  * plugins; nothing else sets it, so a text of any other page has no product.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PageProduct
 {
     /**
      * The product, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?object $item = null;
 
@@ -33,7 +33,7 @@ final class PageProduct
      *
      * @param object|null $item The product as its page read it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function set(?object $item): void
     {
@@ -43,7 +43,7 @@ final class PageProduct
     /**
      * The product whose page is drawn, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function get(): ?object
     {

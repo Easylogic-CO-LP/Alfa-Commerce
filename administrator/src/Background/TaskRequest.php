@@ -29,28 +29,28 @@ use InvalidArgumentException;
  *
  * @api WRITE: the task, written in the caller's transaction (DURABLE: it commits or rolls back with it).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class TaskRequest
 {
     /**
      * The most data, encoded: 16 KiB.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DATA_MAX = 16384;
 
     /**
      * What it concerns, or ''.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $subjectType = '';
 
     /**
      * The id of what it concerns, or 0.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $subjectId = 0;
 
@@ -59,14 +59,14 @@ final class TaskRequest
      *
      * @var array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $data = [];
 
     /**
      * The key of which at most one task of this name waits or runs, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $once = null;
 
@@ -76,7 +76,7 @@ final class TaskRequest
      *
      * @internal Made by BackgroundWork::task() only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly string $owner, private readonly string $name)
     {
@@ -90,7 +90,7 @@ final class TaskRequest
      *
      * @throws InvalidArgumentException When either is not of that shape.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function about(string $type, int $id): self
     {
@@ -112,7 +112,7 @@ final class TaskRequest
      *
      * @throws InvalidArgumentException When it cannot be encoded or is larger.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function with(array $data): self
     {
@@ -135,7 +135,7 @@ final class TaskRequest
      *
      * @throws InvalidArgumentException When the key is not of that shape.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function once(string $key): self
     {
@@ -151,7 +151,7 @@ final class TaskRequest
     /**
      * Write the task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function enqueue(): Enqueued
     {

@@ -149,7 +149,7 @@ final class AlfaLog
      * The category whose owner writes its debug lines only behind a switch of its own, the system plugin's Debug log,
      * so it takes every level. Its owner registers it with every level too: the two registrations stay one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const OWN_DEBUG_SWITCH = 'alfa_sync';
 
@@ -192,7 +192,7 @@ final class AlfaLog
      * > System > Debug System), every level but debug otherwise. A debug line says how the code went, never what a
      * customer typed; it is written only while someone is debugging the site.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function priorities(): int
     {

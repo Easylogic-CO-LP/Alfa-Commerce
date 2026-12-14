@@ -18,7 +18,7 @@ use Throwable;
  * A change of a product's combinations refused because the product's own stock still holds, or open order lines
  * still rely on it: the refusal in two forms, the plain sentence (the message, for an API answer or a log) and the
  * same sentence as markup, where every open order line links to its order, for the screen that shows it in a dialog.
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockHeldRefusedException extends RuntimeException
 {
@@ -27,7 +27,7 @@ final class StockHeldRefusedException extends RuntimeException
      * @param string $markup The same refusal as markup, its names escaped and its order lines linked.
      * @param Throwable|null $previous What caused it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(string $message, public readonly string $markup, ?Throwable $previous = null)
     {

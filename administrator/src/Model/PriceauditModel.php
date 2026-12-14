@@ -20,7 +20,7 @@ use Joomla\CMS\MVC\Model\BaseDatabaseModel;
  * The price check page's data: the stored result of the check's last complete run and where the check stands, read
  * from the store (PriceAuditStore). Nothing is computed here: the check is the job's, and the page shows what it kept.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PriceauditModel extends BaseDatabaseModel
 {
@@ -29,7 +29,7 @@ class PriceauditModel extends BaseDatabaseModel
      *
      * @return array See PriceAuditStore::status().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getStatus(): array
     {
@@ -45,7 +45,7 @@ class PriceauditModel extends BaseDatabaseModel
      *
      * @return array{rows: list<array>, total: int, start: int, limit: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getPage(string $section, int $start, int $limit): array
     {
@@ -60,7 +60,7 @@ class PriceauditModel extends BaseDatabaseModel
     }
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function store(): PriceAuditStore
     {

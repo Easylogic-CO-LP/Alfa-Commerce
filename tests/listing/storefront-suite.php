@@ -9,7 +9,7 @@
  *         record's name; where the name is the control's own text already, the image is kept out of the accessibility
  *         tree.
  *   [SF3] ★ the discount filter's two switches: the column filterable (tinyint(1) NOT NULL, 1 by default, after new_days)
- *         that the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS state alike; a rule written without it
+ *         that the install SQL, the 3.0.0 update and the installer's NEW_COLUMNS state alike; a rule written without it
  *         is in the shop's filters; the rule's form offers the switch, Yes by default; the list's bar shows the rules that
  *         narrow the list only while the Options show the filter and each of them is in the shop's filters, and carries
  *         them as one hidden value otherwise, which the bar's layout draws bare; the facet's read does not ask the
@@ -453,7 +453,7 @@ $check('[SF3] ★ #__alfa_discounts.filterable is tinyint(1) NOT NULL, 1 by defa
     [['tinyint(1)', 'NO', '1'], 'new_days']);
 
 $install = text_of($admin . '/sql/install.mysql.utf8.sql');
-$update = text_of($admin . '/sql/updates/mysql/2.3.0.sql');
+$update = text_of($admin . '/sql/updates/mysql/3.0.0.sql');
 $stated = ['error' => 'not read'];
 
 try {
@@ -473,7 +473,7 @@ try {
     $stated = ['error' => \get_class($e) . ': ' . $e->getMessage()];
 }
 
-$check('[SF3] the install SQL, the 2.3.0 update and the installer\'s NEW_COLUMNS state the same column, once', $stated, ['after' => 'new_days', 'install' => true, 'update' => true, 'once' => 1]);
+$check('[SF3] the install SQL, the 3.0.0 update and the installer\'s NEW_COLUMNS state the same column, once', $stated, ['after' => 'new_days', 'install' => true, 'update' => true, 'once' => 1]);
 
 // [SF2] An alt on every image.
 echo "\nan alt on every image\n";

@@ -17,14 +17,14 @@ use RuntimeException;
  * A service's refusal, thrown to the screen or the REST route that asked: the screen shows its sentence (the message),
  * the REST API answers its status with the sentence at its pointer ({@see Refusal}). Nothing was done.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RefusedException extends RuntimeException
 {
     /**
      * @param Refusal $refusal The refusal.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly Refusal $refusal)
     {
@@ -38,7 +38,7 @@ final class RefusedException extends RuntimeException
      * @param string $sentence What staff and the API client read.
      * @param string $pointer The JSON pointer of the value, or empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function invalid(string $code, string $sentence, string $pointer = ''): self
     {
@@ -53,7 +53,7 @@ final class RefusedException extends RuntimeException
      * @param string $sentence What staff and the API client read.
      * @param string $pointer The JSON pointer of the value, or empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function notFound(string $code, string $sentence, string $pointer = ''): self
     {
@@ -67,7 +67,7 @@ final class RefusedException extends RuntimeException
      * @param string $sentence What staff and the API client read.
      * @param string $pointer The JSON pointer of the value, or empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function conflict(string $code, string $sentence, string $pointer = ''): self
     {

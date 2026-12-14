@@ -29,7 +29,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
  *     EditorLinks::category(categoryId: 3);              // index.php?option=com_alfa&view=items&category_id=3
  *     EditorLinks::manufacturer(manufacturerId: 5);      // index.php?option=com_alfa&view=manufacturer&id=5
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class EditorLinks
 {
@@ -41,7 +41,7 @@ final class EditorLinks
      *
      * @var array<string, array{view: string, title: string, icon: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SOURCES = [
         'alfa_product' => ['view' => 'items', 'title' => 'PLG_SYSTEM_ALFASYNC_LINK_PRODUCT', 'icon' => 'cube'],
@@ -55,7 +55,7 @@ final class EditorLinks
      *
      * @param string $view The administrator list: items, categories or manufacturers.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pickerAddress(string $view): string
     {
@@ -68,7 +68,7 @@ final class EditorLinks
      * @param int $itemId The product.
      * @param int $categoryId The category the link goes through, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function product(int $itemId, int $categoryId): string
     {
@@ -81,7 +81,7 @@ final class EditorLinks
      *
      * @param object $row The product's row of the administrator's products list.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function productCategory(object $row): int
     {
@@ -96,7 +96,7 @@ final class EditorLinks
      *
      * @param int $categoryId The category.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function category(int $categoryId): string
     {
@@ -108,7 +108,7 @@ final class EditorLinks
      *
      * @param int $manufacturerId The manufacturer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function manufacturer(int $manufacturerId): string
     {

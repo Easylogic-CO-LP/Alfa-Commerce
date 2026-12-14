@@ -27,7 +27,7 @@ use Joomla\CMS\Factory;
  * populateState() replaces the held filters with the request's, and calls {@see self::startOnFirstPage()} after it
  * when the answer was yes. Only this list's page changes: the request is left as it came.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait ResetsPageOnFilterChangeTrait
 {
@@ -42,7 +42,7 @@ trait ResetsPageOnFilterChangeTrait
      *
      * Nothing here may call $this->getState(): inside populateState() that would populate the state again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function requestChangesFilters(): bool
     {
@@ -68,7 +68,7 @@ trait ResetsPageOnFilterChangeTrait
      * The list on its first page: the start the parent's populateState() read from the request becomes 0, and so does
      * the page the list keeps in the user state, so the next request without a page opens the first one too.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function startOnFirstPage(): void
     {
@@ -90,7 +90,7 @@ trait ResetsPageOnFilterChangeTrait
      *
      * @return string|array<int|string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function comparableFilter(mixed $value): string|array
     {

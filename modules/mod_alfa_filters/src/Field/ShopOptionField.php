@@ -25,7 +25,7 @@ defined('_JEXEC') or die;
  *       <option value="0">JHIDE</option>
  *   </field>
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ShopOptionField extends ListField
 {
@@ -35,7 +35,7 @@ class ShopOptionField extends ListField
      * Field type id: must match the filename and the XML `type` attribute.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'ShopOption';
 
@@ -44,7 +44,7 @@ class ShopOptionField extends ListField
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions(): array
     {

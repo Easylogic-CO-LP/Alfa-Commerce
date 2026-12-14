@@ -816,7 +816,7 @@ try {
     $variantId = $makeItem('VAR', 0, [$servedCategory, $fixtureCategory]);
     $makePrice($variantId, 10.00);
 
-    // A 2.2.x docroot still has the field key column, NOT NULL and unique, which 2.3.0 dropped: written only there,
+    // A 2.2.x docroot still has the field key column, NOT NULL and unique, which 3.0.0 dropped: written only there,
     // never read; the run keeps its fields by id.
     $fieldKey = array_key_exists('field_name', $db->getTableColumns('#__alfa_item_fields'));
     $field = (object) (($fieldKey ? ['field_name' => 'le_' . $run . '_size'] : []) + [

@@ -82,7 +82,7 @@ class AlfaCartHelper
      * when it is opened) and the toggler's figures. Nothing is priced, no plugin is asked and nothing is changed.
      *
      * @throws Exception
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function countAjax()
     {
@@ -205,7 +205,7 @@ class AlfaCartHelper
      *
      * @return string The items' markup.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function renderItems(array $displayData): string
     {
@@ -221,7 +221,7 @@ class AlfaCartHelper
      *
      * @return array{lines: int, quantity: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function counts(): array
     {
@@ -238,7 +238,7 @@ class AlfaCartHelper
      *
      * @return CartSnapshot|null The reading, or null when there is nothing to read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reading(): ?CartSnapshot
     {
@@ -256,7 +256,7 @@ class AlfaCartHelper
     /**
      * Where the checkout holds that this visitor's cart is going, as the cart page's model asks it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function place(): ?int
     {
@@ -273,7 +273,7 @@ class AlfaCartHelper
      *
      * @return array<int, string> The picture's address by line id; a line with none is absent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pictures(array $lines): array
     {
@@ -322,7 +322,7 @@ class AlfaCartHelper
      *
      * @return Registry|null The settings, or null when no cart module is published.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function instanceParams(Input $input): ?Registry
     {
@@ -378,7 +378,7 @@ class AlfaCartHelper
      * Answer 403 with the catalogue-only sentence when the shop shows its catalogue only: the drawer is not
      * drawn, so neither its reading nor its quantity change is served.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function refuseInCatalogueOnly(): void
     {

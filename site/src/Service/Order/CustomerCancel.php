@@ -46,7 +46,7 @@ use Throwable;
  * customer's e-mail when it sends one, the staff e-mail to its recipients. Nothing is refunded by it. Staff are told
  * by a notification as well, so a cancelled order never waits unseen.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CustomerCancel
 {
@@ -86,7 +86,7 @@ final class CustomerCancel
      *
      * @return int|null Null while no status holds the role, or the one that holds it cannot take a cancel.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function target(): ?int
     {
@@ -103,7 +103,7 @@ final class CustomerCancel
      *
      * @param int $statusId The status.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function allowedIn(int $statusId): bool
     {
@@ -116,7 +116,7 @@ final class CustomerCancel
      * @param int $orderId The order.
      * @param int $customerId The customer logged in; 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function verdict(int $orderId, int $customerId): string
     {
@@ -135,7 +135,7 @@ final class CustomerCancel
      *
      * @throws Throwable A failure the status change does not answer itself (rethrown once the transaction is closed).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cancel(int $orderId, int $customerId, int $shownStatusId): string
     {
@@ -208,7 +208,7 @@ final class CustomerCancel
      *
      * @param string $verdict One of the constants above.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sentence(string $verdict): string
     {
@@ -229,7 +229,7 @@ final class CustomerCancel
      * @param object|null $order The order's row (id, id_user, id_order_status, state); null when there is none.
      * @param int $customerId The customer logged in; 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function verdictFor(?object $order, int $customerId): string
     {
@@ -258,7 +258,7 @@ final class CustomerCancel
      * @param int $orderId The order.
      * @param bool $lock Whether to lock the row (inside the caller's transaction).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function row(int $orderId, bool $lock = false): ?object
     {
@@ -279,7 +279,7 @@ final class CustomerCancel
     /**
      * The database driver whose transaction levels Alfa keeps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

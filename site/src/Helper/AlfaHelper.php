@@ -34,49 +34,49 @@ class AlfaHelper
      * A method's categories keep a line out: it serves only other categories, or does not deliver to one of the line's
      * ({@see MethodCategoryScope}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFUSED_CATEGORIES = 'categories';
 
     /**
      * A method's manufacturers keep a line out.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFUSED_MANUFACTURERS = 'manufacturers';
 
     /**
      * A method's user groups hold none of the visitor's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFUSED_USERGROUPS = 'usergroups';
 
     /**
      * A method's users do not include the visitor.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFUSED_USERS = 'users';
 
     /**
      * A line's own shipping or payment list leaves the method out ({@see ItemMethods}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFUSED_ITEM = 'item';
 
     /**
      * A method's places hold not the destination.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFUSED_PLACES = 'places';
 
     /**
      * A payment method's shipping methods hold not the chosen one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFUSED_SHIPMENT = 'shipments';
 
@@ -208,7 +208,7 @@ class AlfaHelper
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function methodRefusals(
         object $method,
@@ -446,7 +446,7 @@ class AlfaHelper
      *
      * @param string $html The text, HTML, as written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function withoutPluginTokens(string $html): string
     {
@@ -465,7 +465,7 @@ class AlfaHelper
      *
      * @param string $text The text, HTML, as written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function metaDescription(string $text): string
     {
@@ -479,7 +479,7 @@ class AlfaHelper
      *
      * @param string $html The text, HTML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withoutScripts(string $html): string
     {
@@ -495,7 +495,7 @@ class AlfaHelper
      *
      * @param string $html The text, HTML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withoutTags(string $html): string
     {

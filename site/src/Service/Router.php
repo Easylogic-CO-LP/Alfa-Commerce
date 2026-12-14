@@ -580,7 +580,7 @@ class Router extends RouterView
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getOrderSegment($id, $query): array
     {
@@ -597,7 +597,7 @@ class Router extends RouterView
      *
      * @return int|false
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getOrderId($segment, $query)
     {

@@ -44,25 +44,25 @@ use Joomla\Registry\Registry;
  * A tab shows as many categories as its number says, and all of them when the number is 0: nothing is left out
  * that the operator did not leave out.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CategoriesProvider implements ProviderInterface
 {
     /**
      * @var string[] Which categories: the ones inside a parent, or chosen ones.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SELECT = ['children', 'chosen'];
 
     /**
      * @var array<string, string> The order, as the setting names it, and the list ordering the model is handed for it.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ORDERING = ['ordering' => 'a.ordering', 'name' => 'name'];
 
     /**
      * @var string[] Which branches of a tree open: only the branch of the visitor's category, or every branch.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OPEN = ['current', 'all'];
 
@@ -70,7 +70,7 @@ final class CategoriesProvider implements ProviderInterface
      * @var int The most levels a tree draws below its parent: a display limit, since the shop's categories may go
      *          deeper and every level of them is read alike. The form's field goes no higher, so the operator sees it
      *          while choosing.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LEVELS_MAX = 10;
 
@@ -83,7 +83,7 @@ final class CategoriesProvider implements ProviderInterface
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function query(array $row, string $display): array
     {
@@ -116,7 +116,7 @@ final class CategoriesProvider implements ProviderInterface
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function records(array $query, Registry $params): array
     {
@@ -192,7 +192,7 @@ final class CategoriesProvider implements ProviderInterface
      *
      * @return array<int, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function varies(array $query, Registry $params): array
     {
@@ -205,7 +205,7 @@ final class CategoriesProvider implements ProviderInterface
      *
      * @param Input $input The request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function currentCategory(Input $input): int
     {
@@ -223,7 +223,7 @@ final class CategoriesProvider implements ProviderInterface
      *
      * @return array<int, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function branch(int $current): array
     {
@@ -252,7 +252,7 @@ final class CategoriesProvider implements ProviderInterface
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function tree(array $query, int $limit, int $current, bool $counts): array
     {
@@ -308,7 +308,7 @@ final class CategoriesProvider implements ProviderInterface
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function nodes(array $inside, int $parent, array $branch, int $current, ?array $productCounts): array
     {

@@ -32,14 +32,14 @@ use RuntimeException;
  * A cart is offered the methods every line allows: a line's list is its variant's own when the variant has one, else
  * its product's, and a line with no list allows every method.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemMethods
 {
     /**
      * The form's choices: every method, the chosen methods only, and (a combination) as the product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ALL = 'all';
     public const ONLY = 'only';
@@ -48,7 +48,7 @@ final class ItemMethods
     /**
      * The wildcard row of a combination: every method, whatever the product says.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const EVERY_METHOD = 0;
 
@@ -62,7 +62,7 @@ final class ItemMethods
      * product whose rows name nothing usable has a restriction and takes none until one of its methods is published or
      * it is given another. Nothing here, and no reader, reads the second as the first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LIST_ANY = '';
     public const LIST_ONLY = 'only';
@@ -79,7 +79,7 @@ final class ItemMethods
      *
      * @return array<int, object{item: int[], combinations: array<int, int[]>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forItems(DatabaseInterface $db, MethodKind $kind, array $itemIds): array
     {
@@ -127,7 +127,7 @@ final class ItemMethods
      *
      * @return array<int, array<string, int[]|string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofOrderLines(DatabaseInterface $db, MethodKind $kind, int $orderId, array $orderLineIds): array
     {
@@ -171,7 +171,7 @@ final class ItemMethods
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function allowed(?object $scope, ?int $combinationId): array
     {
@@ -199,7 +199,7 @@ final class ItemMethods
      *
      * @return array<int|string, array> The refused lines, their keys kept.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refused(MethodKind $kind, int $methodId, array $lines): array
     {
@@ -224,7 +224,7 @@ final class ItemMethods
      *
      * @return array<int|string, array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function restricting(MethodKind $kind, array $lines): array
     {
@@ -236,7 +236,7 @@ final class ItemMethods
      *
      * @param int[] $stored The product's method ids, [] for every method.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function productChoice(array $stored): string
     {
@@ -248,7 +248,7 @@ final class ItemMethods
      *
      * @param int[]|null $stored The combination's rows, null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function combinationChoice(?array $stored): string
     {
@@ -271,7 +271,7 @@ final class ItemMethods
      * @param mixed $ids The chosen method ids, as posted.
      * @param int[] $held The methods the unit's list holds now, [] for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function choiceRefusal(DatabaseInterface $db, MethodKind $kind, string $choice, mixed $ids, array $held): ?string
     {
@@ -306,7 +306,7 @@ final class ItemMethods
      *
      * @return array<int, object{id: int, name: string, state: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function listed(DatabaseInterface $db, MethodKind $kind, array $methodIds): array
     {
@@ -333,7 +333,7 @@ final class ItemMethods
      *
      * @return array<int, object{name: string, state: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methods(DatabaseInterface $db, MethodKind $kind): array
     {
@@ -374,7 +374,7 @@ final class ItemMethods
      * @return array<int, string> The ids it cannot take, each once, in the order given, with the reason
      *                             (RecordPickerPolicy::MISSING for an id that is no method of the kind).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function notOffered(DatabaseInterface $db, MethodKind $kind, array $methodIds, array $held): array
     {
@@ -407,7 +407,7 @@ final class ItemMethods
      *
      * @throws RuntimeException For the chosen methods only with none chosen; nothing is stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function posted(MethodKind $kind, string $choice, mixed $ids, bool $combination): ?array
     {
@@ -444,7 +444,7 @@ final class ItemMethods
      *
      * @throws RuntimeException When a method the rows name does not exist; nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replace(DatabaseInterface $db, MethodKind $kind, int $itemId, int $combinationId, ?array $methodIds): void
     {
@@ -501,7 +501,7 @@ final class ItemMethods
      * @param DatabaseInterface $db The database.
      * @param int[] $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function deleteFor(DatabaseInterface $db, array $itemIds): void
     {
@@ -526,7 +526,7 @@ final class ItemMethods
      * @param DatabaseInterface $db The database.
      * @param int[] $combinationIds The combinations.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetCombinations(DatabaseInterface $db, array $combinationIds): void
     {
@@ -558,7 +558,7 @@ final class ItemMethods
      * @param int[] $methodIds The methods, taken together.
      * @param bool $lock Whether the rows read are locked for the transaction.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function countNaming(DatabaseInterface $db, MethodKind $kind, array $methodIds, bool $lock = false): int
     {
@@ -586,7 +586,7 @@ final class ItemMethods
      * @param MethodKind $kind The kind of method.
      * @param int[] $methodIds The methods, taken together.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function countLimitedTo(DatabaseInterface $db, MethodKind $kind, array $methodIds): int
     {
@@ -614,7 +614,7 @@ final class ItemMethods
      * @param MethodKind $kind The kind of method.
      * @param int[] $methodIds The methods leaving, taken together.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function countLeftWithoutPublished(DatabaseInterface $db, MethodKind $kind, array $methodIds): int
     {
@@ -647,7 +647,7 @@ final class ItemMethods
      * @return string|null A condition, or null when the choice narrows nothing (no method given, and not LIST_NONE
      *                     or LIST_LEAVING).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function productSql(DatabaseInterface $db, MethodKind $kind, string $itemId, array $methodIds, string $list): ?string
     {
@@ -673,7 +673,7 @@ final class ItemMethods
      * @param MethodKind $kind The kind of method.
      * @param int[] $methodIds The deleted methods.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetMethods(DatabaseInterface $db, MethodKind $kind, array $methodIds): void
     {
@@ -702,7 +702,7 @@ final class ItemMethods
      * @param string $list LIST_ANY, LIST_ONLY or LIST_NONE.
      * @param int[] $leaving For LIST_NONE: published methods about to leave, read as not published.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function unitSql(DatabaseInterface $db, MethodKind $kind, array $methodIds, string $list, array $leaving = []): string
     {
@@ -738,7 +738,7 @@ final class ItemMethods
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methodIds(array $methodIds): array
     {

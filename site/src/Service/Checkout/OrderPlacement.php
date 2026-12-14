@@ -63,7 +63,6 @@ use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CustomerDetailsValidator;
 use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\PlacementEventContext;
@@ -98,7 +97,6 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Event\EventInterface;
-use Joomla\Utilities\IpHelper;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -839,7 +837,7 @@ class OrderPlacement
      *
      * @param object $cartItem The cart line (CartItem wrapper).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseUnavailableLine(object $cartItem): void
     {
@@ -1663,7 +1661,7 @@ class OrderPlacement
      *
      * @return int The order's parcel; 0 when core could not record it (logged CRITICAL, staff told).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function recordParcel(string $carrier): int
     {
@@ -1740,7 +1738,7 @@ class OrderPlacement
      * @param Order $order The order.
      * @param string $carrier The element of the order's shipment plugin.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function noticeMissingParcel(Order $order, string $carrier): void
     {
@@ -1900,8 +1898,8 @@ class OrderPlacement
             // THE ORDER'S LANGUAGE, ADDRESS AND PROVENANCE. Each falls back to
             // the running request, which is exactly right for a shopper and
             // exactly wrong for anyone placing an order on their behalf: the
-            // order would be written in the operator's language, stamped with
-            // the operator's IP, and labelled storefront.
+            // order would be written in the operator's language and labelled
+            // storefront. The address is the customer's or none.
             'id_language' => $this->resolveLanguageId(),
             // THE CURRENCY THE CART WAS PRICED IN, PERSISTED.
             //
@@ -1914,7 +1912,7 @@ class OrderPlacement
             // of its life. The cart row is the authority, because it is what the
             // price context was built from.
             'id_currency' => $this->cart->currencyId(),
-            'ip_address' => $this->command->ipAddress ?? IpHelper::getIp(),
+            'ip_address' => $this->command->customerAddress(),
             // THE ACTOR, not the customer: this column records who performed
             // the placement, and it is the one field on this order that does.
             // Identical to id_user on every storefront checkout, because there
@@ -1922,7 +1920,7 @@ class OrderPlacement
             'created_by' => $this->subject->actorId(),
             // The vocabulary the column documents: storefront | admin | renewal | api.
             'source' => $this->command->source ?? PlacementCommand::SOURCE_STOREFRONT,
-            'taken_over' => $this->command->source === PlacementCommand::SOURCE_ADMIN && CartTakeover::sourceOf($this->cart->cartId())?->requiresTakeover() === true,
+            'taken_over' => $this->command->takenOver,
             // The history names the customer, a guest by the name they gave.
             'actor_name' => $customer['customer_name'] !== '' ? $customer['customer_name'] : 'Customer',
             'lines' => $lines,
@@ -1936,7 +1934,7 @@ class OrderPlacement
      * not such an order: its total is not zero.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function placedStatusId(): int
     {
@@ -2362,7 +2360,7 @@ class OrderPlacement
      *
      * @param MethodKind $kind The kind of method.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseUnavailable(MethodKind $kind): void
     {

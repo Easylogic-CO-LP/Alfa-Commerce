@@ -22,7 +22,7 @@ use Alfa\Component\Alfa\Administrator\Model\KeepsProductMethodLists;
  * button printed with the model's message posts it (KeepsProductMethodLists). The model judges with it, and judges the
  * lists again.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait ConfirmsMethodListsTrait
 {
@@ -31,7 +31,7 @@ trait ConfirmsMethodListsTrait
      *
      * @param object $model The list's model.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function confirmedFromRequest(object $model): object
     {

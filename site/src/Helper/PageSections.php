@@ -76,7 +76,7 @@ defined('_JEXEC') or die;
  * number (section-12), description, specifications, own-<id> for a product's section of its own, field-<id> for a
  * field's section, the plugin's key or name for a plugin's. Never a key the shop may change, never the translated title.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PageSections
 {
@@ -84,21 +84,21 @@ final class PageSections
      * A mark of the methods blocks in the component's output, an empty hidden element: harmless where it would stay
      * ({@see self::settle()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BLOCK_MARK = '<span hidden data-alfa-methods="%s"></span>';
 
     /**
      * The description section's key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DESCRIPTION = 'description';
 
     /**
      * The specifications section's key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SPECIFICATIONS = 'specifications';
 
@@ -109,7 +109,7 @@ final class PageSections
      *
      * @return list<array{key: string, title: string, body: string, source: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function collect(object $item): array
     {
@@ -180,7 +180,7 @@ final class PageSections
      *
      * @var \WeakMap<object, array<string, true>>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?\WeakMap $drawnBlocks = null;
 
@@ -189,14 +189,14 @@ final class PageSections
      *
      * @var \WeakMap<object, true>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?\WeakMap $settled = null;
 
     /**
      * The random word of this request in the marks of the methods blocks ({@see self::blockMark()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?string $blockWord = null;
 
@@ -218,7 +218,7 @@ final class PageSections
      * @param object $item The product (pageSections, sections, full_desc).
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holds(object $item, string $variable): bool
     {
@@ -270,7 +270,7 @@ final class PageSections
      * @param object $item The page's product.
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function drawsBlock(object $item, string $variable): bool
     {
@@ -293,7 +293,7 @@ final class PageSections
      *
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function boxPlace(string $variable): string
     {
@@ -308,7 +308,7 @@ final class PageSections
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      * @param string $block The block, HTML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function signed(object $item, string $variable, string $block): string
     {
@@ -335,7 +335,7 @@ final class PageSections
      * @param object $item The page's product.
      * @param Closure(string): string $block Draws the buy box's block of a kind, by its variable.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function settle(string $output, object $item, Closure $block): string
     {
@@ -410,7 +410,7 @@ final class PageSections
      * @param string $where box or text.
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function blockMark(string $where, string $variable): string
     {
@@ -420,7 +420,7 @@ final class PageSections
     /**
      * The random word of this request in the marks of the methods blocks, so no text the shop writes makes one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function blockWord(): string
     {
@@ -433,7 +433,7 @@ final class PageSections
      * @param object $item The page's product.
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function forgetDrawn(object $item, string $variable): void
     {
@@ -458,7 +458,7 @@ final class PageSections
      *
      * @return array<string, list<array{key: string, title: string, body: string, source: string}>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function placed(object $item): array
     {
@@ -505,7 +505,7 @@ final class PageSections
      *
      * @param object $item The product (pageSections, sections, fields, surfaces).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function contribute(object $item): void
     {
@@ -554,7 +554,7 @@ final class PageSections
      *
      * @return array{key: string, title: string, body: string, source: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function one(object $item, int|string $section): ?array
     {
@@ -574,7 +574,7 @@ final class PageSections
      *
      * @return array{key: string, title: string, body: string, source: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forCode(object $item, TextToken $token): ?array
     {
@@ -594,7 +594,7 @@ final class PageSections
      *
      * @return array{key: string, title: string, body: string, source: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function drawn(object $item, array $found, bool $printsSections): ?array
     {
@@ -619,7 +619,7 @@ final class PageSections
      *
      * @return array{placement: string, general: array<string, mixed>|null, own: object|null}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function find(object $item, int|string $section): ?array
     {
@@ -658,7 +658,7 @@ final class PageSections
      *
      * @param string $placement The placement, as stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function underProduct(string $placement): bool
     {
@@ -679,7 +679,7 @@ final class PageSections
      *
      * @return array{id: int, title: string, raw: string, source: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function section(object $item, array $general): ?array
     {
@@ -697,7 +697,7 @@ final class PageSections
      * @param string $title The section's title.
      * @param string $body Its body, drawn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shows(string $title, string $body): bool
     {
@@ -710,7 +710,7 @@ final class PageSections
      *
      * @param string $key The key as stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function key(string $key): string
     {
@@ -729,7 +729,7 @@ final class PageSections
      *
      * @return array{key: string, title: string, body: string, source: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shown(object $item, array $general, array $replacing, bool $printsSections = true): ?array
     {
@@ -761,7 +761,7 @@ final class PageSections
      *
      * @return array{id: int, title: string, raw: string, source: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function chosen(array $general, array $replacing): ?array
     {
@@ -806,7 +806,7 @@ final class PageSections
      * @param object $item The product.
      * @param array{id: int, title: string, raw: string, source: string} $chosen The section as chosen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function titleOf(object $item, array $chosen): string
     {
@@ -827,7 +827,7 @@ final class PageSections
      * @param object $item The product.
      * @param TextToken $token The variable.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function variableTitle(object $item, TextToken $token): string
     {
@@ -848,7 +848,7 @@ final class PageSections
      * @param int $id The method, 0 for all.
      * @param string $heading The block's heading, a language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methodTitle(object $item, string $kind, int $id, string $heading): string
     {
@@ -876,7 +876,7 @@ final class PageSections
      *
      * @return array{key: string, title: string, body: string, source: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ownSection(object $row, bool $printsSections = true): array
     {
@@ -898,7 +898,7 @@ final class PageSections
      * @param string $raw The text as the shop wrote it.
      * @param bool $printsSections Whether its section codes print.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function prepared(string $raw, bool $printsSections): string
     {
@@ -915,7 +915,7 @@ final class PageSections
      *
      * @return array{0: array<int, object>, 1: list<object>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function productRows(object $item): array
     {
@@ -941,7 +941,7 @@ final class PageSections
      *
      * @param list<string> $texts The texts, in the order they are weighed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function firstText(array $texts): string
     {
@@ -961,7 +961,7 @@ final class PageSections
      *
      * @param list<string> $bodies The bodies, in the order they are weighed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function firstBody(array $bodies): ?string
     {
@@ -983,7 +983,7 @@ final class PageSections
      * @param string $body Its body, HTML.
      * @param string $source Where it comes from: core, general, product, field, plugin.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function put(array &$sections, string $key, string $title, string $body, string $source): void
     {

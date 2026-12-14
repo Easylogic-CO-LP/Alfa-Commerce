@@ -22,7 +22,7 @@ use Joomla\CMS\Language\Text;
  *
  * Used by a list controller (an AdminController) whose getModel() answers the record model.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait HasFeaturedTasks
 {
@@ -31,7 +31,7 @@ trait HasFeaturedTasks
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function featured(): void
     {
@@ -43,7 +43,7 @@ trait HasFeaturedTasks
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function unfeatured(): void
     {
@@ -58,7 +58,7 @@ trait HasFeaturedTasks
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function changeFeatured(int $value): void
     {

@@ -18,7 +18,7 @@ use Alfa\Component\Alfa\Administrator\Service\Refusal;
  * stopped it, the warnings of a save applied in part (stock or variants refused after the product was written, an
  * address shared with another product), and the background tasks it left.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemWriteResult
 {
@@ -36,7 +36,7 @@ final class ItemWriteResult
      * @param list<Refusal> $refused The refusals of a save with the product's graph as values, each with its JSON pointer
      *                               and status (the same refusals as $refusals, which are their sentences).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly bool $saved,

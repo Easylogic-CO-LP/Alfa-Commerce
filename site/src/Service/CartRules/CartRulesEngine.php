@@ -1162,7 +1162,7 @@ final class CartRulesEngine
      *
      * @return array<int, RuleLineShare> By cart line id, the lines with money off only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lineShares(array $perLine, array $netTerms, Money $incl, Money $excl, Money $base): array
     {

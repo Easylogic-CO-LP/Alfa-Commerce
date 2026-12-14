@@ -50,6 +50,8 @@ $price = static fn (string $formatted, $value): string => PriceDisplay::figure(f
 // A quantity to three places, its padding zeros dropped (2.5, 1,200).
 $quantity = static fn ($value): string => rtrim(rtrim(number_format((float) $value, 3, $separators['decimal'], $separators['thousands']), '0'), $separators['decimal']);
 // A tax rate prints as stored: every digit its column holds, its padding zeros dropped (15.5%, 8.875%).
+// A word longer than the column, which a customer may type, is broken: left whole it pushes the amounts off the page.
+$broken = static fn (string $text): string => preg_match('/\S{31}/u', $text) === 1 ? ' style="overflow-wrap: anywhere;"' : '';
 ?>
 <table class="lines-table">
     <thead>
@@ -76,7 +78,7 @@ $quantity = static fn ($value): string => rtrim(rtrim(number_format((float) $val
                     <div class="line-desc"><?php echo htmlspecialchars((string) $line->sku, ENT_COMPAT, 'UTF-8'); ?></div>
                 <?php endif; ?>
                 <?php if (!empty($line->description)) : ?>
-                    <div class="line-desc"><?php echo htmlspecialchars((string) $line->description, ENT_COMPAT, 'UTF-8'); ?></div>
+                    <div class="line-desc"<?php echo $broken((string) $line->description); ?>><?php echo htmlspecialchars((string) $line->description, ENT_COMPAT, 'UTF-8'); ?></div>
                 <?php endif; ?>
             </td>
             <td class="ctr">

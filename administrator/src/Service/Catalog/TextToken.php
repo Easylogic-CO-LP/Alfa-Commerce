@@ -24,7 +24,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
  *
  * Every option a code may carry is checked by its reader, so a token read here is always one the shop may show.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class TextToken
 {
@@ -38,7 +38,7 @@ final class TextToken
      * @param list<int> $ids Every number it names, in the order written, each once, for an extension's code that
      *                       names several; [] for a code of one number or none. Its id is the first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly string $name,
@@ -56,7 +56,7 @@ final class TextToken
      * @param string $option The option's name, lower case.
      * @param int|string|null $default What to answer without it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function option(string $option, int|string|null $default = null): int|string|null
     {
@@ -66,7 +66,7 @@ final class TextToken
     /**
      * The product it names with item=, 0 when it names none (the page's product, where there is one).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function item(): int
     {
@@ -77,7 +77,7 @@ final class TextToken
      * What it asks to show (show=), '' when it does not say: label and value for a field or a product detail, the
      * whole block for payment or shipping methods.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function show(): string
     {

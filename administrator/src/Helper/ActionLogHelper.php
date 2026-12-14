@@ -46,7 +46,7 @@ final class ActionLogHelper
      *
      * @var array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $pending = [];
 
@@ -88,7 +88,7 @@ final class ActionLogHelper
      *
      * @return int|null The row's id; null when it is not written (nothing written, the reason logged).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function writePending(string $extension, string $languageKey, array $facts, int $itemId, User $actor): ?int
     {
@@ -114,7 +114,7 @@ final class ActionLogHelper
      *
      * @return bool True when the row was deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function withdraw(string $extension, int $rowId): bool
     {
@@ -157,7 +157,7 @@ final class ActionLogHelper
      *
      * @return int|null The row's id, null when it is not written (the reason logged).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function insert(string $extension, string $languageKey, array $facts, int $itemId, User $actor): ?int
     {

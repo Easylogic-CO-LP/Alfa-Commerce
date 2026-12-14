@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Projection;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Throwable;
 
 /**
@@ -40,6 +41,20 @@ class PriceProjection implements ProjectionInterface
     public function __construct(?PriceIndexSyncService $service = null)
     {
         $this->service = $service ?? new PriceIndexSyncService();
+    }
+
+    /**
+     * Whether a request may write its products' prices now: the contexts their prices name for the first time are
+     * prepared first ({@see PriceIndexSyncService::readyForNewTerms()}).
+     *
+     * @param int[] $itemIds The items.
+     * @param PriceIndexWorkPolicy $policy What the request prepares now.
+     *
+     * @since  3.0.0
+     */
+    public function ready(array $itemIds, PriceIndexWorkPolicy $policy): bool
+    {
+        return $this->service->readyForNewTerms(itemIds: $itemIds, policy: $policy);
     }
 
     /**

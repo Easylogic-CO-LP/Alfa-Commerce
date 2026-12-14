@@ -28,7 +28,9 @@ use UnexpectedValueException;
  * the filter hands a figure the column holds as its exact text and passes any
  * other value on untouched; this rule refuses that value by name. A figure
  * finer than the column's eight places, or with more whole digits than it
- * holds, is therefore never rounded or cut by the column.
+ * holds, is therefore never rounded or cut by the column. A figure below the
+ * field's own min is refused as well: the browser's box refuses it, and a REST
+ * call has no box.
  *
  * @since  2.0.0
  */
@@ -41,7 +43,7 @@ class DecimalRule extends FormRule
      * @param Registry|null $input The whole posted data.
      * @param Form|null $form The form.
      *
-     * @return bool True when the column holds the value as it is.
+     * @return bool True when the column holds the value as it is and the field's min, if it names one, allows it.
      *
      * @throws UnexpectedValueException With the operator's words, naming the figure.
      *
@@ -61,6 +63,11 @@ class DecimalRule extends FormRule
         }
 
         $exact = ExactAmount::ofNumber($typed);
+        $least = trim((string) $element['min']);
+
+        if (is_numeric($least) && $exact->compare(ExactAmount::ofNumber($least)) < 0) {
+            throw new UnexpectedValueException(Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_SMALL', (string) $typed, $least));
+        }
 
         return match (StoredDecimal::refusal(value: $exact)) {
             StoredDecimal::FINER => throw new UnexpectedValueException(Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_FINE', (string) $typed, StoredDecimal::SCALE)),

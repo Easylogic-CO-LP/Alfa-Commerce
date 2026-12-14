@@ -20,7 +20,7 @@ use Throwable;
  * the form fields list's Delete popup (media/js/admin/dialogs.js: Alfa.confirm(), Alfa.alert(), Alfa.prompt()). Its
  * script, its words, and the handler an inline onclick takes to ask first.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Dialogs
 {
@@ -29,7 +29,7 @@ final class Dialogs
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STRINGS = ['COM_ALFA_DIALOG_CONFIRM_TITLE', 'COM_ALFA_DIALOG_CONFIRM_GO', 'COM_ALFA_DIALOG_ALERT_TITLE', 'COM_ALFA_DIALOG_PROMPT_NOT_NUMBER', 'COM_ALFA_DIALOG_PROMPT_NOT_NUMBER_ONE', 'JCANCEL', 'JCLOSE'];
 
@@ -37,7 +37,7 @@ final class Dialogs
      * The popup's words for the page's scripts. Every Alfa administrator page has them (the dispatcher asks it), so a
      * script that depends on the popup's asset finds them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function strings(): void
     {
@@ -49,7 +49,7 @@ final class Dialogs
     /**
      * The popup's script and words, for a page whose own markup calls it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function load(): void
     {
@@ -73,7 +73,7 @@ final class Dialogs
      * @param string $message The question, as shown.
      * @param string $then The script run on yes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function confirmThen(string $message, string $then): string
     {
@@ -88,7 +88,7 @@ final class Dialogs
      *
      * @param string $message The words, as shown.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function alertAndStop(string $message): string
     {

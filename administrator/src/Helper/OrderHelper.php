@@ -92,7 +92,9 @@ class OrderHelper
         // Convert prices to Money objects
         foreach ($items as $item) {
             // Frozen {lang: text} name -> the admin language (legacy plain passes through).
-            $item->name = MultilingualHelper::resolveLangMap($item->name);
+            // The map stays beside it, for a reader of another language (linesIn()).
+            $item->name_map = $item->name;
+            $item->name = MultilingualHelper::resolveLangMap($item->name_map);
 
             // The units stay the stored decimals and are shown by the one unit
             // rule at the order's frozen scale: the stored price the line was
@@ -146,10 +148,41 @@ class OrderHelper
     }
 
     /**
+     * The lines of {@see self::getOrderItems()} read in another language: their names and their choices as the order
+     * froze them in it, falling back to the default language. An e-mail and a document speak the order's language
+     * whoever asks for them.
+     *
+     * @param object[] $items The lines.
+     * @param string $language The language tag (el-GR).
+     *
+     * @return object[] Copies; the lines given are left as they were read.
+     *
+     * @since  3.0.0
+     */
+    public static function linesIn(array $items, string $language): array
+    {
+        return array_map(static function (object $item) use ($language): object {
+            $line = clone $item;
+            $line->name = MultilingualHelper::resolveLangMap($item->name_map ?? $item->name ?? '', $language);
+            $line->fields = array_map(static function (object $field) use ($language): object {
+                $read = clone $field;
+                $read->label = MultilingualHelper::resolveLangMap($field->label_map, $language);
+                $read->value = MultilingualHelper::resolveLangMap($field->value_map, $language);
+
+                return $read;
+            }, (array) ($item->fields ?? []));
+
+            return $line;
+        }, $items);
+    }
+
+    /**
      * Attach the frozen item-field snapshot to each order line as $item->fields,
      * each row resolved to the current (admin) language from its {lang:text} map,
-     * falling back to the default language. Display-only; the soft foreign keys
-     * and raw maps stay in #__alfa_order_item_fields for any-language rendering.
+     * falling back to the default language, the maps beside it for a reader of
+     * another language ({@see self::linesIn()}). of_variant says a value is one
+     * the line's combination is made of, while the catalogue still has it. What a
+     * page prints of them is {@see LineChoices}'s to say.
      *
      * @param array $items Order line objects (each carries ->id = order_items.id).
      *
@@ -172,20 +205,23 @@ class OrderHelper
         try {
             $db->setQuery(
                 $db->getQuery(true)
-                    ->select([
-                        $db->quoteName('id_order_item'),
-                        $db->quoteName('field_label'),
-                        $db->quoteName('value_text'),
-                        $db->quoteName('payload'),
-                        $db->quoteName('breakdown'),
-                        $db->quoteName('price_impact_tax_incl'),
-                    ])
-                    ->from($db->quoteName('#__alfa_order_item_fields'))
-                    ->whereIn($db->quoteName('id_order_item'), $ids)
-                    ->order($db->quoteName('id') . ' ASC'),
+                    ->select($db->quoteName(['f.id_order_item', 'f.id_item_field', 'f.id_item_field_value', 'f.field_label', 'f.value_text', 'f.payload', 'f.breakdown', 'f.price_impact_tax_incl']))
+                    ->select($db->quoteName('v.value_id', 'variant_value'))
+                    ->from($db->quoteName('#__alfa_order_item_fields', 'f'))
+                    ->join('LEFT', $db->quoteName('#__alfa_order_items', 'i'), $db->quoteName('i.id') . ' = ' . $db->quoteName('f.id_order_item'))
+                    ->join(
+                        'LEFT',
+                        $db->quoteName('#__alfa_item_combination_values', 'v'),
+                        $db->quoteName('v.combination_id') . ' = ' . $db->quoteName('i.id_combination')
+                        . ' AND ' . $db->quoteName('v.value_id') . ' = ' . $db->quoteName('f.id_item_field_value'),
+                    )
+                    ->whereIn($db->quoteName('f.id_order_item'), $ids)
+                    ->order($db->quoteName('f.id') . ' ASC'),
             );
             $rows = $db->loadObjectList() ?: [];
         } catch (Exception $e) {
+            Log::add('Error loading the choices of order lines ' . implode(', ', $ids) . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+
             return;
         }
 
@@ -225,8 +261,13 @@ class OrderHelper
                 }
 
                 $fields[] = (object) [
+                    'id_item_field' => $row->id_item_field !== null ? (int) $row->id_item_field : null,
+                    'id_item_field_value' => $row->id_item_field_value !== null ? (int) $row->id_item_field_value : null,
                     'label' => MultilingualHelper::resolveLangMap($row->field_label),
+                    'label_map' => $row->field_label,
                     'value' => MultilingualHelper::resolveLangMap($row->value_text),
+                    'value_map' => $row->value_text,
+                    'of_variant' => $row->variant_value !== null && $row->payload === null,
                     'has_payload' => $row->payload !== null,
                     'impact' => $signed($row->price_impact_tax_incl ?? 0, $currency),
                     // The stored impact as its decimal text: a consumer derives the

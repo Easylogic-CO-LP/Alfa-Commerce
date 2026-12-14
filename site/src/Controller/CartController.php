@@ -125,7 +125,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      *
      * @throws NotAllowed To a browser's navigation, in catalogue-only mode.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function execute($task)
     {
@@ -189,7 +189,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             // anything else is written down too.
             if ($e->getCode() !== 404) {
                 AlfaLog::register();
-                Log::add('Price recalculation failed: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
+                Log::add('Price recalculation failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             }
 
             echo new JsonResponse(null, $failMessage, true);
@@ -285,7 +285,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             // after register(), because an unregistered category is dropped in
             // silence and the detail would be lost rather than redirected.
             AlfaLog::register();
-            Log::add('Cart add failed: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
+            Log::add('Cart add failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             $this->app->enqueueMessage($failMessage, 'error');
         }
 
@@ -361,16 +361,17 @@ class CartController extends FormController implements UserFactoryAwareInterface
     }
 
     /**
-     * AJAX task: ask to be told by e-mail when a product, or a variant of it, can be bought again (the notify button's
-     * window, layout cart.notify_dialog). The answer is JSON: success with the sentence the window shows, or a refusal
-     * with what to do. The page's token is required (sent as the add to cart sends it), then the site's captcha when it
-     * has one (StockAlertDialog::form()), then the request is judged against the product as this visitor sees it: the
-     * item model resolves the posted unit (item_id, sel[field]=value) and its cart state must offer the button for the
-     * combination posted (showNotify: out of stock, stock action Notify, a price that applies, the shop selling; the
-     * catalogue-only mode refuses every cart task before it). StockAlerts takes the rest: who may ask, the consent box,
-     * the address, the limits and one waiting request per address and unit. No address is written to a log.
+     * AJAX task: ask to be told by e-mail when a product, or a variant of it, can be bought again (the notify
+     * button's window, layout cart.notify_dialog). The answer is JSON: success with the sentence the window shows, or
+     * a refusal with what to do. The page's token is required (sent as the add to cart sends it), then the site's
+     * captcha when it has one (StockAlertDialog::answered()), then the request is judged against the product as this
+     * visitor sees it: the item model resolves the posted unit (item_id, sel[field]=value) and its cart state must
+     * offer the button for the combination posted (showNotify: out of stock, stock action Notify, a price that
+     * applies, the shop selling; the catalogue-only mode refuses every cart task before it). StockAlerts takes the
+     * rest: who may ask, the consent box, the address, the limits and one waiting request per address and unit. No
+     * address is written to a log.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function notify(): void
     {
@@ -387,14 +388,10 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         // A signed-out visitor of a shop that takes signed-in customers only is told to sign in: the window drew no
         // captcha.
-        if (!$membersOnly || $userId > 0) {
-            $form = StockAlertDialog::form();
+        if ((!$membersOnly || $userId > 0) && !StockAlertDialog::answered(post: $this->input->post)) {
+            $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_CAPTCHA'));
 
-            if ($form->validate(['captcha' => (string) $this->input->post->get('captcha', '', 'raw')]) !== true) {
-                $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_CAPTCHA'));
-
-                return;
-            }
+            return;
         }
 
         $offered = false;
@@ -453,7 +450,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      * @param bool $taken Whether the request was taken.
      * @param string $message The sentence the window shows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stockAlertAnswer(bool $taken, string $message): void
     {
@@ -813,7 +810,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      * placed, so no second order, stock movement or order e-mail. Refused: the shop's home page (no such order for this
      * address) or the order's confirmation page, with the reason.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pay(): void
     {

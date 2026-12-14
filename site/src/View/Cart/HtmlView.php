@@ -79,7 +79,7 @@ class HtmlView extends BaseHtmlView
      * (layout, layoutData, layoutPluginType, layoutPluginName), its owner the gateway's plugin unless it named
      * another; null when it drew nothing there.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected ?array $gatewayBlock = null;
 
@@ -114,14 +114,14 @@ class HtmlView extends BaseHtmlView
     /**
      * The confirmation page's Pay now address, while the order may be paid again (PayAgain); '' otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $payAgainUrl = '';
 
     /**
      * The order's page in the account, for its customer logged in; '' for anyone else and in the print view.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $accountOrderUrl = '';
 
@@ -129,7 +129,7 @@ class HtmlView extends BaseHtmlView
      * Whether the order completed page offers Order again: to the order's customer logged in, while the shop sells
      * online, never in the print view.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected bool $reorder = false;
 

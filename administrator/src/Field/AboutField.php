@@ -647,7 +647,7 @@ class AboutField extends FormField
      * @param string $link An address the value opens, '' for none
      *
      * @return array{label: string, value: string, report: string, link: string}
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function row(string $label, string $value, string $report, string $link = ''): array
     {
@@ -659,7 +659,7 @@ class AboutField extends FormField
      *
      * @param array<int, array{label: string, value: string, link: string}> $facts The rows from {@see row()}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function facts(array $facts): string
     {
@@ -679,7 +679,7 @@ class AboutField extends FormField
      * @param string $body The content, already HTML
      * @param bool $open Whether it shows open on load
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function section(string $title, string $body, bool $open = false): string
     {
@@ -708,7 +708,7 @@ class AboutField extends FormField
      * @param string $key The language key
      * @param string ...$html The pieces, already HTML, in placeholder order
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function say(string $key, string ...$html): string
     {

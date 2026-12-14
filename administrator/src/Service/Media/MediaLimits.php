@@ -25,7 +25,7 @@ use Joomla\CMS\Component\ComponentHelper;
  *
  * @api READ ONLY: the sizes an image may have, in bytes.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class MediaLimits
 {
@@ -33,7 +33,7 @@ final class MediaLimits
      * The largest image a fetch takes where Joomla's Media sets no limit, in MB: an image from an outside address needs
      * a limit.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FETCH_DEFAULT_MB = 10;
 
@@ -41,7 +41,7 @@ final class MediaLimits
      * Joomla's Media limit in bytes, as Joomla reads it (its uploads multiply the megabytes and drop the fraction);
      * 0 where it sets none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function joomla(): int
     {
@@ -53,7 +53,7 @@ final class MediaLimits
      * that are set, {@see MediaHelper::maxUploadBytes()}); 0 where neither sets one. The Images tab and a variant's
      * cell refuse a larger file before the save, and the save refuses it again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function upload(): int
     {
@@ -65,7 +65,7 @@ final class MediaLimits
     /**
      * The largest image a fetch takes, in bytes: Joomla's Media limit, else {@see self::FETCH_DEFAULT_MB}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fetch(): int
     {
@@ -78,7 +78,7 @@ final class MediaLimits
      *
      * @param int $bytes The size.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function megabytes(int $bytes): string
     {

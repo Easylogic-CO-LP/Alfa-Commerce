@@ -40,27 +40,27 @@ use Throwable;
  * row of a plugin consumer kept in step with the plugin (its topics when it is saved, paused when it is disabled,
  * removed with it).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OutboundConsumers
 {
-    /** Core posts signed JSON to an address. @since 2.3.0 */
+    /** Core posts signed JSON to an address. @since 3.0.0 */
     public const KIND_WEBHOOK = 'webhook';
 
-    /** An alfa plugin delivers through its own client. @since 2.3.0 */
+    /** An alfa plugin delivers through its own client. @since 3.0.0 */
     public const KIND_PLUGIN = 'plugin';
 
     /**
      * The prefix of the notice of a consumer's changes given up: the consumer's id follows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOTICE = 'alfa.outbound.dead:';
 
     /**
      * The prefix of the notice of a webhook whose address answered a redirect: the consumer's id follows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FAULT_NOTICE = 'alfa.outbound.fault:';
 
@@ -69,33 +69,33 @@ final class OutboundConsumers
      * changes ({@see TaskRetention::BATCH}), so a consumer with many keeps the request short. Retry says when more
      * remain, and the next Retry puts back the next ones.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RETRY_BATCH = TaskRetention::BATCH;
 
     /**
      * Where the notice leads.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const URL = 'index.php?option=com_alfa&view=outbound';
 
-    /** A change given up, put back in the queue. @since 2.3.0 */
+    /** A change given up, put back in the queue. @since 3.0.0 */
     public const ROW_BACK = 'back';
 
-    /** A change given up, discarded instead of put back: a newer change tells what it would. @since 2.3.0 */
+    /** A change given up, discarded instead of put back: a newer change tells what it would. @since 3.0.0 */
     public const ROW_OVERTAKEN = 'overtaken';
 
-    /** A change that waited out a backoff or a hold, due now. @since 2.3.0 */
+    /** A change that waited out a backoff or a hold, due now. @since 3.0.0 */
     public const ROW_DUE = 'due';
 
-    /** A change in no state to try again: sent, discarded, or due already. @since 2.3.0 */
+    /** A change in no state to try again: sent, discarded, or due already. @since 3.0.0 */
     public const ROW_NOT_WAITING = 'not_waiting';
 
     /**
      * The connection, as the driver whose transaction levels Alfa keeps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function db(): DatabaseDriver
     {
@@ -107,7 +107,7 @@ final class OutboundConsumers
      *
      * @param int $id The consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function find(int $id): ?object
     {
@@ -129,7 +129,7 @@ final class OutboundConsumers
      *
      * @param PluginId $plugin The plugin.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofPlugin(PluginId $plugin): ?int
     {
@@ -148,7 +148,7 @@ final class OutboundConsumers
      *
      * @return list<array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cardRows(): array
     {
@@ -202,7 +202,7 @@ final class OutboundConsumers
      *
      * @return array{waiting: int, dead: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owed(int $id): array
     {
@@ -239,7 +239,7 @@ final class OutboundConsumers
      *
      * @throws DomainException When there is no such consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function retryDead(int $id): array
     {
@@ -288,7 +288,7 @@ final class OutboundConsumers
      *
      * @throws DomainException When there is no such row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function retryRow(int $rowId): array
     {
@@ -355,7 +355,7 @@ final class OutboundConsumers
      *
      * @return array{back: int, overtaken: int} The changes put back, and the ones discarded as overtaken.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function putBack(DatabaseDriver $db, array $ids): array
     {
@@ -428,7 +428,7 @@ final class OutboundConsumers
      *
      * @return int The changes discarded.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function discardTopics(int $id, array $topics): int
     {
@@ -462,7 +462,7 @@ final class OutboundConsumers
      *
      * @throws DomainException When there is no such consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function discardDead(int $id): int
     {
@@ -484,7 +484,7 @@ final class OutboundConsumers
      *
      * @return array<string, int> By state of work ({@see TaskStaff::WORK_STATES}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function deliveryCounts(): array
     {
@@ -512,7 +512,7 @@ final class OutboundConsumers
      * @param DatabaseInterface $db The connection.
      * @param string $alias The deliveries table's alias in the query.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function workSql(DatabaseInterface $db, string $alias): string
     {
@@ -534,7 +534,7 @@ final class OutboundConsumers
      *
      * @return array{deleted: int, kept: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function deleteFinished(array $ids): array
     {
@@ -564,7 +564,7 @@ final class OutboundConsumers
      *
      * @throws DomainException When there is no such consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function setDelivering(int $id, bool $delivering): void
     {
@@ -585,7 +585,7 @@ final class OutboundConsumers
      * @param string $result The answer, or why it failed.
      * @param int|null $took Milliseconds the request or the hand-over took; null when nothing was sent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function noteAttempt(int $id, bool $ok, string $result, ?int $took): void
     {
@@ -614,7 +614,7 @@ final class OutboundConsumers
      *
      * @return bool Whether the secret replaced keeps signing for the overlap.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replaceSecret(int $id, string $kept, bool $overlap): bool
     {
@@ -651,7 +651,7 @@ final class OutboundConsumers
      *
      * @param object $consumer The webhook's row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function overlaps(object $consumer): bool
     {
@@ -669,7 +669,7 @@ final class OutboundConsumers
      *
      * @return bool Whether a replaced secret was still signing and is stopped.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function endOverlap(int $id): bool
     {
@@ -686,7 +686,7 @@ final class OutboundConsumers
     /**
      * Forget the previous secrets whose overlap has ended: what the runner's retention pass does, one statement.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetPreviousSecrets(): void
     {
@@ -705,7 +705,7 @@ final class OutboundConsumers
      * @param int $status The 3xx status.
      * @param string $location The Location the answer named, '' when none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function noteFault(int $id, int $status, string $location): void
     {
@@ -743,7 +743,7 @@ final class OutboundConsumers
      *
      * @param int $id The webhook.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function clearFault(int $id): void
     {
@@ -769,7 +769,7 @@ final class OutboundConsumers
      * @param int $id The consumer.
      * @param int $size The most changes a request carries from now on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lowerBatch(int $id, int $size): void
     {
@@ -787,7 +787,7 @@ final class OutboundConsumers
      *
      * @param int $consumerId The consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function syncNotice(int $consumerId): void
     {
@@ -838,7 +838,7 @@ final class OutboundConsumers
      *
      * @throws DomainException When there is no such webhook.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sendTest(int $id, OutboundDelivery $delivery = new OutboundDelivery()): array
     {
@@ -887,7 +887,7 @@ final class OutboundConsumers
      *
      * @param int[] $ids The consumers.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function removeDeliveries(array $ids): void
     {
@@ -917,7 +917,7 @@ final class OutboundConsumers
      *
      * @param int[] $extensionIds Extension ids saved, enabled or disabled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function followPlugins(array $extensionIds): void
     {
@@ -950,7 +950,7 @@ final class OutboundConsumers
      * Remove the rows of plugin consumers whose plugin is no longer installed, with what they were owed. Never breaks
      * the caller.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetMissingPlugins(): void
     {
@@ -980,7 +980,7 @@ final class OutboundConsumers
      * @param string $name Its name, as staff read it.
      * @param bool $enabled Whether it is enabled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function follow(DatabaseDriver $db, PluginId $plugin, string $name, bool $enabled): void
     {
@@ -1046,7 +1046,7 @@ final class OutboundConsumers
      *
      * @return string[]|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function topicsOf(PluginId $plugin): ?array
     {
@@ -1079,7 +1079,7 @@ final class OutboundConsumers
      *
      * @throws DomainException When there is no such consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function existing(int $id): object
     {

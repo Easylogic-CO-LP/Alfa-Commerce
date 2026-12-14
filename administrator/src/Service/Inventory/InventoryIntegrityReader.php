@@ -384,7 +384,7 @@ final class InventoryIntegrityReader
      *
      * @return int[] Ascending, unique; fewer than the limit when the walk is at its end.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function idsAfter(int $after, int $limit): array
     {

@@ -32,21 +32,21 @@ use Joomla\CMS\Event\AbstractEvent;
  *
  * @api HOOK: core calls onAlfaRunTask() on the one plugin for each run of its task.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RunTaskEvent extends AbstractEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaRunTask';
 
     /**
      * The longest result, encoded: 16 KiB.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RESULT_MAX = 16384;
 
@@ -55,7 +55,7 @@ final class RunTaskEvent extends AbstractEvent
      *
      * @internal Made by core's runner only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly TaskRun $run)
     {
@@ -65,7 +65,7 @@ final class RunTaskEvent extends AbstractEvent
     /**
      * The task's id, as find() and Background know it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getId(): int
     {
@@ -76,7 +76,7 @@ final class RunTaskEvent extends AbstractEvent
      * The task's declared name. getName() stays the event's name, as on every Joomla event: the dispatcher calls the
      * plugin's method of that name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getWorkName(): string
     {
@@ -88,7 +88,7 @@ final class RunTaskEvent extends AbstractEvent
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getData(): array
     {
@@ -100,7 +100,7 @@ final class RunTaskEvent extends AbstractEvent
     /**
      * What the task concerns, as given to about() ('order'); '' when it concerns nothing in particular.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getSubjectType(): string
     {
@@ -110,7 +110,7 @@ final class RunTaskEvent extends AbstractEvent
     /**
      * The id of what the task concerns; 0 when it concerns nothing in particular.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getSubjectId(): int
     {
@@ -124,7 +124,7 @@ final class RunTaskEvent extends AbstractEvent
      *
      * @throws WorkFailure When the name is empty or too long: the task fails, its code is wrong.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function part(string $name): TaskPart
     {
@@ -143,7 +143,7 @@ final class RunTaskEvent extends AbstractEvent
      *
      * @throws WorkFailure When it cannot be encoded or is larger: the task fails, its code is wrong.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function result(array $result): static
     {

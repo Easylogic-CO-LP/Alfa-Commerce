@@ -97,7 +97,7 @@ final class PriceReference
      * (28.277208 for a rule of 10% on 25.338 with 24% tax, charged 28.28). An order line keeps it per piece, so a
      * manual discount taken off the line and cleared again returns to the exact figure, not to its cents.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getExactTotalWithTax(): ExactAmount
     {

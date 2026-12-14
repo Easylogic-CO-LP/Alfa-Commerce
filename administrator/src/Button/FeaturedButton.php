@@ -22,7 +22,7 @@ use Joomla\CMS\Language\Text;
  *
  *     echo (new FeaturedButton())->render((int) $item->featured, $i, ['task_prefix' => 'items.', 'disabled' => !$canChange]);
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class FeaturedButton extends JoomlaFeaturedButton
 {
@@ -31,7 +31,7 @@ final class FeaturedButton extends JoomlaFeaturedButton
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preprocess()
     {

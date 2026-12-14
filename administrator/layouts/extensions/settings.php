@@ -15,7 +15,7 @@
  *     'name' => string: the plugin's name as the row shows it,
  * ]
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 \defined('_JEXEC') or die;

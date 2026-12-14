@@ -30,7 +30,7 @@ use RuntimeException;
  * laid over the look field's (a shop's label keeps its name in the language tables and requires one; a product's own
  * label shows the shop's text faintly in a language left empty).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class LabelLook
 {
@@ -43,7 +43,7 @@ final class LabelLook
      *
      * @throws RuntimeException When the form file or the look's file cannot be read as a form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function form(string $file): string
     {
@@ -98,7 +98,7 @@ final class LabelLook
      *
      * @throws RuntimeException When the rows' form cannot be read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rows(Form $form, string $field): void
     {
@@ -116,7 +116,7 @@ final class LabelLook
      *
      * @throws RuntimeException When it cannot be read as XML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function document(string $file): DOMDocument
     {

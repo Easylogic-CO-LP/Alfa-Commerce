@@ -475,7 +475,7 @@ class StoreProtection
      * @param object $result A result of {@see self::check()}.
      * @param bool $html Whether the sentence goes into a page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function sentence(object $result, bool $html): ?string
     {

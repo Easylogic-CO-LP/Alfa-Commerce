@@ -22,24 +22,25 @@ use Joomla\CMS\Factory;
 /**
  * stock.alerts_daily: the back-in-stock requests looked over once a day, two things in one walk.
  *
- * The sent ones end: kept the days Options give (Stock: Keep sent requests for), then deleted with their address.
+ * The sent ones end: kept the days Options give (Stock: Keep sent requests for), then deleted with their address. One
+ * whose e-mail did not go ends once no task could send it any more ({@see StockAlerts::deleteEnded()}).
  *
  * The waiting ones are looked at again: a unit that came back in stock while it could not be bought (the product
  * unpublished, outside its period, with no price) has no later rise to wait for. A unit somebody waits for that is on
  * sale now ({@see BuyableUnit::onSale()}) is owed to the job its rise would have owed it to ({@see StockAlertsJob}),
  * which judges each request's customer and writes each e-mail once. Nothing is sent here.
  *
- * Light, maintenance, owed by the runner (the span of its policy), a bite a chunk: the oldest sent ones first, then
+ * Light, maintenance, owed by the runner (the span of its policy), a bite a chunk: the oldest ended ones first, then
  * the units after the last one looked at.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlertsDailyJob implements JobHandler
 {
     /**
      * The handler's name, and its one scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'stock.alerts_daily';
 
@@ -52,7 +53,7 @@ final class StockAlertsDailyJob implements JobHandler
     {
         $state = self::state(run: $run);
 
-        return $state['deleted'] + $state['looked'] + $this->alerts()->countSentBefore(before: $this->before())
+        return $state['deleted'] + $state['looked'] + $this->alerts()->countEnded(before: $this->before())
             + $this->alerts()->countWaitingUnits(after: ['item' => $state['item'], 'combination' => $state['combination']]);
     }
 
@@ -60,7 +61,7 @@ final class StockAlertsDailyJob implements JobHandler
     {
         $units = max(1, $units);
         $state = self::state(run: $run);
-        $deleted = $this->alerts()->deleteSentBefore(before: $this->before(), limit: $units);
+        $deleted = $this->alerts()->deleteEnded(before: $this->before(), limit: $units);
         $state['deleted'] += $deleted;
 
         if ($deleted >= $units) {
@@ -97,7 +98,7 @@ final class StockAlertsDailyJob implements JobHandler
      *
      * @return array{item: int, combination: int, deleted: int, looked: int, owed: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function state(JobRun $run): array
     {
@@ -115,7 +116,7 @@ final class StockAlertsDailyJob implements JobHandler
     /**
      * The moment a request sent before it has been kept long enough, UTC.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function before(): string
     {
@@ -125,7 +126,7 @@ final class StockAlertsDailyJob implements JobHandler
     /**
      * The requests, on the site's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function alerts(): StockAlerts
     {

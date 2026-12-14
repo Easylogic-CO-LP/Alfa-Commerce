@@ -36,21 +36,21 @@ use Joomla\Database\DatabaseDriver;
  * window, the promotion that gives away more than it carries among every rule used in it. The figures gather in the
  * checkpoint (a few kilobytes) and are kept whole with the last step. Light: it reads, and writes the figures only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DashboardFiguresJob extends StoredResultJob
 {
     /**
      * The handler's name, and its one scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'dashboard.figures';
 
     /**
      * Owe the figures: the job, or the one already waiting or running.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueue(): Enqueued
     {
@@ -161,7 +161,7 @@ final class DashboardFiguresJob extends StoredResultJob
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function figures(): array
     {
