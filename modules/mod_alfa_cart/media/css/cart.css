@@ -200,13 +200,59 @@ html.mod-alfa-cart-no-scroll {
     gap: 10px;
 }
 
-:where(.mod-alfa-cart) .cart-footer .totals-row{
+/* The totals: the cart page's rows (default_totals.php), each label at the start and its amount at the end, the
+   figures lined up from row to row. A long label wraps; an amount never does. The total stands apart. */
+:where(.mod-alfa-cart) .totals-rows {
+    margin: 0;
+    display: grid;
+    gap: 4px;
+}
+
+:where(.mod-alfa-cart) .totals-row {
     display: flex;
-    gap: 5px;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+:where(.mod-alfa-cart) .totals-label {
+    margin: 0;
+    min-width: 0;
+    color: var(--alfa-cart-muted);
+    overflow-wrap: anywhere;
+}
+
+:where(.mod-alfa-cart) .totals-value {
+    margin: 0;
+    text-align: end;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+:where(.mod-alfa-cart) .totals-was {
+    margin-inline-end: 6px;
+    color: var(--alfa-cart-muted);
+}
+
+:where(.mod-alfa-cart) .totals-total {
+    padding-top: 6px;
+    border-top: 1px solid var(--alfa-cart-hairline);
+    font-weight: 600;
+}
+
+:where(.mod-alfa-cart) .totals-total .totals-label {
+    color: var(--alfa-cart-surface-color);
 }
 
 /* Shipping before a method is chosen: words, not an amount, so they recede. */
 :where(.mod-alfa-cart) .cart-shipping-later {
+    color: var(--alfa-cart-muted);
+}
+
+/* Where the goods are priced, when the cart page says it. */
+:where(.mod-alfa-cart) .cart-priced-at {
+    margin: 0;
+    font-size: 0.875rem;
     color: var(--alfa-cart-muted);
 }
 

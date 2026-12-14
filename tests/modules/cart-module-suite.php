@@ -20,8 +20,15 @@
  *         guest group's display in the module, a signed-in customer of Registered sees Registered's; an instance's
  *         own Show or Hide goes over them for that setting alone, and empty choices follow the group; two instances on
  *         one page, each read by its id as its AJAX answer reads it, keep their own; T1 nothing of the shop's changed.
+ *   [CM4] ★ the drawer's totals are the cart page's: the drawer reads the cart as the cart page does (opened for
+ *         checkout, settled at the delivery place the checkout holds for this visitor, CheckoutAddress::place() of
+ *         the visitor's account, as the cart page's model asks it), on the page and in both AJAX answers; its totals
+ *         are the cart's own summary rows (CartSummary::rows() of that reading) with the place note where the cart page
+ *         prints it, and no coded rule's remove button. Drawn from one reading made in memory (a discount, tax,
+ *         chosen shipping, a method's fee and a rule; shipping still to choose; free shipping), the drawer's rows
+ *         and the cart page's summary hold the same rows, labels, struck figures and amounts.
  *
- *   php tests/modules/cart-module-suite.php joomla=<docroot>     (from the repository: CM1 and CM2; CM3 SKIPs)
+ *   php tests/modules/cart-module-suite.php joomla=<docroot>     (from the repository: CM1, CM2 and CM4; CM3 SKIPs)
  *   cd <docroot> && php administrator/components/com_alfa/tests/modules/cart-module-suite.php
  *
  * @package    Alfa Commerce
@@ -161,6 +168,112 @@ $check('[CM2] ★ both AJAX answers draw with the asking instance\'s settings: t
     str_contains($script, "const moduleId = encodeURIComponent(cartOuter.dataset.moduleId || '0');"),
     str_contains($root, 'data-module-id="<?php echo (int) $module->id; ?>"'),
 ], [2, 1, 2, true, true]);
+
+// ── CM4 ─────────────────────────────────────────────────────────────────────
+echo "CM4 the drawer's totals are the cart page's\n";
+$view = (string) file_get_contents($sources['site'] . '/src/View/Cart/HtmlView.php');
+$model = (string) file_get_contents($sources['site'] . '/src/Model/CartModel.php');
+$dispatcher = (string) file_get_contents($sources['module'] . '/src/Dispatcher/Dispatcher.php');
+$totalsLayout = (string) file_get_contents($sources['module'] . '/tmpl/default_totals.php');
+$itemsLayout = (string) file_get_contents($sources['module'] . '/tmpl/default_items.php');
+$check('[CM4] ★ the drawer reads the cart as the cart page does: opened for checkout and settled at the place the checkout holds for the visitor\'s account', [
+    str_contains($view, "CartService::ambient()->openCheckout()") && str_contains($view, '$reading->settle($model->getDeliveryPlaceId())'),
+    str_contains($model, 'return CheckoutAddress::place(userId: $this->currentUserId());') && str_contains($model, 'return (int) Factory::getApplication()->getIdentity()?->id;'),
+    str_contains($helper, '$checkout = $service->openCheckout();'),
+    str_contains($helper, 'return $checkout->settle(CheckoutAddress::place(userId: (int) Factory::getApplication()->getIdentity()?->id));'),
+], [true, true, true, true]);
+$check('[CM4] ★ on the page and in both AJAX answers', [
+    str_contains($dispatcher, "\$data['snapshot'] = AlfaCartHelper::reading();"),
+    substr_count($helper, 'self::reading()'),
+    substr_count($dispatcher . $helper, '->summary(CartResolution::Current)'),
+], [true, 2, 2]);
+$check('[CM4] ★ its totals are the cart\'s own summary rows of that reading, with the place note, and no remove button', [
+    str_contains($itemsLayout, "require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_totals');"),
+    str_contains($totalsLayout, 'CartSummary::rows(') && str_contains($totalsLayout, 'totals: $snapshot->totals,') && str_contains($totalsLayout, 'shippingAwaitsChoice: $snapshot->shippingAwaitsChoice(),'),
+    str_contains($totalsLayout, 'CartPricedAt::place($snapshot->placeId)') && str_contains($totalsLayout, "Text::sprintf('COM_ALFA_CART_PRICED_AT'"),
+    str_contains($totalsLayout, 'removeCoupon') || str_contains($totalsLayout, '<form'),
+], [true, true, true, false]);
+
+// One reading made in memory, drawn by the drawer's totals and by the cart page's summary layout.
+\Joomla\CMS\Factory::$language = \Joomla\CMS\Language\Language::getInstance('en-GB');
+require_once \dirname(__DIR__) . '/harness/Components.php';
+$shopOptions = new \Joomla\CMS\Component\ComponentRecord(['option' => 'com_alfa', 'enabled' => 1]);
+$shopOptions->setParams(new Registry([]));
+Components::set(['com_alfa' => $shopOptions]);
+$euro = \Alfa\Component\Alfa\Site\Service\Pricing\Currency::fromDatabase((object) [
+    'id' => 0, 'name' => 'Euro', 'code' => 'EUR', 'number' => 978, 'symbol' => '€', 'decimal_place' => 2,
+    'decimal_separator' => ',', 'thousand_separator' => '.', 'format_pattern' => '{number} {symbol}',
+]);
+$money = static fn (string $amount): \Alfa\Component\Alfa\Site\Service\Pricing\Money => \Alfa\Component\Alfa\Site\Service\Pricing\Money::of($amount, $euro);
+$reading = static function (int $shipmentId, string $benefit) use ($money, $euro): \Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot {
+    $fee = (object) ['label' => 'Cash on delivery fee', 'amount_tax_incl_money' => $money('2.00')];
+    $rule = new \Alfa\Component\Alfa\Site\Service\CartRules\AppliedCartRule(
+        // A rule with no code: a coded rule's row carries the cart page's remove form, whose address only a site's
+        // router writes; the drawer's layout holds no form at all (checked above).
+        id: 1, name: 'Spring offer', code: null, discountClass: 'cart', action: 'percent', discountTaxIncl: $money('3.00'), discountTaxExcl: $money('2.42'),
+    );
+
+    return new \Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot(
+        cartId: 7, lines: [(object) ['id' => 1]], itemCount: 1, quantity: 2, isVirtual: false, currency: $euro,
+        totals: new \Alfa\Component\Alfa\Site\Service\Cart\CartTotalsView(
+            goods: $money('100.00'), goodsExcl: $money('80.65'), beforeDiscount: $money('120.00'), tax: $money('19.35'), discount: $money('20.00'),
+            shipment: $money($benefit === 'free_shipping' ? '0.00' : '5.00'), shipmentGross: $money('5.00'),
+            shippingBenefit: (object) ['benefit' => $benefit, 'cost' => '5.00'],
+            contributions: [$fee], grand: $money('104.00'), grandExcl: $money('83.87'),
+        ),
+        rules: new \Alfa\Component\Alfa\Site\Service\Cart\CartRulesView(applied: [$rule], codes: [], progress: [], total: $money('3.00')),
+        offers: null, customer: new User(), placeId: null, shipmentId: $shipmentId,
+    );
+};
+/** The rows a drawing holds: type, label, struck figure and amount, the words of a form left out. */
+$rowsOf = static function (string $html, string $prefix): array {
+    $dom = new \DOMDocument();
+    @$dom->loadHTML('<?xml encoding="utf-8"?><div>' . $html . '</div>');
+    $xpath = new \DOMXPath($dom);
+    $rows = [];
+
+    foreach ($xpath->query('//form') ?: [] as $form) {
+        $form->parentNode?->removeChild($form);
+    }
+
+    foreach ($xpath->query("//div[contains(concat(' ', @class, ' '), ' {$prefix}-row ')]") ?: [] as $row) {
+        $class = $row instanceof \DOMElement ? $row->getAttribute('class') : '';
+        $type = preg_replace('/^.*\b' . $prefix . '-(?!row\b)([\w-]+).*$/', '$1', $class);
+        $was = trim((string) $xpath->evaluate('string(.//del)', $row));
+        $amount = trim(str_replace($was, '', (string) $xpath->evaluate('string(.//dd)', $row)));
+        $rows[] = [$type, trim((string) $xpath->evaluate('string(.//dt)', $row)), $was, preg_replace('/\s+/u', ' ', $amount)];
+    }
+
+    return $rows;
+};
+$drawn = [];
+
+foreach (['chosen' => [3, 'none'], 'to choose' => [0, 'none'], 'free' => [3, 'free_shipping']] as $case => [$shipmentId, $benefit]) {
+    $snapshot = $reading($shipmentId, $benefit);
+    $drawer = (static function (\Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot $snapshot, string $file): string {
+        ob_start();
+        include $file;
+
+        return (string) ob_get_clean();
+    })($snapshot, $sources['module'] . '/tmpl/default_totals.php');
+    $cartPage = (static function (array $displayData, string $file): string {
+        ob_start();
+        include $file;
+
+        return (string) ob_get_clean();
+    })(['rows' => \Alfa\Component\Alfa\Site\Service\Cart\CartSummary::rows(
+        totals: $snapshot->totals,
+        rules: $snapshot->rules,
+        currency: $snapshot->currency,
+        shippingAwaitsChoice: $snapshot->shippingAwaitsChoice(),
+    ), 'label' => 'Cart totals'], $sources['site'] . '/layouts/cart/summary.php');
+    $drawn[$case] = [$rowsOf($drawer, 'totals'), $rowsOf($cartPage, 'summary')];
+}
+
+$check('[CM4] ★ drawn from one reading, the drawer\'s totals and the cart page\'s summary hold the same rows, labels, struck figures and amounts (chosen shipping, shipping still to choose, free shipping)',
+    array_map(static fn (array $one): array => [$one[0] === $one[1], \count($one[0])], $drawn),
+    ['chosen' => [true, 7], 'to choose' => [true, 7], 'free' => [true, 7]]);
+echo '  note the rows drawn (chosen shipping): ', json_encode($drawn['chosen'][0], JSON_UNESCAPED_UNICODE), "\n";
 
 // ── CM3 ─────────────────────────────────────────────────────────────────────
 if (!$installed) {

@@ -10,7 +10,7 @@
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\CartSurface;
 use Alfa\Component\Alfa\Site\Helper\CartShows;
 use Alfa\Component\Alfa\Site\Helper\Layout;
-use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
+use Joomla\CMS\Helper\ModuleHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
@@ -167,40 +167,8 @@ $itemsCount = count($items);
 	<?php if (!empty($items)): ?>
         <div class="cart-footer">
 
-            <!-- Totals Summary -->
-            <div class="cart-totals">
-
-                <!-- Shipping Row -->
-				<?php if ($shows->shipping): ?>
-                <div class="totals-row shipping-row">
-                    <div class="totals-label">
-                        <strong><?php echo Text::_('MOD_ALFA_CART_SHIPPING'); ?>:</strong>
-                    </div>
-                    <div class="totals-value">
-						<?php // Before a shipping method is chosen, the words, never a zero that reads as free.?>
-						<?php if ($snapshot->shippingAwaitsChoice()) : ?>
-                        <span class="cart-shipping-later"><?php echo Text::_('MOD_ALFA_CART_SHIPPING_LATER'); ?></span>
-						<?php else : ?>
-						<?php echo $snapshot->totals->shipment->format(); ?>
-						<?php endif; ?>
-                    </div>
-                </div>
-				<?php endif; ?>
-
-                <!-- Grand Total Row: a total of zero the Options hide is not drawn -->
-				<?php $grandShown = $shows->total ? PriceDisplay::price(price: $snapshot->totals->grand) : ''; ?>
-				<?php if ($grandShown !== ''): ?>
-                <div class="totals-row grand-total-row">
-                    <div class="totals-label">
-                        <strong><?php echo Text::_('MOD_ALFA_CART_TOTAL_PRICE_TEXT'); ?>:</strong>
-                    </div>
-                    <div class="totals-value">
-                        <strong><?php echo $grandShown; ?></strong>
-                    </div>
-                </div>
-				<?php endif; ?>
-
-            </div>
+            <?php // The totals: the cart page's rows and amounts, from the same reading (default_totals.php). ?>
+            <?php require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_totals'); ?>
 
             <!-- Checkout Button -->
             <a href="<?php echo Route::_('index.php?option=com_alfa&view=cart'); ?>"

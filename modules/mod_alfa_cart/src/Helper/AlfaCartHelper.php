@@ -14,6 +14,8 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
+use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
+use Alfa\Component\Alfa\Site\Service\Cart\CheckoutAddress;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Helper\ModuleHelper;
@@ -50,7 +52,7 @@ class AlfaCartHelper
         $lang->load('mod_alfa_cart');
         $lang->load('com_alfa');
 
-        $snapshot = CartService::ambient()->summary(CartResolution::Current);
+        $snapshot = self::reading() ?? CartService::ambient()->summary(CartResolution::Current);
 
         $displayData = [
             'snapshot' => $snapshot,
@@ -123,7 +125,8 @@ class AlfaCartHelper
         // left behind, never the thing that made it.
         $outcome = CartService::ambient()->setLineQuantity((int) $lineId, (int) $quantity);
         $errorOccurred = !$outcome->succeeded;
-        $snapshot = $outcome->snapshot;
+        // The cart the change left, read as the cart page reads it, so the drawer's totals stay the cart page's.
+        $snapshot = self::reading() ?? $outcome->snapshot;
 
         // The drawer answers every change, a refused one included, with the
         // cart as it stands and what the cart said about the change inside it,
@@ -168,6 +171,34 @@ class AlfaCartHelper
         $path = ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_items');
 
         return (new FileLayout(basename($path, '.php'), \dirname($path)))->render($displayData);
+    }
+
+    /**
+     * The cart as the cart page reads it, for the drawer: opened for checkout and, when it holds something, settled at
+     * the delivery place the checkout holds for this visitor (CheckoutAddress::place(), as the cart page's model asks
+     * it), with the chosen methods reconciled and their contributions counted (CheckoutCart::settle()). So the drawer's
+     * totals are the cart page's, figure for figure. An empty cart is read plainly, as the cart page settles none; a
+     * visitor who cannot have a cart yet is handed none, and nothing is read for them.
+     *
+     * @return CartSnapshot|null The reading, or null for a visitor who cannot have a cart.
+     *
+     * @since  2.3.0
+     */
+    public static function reading(): ?CartSnapshot
+    {
+        $service = CartService::ambient();
+
+        if (!$service->canHaveCart()) {
+            return null;
+        }
+
+        $checkout = $service->openCheckout();
+
+        if ($checkout->isEmpty()) {
+            return $service->summary(CartResolution::Current);
+        }
+
+        return $checkout->settle(CheckoutAddress::place(userId: (int) Factory::getApplication()->getIdentity()?->id));
     }
 
     /**

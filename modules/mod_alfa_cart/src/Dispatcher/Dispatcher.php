@@ -11,10 +11,8 @@ namespace Alfa\Module\AlfaCart\Site\Dispatcher;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
-use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Module\AlfaCart\Site\Helper\AlfaCartHelper;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\Session\Session;
@@ -71,11 +69,11 @@ class Dispatcher extends AbstractModuleDispatcher
             $app->getLanguage()->load('com_alfa');
         }
 
-        // The module reads; it hands the layout a reading, not the cart: the plain one, lines and totals, no offers
-        // (the drawer shows no method, so no carrier is asked to quote for a list on every page). A visitor who cannot have a cart yet (no
-        // account and no key of this browser) is handed none, and the layout draws the empty drawer: nothing is read
-        // for them, no query on any page.
-        $data['snapshot'] = CartService::ambient()->canHaveCart() ? CartService::ambient()->summary(CartResolution::Current) : null;
+        // The module reads; it hands the layout a reading, not the cart: the cart page's own, settled at the
+        // delivery place the checkout holds, so the drawer's totals are the cart page's (AlfaCartHelper::reading()).
+        // A visitor who cannot have a cart yet (no account and no key of this browser) is handed none, and the
+        // layout draws the empty drawer: nothing is read for them, no query on any page.
+        $data['snapshot'] = AlfaCartHelper::reading();
 
         // A cart that holds products is this visitor's own, on a page every visitor shares: that page is never stored
         // in Joomla's page cache, whatever plugin is enabled. An empty cart shows nothing of the visitor, and
