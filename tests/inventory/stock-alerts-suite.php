@@ -641,10 +641,12 @@ namespace {
     echo "SA8 the endpoint whole, with the site's captcha\n";
     $request = static function (array $case) use ($docroot): mixed {
         $said = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg('joomla=' . $docroot) . ' part=request ' . escapeshellarg('case=' . base64_encode((string) json_encode($case))) . ' 2>&1');
-        // Its last two lines: the runner's start of a process may say something first (harness SuiteStart).
-        [$answer, $kept] = array_map(static fn (string $line): mixed => json_decode($line, true), \array_slice(['', ...explode("\n", trim($said))], -2));
+        // Its two lines of JSON, whatever the harness says around them (the runner's mail guard has its own line); with
+        // anything else of it, an error among them, the check shows all it said.
+        $lines = array_values(array_filter(array_map(static fn (string $line): mixed => json_decode($line, true), explode("\n", $said)), is_array(...)));
+        [$answer, $kept] = $lines + [[], []];
 
-        return \is_array($answer) && \is_array($kept) ? [$kept['drawn'], $answer['success'] ?? null, $answer['message'] ?? null, $kept['rows']] : $said;
+        return \count($lines) === 2 && isset($kept['drawn'], $kept['rows']) ? [$kept['drawn'], $answer['success'] ?? null, $answer['message'] ?? null, $kept['rows']] : $said;
     };
     $taken = static fn (int $drawn): array => [$drawn, true, 'COM_ALFA_STOCK_ALERT_ASKED', 1];
     $refused = [1, false, 'COM_ALFA_STOCK_ALERT_CAPTCHA', 0];

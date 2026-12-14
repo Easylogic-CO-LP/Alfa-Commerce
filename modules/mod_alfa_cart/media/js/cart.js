@@ -34,10 +34,14 @@ function setUpCart(cartOuter) {
     cartItemsWrapper.addEventListener("transitionend", onTransitionCartEnd, false);
     cartItemsWrapper.addEventListener("click", toggleCart, false);
 
-    // Escape closes the drawer with its own movement, not the browser's instant close.
+    // Escape closes the drawer with its own movement, not the browser's instant close. Pressed again while it closes,
+    // it does not open it anew.
     cartItemsWrapper.addEventListener("cancel", (event) => {
         event.preventDefault();
-        toggleCart();
+
+        if (cartItemsWrapper.classList.contains("cart--visible")) {
+            toggleCart();
+        }
     });
 
     // Closed by any way at all (the browser may close it without asking): the drawer
