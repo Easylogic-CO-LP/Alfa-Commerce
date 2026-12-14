@@ -157,8 +157,9 @@ abstract class ItemFieldsPlugin extends Plugin
     }
 
     /**
-     * Register action buttons for a backend surface (variation/option/order
-     * row). Default: no actions.
+     * Offer actions on a row of the product: its variants and its options,
+     * whose screens draw them as buttons, and the product itself and an
+     * order's line, which the REST API alone answers. Default: no actions.
      *
      * An action changes state unless it is declared ->readOnly(), and a
      * state-changing action answers only a POST: on the action page with a

@@ -49,7 +49,8 @@ class ExecuteFieldActionEvent extends AbstractImmutableEvent implements ScopedFi
     }
 
     /**
-     * The surface: 'item' | 'combination' | 'option' | 'order'.
+     * The row it runs on: 'item' | 'combination' | 'option' | 'order'
+     * ({@see GetFieldActionsEvent} says which of them a screen draws).
      *
      * @since  2.0.0
      */

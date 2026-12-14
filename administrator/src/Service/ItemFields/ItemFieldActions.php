@@ -35,7 +35,8 @@ use RuntimeException;
 final class ItemFieldActions
 {
     /**
-     * The rows an action is for: the product, one of its variants, one of its options, or an order's line.
+     * The rows an action is for: the product, one of its variants, one of its options, or an order's line. A screen
+     * draws the variants' and the options'; the REST API answers all four.
      *
      * @since  2.3.0
      */

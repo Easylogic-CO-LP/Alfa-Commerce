@@ -23,7 +23,8 @@ defined('_JEXEC') or die;
 interface ScopedFieldEvent
 {
     /**
-     * The surface asking: 'item' | 'combination' | 'option' | 'order'.
+     * The row asking: 'item' | 'combination' | 'option' | 'order'
+     * ({@see GetFieldActionsEvent} says which of them a screen draws).
      *
      *
      * @since  2.0.0
