@@ -180,7 +180,7 @@ $check('[D4] ★ none: why, as information', str_contains($say, "\$this->setMess
 $check('[D4] ★ the selection of files, of records, and each Delete all say it so', [
     str_contains($controller, "\$this->sayDeleted(deleted: \$deleted, done: 'COM_ALFA_TOOLSMEDIA_N_FILES_DELETED', none: 'COM_ALFA_TOOLSMEDIA_NONE_FILES_DELETED');"),
     str_contains($controller, "\$this->sayDeleted(deleted: \$deleted, done: 'COM_ALFA_TOOLSMEDIA_N_DELETED', none: 'COM_ALFA_TOOLSMEDIA_NONE_DELETED');"),
-    str_contains($controller, "'untracked' => 'COM_ALFA_TOOLSMEDIA_NONE_UNTRACKED_DELETED',") && str_contains($controller, "'missing'   => 'COM_ALFA_TOOLSMEDIA_NONE_MISSING_DELETED',") && str_contains($controller, "default     => 'COM_ALFA_TOOLSMEDIA_NONE_ORPHAN_DELETED',"),
+    str_contains($controller, "'untracked' => 'COM_ALFA_TOOLSMEDIA_NONE_UNTRACKED_DELETED',") && str_contains($controller, "'missing' => 'COM_ALFA_TOOLSMEDIA_NONE_MISSING_DELETED',") && str_contains($controller, "default => 'COM_ALFA_TOOLSMEDIA_NONE_ORPHAN_DELETED',"),
 ], [true, true, true]);
 $check('[D4] no count said any other way', preg_match_all("/setMessage\\(Text::sprintf\\('COM_ALFA_TOOLSMEDIA_N_/", $controller), 0);
 

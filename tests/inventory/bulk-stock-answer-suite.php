@@ -109,20 +109,11 @@ $words = (array) parse_ini_string($read('words'), false, INI_SCANNER_RAW);
 echo "A1 the counts\n";
 require_once $files['helper'];
 
-$counts = null;
-
-try {
-    $counts = new ReflectionMethod('Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper', 'bulkStockCounts');
-} catch (ReflectionException) {
-    $check('[A1] ★ the bulk Set stock counts through one function of the variants set', 'no bulkStockCounts()', 'bulkStockCounts()');
-}
-
-if ($counts !== null) {
-    $moved = [11 => [1, 2], 12 => [2], 13 => [3]];
-    $check('[A1] ★ a variant not applied is not counted, nor the locations only it moved', $counts->invoke(null, $moved, [13 => 'not applied']), ['variants' => 2, 'locations' => 2]);
-    $check('[A1] every variant applied: all counted', $counts->invoke(null, $moved, []), ['variants' => 3, 'locations' => 3]);
-    $check('[A1] none applied: nothing counted', $counts->invoke(null, $moved, [11 => 'a', 12 => 'b', 13 => 'c']), ['variants' => 0, 'locations' => 0]);
-}
+$counts = new ReflectionMethod('Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper', 'bulkStockCounts');
+$moved = [11 => [1, 2], 12 => [2], 13 => [3]];
+$check('[A1] ★ a variant not applied is not counted, nor the locations only it moved', $counts->invoke(null, $moved, [13 => 'not applied']), ['variants' => 2, 'locations' => 2]);
+$check('[A1] every variant applied: all counted', $counts->invoke(null, $moved, []), ['variants' => 3, 'locations' => 3]);
+$check('[A1] none applied: nothing counted', $counts->invoke(null, $moved, [11 => 'a', 12 => 'b', 13 => 'c']), ['variants' => 0, 'locations' => 0]);
 
 // ── A2 ──────────────────────────────────────────────────────────────────────
 echo "A2 the writer and its callers\n";
@@ -148,7 +139,7 @@ $check('[A2] the product form\'s save says each one it did not apply as a warnin
 // ── A3 ──────────────────────────────────────────────────────────────────────
 echo "A3 the endpoint\n";
 $endpoint = $body($controller, 'public function bulkStock(): void');
-$driverCatch = strpos($endpoint, 'catch (ExecutionFailureException | ConnectionFailureException | \mysqli_sql_exception | \PDOException $e)');
+$driverCatch = strpos($endpoint, 'catch (ExecutionFailureException | ConnectionFailureException | mysqli_sql_exception | PDOException $e)');
 $runtimeCatch = strpos($endpoint, 'catch (RuntimeException $e)');
 $anyCatch = strpos($endpoint, 'catch (Throwable $e)');
 $anyBranch = $anyCatch === false ? '' : substr($endpoint, $anyCatch, (int) strpos($endpoint, '$app->close();', $anyCatch) - $anyCatch);
