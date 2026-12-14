@@ -152,6 +152,8 @@ trait ReadsCatalogBodies
                 $warnings[] = ['code' => 'not_a_field', 'title' => 'overrides.' . $key . ' is not an override of a combination; it was left out.', 'pointer' => $pointer . '/overrides/' . $key];
             } elseif ($value !== null && !\is_scalar($value)) {
                 $refusals[] = new Refusal(code: 'invalid', sentence: 'send a value, or null to inherit the product\'s.', pointer: $pointer . '/overrides/' . $key);
+            } elseif (($refusal = ItemFieldsAdminHelper::overrideRefusal(column: (string) $key, value: $value)) !== null) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: $refusal, pointer: $pointer . '/overrides/' . $key);
             } else {
                 $fields[(string) $key] = $value === null ? '' : (string) $value;
             }

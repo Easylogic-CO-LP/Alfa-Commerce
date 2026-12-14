@@ -51,28 +51,50 @@ class DecimalRule extends FormRule
      */
     public function test(SimpleXMLElement $element, $value, $group = null, ?Registry $input = null, ?Form $form = null)
     {
+        $refusal = self::refusal(value: $value, least: (string) $element['min']);
+
+        if ($refusal !== null) {
+            throw new UnexpectedValueException($refusal);
+        }
+
+        return true;
+    }
+
+    /**
+     * The rule, for a value no form brings (a parcel's weight over REST, a variant's own measure): the operator's words
+     * for a value the column does not hold as it is or the minimum does not allow, or null when it passes.
+     *
+     * @param mixed $value The value.
+     * @param string $least The smallest value taken, '' for none.
+     *
+     * @return string|null The refusal; null for a value that passes, an empty one among them.
+     *
+     * @since  3.0.0
+     */
+    public static function refusal(mixed $value, string $least = ''): ?string
+    {
         // Emptiness is the required= attribute's business, not this rule's.
         if ($value === null || $value === '') {
-            return true;
+            return null;
         }
 
         $typed = \is_string($value) ? trim($value) : $value;
 
         if (!\is_int($typed) && !\is_float($typed) && !(\is_string($typed) && is_numeric($typed))) {
-            throw new UnexpectedValueException(Text::sprintf('COM_ALFA_ERROR_DECIMAL_NOT_A_NUMBER', \is_scalar($value) ? (string) $value : \gettype($value)));
+            return Text::sprintf('COM_ALFA_ERROR_DECIMAL_NOT_A_NUMBER', \is_scalar($value) ? (string) $value : \gettype($value));
         }
 
         $exact = ExactAmount::ofNumber($typed);
-        $least = trim((string) $element['min']);
+        $least = trim($least);
 
         if (is_numeric($least) && $exact->compare(ExactAmount::ofNumber($least)) < 0) {
-            throw new UnexpectedValueException(Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_SMALL', (string) $typed, $least));
+            return Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_SMALL', (string) $typed, $least);
         }
 
         return match (StoredDecimal::refusal(value: $exact)) {
-            StoredDecimal::FINER => throw new UnexpectedValueException(Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_FINE', (string) $typed, StoredDecimal::SCALE)),
-            StoredDecimal::LARGER => throw new UnexpectedValueException(Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_LARGE', (string) $typed)),
-            default => true,
+            StoredDecimal::FINER => Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_FINE', (string) $typed, StoredDecimal::SCALE),
+            StoredDecimal::LARGER => Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_LARGE', (string) $typed),
+            default => null,
         };
     }
 }

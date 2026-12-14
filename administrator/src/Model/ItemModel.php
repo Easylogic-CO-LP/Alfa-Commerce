@@ -1760,8 +1760,8 @@ class ItemModel extends AlfaAdminModel
 
         unset($data['backorder'], $data['min_qty']);
 
-        // A negative dimension or weight is stored as 0. One the save leaves out (a REST write that does not send
-        // it) is not touched: a new item takes the column's default, an existing one keeps what it has.
+        // The form refuses a negative dimension or weight; data that comes past it is stored as 0. One the save leaves
+        // out (a REST write that does not send it) is not touched: a new item takes the column's default, an existing one keeps what it has.
         foreach (['width', 'height', 'depth', 'weight'] as $measure) {
             if (isset($data[$measure]) && $data[$measure] < 0) {
                 $data[$measure] = 0;

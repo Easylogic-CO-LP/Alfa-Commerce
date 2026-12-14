@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
+use Alfa\Component\Alfa\Administrator\Rule\DecimalRule;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
@@ -517,7 +518,7 @@ class OrderopsController extends OrdersController
         }
 
         if (isset($body['weight'])) {
-            $data['weight'] = (float) $body['weight'];
+            $data['weight'] = $this->parcelWeight(value: $body['weight']);
         }
 
         if (isset($body['items']) && \is_array($body['items'])) {
@@ -598,7 +599,7 @@ class OrderopsController extends OrdersController
         }
 
         if (isset($body['weight'])) {
-            $data['weight'] = (float) $body['weight'];
+            $data['weight'] = $this->parcelWeight(value: $body['weight']);
         }
 
         if (isset($body['id_shipment_method'])) {
@@ -2492,6 +2493,27 @@ class OrderopsController extends OrdersController
         } catch (InvalidArgumentException $e) {
             throw RefusedException::invalid(code: 'invalid', sentence: ErrorText::of($e), pointer: '/shipping_tax_rate');
         }
+    }
+
+    /**
+     * A parcel's weight from the body: a number of zero or more, by the rule the order screen's parcel form reads it by
+     * ({@see DecimalRule}).
+     *
+     * @param mixed $value The body's value, already known to be present.
+     *
+     * @throws RefusedException 422 at /weight when the value is not such a number.
+     *
+     * @since  3.0.0
+     */
+    private function parcelWeight(mixed $value): float
+    {
+        $refusal = DecimalRule::refusal(value: $value, least: '0');
+
+        if ($refusal !== null) {
+            throw RefusedException::invalid(code: 'invalid', sentence: $refusal, pointer: '/weight');
+        }
+
+        return (float) $value;
     }
 
     /**

@@ -223,6 +223,14 @@
 
         this.list = slot(this.panel, 'options') || this.panel;
 
+        var self = this;
+
+        this.panel.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                self.onEscape(event);
+            }
+        });
+
         // Positioned relative to the input's own container so the panel follows the input
         // wherever the template puts it.
         var host = this.input.parentNode;
@@ -504,9 +512,31 @@
         }
     };
 
+    /**
+     * Escape closes the open panel and goes no further: a window of the page's that holds the box, a native one or a
+     * script's, stays, and the browser does not empty a search field. With nothing open the key is the page's.
+     *
+     * @param {KeyboardEvent} event The key, pressed in the box or on a result.
+     */
+    Enhancer.prototype.onEscape = function (event) {
+        if (!this.panel || this.panel.hidden) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        // From a result the focus comes back to the box, before the panel hides what holds it.
+        if (this.panel.contains(document.activeElement)) {
+            this.input.focus();
+        }
+
+        this.close();
+    };
+
     Enhancer.prototype.onKeydown = function (event) {
         if (event.key === 'Escape') {
-            this.close();
+            this.onEscape(event);
 
             return;
         }

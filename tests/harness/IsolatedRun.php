@@ -343,6 +343,10 @@ final class IsolatedRun
             ProcessSeam::extensionClasses();
         }
         $config = $container->get('config');
+        // Joomla asked for its configuration before there is an application (a word translated) reads the site's file
+        // itself, past the container: it is given the run's, on a site with the run's settings over the site's, and in
+        // memory for no second JConfig beside the run's.
+        Factory::$config = $config;
         $log = self::logFolder($word);
 
         foreach (['log_path' => $log] + $settings as $name => $value) {

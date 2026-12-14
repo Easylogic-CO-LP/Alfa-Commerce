@@ -143,6 +143,7 @@
         <field
                 name="weight"
                 type="decimal"
+                validate="decimal"
                 label="COM_ALFA_WEIGHT"
                 description=""
                 min="0"

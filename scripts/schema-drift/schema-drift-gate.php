@@ -86,6 +86,7 @@ const BUILDS = [
     ],
     '3.0.0' => [
         '1cf723bce498a594595a92fb9d2e73adffa4e577' => 'the commit that named it, before its first build',
+        'ec389b4bee24963f7086dba8ec9fdcb576811342' => 'build 103 (14 Dec), its first build',
     ],
 ];
 
