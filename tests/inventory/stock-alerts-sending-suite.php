@@ -483,7 +483,7 @@ $stranger = $alert(8, 'test+stranger@easylogic.gr');
 $variant = $alert(9, 'test+variant@easylogic.gr');
 $db->setQuery('UPDATE `#__alfa_stock_alerts` SET `id_combination` = 91 WHERE `id` = ' . $variant)->execute();
 $whole = $alert(9, 'test+whole@easylogic.gr');
-$nobody = $service->forgetCustomer(userId: 0, email: 'test+stranger@easylogic.gr');
+$nobody = $service->forgetCustomer(userId: 0, email: ' ');
 $account = $service->forgetCustomer(userId: 42, email: 'Test+Account@easylogic.gr');
 $left = $ids();
 $service->forgetCombinations(itemId: 9, combinationIds: [0]);

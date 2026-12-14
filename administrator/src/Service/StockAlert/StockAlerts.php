@@ -659,11 +659,11 @@ final class StockAlerts
     }
 
     /**
-     * Delete a customer's requests, waiting or sent: those made signed in to the account, and those made with its
-     * address.
+     * Delete a customer's requests, waiting or sent: those made signed in to the account, and those made with the
+     * customer's address.
      *
-     * @param int $userId The Joomla account.
-     * @param string $email Its e-mail address; '' for none.
+     * @param int $userId The Joomla account, 0 for none (0 is also what a guest's request holds: it names nobody).
+     * @param string $email The customer's e-mail address; '' for none.
      *
      * @return int How many were deleted.
      *
@@ -671,22 +671,25 @@ final class StockAlerts
      */
     public function forgetCustomer(int $userId, string $email): int
     {
-        if ($userId <= 0) {
-            return 0;
+        $email = self::normalEmail($email);
+        $query = $this->db->getQuery(true)->delete($this->db->quoteName(self::TABLE));
+        $whose = [];
+
+        if ($userId > 0) {
+            $whose[] = $this->db->quoteName('id_user') . ' = :user';
+            $query->bind(':user', $userId, ParameterType::INTEGER);
         }
 
-        $email = self::normalEmail($email);
-        $query = $this->db->getQuery(true)
-            ->delete($this->db->quoteName(self::TABLE))
-            ->where('(' . $this->db->quoteName('id_user') . ' = :user'
-                . ($email !== '' ? ' OR ' . $this->db->quoteName('email') . ' = :email' : '') . ')')
-            ->bind(':user', $userId, ParameterType::INTEGER);
-
         if ($email !== '') {
+            $whose[] = $this->db->quoteName('email') . ' = :email';
             $query->bind(':email', $email);
         }
 
-        $this->db->setQuery($query)->execute();
+        if ($whose === []) {
+            return 0;
+        }
+
+        $this->db->setQuery($query->where('(' . implode(' OR ', $whose) . ')'))->execute();
 
         return $this->db->getAffectedRows();
     }

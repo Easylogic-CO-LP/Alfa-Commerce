@@ -21,8 +21,11 @@ use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
- * What Alfa Commerce does when a customer's Joomla account is deleted: the one path, run by the system plugin's
- * onUserAfterDelete (plg_system_alfasync), whoever deletes the account (Users, the REST API, a privacy request).
+ * What Alfa Commerce does when a customer's Joomla account is deleted, or emptied by a removal request of Joomla's
+ * privacy tools, which keeps the account without its name and address: the one path, run by the system plugin's
+ * onUserAfterDelete (plg_system_alfasync), whoever deletes the account (Users, the REST API), and by the privacy
+ * plugin's onPrivacyRemoveData (plg_privacy_alfa). An account deleted after its removal has nothing left to forget.
+ * What the customer may be given before that is read in {@see CustomerData}.
  *
  * The customer's own data goes: the customer profile, the saved addresses, the carts with their lines, the one-time
  * action keys, the order statuses' staff recipient memberships and the back-in-stock requests, those made with the
