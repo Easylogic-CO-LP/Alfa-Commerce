@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
@@ -196,7 +197,8 @@ final class CustomerData
                 'payment_method' => $row['payment_method_name'],
                 'shipping_method' => $row['shipment_method_name'],
                 'customer_note' => $row['customer_note'],
-                'ip_address' => $row['ip_address'],
+                // Only where the customer placed the order: on any other it is the address of who placed it for them.
+                'ip_address' => OrderSource::placedByCustomer(source: (string) $row['source']) ? $row['ip_address'] : null,
                 'source' => $row['source'],
             ] + $this->details(row: $this->address(id: $delivery), prefix: 'delivery_')
               + ($invoice === $delivery ? [] : $this->details(row: $this->address(id: $invoice), prefix: 'invoice_'));

@@ -104,8 +104,11 @@ require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRetention;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Service\Cart\RecognizeKey;
+use Alfa\Component\Alfa\Site\Service\Checkout\PlacementCommand;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Plugin\Privacy\Alfa\Extension\Alfa;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Event\Privacy\CollectCapabilitiesEvent;
@@ -204,6 +207,9 @@ $order = static fn (int $id, array $more): int => $add('alfa_orders', $more + [
 $order(101, ['id_user' => 42, 'customer_name' => 'Eleni', 'customer_email' => $email, 'ip_address' => '203.0.113.7', 'customer_note' => "Ring twice\x0B", 'id_address_delivery' => $delivered, 'id_address_invoice' => $delivered]);
 $order(102, ['id_user' => null, 'customer_is_guest' => 1, 'customer_name' => 'Eleni guest', 'customer_email' => $email]);
 $order(103, ['id_user' => 43, 'customer_name' => 'Nikos', 'customer_email' => $email, 'customer_note' => 'of Nikos', 'id_address_delivery' => $other]);
+// One staff placed for her over the phone and a renewal a job made, each with the address of the request that made it.
+$order(105, ['id_user' => 42, 'customer_name' => 'Eleni', 'customer_email' => $email, 'source' => 'admin', 'ip_address' => '198.51.100.9']);
+$order(106, ['id_user' => 42, 'customer_name' => 'Eleni', 'customer_email' => $email, 'source' => 'renewal', 'ip_address' => '198.51.100.10']);
 $order(104, ['id_user' => null, 'customer_is_guest' => 1, 'customer_name' => 'Someone else', 'customer_email' => 'test+élèni@easylogic.gr']);
 $line = $add('alfa_order_items', ['id' => 201, 'id_item' => 7, 'id_order' => 101, 'id_shipment_method' => 1, 'name' => '{"en_gb":"Coat of the order"}', 'sku' => 'C-7', 'quantity' => 2, 'unit_price_tax_incl' => '12.40', 'total_price_tax_excl' => '20.00', 'total_price_tax_incl' => '24.80', 'tax_name' => 'VAT', 'tax_rate' => '24.000']);
 $add('alfa_order_item_fields', ['id' => 1, 'id_order_item' => $line, 'id_order' => 101, 'field_label' => '{"en_gb":"Size"}', 'value_text' => '{"en_gb":"M"}']);
@@ -310,8 +316,27 @@ $check('[PV1] ★ her orders, the account\'s and the one she placed as a guest: 
     $given['alfa_orders'],
 ), [
     ['101', 'R101', 'Shipped', '24.80', 'EUR', 'Eleni', 'Card', 'Ring twice ', '203.0.113.7', 'Eleni Delivered', 'Greece'],
+    ['105', 'R105', 'Shipped', '0.00', 'EUR', 'Eleni', 'Card', '', '', null, null], ['106', 'R106', 'Shipped', '0.00', 'EUR', 'Eleni', 'Card', '', '', null, null],
     ['102', 'R102', 'Shipped', '0.00', 'EUR', 'Eleni guest', 'Card', '', '', null, null],
 ]);
+$check('[PV1] ★ the network address of an order staff placed for her, or a job made, is nobody\'s of hers: it is not given', [
+    str_contains(json_encode($given) ?: '', '198.51.100'), array_column($given['alfa_orders'], 'source', 'id'),
+], [false, ['101' => 'storefront', '105' => 'admin', '106' => 'renewal', '102' => 'storefront']]);
+// What an order keeps of the request that made it: the creator's own row, and what the checkout hands it.
+$_SERVER['REMOTE_ADDR'] = '198.51.100.11';
+$insert = new ReflectionMethod(OrderCreator::class, 'insertOrder');
+$keeps = static function (array $draft) use ($insert, $db): ?string {
+    $id = $insert->invoke(null, $db, $draft + ['customer_name' => 'Someone', 'customer_email' => 'test+someone@easylogic.gr', 'created_by' => 0], 3, Currency::loadById(1));
+    $kept = $db->setQuery('SELECT ip_address FROM `#__alfa_orders` WHERE id = ' . (int) $id)->loadResult();
+    $db->setQuery('DELETE FROM `#__alfa_orders` WHERE id = ' . (int) $id)->execute();
+
+    return $kept === null ? null : (string) $kept;
+};
+$command = static fn (string $source, ?string $address = null): ?string => (new PlacementCommand(delivery: [], ipAddress: $address, source: $source))->customerAddress();
+$check('[PV1] ★ an order a job, staff or a client makes keeps no network address, never the server\'s or another visitor\'s; the customer\'s own checkout keeps theirs', [
+    $keeps(['source' => 'renewal']), $keeps(['source' => 'api']), $keeps(['source' => 'storefront', 'ip_address' => $command('storefront')]),
+    $command('admin'), $command('renewal'), $command('api'), $command('admin', '203.0.113.9'),
+], [null, null, '198.51.100.11', null, null, null, '203.0.113.9']);
 $check('[PV1] ★ the order\'s line with its choices, payment, shipment, document and download', [
     $only($given['alfa_order_lines'][0], 'name', 'sku', 'quantity', 'unit_price_tax_incl', 'total_price_tax_incl', 'tax_rate', 'choices', 'currency'),
     $only($given['alfa_order_payments'][0], 'id_order', 'payment_type', 'transaction_status', 'payment_method', 'amount', 'currency'),
@@ -340,7 +365,7 @@ $file = PrivacyHelper::renderDataAsXml($domains);
 $check('[PV2] ★ not another account\'s order or request that carries the address, not a guest\'s whose address differs by an accent', [
     array_column($given['alfa_orders'], 'id'), array_column($given['alfa_stock_alerts'], 'id'),
     str_contains($file, 'Nikos'), str_contains($file, 'Another street'), str_contains($file, 'Someone else'), str_contains($file, 'Someone at a checkout'),
-], [['101', '102'], ['801', '802'], false, false, false, false]);
+], [['101', '105', '106', '102'], ['801', '802'], false, false, false, false]);
 $check('[PV3] ★ no note of the staff, key, token, hash, provider\'s reference or plugin\'s own data in Joomla\'s file, which is whole', [
     substr_count($file, 'MARK'), str_contains($file, 'Coat of the order'), simplexml_load_string($file) !== false,
 ], [0, true, true]);

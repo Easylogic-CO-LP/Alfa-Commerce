@@ -98,7 +98,6 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Event\EventInterface;
-use Joomla\Utilities\IpHelper;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -1900,8 +1899,8 @@ class OrderPlacement
             // THE ORDER'S LANGUAGE, ADDRESS AND PROVENANCE. Each falls back to
             // the running request, which is exactly right for a shopper and
             // exactly wrong for anyone placing an order on their behalf: the
-            // order would be written in the operator's language, stamped with
-            // the operator's IP, and labelled storefront.
+            // order would be written in the operator's language and labelled
+            // storefront. The address is the customer's or none.
             'id_language' => $this->resolveLanguageId(),
             // THE CURRENCY THE CART WAS PRICED IN, PERSISTED.
             //
@@ -1914,7 +1913,7 @@ class OrderPlacement
             // of its life. The cart row is the authority, because it is what the
             // price context was built from.
             'id_currency' => $this->cart->currencyId(),
-            'ip_address' => $this->command->ipAddress ?? IpHelper::getIp(),
+            'ip_address' => $this->command->customerAddress(),
             // THE ACTOR, not the customer: this column records who performed
             // the placement, and it is the one field on this order that does.
             // Identical to id_user on every storefront checkout, because there
