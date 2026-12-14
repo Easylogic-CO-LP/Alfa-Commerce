@@ -25,7 +25,13 @@
  *         of the install SQL or an update step names a module.
  *
  * Joomla's administrator application on SQLite in memory, with the manifest where Joomla installs it
- * (administrator/components/com_alfa/alfa.xml). The log lines go to a folder of the run's own, removed at the end.
+ * (administrator/components/com_alfa/alfa.xml), which the code reads (SchemaRecreator::bundled()). Installed, that is
+ * the installed copy's, and the docroot must be the copy's own (tests/harness/ThisCopy.php). From the repository,
+ * which keeps the manifest and the installer script at its root, Joomla runs from a view of the docroot of the run's
+ * own, laid out as Joomla installs this copy: the docroot's files and folders as links, and its
+ * administrator/components/com_alfa a folder of links to what the manifest installs there from this copy's
+ * administrator folder, to the manifest and to the installer script. The docroot gives Joomla alone, so any docroot
+ * does. The view and the log lines are in folders of the run's own, removed at the end.
  *
  *   php tests/setup/package-own-extensions-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/package-own-extensions-suite.php
@@ -56,11 +62,44 @@ if (!is_file($docroot . '/libraries/bootstrap.php')) {
     exit(2);
 }
 
-require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
-ThisCopy::orRefuse(docroot: $docroot, parts: ['component']);
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+
+if ($installed) {
+    require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+    ThisCopy::orRefuse(docroot: $docroot, parts: ['component']);
+} else {
+    // The view of the docroot this copy runs in, as Joomla installs it: every entry of the docroot a link, but for the
+    // component's folder, which holds what the manifest installs there (its administration files, from this copy's
+    // administrator folder), the manifest and the installer script, which the repository keeps at its root.
+    $view = sys_get_temp_dir() . '/alfa-own-extensions-root-' . bin2hex(random_bytes(4));
+    ProcessEnd::folder($view);
+    $mirror = static function (string $from, string $to, array $except): void {
+        mkdir($to, 0700, true);
+
+        foreach (array_diff(scandir($from) ?: [], ['.', '..'], $except) as $entry) {
+            symlink($from . '/' . $entry, $to . '/' . $entry);
+        }
+    };
+    $mirror($docroot, $view, ['administrator']);
+    $mirror($docroot . '/administrator', $view . '/administrator', ['components']);
+    $mirror($docroot . '/administrator/components', $view . '/administrator/components', ['com_alfa']);
+    $installs = is_file($component . '/alfa.xml') ? simplexml_load_file($component . '/alfa.xml') : false;
+    $own = $view . '/administrator/components/com_alfa';
+    mkdir($own, 0700);
+
+    foreach ($installs instanceof SimpleXMLElement ? $installs->xpath('/extension/administration/files/*') ?: [] : [] as $entry) {
+        symlink($component . '/administrator/' . (string) $entry, $own . '/' . (string) $entry);
+    }
+
+    foreach ($installs instanceof SimpleXMLElement ? ['alfa.xml', (string) $installs->scriptfile] : [] as $file) {
+        symlink($component . '/' . $file, $own . '/' . $file);
+    }
+
+    $docroot = $view;
+}
 
 if (!is_file($docroot . '/administrator/components/com_alfa/alfa.xml')) {
-    fwrite(STDERR, "The package's manifest is not where Joomla installs it (administrator/components/com_alfa/alfa.xml): link it there.\n");
+    fwrite(STDERR, "The package's manifest is not where Joomla installs it (administrator/components/com_alfa/alfa.xml)" . ($installed ? '' : ", from the repository's root") . ".\n");
     exit(2);
 }
 
@@ -145,7 +184,6 @@ $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 // The run's own log folder.
 $logs = sys_get_temp_dir() . '/alfa-own-extensions-' . bin2hex(random_bytes(4));
 mkdir($logs);
-require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
 ProcessEnd::folder($logs);
 $app->set('log_path', $logs);
 
