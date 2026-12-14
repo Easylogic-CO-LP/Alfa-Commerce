@@ -1361,7 +1361,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_link_values` (
 --
 -- The shop's labels (Labels, the Labels screen): a badge a product ticks on its Labels tab, with its name per language in
 -- the language tables, its colours, an extra class, where it shows on a card and on the product page, its corner of the
--- image, and whether the storefront filters offer it. The order of the rows is the order the labels stand in on a
+-- image, whether the storefront filters offer it, and whether its categories (#__alfa_label_categories) reach their
+-- subcategories: a label with categories shows by itself on the products of those categories. The order of the rows is the order the labels stand in on a
 -- product. The automatic New label is set in the Options, and a product shows it as the shop, always or never (new_label);
 -- a product's own labels are kept on the product (label_settings).
 --
@@ -1376,6 +1377,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
   `item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot on the product page; empty = not shown on the product page',
   `corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the label sits in when its slot is the image: top-left, top-right, bottom-left or bottom-right',
   `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the storefront filters offer it (the filter panel of a products page, a module that shows the filters, a menu item''s preset filters, the REST API''s filter[label])',
+  `with_subcategories` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only',
   `state` tinyint(1) DEFAULT 1,
   `publish_up` datetime DEFAULT NULL,
   `publish_down` datetime DEFAULT NULL,
@@ -1396,7 +1398,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
 -- Table structure for table `#__alfa_item_labels`
 --
 -- The labels a product ticks (ItemLabels): a row per label, with a corner, a place of the card and a place of the
--- product page of its own when they were chosen. The item delete removes a deleted product's rows (ItemModel::delete()); the label delete
+-- product page of its own when they were chosen; or a row marked hidden, by which the product does not show a label
+-- its categories would show it. The item delete removes a deleted product's rows (ItemModel::delete()); the label delete
 -- removes a deleted label's rows (LabelModel::delete()).
 --
 
@@ -1406,9 +1409,38 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
   `corner` varchar(12) DEFAULT NULL COMMENT 'The corner of the image this product shows the label in: top-left, top-right, bottom-left or bottom-right; NULL = the label''s own corner',
   `list_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place',
   `item_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place',
+  `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the product does not show the label its categories would show it; 0 = the product is given the label one by one',
   PRIMARY KEY (`item_id`, `label_id`),
   KEY `idx_label_id` (`label_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The labels a product ticks, each in a corner and at places of the card and the product page of its own when chosen';
+
+--
+-- Table structure for table `#__alfa_label_categories`
+--
+-- The categories a label shows on by itself: a product of one of them shows it (with the subcategories, of one below
+-- them too), besides the products given it one by one. A label with no row here shows only on those.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_label_categories` (
+  `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products show it',
+  PRIMARY KEY (`label_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories whose products show a label by themselves; none = only the products given it';
+
+--
+-- Table structure for table `#__alfa_label_excluded_categories`
+--
+-- The categories a label is not shown in by its categories: a product of one of them, or of a category below one of
+-- them, does not show it by its categories, whatever its other categories.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_label_excluded_categories` (
+  `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products, and those of the categories below it, do not show it by its categories',
+  PRIMARY KEY (`label_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a label is not shown in by its categories, with the categories below them';
 
 --
 -- Table structure for table `#__alfa_page_sections`

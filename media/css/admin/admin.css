@@ -211,6 +211,12 @@
     display: none;
 }
 
+/* A label with categories offers Hide on this product; a label given to the product one by one always shows, so the
+ * choice is hidden while the row's tick is on. */
+:where(.alfa-app) .product-labels tr:has(.label-on:checked) .label-hide {
+    display: none;
+}
+
 /* The Products list: the labels a product carries, as chips under its name (layouts/item/labels.php). One the
  * storefront does not show now is faded. */
 :where(.alfa-app) .label-chips {

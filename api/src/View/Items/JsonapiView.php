@@ -85,6 +85,7 @@ class JsonApiView extends ApiItemView
         'label_corners',
         'label_list_slots',
         'label_item_slots',
+        'hidden_labels',
         'new_label',
         'new_until',
         'new_label_corner',
@@ -240,9 +241,11 @@ class JsonApiView extends ApiItemView
         }
 
         // The labels the product ticks, as ids, the corners it chose for some of them (label_corners) and the places of
-        // the card (label_list_slots) and of the product page (label_item_slots), each by label id: the shape a write
-        // sends; a label left out of one keeps the label's own there.
+        // the card (label_list_slots) and of the product page (label_item_slots), each by label id, and the labels it
+        // turns off where their categories would show them (hidden_labels): the shape a write sends; a label left out
+        // of one keeps the label's own there.
         if (isset($item->labels) && \is_array($item->labels)) {
+            $item->{ItemLabels::HIDDEN_FIELD} = ItemLabels::hiddenPosted(labels: $item->labels) ?? [];
             $ticks = ItemLabels::posted(labels: $item->labels);
             $chosen = static fn (string $key): object => (object) array_filter(
                 array_combine(array_map('strval', array_keys($ticks)), array_column($ticks, $key)),

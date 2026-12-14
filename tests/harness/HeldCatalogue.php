@@ -64,7 +64,7 @@ final class HeldCatalogue
      *
      * @var list<string>
      */
-    public const FAMILIES = ['alfa_items', 'alfa_item_', 'alfa_categories', 'alfa_manufacturers', 'alfa_labels', 'alfa_media', 'alfa_page_', 'alfa_search_', 'alfa_inventory_'];
+    public const FAMILIES = ['alfa_items', 'alfa_item_', 'alfa_categories', 'alfa_manufacturers', 'alfa_labels', 'alfa_label_', 'alfa_media', 'alfa_page_', 'alfa_search_', 'alfa_inventory_'];
 
     /**
      * What a save writes or locks beside the catalogue, without the prefix: Joomla's action log, the SKU index and the

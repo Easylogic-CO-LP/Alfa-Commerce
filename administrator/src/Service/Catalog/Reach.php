@@ -24,9 +24,10 @@ use Joomla\Database\ParameterType;
  * one Reach button on its toolbar ({@see \Alfa\Component\Alfa\Administrator\Toolbar\ReachButton}), whose menu opens
  * one list in the shared window: the products list's Reach layout, alone in its document ({@see self::url()}), the
  * published products the saved record applies to, by the products list's own filter of its kind ({@see self::FILTERS}):
- * a discount rule's products by RuleReach, a page section's by PageSectionRecords::reachSql() (its categories, less
- * the products that hide it), a label's the products that tick it. The heading counts them with the list's own total,
- * the count its pages are made of: exact, and read once. It says where the record stands ({@see self::standing()}):
+ * a discount rule's products by RuleReach, a page section's by CategoryScope::reachSql() (its categories, less the
+ * products that hide it), a label's by ItemLabels::carriesSql() (the products given it one by one, and those its
+ * categories reach that do not hide it). The heading counts them with the list's own total, the count its pages are
+ * made of: exact, and read once. It says where the record stands ({@see self::standing()}):
  * whether it is published, where its dates stand, and where it is not shown automatically, with the way it is placed
  * by hand there.
  *

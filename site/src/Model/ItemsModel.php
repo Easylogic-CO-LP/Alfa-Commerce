@@ -29,6 +29,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
@@ -107,7 +108,7 @@ use Throwable;
  *   filter.discount_percent_min float  Save at least X%  (e.g. >= 20)
  *   filter.category            int[]   Category ids
  *   filter.manufacturer        int[]   Manufacturer ids
- *   filter.label               int[]   Label ids: products that tick any of them (#__alfa_item_labels)
+ *   filter.label               int[]   Label ids: products that show any of them, given one by one or by its categories
  *   filter.discount            int[]   Discount rule ids: the products whose price for the visitor comes from any of
  *                                      them now, as the price index recorded it (PriceIndexSyncService::discountedSql())
  *   filter.search              string  Search string
@@ -1530,6 +1531,27 @@ class ItemsModel extends UrlListModel
     // Query building
 
     /**
+     * The categories the visitor sees, as a statement of their ids: published and open to the visitor
+     * (CatalogAccessPolicy). The categories a list's row advertises, and those through which a label's categories
+     * reach a product on the storefront, as the product's card and page read them.
+     *
+     * @return \Joomla\Database\QueryInterface
+     *
+     * @since  2.3.0
+     */
+    private function visibleCategories(): \Joomla\Database\QueryInterface
+    {
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('vc.id'))
+            ->from($db->quoteName('#__alfa_categories', 'vc'))
+            ->where($db->quoteName('vc.state') . ' = 1');
+        (new CatalogAccessPolicy())->applyToCategories($query, 'vc');
+
+        return $query;
+    }
+
+    /**
      * Build the main catalog list query with price filter support.
      *
      * PRICE INDEX ROW (alias: pf)
@@ -1609,11 +1631,7 @@ class ItemsModel extends UrlListModel
         // returned verbatim together with the resolved names, so an unfiltered join
         // publishes the id and name of every restricted category a visible product
         // happens to sit under.
-        $visibleCategories = $this->getDatabase()->getQuery(true)
-            ->select($this->getDatabase()->quoteName('vc.id'))
-            ->from($this->getDatabase()->quoteName('#__alfa_categories', 'vc'))
-            ->where($this->getDatabase()->quoteName('vc.state') . ' = 1');
-        (new CatalogAccessPolicy())->applyToCategories($visibleCategories, 'vc');
+        $visibleCategories = $this->visibleCategories();
 
         $query->from('#__alfa_items AS a')
             ->join(
@@ -1805,16 +1823,20 @@ class ItemsModel extends UrlListModel
             $query->whereIn('man.manufacturer_id', array_map('intval', (array) $filterManufacturers));
         }
 
-        // Label filter: the products that tick any of the labels (OR within the facet), through the pivot alone, so a
-        // product with several labels stays one row.
+        // Label filter: the products that show any of the labels (OR within the facet), as their cards do: given one
+        // by one, or reached by the categories of one, among the categories the visitor sees them in, that they do not
+        // turn off (ItemLabels::carriesSql()). Conditions over the product's id alone, so a product with several labels
+        // stays one row.
         $filterLabels = array_values(array_filter(array_map('intval', (array) $this->getState('filter.label', []))));
 
         if ($filterLabels !== []) {
-            $query->where(
-                'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_item_labels', 'fil')
-                . ' WHERE ' . $db->quoteName('fil.item_id') . ' = ' . $db->quoteName('a.id')
-                . ' AND ' . $db->quoteName('fil.label_id') . ' IN (' . implode(',', $filterLabels) . '))',
-            );
+            $query->where(ItemLabels::carriesSql(
+                db:       $db,
+                labelIds: $filterLabels,
+                scopes:   Labels::scopes(),
+                itemId:   $db->quoteName('a.id'),
+                within:   (string) $this->visibleCategories(),
+            ));
         }
 
         // Item-field value filter (Size, Color, ...)
@@ -3431,9 +3453,10 @@ class ItemsModel extends UrlListModel
      * The labels the filters offer that reach at least one product of the current result, under every other active
      * filter (the label facet drops its own selection, as the manufacturers facet does), by id, in the order of the
      * Labels screen: [id => ['id' => 3, 'name' => 'Black Friday', 'count' => 12]]; the count is read only when asked
-     * for, in the same query. Only labels set as filterable are offered (Labels::filterable()), whatever products tick.
+     * for, in the same query. Only labels set as filterable are offered (Labels::filterable()), whatever products show.
+     * A product shows a label as its card does: given it one by one, or reached by its categories and not turned off.
      *
-     * @param bool $withCounts Whether each label comes with how many products of the result tick it.
+     * @param bool $withCounts Whether each label comes with how many products of the result show it.
      *
      * @return array<int, array{id: int, name: string, count?: int}>
      *
@@ -3450,12 +3473,14 @@ class ItemsModel extends UrlListModel
         $model = $this->createFilterSubModel(['filter.label']);
         $db = $this->getDatabase();
 
+        // The pairs of a product and a label it shows, as its card does (ItemLabels::pairsSql()): given one by one, or
+        // reached by the label's categories among those the visitor sees, and not turned off.
+        $pairs = ItemLabels::pairsSql(db: $db, labelIds: array_keys($offered), scopes: Labels::scopes(), within: (string) $this->visibleCategories());
         $query = $model->getListQuery();
         $query->clear('select')
             ->clear('order')
             ->clear('group')
-            ->join('INNER', $db->quoteName('#__alfa_item_labels', 'lf') . ' ON ' . $db->quoteName('lf.item_id') . ' = ' . $db->quoteName('a.id'))
-            ->whereIn($db->quoteName('lf.label_id'), array_keys($offered))
+            ->join('INNER', '(' . $pairs . ') AS ' . $db->quoteName('lf') . ' ON ' . $db->quoteName('lf.item_id') . ' = ' . $db->quoteName('a.id'))
             ->select($db->quoteName('lf.label_id') . ', COUNT(DISTINCT ' . $db->quoteName('a.id') . ') AS ' . $db->quoteName('cnt'))
             ->group($db->quoteName('lf.label_id'));
 

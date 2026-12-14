@@ -17,10 +17,10 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AudienceTags;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -539,16 +539,18 @@ class ItemsModel extends AlfaListModel
             );
         }
 
-        // Filter by label (multi-select, many-to-many): the products that tick any of them (the Labels list's count links
-        // here, and a label's Reach list is this filter with the label alone).
-        $labels = array_filter(array_map('intval', (array) $this->getState('filter.label')));
+        // Filter by label (multi-select): the products that show any of them, given one by one or reached by its
+        // categories and not turned off (the Labels list's count links here, and a label's Reach list is this filter
+        // with the label alone).
+        $labels = array_values(array_filter(array_map('intval', (array) $this->getState('filter.label'))));
 
-        if (!empty($labels)) {
-            $query->where(
-                'a.id IN (SELECT ' . $db->quoteName('item_id')
-                . ' FROM ' . $db->quoteName('#__alfa_item_labels')
-                . ' WHERE ' . $db->quoteName('label_id') . ' IN (' . implode(',', $labels) . '))',
-            );
+        if ($labels !== []) {
+            $query->where(ItemLabels::carriesSql(
+                db:       $db,
+                labelIds: $labels,
+                scopes:   array_filter(CategoryScope::labels()->stored(db: $db, ids: $labels), static fn (array $scope): bool => $scope['categories'] !== []),
+                itemId:   $db->quoteName('a.id'),
+            ));
         }
 
         // The products limited to shipping methods, and to payment methods (a method's delete and unpublish link
@@ -581,10 +583,10 @@ class ItemsModel extends AlfaListModel
         $pageSection = (int) $this->getState('filter.page_section');
 
         if ($pageSection > 0) {
-            $reach = PageSectionRecords::storedReach(db: $db, id: $pageSection);
-            $query->where(PageSectionRecords::reachSql(
+            $reach = CategoryScope::sections()->storedOne(db: $db, id: $pageSection);
+            $query->where(CategoryScope::sections()->reachSql(
                 db:                $db,
-                sectionId:         $pageSection,
+                id:                $pageSection,
                 categories:        $reach['categories'],
                 withSubcategories: $reach['with_subcategories'],
                 excluded:          $reach['excluded'],
@@ -707,15 +709,18 @@ class ItemsModel extends AlfaListModel
             langPrimaryColumn: 'id_manufacturer',
         );
 
-        // The labels each product carries, shown under its name: one query for the page's ticks, the own labels from
-        // the settings column the rows already hold.
+        // The labels each product carries, shown under its name: one query for the page's rows, the shop's labels with
+        // their categories read once, the products' categories from the rows (category_ids), the own labels from the
+        // settings column the rows already hold.
         $settings = [];
+        $categories = [];
 
         foreach ($items as $item) {
             $settings[(int) $item->id] = $item->label_settings ?? null;
+            $categories[(int) $item->id] = array_values(array_filter(array_map('intval', explode(',', (string) ($item->category_ids ?? '')))));
         }
 
-        $chips = ItemLabels::chips(db: $db, settings: $settings, now: ActiveDateCondition::now());
+        $chips = ItemLabels::chips(db: $db, settings: $settings, now: ActiveDateCondition::now(), categories: $categories);
 
         foreach ($items as $item) {
             $item->label_chips = $chips[(int) $item->id] ?? [];

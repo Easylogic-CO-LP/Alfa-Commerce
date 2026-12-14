@@ -64,6 +64,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\FreeName;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
@@ -276,21 +277,21 @@ try {
     $notGifts = $save(['title_' . $default => 'Not gifts ' . $run, 'body_' . $default => '<p>Delivery.</p>', 'categories' => [$clothes], 'excluded_categories' => [$gifts]]);
     $check('[PR7] fixture: the three sections were saved', [$sized['error'], $clothesOnly['error'], $notGifts['error']], ['', '', '']);
 
-    $stored = PageSectionRecords::storedReach(db: $db, id: $notGifts['id']);
+    $stored = CategoryScope::sections()->storedOne(db: $db, id: $notGifts['id']);
     $check('[PR7] ★ a section saved with no word reaches the subcategories, one saved with No does not; Except in is stored', [
-        PageSectionRecords::storedReach(db: $db, id: $sized['id'])['with_subcategories'],
-        PageSectionRecords::storedReach(db: $db, id: $clothesOnly['id'])['with_subcategories'],
+        CategoryScope::sections()->storedOne(db: $db, id: $sized['id'])['with_subcategories'],
+        CategoryScope::sections()->storedOne(db: $db, id: $clothesOnly['id'])['with_subcategories'],
         $stored['categories'],
         $stored['excluded'],
     ], [true, false, [$clothes], [$gifts]]);
 
     $reached = static function (int $id) use ($db): array {
-        $reach = PageSectionRecords::storedReach(db: $db, id: $id);
+        $reach = CategoryScope::sections()->storedOne(db: $db, id: $id);
         $query = $db->getQuery(true)
             ->select($db->quoteName('a.id'))
             ->from($db->quoteName('#__alfa_items', 'a'))
             ->where($db->quoteName('a.state') . ' = 1')
-            ->where(PageSectionRecords::reachSql(db: $db, sectionId: $id, categories: $reach['categories'], withSubcategories: $reach['with_subcategories'], excluded: $reach['excluded'], itemId: $db->quoteName('a.id')));
+            ->where(CategoryScope::sections()->reachSql(db: $db, id: $id, categories: $reach['categories'], withSubcategories: $reach['with_subcategories'], excluded: $reach['excluded'], itemId: $db->quoteName('a.id')));
 
         return array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
     };

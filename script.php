@@ -249,6 +249,8 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_tax_items',
         '#__alfa_labels',
         '#__alfa_item_labels',
+        '#__alfa_label_categories',
+        '#__alfa_label_excluded_categories',
         '#__alfa_item_sections',
         '#__alfa_page_sections',
         '#__alfa_page_section_categories',
@@ -306,6 +308,10 @@ class com_alfaInstallerScript extends InstallerScript
         '#__alfa_item_labels' => [
             'list_slot' => ["varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place'", 'corner'],
             'item_slot' => ["varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place'", 'list_slot'],
+            'hidden' => ["tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the product does not show the label its categories would show it; 0 = the product is given the label one by one'", 'item_slot'],
+        ],
+        '#__alfa_labels' => [
+            'with_subcategories' => ["tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only'", 'filterable'],
         ],
         '#__alfa_item_combinations' => [
             'discount_rules' => ["tinyint(1) DEFAULT NULL COMMENT 'NULL = as the product; 1 = the discount rules apply; 0 = excluded from every discount rule'", 'min_qty'],

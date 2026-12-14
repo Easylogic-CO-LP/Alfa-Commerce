@@ -1384,10 +1384,13 @@ class ItemModel extends AlfaAdminModel
             // The related products, in their order, as the Related tab's rows.
             $item->related = RelatedItems::rows(db: $this->getDatabase(), itemId: (int) $item->id);
 
-            // The product's labels (ItemLabels): the Labels tab's ticks with their choices (by label id: on, corner,
-            // item_slot), the New label's corner and its own labels, each with its period (label_settings). Its choice
-            // for the New label is a column of the row (new_label).
-            $item->labels = ItemLabels::formValue(rows: ItemLabels::forItems(db: $this->getDatabase(), itemIds: [(int) $item->id])[(int) $item->id] ?? []);
+            // The product's labels (ItemLabels): the Labels tab's ticks with their choices (by label id: on, hidden,
+            // corner, item_slot), the New label's corner and its own labels, each with its period (label_settings). Its
+            // choice for the New label is a column of the row (new_label). The labels it turns off where their
+            // categories would show them are stated apart too, as the REST API reads and writes them (hidden_labels).
+            $labelRows = ItemLabels::rowsOf(db: $this->getDatabase(), itemIds: [(int) $item->id]);
+            $item->{ItemLabels::HIDDEN_FIELD} = $labelRows['hidden'][(int) $item->id] ?? [];
+            $item->labels = ItemLabels::formValue(rows: $labelRows['ticks'][(int) $item->id] ?? [], hidden: $item->{ItemLabels::HIDDEN_FIELD});
             $labelSettings = ItemLabels::settingsOf($item->label_settings ?? null);
             $item->new_label_corner = $labelSettings['new']['corner'];
             $item->own_labels = $labelSettings['own'];
@@ -1865,6 +1868,7 @@ class ItemModel extends AlfaAdminModel
         // ends before it starts is refused and nothing is saved. A write that posts no ticks leaves them as they are;
         // one that posts none of the settings' fields leaves the column as it is.
         $labelRows = \array_key_exists('labels', $data) ? ItemLabels::posted(labels: $data['labels']) : null;
+        $labelsHidden = \array_key_exists('labels', $data) ? ItemLabels::hiddenPosted(labels: $data['labels']) : null;
         $labelSettingsKeys = ['new_label_corner', 'own_labels'];
 
         // A label newly ticked must be one the Labels tab offers (RecordPickerPolicy): never one archived or in the
@@ -2298,9 +2302,9 @@ class ItemModel extends AlfaAdminModel
             // exists, so one deleted since the check above leaves no link.
             RelatedItems::replace(db: $db, itemId: (int) $currentId, links: $relatedLinks);
 
-            // The labels, as the Labels tab posted them.
+            // The labels, as the Labels tab posted them: those given one by one and those it turns off.
             if ($labelRows !== null) {
-                ItemLabels::replace(db: $db, itemId: (int) $currentId, rows: $labelRows);
+                ItemLabels::replace(db: $db, itemId: (int) $currentId, rows: $labelRows, hidden: $labelsHidden);
             }
 
             // The product's own page sections, as the Sections tab posted them: a form with no row carries no list,

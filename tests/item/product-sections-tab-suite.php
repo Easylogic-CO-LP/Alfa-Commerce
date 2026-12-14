@@ -319,7 +319,7 @@ $app->loadDocument();
 // The template the layouts draw with (harness SiteTemplate).
 SiteTemplate::pin($app);
 Components::set(['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
-(new ReflectionProperty(\Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords::class, 'parents'))
+(new ReflectionProperty(\Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope::class, 'parents'))
     ->setValue(null, [3 => 0, 7 => 3, 8 => 7, 30 => 0, 40 => 0]);
 
 // ST2

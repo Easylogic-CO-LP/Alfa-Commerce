@@ -48,6 +48,15 @@ $wa->useScript('keepalive')
                 <?php echo $this->form->renderField('corner'); ?>
                 <?php echo $this->form->renderField('record_note'); ?>
             </fieldset>
+
+            <?php // The products that show it by themselves, by their categories, besides those given it one by one; the
+                  // toolbar's Reach lists them all. ?>
+            <fieldset class="adminform">
+                <legend><?php echo Text::_('COM_ALFA_LABEL_FS_PRODUCTS'); ?></legend>
+                <?php echo $this->form->renderField('categories'); ?>
+                <?php echo $this->form->renderField('with_subcategories'); ?>
+                <?php echo $this->form->renderField('excluded_categories'); ?>
+            </fieldset>
         </div>
         <div class="col-lg-3">
             <?php // Everything about publishing beside the look, as a module's edit screen has it: whether it is

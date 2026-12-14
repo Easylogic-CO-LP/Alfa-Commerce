@@ -556,6 +556,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
   `item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot on the product page; empty = not shown on the product page',
   `corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the label sits in when its slot is the image: top-left, top-right, bottom-left or bottom-right',
   `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the storefront filters offer it (the filter panel of a products page, a module that shows the filters, a menu item''s preset filters, the REST API''s filter[label])',
+  `with_subcategories` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only',
   `state` tinyint(1) DEFAULT 1,
   `publish_up` datetime DEFAULT NULL,
   `publish_down` datetime DEFAULT NULL,
@@ -578,12 +579,34 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
   `corner` varchar(12) DEFAULT NULL COMMENT 'The corner of the image this product shows the label in: top-left, top-right, bottom-left or bottom-right; NULL = the label''s own corner',
   `list_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place',
   `item_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place',
+  `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the product does not show the label its categories would show it; 0 = the product is given the label one by one',
   PRIMARY KEY (`item_id`, `label_id`),
   KEY `idx_label_id` (`label_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The labels a product ticks, each in a corner and at places of the card and the product page of its own when chosen';
 
 ALTER TABLE `#__alfa_item_labels` ADD COLUMN `list_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place' AFTER `corner` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_item_labels` ADD COLUMN `item_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place' AFTER `list_slot` /** CAN FAIL **/;
+
+-- Labels by category: a label's categories, whether they reach their subcategories and the categories it is not shown
+-- in, as a page section's; a product turns off a label its categories would show it with a row marked hidden. On the
+-- tables an earlier build of this version created, the columns are added with the values of a new label (the
+-- subcategories too) and of a label given one by one.
+ALTER TABLE `#__alfa_labels` ADD COLUMN `with_subcategories` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only' AFTER `filterable` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_item_labels` ADD COLUMN `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the product does not show the label its categories would show it; 0 = the product is given the label one by one' AFTER `item_slot` /** CAN FAIL **/;
+
+CREATE TABLE IF NOT EXISTS `#__alfa_label_categories` (
+  `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products show it',
+  PRIMARY KEY (`label_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories whose products show a label by themselves; none = only the products given it';
+
+CREATE TABLE IF NOT EXISTS `#__alfa_label_excluded_categories` (
+  `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products, and those of the categories below it, do not show it by its categories',
+  PRIMARY KEY (`label_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a label is not shown in by its categories, with the categories below them';
 
 ALTER TABLE `#__alfa_items` ADD COLUMN `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner' AFTER `discount_rules` /** CAN FAIL **/;
 ALTER TABLE `#__alfa_items` ADD COLUMN `new_label` tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new: until new_until, else for the shop''s days, Options), 1 = always, 0 = never' AFTER `label_settings` /** CAN FAIL **/;
