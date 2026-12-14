@@ -32,6 +32,7 @@
 PHP_SAPI === 'cli' or exit;
 
 require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
 
 $tests = \dirname(__DIR__);
 $harness = $tests . '/harness/ThisCopy.php';
@@ -53,28 +54,9 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
 
 echo "A suite refuses a docroot that runs another copy of what it reads\n" . str_repeat('=', 70) . "\n";
 
-// The run's folder, removed when the run ends however it ends: a link is removed as a link, never followed.
+// The run's folder, removed when the run ends however it ends, a link as a link, never followed (harness ProcessEnd).
 $root = sys_get_temp_dir() . '/this-copy-' . bin2hex(random_bytes(3));
-$remove = static function (string $path) use (&$remove): void {
-    if (is_link($path) || is_file($path)) {
-        unlink($path);
-
-        return;
-    }
-
-    if (!is_dir($path)) {
-        return;
-    }
-
-    foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $entry) {
-        $remove($path . '/' . $entry);
-    }
-
-    rmdir($path);
-};
-register_shutdown_function(static function () use ($remove, $root): void {
-    $remove($root);
-});
+ProcessEnd::folder($root);
 
 $write = static function (string $file, string $content): void {
     if (!is_dir(\dirname($file))) {
