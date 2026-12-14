@@ -293,7 +293,7 @@ final class AlfaInstallerGate
 
         try {
             Log::addLogger(['text_file' => self::LOG['file']], AlfaLog::priorities(), [self::LOG['category']]);
-            Log::add($notice . ' (' . $key . ')', Log::WARNING, self::LOG['category']);
+            Log::add(sprintf(self::LEFTOVERS, $name) . ' (' . $key . ')', Log::WARNING, self::LOG['category']);
         } catch (Throwable) {
             // The page says it; the log is the second copy.
         }

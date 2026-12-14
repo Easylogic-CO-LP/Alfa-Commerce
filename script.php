@@ -1145,13 +1145,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1208,13 +1207,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_COLUMN_DEFAULTS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not give columns the default this version needs: %2$s. Install the package again; until then a payment method, a shipping method or an order status saved without its colours is refused.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1306,13 +1304,12 @@ class com_alfaInstallerScript extends InstallerScript
                 $given = $giveBack();
             }
         } catch (\Throwable $e) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_VARIANT_SIZES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not let the variants\' weight and sizes follow their product: %2$s. Install the package again; until then a variant made without a weight weighs 0.',
                 values:   [$this->packageVersion, $table . ' (' . $e->getMessage() . ')'],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
             $failed = true;
         }
 
@@ -1436,13 +1433,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_WIDER_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not make longer columns this version needs: %2$s. Install the package again; until then an image of a long address or file name cannot be saved.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1491,13 +1487,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1584,13 +1579,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_TABLES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not create tables this version needs: %2$s. Install the package again; the pages that read them need them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1623,13 +1617,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'error',
             );
-            Factory::getApplication()->enqueueMessage($message, 'error');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
         }
     }
 
@@ -1662,13 +1655,12 @@ class com_alfaInstallerScript extends InstallerScript
             $named[] = $column . ' (' . $reason . ')';
         }
 
-        $message = $this->installerText(
+        $this->sayAndLog(
             key:      'COM_ALFA_INSTALL_PLACE_KEYS_FAILED',
             fallback: 'Alfa Commerce %1$s could not add the key that finds the addresses of a place to these columns: %2$s. Deleting a place still checks those addresses, more slowly; the next installation adds the key.',
             values:   [$this->packageVersion, implode('; ', $named)],
+            type:     'warning',
         );
-        Factory::getApplication()->enqueueMessage($message, 'warning');
-        self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
     }
 
     /**
@@ -1719,13 +1711,12 @@ class com_alfaInstallerScript extends InstallerScript
 
             return true;
         } catch (\Throwable $e) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_DISCOUNT_TAGS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not carry the discounts\' sale tag switches into their positions: %2$s. The discounts keep them; the next installation carries them.',
                 values:   [$this->packageVersion, $e->getMessage()],
+                type:     'warning',
             );
-            Factory::getApplication()->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
 
             return false;
         }
@@ -1876,13 +1867,12 @@ class com_alfaInstallerScript extends InstallerScript
                     );
                 }
             } catch (\Throwable $e) {
-                $message = $this->installerText(
+                $this->sayAndLog(
                     key:      'COM_ALFA_INSTALL_SHOWON_BY_NUMBER_FAILED',
                     fallback: 'Alfa Commerce %1$s could not make the visibility rules of %2$s name their fields by number: %3$s. The rules and the fields\' keys stay as they are; the next installation carries them.',
                     values:   [$this->packageVersion, $db->replacePrefix($fieldsTable), $e->getMessage()],
+                    type:     'warning',
                 );
-                Factory::getApplication()->enqueueMessage($message, 'warning');
-                self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
                 $unmoved[] = $fieldsTable;
             }
         }
@@ -2037,13 +2027,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_LEFTOVER_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not drop columns no code reads: %2$s. The shop works with them; the next installation drops them.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'warning',
             );
-            Factory::getApplication()->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
         }
     }
 
@@ -2295,6 +2284,23 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
+     * Say a step that went wrong on the installation page, in the words of {@see self::installerText()}, and write it to
+     * the maintenance log in English, whatever language the administrator reads.
+     *
+     * @param string $key The language key.
+     * @param string $fallback The English text, its values numbered.
+     * @param array $values The values.
+     * @param string $type The message's type and the line's priority: warning or error.
+     *
+     * @since 3.0.0
+     */
+    private function sayAndLog(string $key, string $fallback, array $values, string $type): void
+    {
+        Factory::getApplication()->enqueueMessage($this->installerText(key: $key, fallback: $fallback, values: $values), $type);
+        self::maintenanceLog(line: vsprintf($fallback, $values), priority: $type === 'error' ? \Joomla\CMS\Log\Log::ERROR : \Joomla\CMS\Log\Log::WARNING);
+    }
+
+    /**
      * Install-time hook.
      *
      * Order matters: the component's namespace first (the bundled extensions'
@@ -2389,13 +2395,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
 
         if ($failed !== []) {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_REMOVED_PLUGINS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not uninstall plugins it no longer ships: %2$s. The shop works without them; uninstall them in System > Manage > Extensions.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
+                type:     'warning',
             );
-            Factory::getApplication()->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
         }
     }
 
@@ -3104,13 +3109,12 @@ class com_alfaInstallerScript extends InstallerScript
 
         foreach ($byReason as $reason => $roles)
         {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_ADDRESS_FIELDS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add the checkout fields a new shop has and your shop lacks, %2$s: %3$s If the checkout needs them, add them in Configuration > Form Fields.',
                 values:   [$this->packageVersion, $list($names($roles)), (string) $reason],
+                type:     'warning',
             );
-            $app->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
         }
     }
 
@@ -3311,13 +3315,12 @@ class com_alfaInstallerScript extends InstallerScript
         }
         catch (\Throwable $e)
         {
-            $message = $this->installerText(
+            $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_PLACES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not apply the list of countries and regions: %2$s The places are as they were; install Alfa Commerce again.',
                 values:   [$this->packageVersion, $e->getMessage()],
+                type:     'warning',
             );
-            $app->enqueueMessage($message, 'warning');
-            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::WARNING);
 
             return;
         }
@@ -3485,6 +3488,7 @@ class com_alfaInstallerScript extends InstallerScript
             ['#__alfa_manufacturers', 'COM_ALFA_INSTALL_ADDRESSES_MANUFACTURERS', '%d manufacturers', '%d manufacturer'],
         ];
         $counted = [];
+        $logged = [];
 
         foreach ($kinds as [$table, $key, $many, $one])
         {
@@ -3496,7 +3500,8 @@ class com_alfaInstallerScript extends InstallerScript
             }
 
             $phrase = Text::plural($key, $count);
-            $counted[] = $phrase === $key ? sprintf($count === 1 ? $one : $many, $count) : $phrase;
+            $logged[] = sprintf($count === 1 ? $one : $many, $count);
+            $counted[] = $phrase === $key ? end($logged) : $phrase;
         }
 
         if ($counted === [])
@@ -3512,7 +3517,7 @@ class com_alfaInstallerScript extends InstallerScript
         );
 
         self::maintenanceLog(
-            line: sprintf('Update to %s: web addresses made from their names for %s.', self::SCHEMA_VERSION, $list),
+            line: sprintf('Update to %s: web addresses made from their names for %s.', self::SCHEMA_VERSION, implode(', ', $logged)),
             priority: \Joomla\CMS\Log\Log::INFO,
         );
 

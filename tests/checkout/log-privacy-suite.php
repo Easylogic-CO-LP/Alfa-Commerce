@@ -31,6 +31,11 @@
  *         variable), the checkout's submitted details or a statement's text, but the ones read here: each holds a
  *         state, ids or counts.
  *
+ *   [PL8] ★ no log line is made from a language key: a process that loaded no language (a task, the console) writes the
+ *         key itself, and an administrator in Greek writes Greek. The order e-mails' line says the order, the status and
+ *         the cleaned reason in English; every other log call of the package takes its words from no key, but the four
+ *         that show Joomla's own refusal on the screen through its jerror log.
+ *
  * Joomla is not booted. The component's files are loaded from the repository, or from an installed site; the words are
  * their keys (a stand-in of Text); the database is SQLite in memory with the real statements, the check's MySQL union
  * of parenthesised selects read as SQLite's selects from subqueries, the same members, and a write of the details
@@ -118,6 +123,7 @@ namespace {
     require_once $path('tests/harness/InstallCompare.php');
 
     use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+    use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
     use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
     use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
     use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchService;
@@ -500,6 +506,31 @@ namespace {
         'NamedLock.php: var_export($released',
         'OrderMoneyLock.php: var_export($released',
     ]);
+
+    echo "\nPL8 the words of a log line\n";
+    $check('[PL8] ★ an order e-mail that was not sent: the order, the status and the cleaned reason, in English with no language loaded', $try(static fn (): mixed => (new \ReflectionMethod(EmailService::class, 'notSentLine'))
+        ->invoke(null, 901, 4, ErrorText::of('SMTP Error: The following recipients failed: eleni@example.invalid'))), 'Order #901: the e-mail of status #4 was not sent: SMTP Error: The following recipients failed: <address>');
+    $worded = [];
+
+    foreach ([...$packageFiles(), $path('script.php')] as $file) {
+        $source = (string) file_get_contents($file);
+
+        foreach (['Log::add(', 'Log::write(', 'Tasks::log(', 'self::log(', '$this->log(', '$this->logWarning(', 'self::maintenanceLog('] as $writer) {
+            foreach ($calls($source, $writer) as $call) {
+                // $this->log([...]) of a payment or shipping plugin is a row of the order's own history, which staff read
+                // on the order's screen in their words: no log file.
+                if (str_starts_with($call, '$this->log([')) {
+                    continue;
+                }
+
+                if (preg_match("/(?<!\\w)Text::\\w+\\(|'(?:COM|PLG|MOD)_ALFA_[A-Z_]+'/", $call) === 1 && !str_contains($call, "'jerror'")) {
+                    $worded[] = basename($file) . ': ' . mb_substr($call, 0, 120);
+                }
+            }
+        }
+    }
+
+    $check('[PL8] ★ no log call of the package takes its words from a language key', $worded, []);
 
     echo "\nlog privacy: {$pass} passed, {$fail} failed\n";
     exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: []));

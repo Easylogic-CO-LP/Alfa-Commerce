@@ -924,7 +924,7 @@ class EmailService
         $offError = 'Sending mail is switched off for the site (Global Configuration, Send Mail: No).';
         $notSent = static function (string $unit) use ($outcome, $offError, $orderId, $statusId): void {
             Log::add(
-                entry:    Text::sprintf('COM_ALFA_ORDEREMAIL_LOG_SEND_FAILED', $orderId, $statusId, $offError),
+                entry:    self::notSentLine(orderId: $orderId, statusId: $statusId, reason: $offError),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderemail',
             );
@@ -1327,12 +1327,7 @@ class EmailService
             return [self::OUTCOME_SENT, ''];
         } catch (Throwable $e) {
             Log::add(
-                entry:    Text::sprintf(
-                    'COM_ALFA_ORDEREMAIL_LOG_SEND_FAILED',
-                    $orderId,
-                    $statusId,
-                    ErrorText::of($e),
-                ),
+                entry:    self::notSentLine(orderId: $orderId, statusId: $statusId, reason: ErrorText::of($e)),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderemail',
             );
@@ -1340,6 +1335,20 @@ class EmailService
             // Anything before the send (rendering, the mailer) handed nothing over.
             return [$watch?->outcome(sent: $sent) ?? self::OUTCOME_FAILED, ErrorText::of($e)];
         }
+    }
+
+    /**
+     * The log's line of a status e-mail that was not sent: English in every process, one that loaded no language too.
+     *
+     * @param int $orderId The order.
+     * @param int $statusId The status whose e-mail it was.
+     * @param string $reason Why, cleaned ({@see ErrorText::of()}).
+     *
+     * @since  3.0.0
+     */
+    private static function notSentLine(int $orderId, int $statusId, string $reason): string
+    {
+        return \sprintf('Order #%d: the e-mail of status #%d was not sent: %s', $orderId, $statusId, $reason);
     }
 
     /**

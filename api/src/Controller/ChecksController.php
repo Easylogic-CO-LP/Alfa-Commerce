@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\CartRetentionJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\SetupChecklistJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Language\Text;
@@ -81,7 +82,7 @@ class ChecksController extends ApiController
      */
     public function reconciliation()
     {
-        return $this->askNow(enqueue: static fn (): Enqueued => ReconciliationJob::enqueue(), label: 'COM_ALFA_TASKS_HANDLER_ORDER_RECONCILIATION');
+        return $this->askNow(enqueue: static fn (): Enqueued => ReconciliationJob::enqueue(), label: 'COM_ALFA_TASKS_HANDLER_ORDER_RECONCILIATION', job: ReconciliationJob::NAME);
     }
 
     /**
@@ -94,7 +95,7 @@ class ChecksController extends ApiController
      */
     public function purgeCarts()
     {
-        return $this->askNow(enqueue: static fn (): Enqueued => CartRetentionJob::enqueue(), label: 'COM_ALFA_TASKS_HANDLER_CART_RETENTION');
+        return $this->askNow(enqueue: static fn (): Enqueued => CartRetentionJob::enqueue(), label: 'COM_ALFA_TASKS_HANDLER_CART_RETENTION', job: CartRetentionJob::NAME);
     }
 
     /**
@@ -107,7 +108,7 @@ class ChecksController extends ApiController
      */
     public function setupChecklist()
     {
-        return $this->askNow(enqueue: static fn (): Enqueued => SetupChecklistStore::checkNow(), label: 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST');
+        return $this->askNow(enqueue: static fn (): Enqueued => SetupChecklistStore::checkNow(), label: 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST', job: SetupChecklistJob::NAME);
     }
 
     /**
@@ -116,6 +117,7 @@ class ChecksController extends ApiController
      *
      * @param callable(): Enqueued $enqueue The job's enqueue().
      * @param string $label The job's label (its policy's), for the sentence.
+     * @param string $job The job's name, for the log.
      *
      * @return static
      *
@@ -123,19 +125,19 @@ class ChecksController extends ApiController
      *
      * @since  3.0.0
      */
-    private function askNow(callable $enqueue, string $label)
+    private function askNow(callable $enqueue, string $label, string $job)
     {
         try {
             $queued = TaskStaff::askNow(queued: $enqueue());
             $row = $queued->id > 0 ? TaskDocument::row(id: $queued->id) : null;
         } catch (Throwable $e) {
-            Log::add('REST API: ' . Text::_($label) . ' could not be queued: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
+            Log::add('REST API: the job ' . $job . ' could not be queued: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
 
             throw new Save(Text::sprintf('COM_ALFA_API_JOB_NOT_QUEUED', Text::_($label)), 500, $e);
         }
 
         if ($row === null) {
-            Log::add('REST API: ' . Text::_($label) . ' was not queued' . ($queued->reason !== '' ? ' (' . $queued->reason . ')' : '') . '.', Log::ERROR, 'com_alfa');
+            Log::add('REST API: the job ' . $job . ' was not queued' . ($queued->reason !== '' ? ' (' . $queued->reason . ')' : '') . '.', Log::ERROR, 'com_alfa');
 
             throw new Save(Text::sprintf('COM_ALFA_API_JOB_NOT_QUEUED', Text::_($label)), 500);
         }

@@ -646,7 +646,11 @@ final class CartMethods
         // already have entered would be a lie, so this goes where the person
         // who CAN fix it will read it, with the reason in words.
         $message = Text::sprintf('COM_ALFA_CART_DESTINATION_NOT_RESOLVABLE', Text::_(self::destinationStateKey(state: $state)));
-        Log::add($message, Log::WARNING, 'com_alfa.cart');
+        Log::add('A method delivers to some places only, and the checkout cannot tell where this order goes: its place field is ' . match ($state) {
+            FieldsHelper::DESTINATION_MISSING => 'missing',
+            FieldsHelper::DESTINATION_AMBIGUOUS => 'not chosen, and it has several',
+            default => 'deleted, unpublished or hidden',
+        } . '.', Log::WARNING, 'com_alfa.cart');
 
         $app = Factory::getApplication();
 

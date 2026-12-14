@@ -582,7 +582,7 @@ class ItemController extends FormController
                             'Inline stock correction refused for item %d at location %d, nothing applied: %s',
                             $id,
                             $locationId,
-                            $message,
+                            $e !== null ? ErrorText::of($e) : 'the product is archived, has variants now or no longer tracks stock',
                         ),
                         priority: Log::WARNING,
                         category: 'com_alfa.inventory',
