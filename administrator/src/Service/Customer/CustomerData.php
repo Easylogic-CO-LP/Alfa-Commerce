@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Customer;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
@@ -506,10 +507,13 @@ final class CustomerData
      */
     private function currencyCodes(): array
     {
-        return array_map('strval', $this->db->setQuery(
-            $this->db->getQuery(true)
+        return array_map('strval', KeyedColumn::read(
+            db: $this->db,
+            query: $this->db->getQuery(true)
                 ->select($this->db->quoteName(['id', 'code']))
                 ->from($this->db->quoteName('#__alfa_currencies')),
-        )->loadAssocList('id', 'code') ?: []);
+            key: 'id',
+            column: 'code',
+        ));
     }
 }
