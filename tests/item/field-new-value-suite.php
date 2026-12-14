@@ -193,6 +193,20 @@ foreach ([
     $db->setQuery($statement)->execute();
 }
 
+// In memory no site lays Joomla's template styles and menu: the run makes what the field's Display tab reads of them
+// (PluginlayoutField: the storefront's styles, and the ones its published menu items draw with) and what the
+// administrator draws with (harness SiteTemplate: its default style, Joomla's own Atum). On a site, siteTables() lays
+// the shop's styles and an empty copy of its menu.
+if (!$run->onSite) {
+    foreach ([
+        'CREATE TABLE `#__template_styles` (`id` INTEGER PRIMARY KEY, `template` VARCHAR(50), `client_id` INTEGER, `home` CHAR(7), `parent` VARCHAR(50), `inheritable` INTEGER, `params` TEXT)' . $own,
+        "INSERT INTO `#__template_styles` VALUES (1, 'atum', 1, '1', '', 1, '{}')",
+        'CREATE TABLE `#__menu` (`id` INTEGER PRIMARY KEY, `client_id` INTEGER, `published` INTEGER, `template_style_id` INTEGER)' . $own,
+    ] as $statement) {
+        $db->setQuery($statement)->execute();
+    }
+}
+
 // Every other table of the site (Joomla's own, what its code reads during a request), the run's own and empty.
 $run->siteTables();
 
