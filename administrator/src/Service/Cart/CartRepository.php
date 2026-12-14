@@ -601,7 +601,7 @@ class CartRepository
      *
      * @return bool Whether the row was there to delete.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function deleteCartRow(int $cartId, ?string $quietSince = null): bool
     {

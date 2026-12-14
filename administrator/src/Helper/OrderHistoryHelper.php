@@ -186,7 +186,7 @@ final class OrderHistoryHelper
      *
      * @return string|null Null when the context names no report.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function reportResolved(array $context): ?string
     {

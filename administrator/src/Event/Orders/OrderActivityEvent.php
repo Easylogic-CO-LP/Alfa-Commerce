@@ -52,7 +52,7 @@ final class OrderActivityEvent extends AbstractImmutableEvent
     /**
      * The line, payment or parcel the entry is about, 0 for the order itself.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function entityId(): int
     {
@@ -63,7 +63,7 @@ final class OrderActivityEvent extends AbstractImmutableEvent
      * Of a payment or a parcel: whether a person wrote it, on a screen of the order or over the REST API. False for
      * what a payment or shipping plugin wrote, and for what followed from another write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function byHand(): bool
     {

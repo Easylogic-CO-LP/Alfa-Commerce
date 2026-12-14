@@ -10914,7 +10914,7 @@ final class PaymentLedger
      * @param bool $staff The write of a staff entry point.
      * @param string $writer The payment plugin writing, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function byHand(bool $staff, string $writer): bool
     {
@@ -15773,7 +15773,7 @@ final class PaymentLedger
      * @param object $outcome The resolution, as it is kept.
      * @param string $reference The report as staff know it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function logReportResolved(object $payment, object $outcome, string $reference): void
     {

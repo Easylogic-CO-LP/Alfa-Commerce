@@ -56,7 +56,7 @@ class PrepareForCartEvent extends AbstractImmutableEvent
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $words = [];
 
@@ -174,7 +174,7 @@ class PrepareForCartEvent extends AbstractImmutableEvent
      *
      * @param string|array<string, string> $words The text, or a text by language tag.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setWords(string|array $words): void
     {
@@ -192,7 +192,7 @@ class PrepareForCartEvent extends AbstractImmutableEvent
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getWords(): array
     {

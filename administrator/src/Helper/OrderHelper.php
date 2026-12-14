@@ -157,7 +157,7 @@ class OrderHelper
      *
      * @return object[] Copies; the lines given are left as they were read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function linesIn(array $items, string $language): array
     {

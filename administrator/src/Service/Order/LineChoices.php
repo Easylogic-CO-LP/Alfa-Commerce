@@ -24,14 +24,14 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
  * value is one the line's variant is made of. The texts are plain: customers type some of them, so whoever prints one
  * escapes it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class LineChoices
 {
     /**
      * The most characters a document prints of a line's choices: a row of a document does not go over a page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SENTENCE_LENGTH = 1000;
 
@@ -46,7 +46,7 @@ final class LineChoices
      *                      unit price, a stored decimal) and in_name: whether the line's name says the choice already,
      *                      a value its variant is made of found in the name as words of its own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(object $line): array
     {
@@ -72,7 +72,7 @@ final class LineChoices
      *
      * @return list<string> Each as "Box: Wooden", or the field's name alone when it has nothing to say. Plain text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function printed(object $line): array
     {
@@ -90,7 +90,7 @@ final class LineChoices
      * @return string|null Plain text on one line, cut with three dots after SENTENCE_LENGTH characters; null for a line
      *                     with no choice to print.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sentence(object $line): ?string
     {
@@ -110,7 +110,7 @@ final class LineChoices
      * @param string $name The line's name.
      * @param string $value The value's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function says(string $name, string $value): bool
     {

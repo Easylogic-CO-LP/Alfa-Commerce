@@ -101,7 +101,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @var array<string, array{0: string, 1: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const ORDER_MONEY = [
         'payment.added' => ['PAYMENT_ADDED', 'payment'],
@@ -123,7 +123,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @var array<string, array{0: string, 1: string, 2: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const METHODS = [
         'payment' => ['#__alfa_order_payments', 'payment_method', 'id_payment_method'],
@@ -516,7 +516,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * The language names are written in: the one the person who acts works in. An entry keeps its words as they were
      * written, so it is read in the language of the screen the act was done on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function language(): string
     {
@@ -615,7 +615,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @return string The name, '-' where the order keeps none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function methodOf(OrderActivityEvent $event): string
     {

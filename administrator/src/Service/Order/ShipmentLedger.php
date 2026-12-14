@@ -2404,7 +2404,7 @@ final class ShipmentLedger
      * @param bool $staff The write of a staff entry point.
      * @param string $writer The shipping plugin writing, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function byHand(bool $staff, string $writer): bool
     {

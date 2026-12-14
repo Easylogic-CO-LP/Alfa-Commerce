@@ -114,7 +114,7 @@ final class CartRetentionJob implements JobHandler
      * @param array<string, mixed> $state Where the run is.
      * @param int $units The carts to consider.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function carts(array $state, int $units): JobChunk
     {
@@ -147,7 +147,7 @@ final class CartRetentionJob implements JobHandler
      * @param array<string, mixed> $state Where the run is.
      * @param int $units The records to delete.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function details(array $state, int $units): JobChunk
     {
@@ -183,7 +183,7 @@ final class CartRetentionJob implements JobHandler
      *
      * @return array{id: int, at: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function seen(DatabaseDriver $db): ?array
     {
@@ -210,7 +210,7 @@ final class CartRetentionJob implements JobHandler
      * @param array{id: int, at: string}|null $seen What an earlier run wrote down.
      * @param string $now The moment, UTC.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function oldEnough(?array $seen, string $now): int
     {

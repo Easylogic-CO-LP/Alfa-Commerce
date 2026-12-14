@@ -26,7 +26,7 @@ final class OrderSource
     /**
      * An order its customer placed at the storefront's checkout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STOREFRONT = 'storefront';
 
@@ -58,7 +58,7 @@ final class OrderSource
      *
      * @param string $source The order's source.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function placedByCustomer(string $source): bool
     {

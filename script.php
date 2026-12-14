@@ -446,7 +446,7 @@ class com_alfaInstallerScript extends InstallerScript
      * compared it as the database compares names; the installation gives it this definition
      * ({@see self::exactAlertAddresses()}).
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const EXACT_ALERT_ADDRESS = "varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s'";
 
@@ -1467,7 +1467,7 @@ class com_alfaInstallerScript extends InstallerScript
      * log, and the next installation does it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function exactAlertAddresses(): void
     {

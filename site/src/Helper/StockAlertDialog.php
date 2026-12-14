@@ -98,7 +98,7 @@ final class StockAlertDialog
      *
      * @param Input $post What the request posted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function answered(Input $post): bool
     {

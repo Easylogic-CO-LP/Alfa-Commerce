@@ -298,7 +298,7 @@ final class StockAlerts
      * @param int $placeId The place the product page was priced for, 0 when none was known.
      * @param string $language The language the request is made in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function askedAnew(int $itemId, int $combinationId, string $email, int $userId, int $placeId, string $language): void
     {
@@ -616,7 +616,7 @@ final class StockAlerts
      *
      * @param list<int> $ids The requests.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function written(array $ids): void
     {
@@ -639,7 +639,7 @@ final class StockAlerts
      *
      * @param object $alert The request ({@see self::find()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitAgain(object $alert): void
     {
@@ -883,7 +883,7 @@ final class StockAlerts
      * What ended is: a request sent before :before, or one whose e-mail did not go and has no task left that could
      * send it, settled by staff and past the Background screen's days: nothing uses its address any more.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function ended(): string
     {

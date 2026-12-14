@@ -26,21 +26,21 @@ use Joomla\Database\DatabaseDriver;
  * An account's own addresses are never among these. The test is made in the statement that deletes, so a record an
  * order or a cart takes meanwhile stays.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class UnusedGuestDetails
 {
     /**
      * The table of the details.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const TABLE = '#__alfa_user_info';
 
     /**
      * @param DatabaseDriver $db The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseDriver $db)
     {
@@ -55,7 +55,7 @@ final class UnusedGuestDetails
      *
      * @return int How many were deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(array $ids, array $besideOrders = [], bool $besideCarts = false): int
     {
@@ -87,7 +87,7 @@ final class UnusedGuestDetails
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function leftBehind(int $upTo, int $limit, int $after = 0): array
     {
@@ -104,7 +104,7 @@ final class UnusedGuestDetails
      * @param int $upTo The newest record to look at.
      * @param int $after Only records after this one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function countLeftBehind(int $upTo, int $after = 0): int
     {
@@ -115,7 +115,7 @@ final class UnusedGuestDetails
      * The newest record there is, 0 for none. The records carry no date, so what is as old as this one is known later
      * by its number alone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function newest(): int
     {
@@ -125,7 +125,7 @@ final class UnusedGuestDetails
     /**
      * The statement's part that finds the records left behind.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function fromLeftBehind(int $upTo, int $after): string
     {
@@ -141,7 +141,7 @@ final class UnusedGuestDetails
      * @param list<int> $besideOrders Orders that do not count.
      * @param bool $besideCarts No cart counts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function unused(array $besideOrders = [], bool $besideCarts = false): string
     {
@@ -168,7 +168,7 @@ final class UnusedGuestDetails
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ids(array $ids): array
     {

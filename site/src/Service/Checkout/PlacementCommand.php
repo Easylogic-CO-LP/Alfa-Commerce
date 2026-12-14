@@ -136,7 +136,7 @@ final class PlacementCommand
      * The network address the order keeps: the customer's, or none. The request's is the customer's only where the
      * customer placed the order ({@see OrderSource::placedByCustomer()}); staff place it on their own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function customerAddress(): ?string
     {

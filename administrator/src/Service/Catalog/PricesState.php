@@ -135,7 +135,7 @@ final class PricesState
      * @param int $itemId The product.
      * @param int $combinationId The combination; 0 for the product's own rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function toTell(int $itemId, int $combinationId = 0): ?string
     {
@@ -160,7 +160,7 @@ final class PricesState
      * @param int $itemId The product.
      * @param int $combinationId The combination; 0 for the product's own rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function changedSince(?string $before, int $itemId, int $combinationId = 0): bool
     {
