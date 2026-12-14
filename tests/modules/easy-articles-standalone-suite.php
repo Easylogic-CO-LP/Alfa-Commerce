@@ -58,11 +58,8 @@ if (!is_file($docroot . '/libraries/bootstrap.php') || !is_file($module . '/mod_
     exit(2);
 }
 
-if (!$installed && (realpath($docroot . '/modules/mod_easy_articles') !== realpath($module)
-    || realpath($docroot . '/media/mod_easy_articles') !== realpath($module . '/media'))) {
-    fwrite(STDERR, "The docroot's modules/mod_easy_articles and media/mod_easy_articles are not this copy's: link them to this copy's module and its media folder, or run the installed copy.\n");
-    exit(2);
-}
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+ThisCopy::orRefuse(docroot: $docroot, parts: ['module:mod_easy_articles']);
 
 $pass = 0;
 $fail = 0;

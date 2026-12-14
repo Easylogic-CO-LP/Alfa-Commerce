@@ -64,10 +64,8 @@ if (!is_file($docroot . '/libraries/bootstrap.php')) {
     exit(2);
 }
 
-if (realpath($docroot . '/administrator/components/com_alfa/layouts') !== realpath($adminLayouts)) {
-    fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: Joomla would draw its layouts, not these. Link it to this copy's administrator folder, or run the installed copy.\n");
-    exit(2);
-}
+require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+ThisCopy::orRefuse(docroot: $docroot, parts: ['component']);
 
 // The script's half runs the panel's own script in node; without it ST4 is skipped, check by check.
 $node = trim((string) shell_exec('command -v node 2>/dev/null'));

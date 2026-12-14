@@ -188,10 +188,8 @@ namespace {
     \define('JPATH_ROOT', $docroot);
     \define('JPATH_ADMINISTRATOR', $docroot . '/administrator');
 
-    if (realpath(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/install.mysql.utf8.sql') !== realpath($path('administrator/sql/install.mysql.utf8.sql'))) {
-        fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: the installer would read another install SQL. Link it to this copy's administrator folder, or run the installed copy.\n");
-        exit(2);
-    }
+    require_once $path('tests/harness/ThisCopy.php');
+    ThisCopy::orRefuse(docroot: $docroot, parts: ['component']);
 
     require_once $path('tests/harness/HeadlessChrome.php');
 
