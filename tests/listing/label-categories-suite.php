@@ -34,7 +34,7 @@
  *          takes off only labels given one by one and places only those.
  *   [LC9]  ★ two languages: the label a product shows by its categories is named in the request's language, in English
  *          and in Greek, and a name missing in Greek falls back to English; the products are the same.
- *   [LC10] ★ the update from a site without the tables: the install SQL, 2.3.0.sql and the installer's NEW_TABLES and
+ *   [LC10] ★ the update from a site without the tables: the install SQL, 3.0.0.sql and the installer's NEW_TABLES and
  *          NEW_COLUMNS state the two tables and the two columns alike, and the installer, on a site that lacks them,
  *          creates both tables from the install SQL and adds both columns after the columns they follow.
  *   [LC11] ★ the screens: the Label form holds the sections' three fields, of the same types and choices, drawn
@@ -684,7 +684,7 @@ namespace {
     // ── LC10 ────────────────────────────────────────────────────────────────
     echo "LC10 the update from a site without the tables\n";
     $install = $read('administrator/sql/install.mysql.utf8.sql');
-    $update = $read('administrator/sql/updates/mysql/2.3.0.sql');
+    $update = $read('administrator/sql/updates/mysql/3.0.0.sql');
     $create = static fn (string $sql, string $table): string => preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \(.*?\) ENGINE=[^\n]*;[ \t]*$/ms', $sql, $found) === 1 ? $found[0] : '';
     $tables = ['#__alfa_label_categories', '#__alfa_label_excluded_categories'];
 
@@ -713,7 +713,7 @@ namespace {
 
         return $out;
     });
-    $check('[LC10] ★ the install SQL and 2.3.0.sql make the two tables alike, NEW_TABLES lists them; the two columns stand alike in the install SQL, 2.3.0.sql\'s CREATE and ALTER and NEW_COLUMNS, after the columns they follow', $stated, [
+    $check('[LC10] ★ the install SQL and 3.0.0.sql make the two tables alike, NEW_TABLES lists them; the two columns stand alike in the install SQL, 3.0.0.sql\'s CREATE and ALTER and NEW_COLUMNS, after the columns they follow', $stated, [
         '#__alfa_label_categories' => [true, true, true], '#__alfa_label_excluded_categories' => [true, true, true],
         'with_subcategories' => [true, true, true, true], 'hidden' => [true, true, true, true],
     ]);

@@ -891,7 +891,7 @@ final class InventoryFixtures
      * unpublished and published last: a field without a category scope
      * applies to every category, so it is never published before its scope
      * row exists. It is marked in its params (fieldMarker()), never by its
-     * key: from 2.3.0 an item field has none.
+     * key: from 3.0.0 an item field has none.
      *
      * @param string[] $values     Value labels, in order (distinct, non-empty).
      * @param int      $categoryId A category made by category().

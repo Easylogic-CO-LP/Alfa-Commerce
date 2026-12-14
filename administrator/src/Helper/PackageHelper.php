@@ -2404,7 +2404,7 @@ class PackageHelper
      *
      * Only a name {@see self::buildPackageZip()} gives an archive is taken: the
      * folder is the site's temporary folder, shared with Joomla's installer, and
-     * a package uploaded there as com_alfa-2.3.0.zip is not ours to delete.
+     * a package uploaded there as com_alfa-3.0.0.zip is not ours to delete.
      *
      * @param string $tmpDir Temporary directory holding the archives.
      *

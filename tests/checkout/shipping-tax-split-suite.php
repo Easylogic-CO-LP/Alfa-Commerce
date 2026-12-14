@@ -689,7 +689,7 @@ sts_check('[S2] the method form offers the three choices, Proportional by defaul
     [true, 3, true, true]);
 
 $install = SourceFile::read($admin . '/sql/install.mysql.utf8.sql');
-$update = SourceFile::read($admin . '/sql/updates/mysql/2.3.0.sql');
+$update = SourceFile::read($admin . '/sql/updates/mysql/3.0.0.sql');
 $definition = static function (string $sql, string $table, string $column): string {
     $start = strpos($sql, 'CREATE TABLE IF NOT EXISTS `' . $table . '` (');
     $body = $start === false ? '' : substr($sql, $start, strpos($sql, ') ENGINE', $start) - $start);

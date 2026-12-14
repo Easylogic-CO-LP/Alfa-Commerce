@@ -230,7 +230,7 @@ class HtmlView extends BaseHtmlView
         // handed to the item as a read-only map after each method. The images of a block's methods are read in one call
         // per kind.
         //
-        // The item's lists of methods hold the block's, as they did before 2.3.0: those the shop set to show on the
+        // The item's lists of methods hold the block's, as they did before 3.0.0: those the shop set to show on the
         // product page by their own switch, keyed by number, for a template that lists them itself. The model read
         // every method that applies (ProductMethods::judge()); a code of the page's texts chooses among those
         // (ProductMethods::of()), never from these lists.

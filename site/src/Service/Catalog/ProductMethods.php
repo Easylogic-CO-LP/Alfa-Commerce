@@ -25,7 +25,7 @@ use WeakMap;
  * On a product's page: the methods that apply to the product and to the visitor, as the product model judged them when
  * it read the product ({@see self::judge()}). A method's own switch for the product page (show_on_product) governs the
  * block alone, the buy box's or the one a text prints whole ({@see self::inBlock()}), and the page's lists of methods
- * hold the block's, as they did before 2.3.0 ($item->payment_methods, $item->shipment_methods): a code that names a
+ * hold the block's, as they did before 3.0.0 ($item->payment_methods, $item->shipment_methods): a code that names a
  * method by its number shows it whatever that switch says, while the product and the visitor can use it (the owner's
  * decision 1, b, ruling R2), and reads it here, never from those lists. A method that does not apply is never shown,
  * whatever names it. In any other text, which names no product: the methods that apply to every product and to the

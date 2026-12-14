@@ -231,7 +231,7 @@ echo "\nDN7 every key of the three files has a reader\n";
 /**
  * The keys a notification written by an earlier release carries: the bell says a row by its stored key in the
  * reader's language (NotificationText), and no code of this release writes them any more. 2.2 told of a chargeback
- * and of its reversal; 2.3.0 tells of a dispute.
+ * and of its reversal; 3.0.0 tells of a dispute.
  */
 $storedKeys = ['COM_ALFA_NOTIFY_CHARGEBACK_TITLE', 'COM_ALFA_NOTIFY_CHARGEBACK_MSG', 'COM_ALFA_NOTIFY_CHARGEBACK_REVERSED_TITLE', 'COM_ALFA_NOTIFY_CHARGEBACK_REVERSED_MSG'];
 

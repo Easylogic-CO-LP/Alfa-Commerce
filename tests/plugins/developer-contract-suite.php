@@ -1,6 +1,6 @@
 <?php
 /**
- * WHAT 2.3.0 TELLS EXTENSION, PLUGIN AND TEMPLATE DEVELOPERS IS IN THE CODE: EVERY CALL, EVENT, NAME AND PLACE THE
+ * WHAT 3.0.0 TELLS EXTENSION, PLUGIN AND TEMPLATE DEVELOPERS IS IN THE CODE: EVERY CALL, EVENT, NAME AND PLACE THE
  * CHANGELOG GIVES THEM IS THERE AS WRITTEN, AND EVERY ONE IT REMOVES IS GONE.
  *
  * The changelog's entries for developers name classes, methods, constants, events and manifest elements. A developer
@@ -70,8 +70,8 @@
  *          sendForStatusChange() and has deliverForStatus(); ItemFieldsAdminHelper has no getShowonStateMap() and has
  *          getShowonDisplay().
  *   [DC16] ★ (changelog: AlfaInstallerGate::refusal() removed) AlfaInstallerGate has no refusal() and has
- *          rangeRefusal(); every Alfa plugin and module the component's manifest bundles declares <alfacore min="2.3"
- *          max="2.3"/>.
+ *          rangeRefusal(); every Alfa plugin and module the component's manifest bundles declares <alfacore min="3.0"
+ *          max="3.0"/>.
  *   [DC17] ★ (changelog: PriceResult::isPriced(); applyPriceIndexJoin() with pricedOnly) an unpriced PriceResult says
  *          so (isPriced() false, pricedFrom() the quantity from which a price applies) and its money getters throw
  *          instead of answering zero; the site items model's applyPriceIndexJoin() takes a second parameter, bool
@@ -227,7 +227,7 @@ namespace {
     $admin = 'Alfa\\Component\\Alfa\\Administrator\\';
     $site = 'Alfa\\Component\\Alfa\\Site\\';
 
-    echo "What 2.3.0 tells developers is in the code\n" . str_repeat('=', 70) . "\n";
+    echo "What 3.0.0 tells developers is in the code\n" . str_repeat('=', 70) . "\n";
 
     // == [DC1] the causes of onAlfaPricesChanged =============================================================
     $prices = $admin . 'Event\\Catalog\\PricesChangedEvent';
@@ -576,7 +576,7 @@ namespace {
         $ranges[$name] = $core === null ? 'none' : ((string) $core['min'] . '..' . (string) $core['max']);
     }
     $check('[DC16] the component bundles Alfa plugins and modules', \count($ranges) >= 10, true);
-    $check('[DC16] every Alfa plugin and module it bundles declares <alfacore min="2.3" max="2.3"/>', array_filter($ranges, static fn (string $range): bool => $range !== '2.3..2.3'), []);
+    $check('[DC16] every Alfa plugin and module it bundles declares <alfacore min="3.0" max="3.0"/>', array_filter($ranges, static fn (string $range): bool => $range !== '3.0..3.0'), []);
     if ($notAlfa !== []) {
         echo '       note: not an Alfa module, so not held to the lines: ' . implode(', ', $notAlfa) . "\n";
     }

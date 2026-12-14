@@ -365,7 +365,7 @@ $makeStub = static fn (string $element): CMSPlugin => new class (['type' => 'alf
      * Why the arms that charge through the stub in 'succeed' or 'pending' mode are red: said once on the run, where the
      * stub is first driven so, and again under the tally when an arm failed.
      */
-    public const CHARGE_CONTRACT = 'the subscriptions plugin books its own renewal payment and does not take the payment row id a 2.3.0 gateway answers with;'
+    public const CHARGE_CONTRACT = 'the subscriptions plugin books its own renewal payment and does not take the payment row id a 3.0.0 gateway answers with;'
         . ' the stub keeps the old calls (setSuccess and setPending without that id, which the event refuses), so the arms that charge'
         . ' through it fail until the plugin follows the charge contract';
 

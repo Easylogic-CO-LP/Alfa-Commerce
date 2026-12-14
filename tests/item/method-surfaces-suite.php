@@ -35,7 +35,7 @@
  *         show=content alone), and so do the checkout's choice of methods and the order builder's; every one of these
  *         prints it through ProductMethods::descriptionHtml(), escaped, its line breaks kept, nothing for a method
  *         without one.
- *   [MS9] ★ the item's lists of methods hold the block's, as before 2.3.0 (the ruling on F4 of the display's review):
+ *   [MS9] ★ the item's lists of methods hold the block's, as before 3.0.0 (the ruling on F4 of the display's review):
  *         the product model judges every method that applies, keyed by number (ProductMethods::judge()); the page keeps
  *         the block's in $item->payment_methods, still keyed by number, before any plugin is asked; a code that names
  *         a switched-off method by its number finds it, with its image, through ProductMethods::of(), which reads what

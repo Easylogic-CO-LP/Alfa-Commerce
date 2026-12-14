@@ -1,7 +1,7 @@
 <?php
 
 /**
- * AN INSTALL OR AN UPDATE FROM 2.2.0 OR 2.2.1 LEAVES THE SHOP IN THE STATE THE 2.3.0 CHANGELOG DESCRIBES.
+ * AN INSTALL OR AN UPDATE FROM 2.2.0 OR 2.2.1 LEAVES THE SHOP IN THE STATE THE 3.0.0 CHANGELOG DESCRIBES.
  *
  * The state is read as it is, in the database and on disk: true on a shop updated long ago and right after an update in
  * the install and update gate. Each arm names the changelog entry it proves.
@@ -46,8 +46,8 @@
  *        either is named by its id.
  *
  * How [U7] asks. The Alfa Commerce floor is asked of the pure check the installer itself calls,
- * AlfaVersion::of($installed)->atLeast(UPDATE_FLOOR), with 2.1.4, 2.2.0, 2.2.1 and 2.3.0. Joomla and PHP have no pure
- * check (preflight() compares JVERSION and PHP_VERSION inline): their floors are read as the installer declares them
+ * AlfaVersion::of($installed)->atLeast(UPDATE_FLOOR), with 2.1.4, 2.2.0, 2.2.1, 2.3.0 and 3.0.0. Joomla and PHP have no
+ * pure check (preflight() compares JVERSION and PHP_VERSION inline): their floors are read as the installer declares them
  * ($minimumJoomla, $untestedJoomla, $minimumPhp, UPDATE_FLOOR, PREVIOUS_LINE_RELEASE), and the installer's own
  * preflight() is asked of an update with 6.1.4, 6.2.0, 6.2.5, 7.0.0, PHP 8.2.29, 8.3.0, 8.4.1 and Alfa Commerce 2.1.4,
  * 2.2.0 and 2.2.1, through a subclass that answers its version readers. A case the floors let through is stopped
@@ -412,12 +412,12 @@ try {
 
     $floorSays = [];
 
-    foreach (['2.1.4', '2.2.0', '2.2.1', '2.3.0'] as $version) {
+    foreach (['2.1.4', '2.2.0', '2.2.1', '2.3.0', '3.0.0'] as $version) {
         $floorSays[$version] = AlfaVersion::of(version: $version)->atLeast(minimum: $floor);
     }
 
-    $check('[U7] ★ the update floor refuses 2.1.4 and lets 2.2.0, 2.2.1 and 2.3.0 through (AlfaVersion, as preflight asks it)',
-        $floorSays, ['2.1.4' => false, '2.2.0' => true, '2.2.1' => true, '2.3.0' => true]);
+    $check('[U7] ★ the update floor refuses 2.1.4 and lets 2.2.0, 2.2.1, 2.3.0 and 3.0.0 through (AlfaVersion, as preflight asks it)',
+        $floorSays, ['2.1.4' => false, '2.2.0' => true, '2.2.1' => true, '2.3.0' => true, '3.0.0' => true]);
 
     $onceFrom = [];
 

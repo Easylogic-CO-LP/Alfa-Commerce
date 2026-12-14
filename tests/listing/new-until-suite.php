@@ -14,7 +14,7 @@
  * put back. The work is sealed: a statement that would write or lock a table of the shop's is refused before it runs,
  * so no shop table is written, not even for a moment.
  *
- *   [NU1] the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS state the product's new_until alike
+ *   [NU1] the install SQL, the 3.0.0 update and the installer's NEW_COLUMNS state the product's new_until alike
  *         (after new_label), and the database has it; the days per category (the category's new_days, the product's
  *         category_new_days) are stated in none of the three, the update drops them (LEFTOVER_COLUMNS, decision 3
  *         of 11 Dec) and the database has neither.
@@ -150,7 +150,7 @@ $stated = ['error' => null];
 
 try {
     $install = (string) file_get_contents($admin . '/sql/install.mysql.utf8.sql');
-    $update = (string) file_get_contents($admin . '/sql/updates/mysql/2.3.0.sql');
+    $update = (string) file_get_contents($admin . '/sql/updates/mysql/3.0.0.sql');
 
     if (!class_exists('com_alfaInstallerScript', false)) {
         require_once $admin . '/script.php';
@@ -196,7 +196,7 @@ try {
 
 $same = ['after' => true, 'install' => true, 'update' => true, 'once' => true, 'database' => true];
 $gone = ['install' => false, 'update' => false, 'new columns' => false, 'dropped' => true, 'database' => false];
-$check('[NU1] the install SQL, the 2.3.0 update and NEW_COLUMNS state the product\'s own date alike, and the database has it; the days per category are in none of them, the update drops them and the database has neither', $stated, ['gone category_new_days' => $gone, 'gone new_days' => $gone, 'new_until' => $same]);
+$check('[NU1] the install SQL, the 3.0.0 update and NEW_COLUMNS state the product\'s own date alike, and the database has it; the days per category are in none of them, the update drops them and the database has neither', $stated, ['gone category_new_days' => $gone, 'gone new_days' => $gone, 'new_until' => $same]);
 
 // [NU2] The rules on their own, at a fixed clock: a product made on 5 December, the clock on 15 December.
 echo "\nthe rules\n";

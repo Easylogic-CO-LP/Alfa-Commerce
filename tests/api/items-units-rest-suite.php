@@ -1,7 +1,7 @@
 <?php
 
 /**
- * A PRODUCT'S STOCK, PRICES AND IMAGES ARE WRITTEN AND READ OVER REST AS THE 2.3.0 CHANGELOG SAYS. Each arm names
+ * A PRODUCT'S STOCK, PRICES AND IMAGES ARE WRITTEN AND READ OVER REST AS THE 3.0.0 CHANGELOG SAYS. Each arm names
  * the entries it proves in their own words, in short.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs

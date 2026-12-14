@@ -2058,7 +2058,7 @@ class ItemFieldsAdminHelper
      * The distinct fields a ShowOn rule references as operands, by number (the part
      * before the dot in each `7.value`), walking nested groups. A part that is not a
      * field's number (a key of a field deleted since, in a rule written before
-     * 2.3.0) is returned as written, never as 0. Mirrors the Site ItemFieldsHelper
+     * 3.0.0) is returned as written, never as 0. Mirrors the Site ItemFieldsHelper
      * so the badge and the frontend agree on which rules are dangling.
      *
      * @param string|array $rule The stored rule (JSON string or decoded array).

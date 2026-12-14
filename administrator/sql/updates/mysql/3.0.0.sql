@@ -1,6 +1,7 @@
--- This file may run on a shop that has run it, and changes nothing there (scripts/schema-drift/run-twice-gate.php
--- proves it): a table is made where it is not there; an added or a dropped column or key carries Joomla's CAN FAIL
--- marker; a MODIFY writes the install SQL's own definition; a statement over rows takes only the rows no run has taken.
+-- This file may run on a shop that has run it, as a test shop did under the name 2.3.0, and changes nothing there
+-- (scripts/schema-drift/run-twice-gate.php proves it): a table is made where it is not there; an added or a dropped
+-- column or key carries Joomla's CAN FAIL marker; a MODIFY writes the install SQL's own definition; a statement over
+-- rows takes only the rows no run has taken.
 
 -- Related products
 --
@@ -872,8 +873,8 @@ ALTER TABLE `#__alfa_order_items` ADD COLUMN `exact_reference_unit_tax_incl` dec
 ALTER TABLE `#__alfa_order_items` ADD COLUMN `exact_final_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'The gross charged for one piece after every discount, exact to 8 decimals (a custom price of 0.125 is 0.125, where 3 pieces are charged 0.38): what the saving percent measures. NULL and filled as exact_base_unit_tax_incl, from total_price_tax_incl' AFTER `exact_reference_unit_tax_incl` /** CAN FAIL **/;
 
 -- A variant's weight and sizes inherit the product's: script.php makes it (inheritVariantSizes()), on a shop already
--- at 2.3.0 too, which never runs this file again, and only where the columns still hold the default of 0 of a shop made
--- before 2.0.0.
+-- at this version too, which never runs this file again, and only where the columns still hold the default of 0 of a
+-- shop made before 2.0.0.
 
 -- Back-in-stock alerts
 

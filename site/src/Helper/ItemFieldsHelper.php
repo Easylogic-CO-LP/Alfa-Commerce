@@ -1047,7 +1047,7 @@ class ItemFieldsHelper
     /**
      * The distinct fields a ShowOn rule references as operands, by number (the part
      * before the dot in each `7.value`), walking nested groups. A part that is not a
-     * field's number (a key a rule written before 2.3.0 still names, of a field
+     * field's number (a key a rule written before 3.0.0 still names, of a field
      * deleted since) is returned as written, never as 0, so the guards read it as a
      * field the item lacks and drop the rule, as 2.2.1 did: the field shows.
      *

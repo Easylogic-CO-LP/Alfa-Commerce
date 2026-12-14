@@ -21,7 +21,7 @@
  *   [V6] a column that refuses: said in an error and the log, the defaults stay 0, so the next installation does it
  *        all again; no variant changed where the columns had to change first, and the variants already given back
  *        are said where they did not.
- *   [V7] ★ one owner: 2.3.0.sql no longer changes the columns or the variants; postflight makes the step among the
+ *   [V7] ★ one owner: 3.0.0.sql no longer changes the columns or the variants; postflight makes the step among the
  *        schema steps, on install and update alike, and names the partial ones only from it; the messages' words are in
  *        the language file.
  *
@@ -64,7 +64,7 @@ namespace {
     };
     $files = [
         'script' => $locate('script.php', 'administrator/components/com_alfa/script.php'),
-        'update' => $locate('administrator/sql/updates/mysql/2.3.0.sql', 'administrator/components/com_alfa/sql/updates/mysql/2.3.0.sql'),
+        'update' => $locate('administrator/sql/updates/mysql/3.0.0.sql', 'administrator/components/com_alfa/sql/updates/mysql/3.0.0.sql'),
         'words' => $locate('administrator/languages/en-GB/com_alfa.sys.ini', 'administrator/language/en-GB/com_alfa.sys.ini'),
     ];
     $read = static fn (string $key): string => $files[$key] !== '' ? (string) file_get_contents($files[$key]) : '';
@@ -241,7 +241,7 @@ namespace {
         Factory::$container = $container;
         Factory::$application = $site = new Site();
         $installer = $script->newInstanceWithoutConstructor();
-        (new \ReflectionProperty('com_alfaInstallerScript', 'packageVersion'))->setValue($installer, '2.3.0');
+        (new \ReflectionProperty('com_alfaInstallerScript', 'packageVersion'))->setValue($installer, '3.0.0');
         $db->ran = [];
         $script->getMethod('inheritVariantSizes')->invoke($installer);
 
@@ -313,7 +313,7 @@ namespace {
     $source = $read('script');
     $update = $read('update');
     $sys = (array) parse_ini_string($read('words'), false, INI_SCANNER_RAW);
-    is_same('[V7] ★ one owner: 2.3.0.sql no longer changes the four columns or the variants', [
+    is_same('[V7] ★ one owner: 3.0.0.sql no longer changes the four columns or the variants', [
         preg_match('/MODIFY\s+`(weight|width|height|depth)`/', $update),
         preg_match('/UPDATE\s+`#__alfa_item_combinations`/', $update),
     ], [0, 0]);

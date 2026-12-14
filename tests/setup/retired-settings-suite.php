@@ -28,7 +28,7 @@
  *
  * Joomla reads "cache", "cache_time" and "cachemode" from a module's own parameters where it draws the module, and
  * "owncache" and "cache_time" where a module caches through ModuleHelper::moduleCache(), whatever the module's form
- * shows. The filters and the search modules declared Joomla's cache setting until 2.3.0 (Use Global by default): with
+ * shows. The filters and the search modules declared Joomla's cache setting until 3.0.0 (Use Global by default): with
  * the site's cache on, Joomla kept one copy of each and showed it on every page. Their manifests declare none now, and
  * the update drops from every module of the package each cache setting its manifest in the release no longer declares
  * (script.php retireSettings()).
@@ -263,7 +263,7 @@ $logged = $run['log'];
 sort($logged);
 $check('[MC1] ★ the maintenance log names each module and how many of it, never a value',
     $logged,
-    ['Update to 2.3.0: the settings the modules mod_alfa_filters no longer declare were dropped from 1 of them.', 'Update to 2.3.0: the settings the modules mod_alfa_search no longer declare were dropped from 1 of them.']);
+    ['Update to 3.0.0: the settings the modules mod_alfa_filters no longer declare were dropped from 1 of them.', 'Update to 3.0.0: the settings the modules mod_alfa_search no longer declare were dropped from 1 of them.']);
 
 echo "MC2 Joomla's renderer\n";
 $check('[MC2] ★ before the step Joomla caches both with the site\'s cache on; after it, neither',
@@ -430,8 +430,8 @@ $check('[RT1] ★ a product menu item loses the methods its view no longer decla
 $rtLogged = $retired['log'];
 sort($rtLogged);
 $check('[RT1] the maintenance log names the place and how many, never a value', $rtLogged, [
-    'Update to 2.3.0: the settings the Options of com_alfa no longer declare were dropped from 1 of them.',
-    'Update to 2.3.0: the settings the item menu items of com_alfa no longer declare were dropped from 1 of them.',
+    'Update to 3.0.0: the settings the Options of com_alfa no longer declare were dropped from 1 of them.',
+    'Update to 3.0.0: the settings the item menu items of com_alfa no longer declare were dropped from 1 of them.',
 ]);
 
 // ── RT2 ─────────────────────────────────────────────────────────────────────
@@ -470,7 +470,7 @@ $check('[RT3] ★ a Yes or No a filters module stored becomes its own Show or Hi
 ]);
 $check('[RT3] ★ one stored as a choice already, one that holds none and a module of another type are not written; the log names the module and how many', [
     $kept['rows'][24]['params'], $kept['rows'][25]['params'], $kept['rows'][26]['params'], \count($writes($kept)), $kept['log'],
-], [$heldSwitches[24]['params'], $heldSwitches[25]['params'], $heldSwitches[26]['params'], 3, ['Update to 2.3.0: the switches of mod_alfa_filters that are now a choice were kept as their own in 3 of its modules.']]);
+], [$heldSwitches[24]['params'], $heldSwitches[25]['params'], $heldSwitches[26]['params'], 3, ['Update to 3.0.0: the switches of mod_alfa_filters that are now a choice were kept as their own in 3 of its modules.']]);
 $keptAgain = $switches(new Modules($kept['rows']));
 $check('[RT3] run again: nothing written, nothing logged', [$writes($keptAgain), $keptAgain['log']], [[], []]);
 $check('[RT3] the update runs it before the step that drops the settings that go', preg_match('/\$this->switchesToChoices\(\);\s*\$this->moveGroupLengths\(\);\s*\$this->retireSettings\(\$parent\);/', (string) file_get_contents($repository . '/script.php')), 1);
@@ -501,7 +501,7 @@ $check('[RT4] ★ each group\'s number moves onto its row of the composer, the a
 ], [['lengths' => ['category' => 5, 'field:3' => 0]], 'fromLeft', ['order' => ['label', 'category'], 'hidden' => ['price'], 'lengths' => ['manufacturer' => 12]]]);
 $check('[RT4] ★ a row without a group or a number is not moved; a module without the list and a module of another type are not written; the log names how many', [
     $moved['rows'][33]['params'], $moved['rows'][34]['params'], $moved['rows'][35]['params'], \count($writes($moved)), $moved['log'],
-], [$perGroup[33]['params'], $perGroup[34]['params'], $perGroup[35]['params'], 2, ['Update to 2.3.0: the options per group of 2 filters modules were moved onto their sections composer.']]);
+], [$perGroup[33]['params'], $perGroup[34]['params'], $perGroup[35]['params'], 2, ['Update to 3.0.0: the options per group of 2 filters modules were moved onto their sections composer.']]);
 require_once $moduleRoot . '/modules/mod_alfa_filters/src/Section/FilterSections.php';
 $check('[RT4] ★ the module reads each moved number as the group\'s own', [
     \Alfa\Module\AlfaFilters\Site\Section\FilterSections::decode($params($moved, 31)['filter_sections'])['lengths'],

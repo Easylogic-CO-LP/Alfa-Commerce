@@ -205,7 +205,7 @@ $check('[S1] the column on this site is tinyint(1) NOT NULL DEFAULT 0',
     ['tinyint(1)', 'NO', '0']);
 
 $install = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/install.mysql.utf8.sql');
-$update = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/updates/mysql/2.3.0.sql');
+$update = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/updates/mysql/3.0.0.sql');
 preg_match('/^  `is_customer_cancel` (tinyint\(1\) NOT NULL DEFAULT 0 COMMENT \'(?:[^\']|\'\')*\'),$/m', $install, $installed);
 preg_match('/ADD COLUMN `is_customer_cancel` (.*?) AFTER `is_completed` \/\*\* CAN FAIL \*\*\/;/', $update, $updated);
 $definition = $installed[1] ?? null;

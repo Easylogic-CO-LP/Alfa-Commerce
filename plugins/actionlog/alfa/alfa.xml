@@ -7,9 +7,9 @@
 	<creationDate>2026-12-14</creationDate>
 	<authorEmail>info@easylogic.gr</authorEmail>
 	<authorUrl>http://easylogic.gr</authorUrl>
-	<version>2.3.0</version>
+	<version>3.0.0</version>
 	<!-- The Alfa Commerce lines this build is made for: the line it ships with. -->
-	<alfacore min="2.3" max="2.3"/>
+	<alfacore min="3.0" max="3.0"/>
 	<description>PLG_ACTIONLOG_ALFA_XML_DESCRIPTION</description>
 	<namespace path="src">Alfa\Plugin\Actionlog\Alfa</namespace>
 

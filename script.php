@@ -138,7 +138,7 @@ class com_alfaInstallerScript extends InstallerScript
      *
      * @var string
      */
-    public const SCHEMA_VERSION = '2.3.0';
+    public const SCHEMA_VERSION = '3.0.0';
 
     /**
      * Whether this run completes an install that never finished: preflight ran
@@ -187,7 +187,7 @@ class com_alfaInstallerScript extends InstallerScript
      * a text with variables, {ashipping} or {afield 3}, and no longer of a type. The item fields' field_name: a field is
      * named by its id everywhere, and the visibility rules that named one by it are given its number first
      * ({@see self::showonRulesByNumber()}). The sets of pricing groups' requested_at, prepared_through and left_out (and
-     * idx_requested, a key of requested_at alone): a set's preparation before 2.3.0 wrote them, and nothing reads them
+     * idx_requested, a key of requested_at alone): a set's preparation before 3.0.0 wrote them, and nothing reads them
      * since a context is prepared instead; the set's prepared_at stays until the build of the price index has switched
      * ({@see self::migratePriceIndex()}). The document types' requires_original: whether a document names the one it
      * corrects is its type's family's (a credit does, every other type does not), and a stored copy said otherwise.
@@ -635,9 +635,9 @@ class com_alfaInstallerScript extends InstallerScript
     private const SWITCHES_NOW_CHOICES = ['mod_alfa_filters' => ['show_discount']];
 
     /**
-     * Colour settings of the bundled modules whose manifest stored a fixed default until 2.3.0, by module, then
+     * Colour settings of the bundled modules whose manifest stored a fixed default until 3.0.0, by module, then
      * setting, then that old default. Joomla wrote the default into every module saved since, so an emptied box came
-     * back as the default and a stored one cannot be told from a choice. From 2.3.0 these store nothing by default and
+     * back as the default and a stored one cannot be told from a choice. From 3.0.0 these store nothing by default and
      * an empty one takes the storefront's colour for its role: the filters' checkbox, its border, the results button,
      * its colour under the pointer and its text, the button that opens the panel, the subcategory toggle and its
      * colour under the pointer, and the price slider's range. The Checkbox Disabled Color's old default was never read
@@ -1149,7 +1149,7 @@ class com_alfaInstallerScript extends InstallerScript
     /**
      * Give the columns of {@see self::DEFAULTED_COLUMNS} their definition where a table holds one with no default: the
      * default read from the database's catalogue decides, never the version recorded, so it runs on a shop already at
-     * this schema version too (2.3.0.sql does not run there again), and a fresh install, or an update run again, changes
+     * this schema version too (3.0.0.sql does not run there again), and a fresh install, or an update run again, changes
      * nothing. A column with a default of its own, set by hand, keeps it. Giving a default keeps every value. A table
      * that refuses is named in an error and the maintenance log, and the next installation gives it.
      *
@@ -1730,7 +1730,7 @@ class com_alfaInstallerScript extends InstallerScript
      * (#__alfa_item_fields, #__alfa_item_field_overrides, #__alfa_item_combination_field_params), each in its params'
      * showon.
      *
-     * Each family is carried once, the rules written before 2.3.0 being the only ones by key: the operands are read
+     * Each family is carried once, the rules written before 3.0.0 being the only ones by key: the operands are read
      * against the family's keys as its fields hold them now, before field_name is dropped, and every operand whose field
      * part is one of those keys is given that field's number, whatever its shape: a key made only of digits (2026, from
      * a field named 2026) is a key too ({@see self::operandsByNumber()}). An operand that names no field of the family
@@ -3700,7 +3700,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.1.1
      */
     public const OBSOLETE_FILES = [
-        '2.3.0' => [
+        '3.0.0' => [
             // The Standard methods' product page layouts: core draws every method there (its image, title and
             // description, layout methods.item), and the Standard methods add nothing below it. The copy every
             // earlier release installed (PackageHelper::contentHash()).
@@ -4040,10 +4040,28 @@ class com_alfaInstallerScript extends InstallerScript
                 'a4cefb5286a49a98ba513a68d21376567720a4f95e169150be691d608f4c2965',
                 '868db0d4fdc697d727646a6cf19366fb4203c4e69a427be2a8db303036b72c7f',
             ],
-            // The related products' table under a version number the release did not keep: 2.3.0.sql makes it.
+            // The related products' table under a version number the release did not keep: 3.0.0.sql makes it.
             // Joomla runs every update file it finds with a newer number, and this one only makes the table when it
             // is missing.
             'administrator/components/com_alfa/sql/updates/mysql/2.2.2.sql' => ['2143dee67a7c8f6ec2f2555ab36fbc9ba94b83feb868fddaaff2cf9586769c9a'],
+            // This release's update file under the name 2.3.0, which its test builds had before it was named 3.0.0. Joomla
+            // runs 3.0.0.sql on a shop that ran it, and it changes nothing there. The copies of the builds since 4 Dec,
+            // oldest first, the last one build 102's.
+            'administrator/components/com_alfa/sql/updates/mysql/2.3.0.sql' => [
+                'fb33bf68b86ed758c217da90b7d5b9df1dd3a54c24a7a2049a2537dc7ee61bbb',
+                'cb4ce431a96215303c3d509a92d8ce03b77fd54fc544e17c98229dd1f9fe28c7',
+                '0cd970553760d747e1db88f5c4b610fb05ef4aca8df82c950c2c538b6f3779b0',
+                '909c2140bf404dbea809428c7ea6078aef0a16212ed4090ea002113349fbbc64',
+                '5b44d76aa8f30883c52baf8787c1cd19dee2a2037ffef5b291b3ed7aafd4d801',
+                'cffd890fd91b873f1221296cd58f80221e60ea0a7930cf8093b6e3dd59f1275e',
+                'a12f2d776e54e29ee7ead61a8f4adbcdfb2cd8b7d7bdf87d335cedafa5b81197',
+                'b8744de650c0b8fe66538c74c5c89553e52a928ff06f4fe9daeeb222f9af3963',
+                '7376fa8fb5019e5affc9c42f3f9b2b5afcd5e437bc631c5733353d6a45fb3079',
+                'a7fd8a3b6c803cf698619ce76b2fdb0a9062ba65fd1c6a46452c9b788a588dfc',
+                '83984c34be76ab4de79998bf239285a7bde49d0f655952a27d4277858cee7f5b',
+                'a5b6d1e74c0c94da3417b669756b74057328d12effbacd9f6bd951d4371f42e9',
+                'cec754b2169ec2bb2951d915172ecdb382ec96a1ec9c7b46c041c2c5a12a21cc',
+            ],
             // The page section form's live reach field and its layout: the toolbar's Reach lists the products a
             // section reaches (e1c59fa8f).
             'administrator/components/com_alfa/src/Field/SectionreachField.php' => [
@@ -4079,7 +4097,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.1.1
      */
     public const OBSOLETE_FOLDERS = [
-        '2.3.0' => [
+        '3.0.0' => [
             // Folders only earlier builds of 2.3.0 made.
             'administrator/components/com_alfa/files/places/names',
             'administrator/components/com_alfa/layouts/editorwindow',
@@ -4576,7 +4594,7 @@ class com_alfaInstallerScript extends InstallerScript
      * against their view's default.xml, each module of the package against its manifest. A key still declared stays,
      * so a setting is dropped in the release that takes its field away and never before; the other settings of a row
      * are not touched, and a row of no such key, or of settings that cannot be read, is not written. The filters and the
-     * search modules declared Joomla's cache setting until 2.3.0 (Use Global by default), and with the site's cache on
+     * search modules declared Joomla's cache setting until 3.0.0 (Use Global by default), and with the site's cache on
      * Joomla kept one copy of each and showed it on every page; a module saved before keeps "cache" and "cache_time",
      * and the search module "cachemode", until this step drops them. The files are read from the package being
      * installed (on a site already installed, from where Joomla laid them). The maintenance log names the place and how

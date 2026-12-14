@@ -2,7 +2,7 @@
 
 /**
  * AN ORDER IS CREATED IN ONE CALL OVER REST, AND CHANGED, PAID AND SHIPPED OVER REST, BY THE RULES THE ORDER SCREEN
- * KEEPS, as the 2.3.0 changelog says. Each arm names the entries it proves in their own words, in short.
+ * KEEPS, as the 3.0.0 changelog says. Each arm names the entries it proves in their own words, in short.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php
  * runs it, in a process of its own, as a Super User of the run's own with an API token of its own, mail off in that

@@ -7,7 +7,7 @@
  * window over the page: an e-mail address and a consent box. The request is kept in the shop's own table
  * (#__alfa_stock_alerts) until the product can be bought again.
  *
- *   [SA1] ★ the table: the install SQL and 2.3.0.sql make it alike, and the installer's NEW_TABLES lists it, so an
+ *   [SA1] ★ the table: the install SQL and 3.0.0.sql make it alike, and the installer's NEW_TABLES lists it, so an
  *         updated shop gets it as a new one does.
  *   [SA2] ★ the button shows only where the unit could be bought once in stock (VariantHelper's cart state, as the
  *         model resolves and prices a product): a plain product out of stock with the action Notify and a price that
@@ -186,8 +186,8 @@ namespace {
     // The table's CREATE as a file writes it, '' when it has none.
     $create = static fn (string $sql, string $table): string => preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \(.*?\) ENGINE=[^\n]*;[ \t]*$/ms', $sql, $found) === 1 ? $found[0] : '';
     $install = (string) file_get_contents($path('administrator/sql/install.mysql.utf8.sql'));
-    $update = (string) file_get_contents($path('administrator/sql/updates/mysql/2.3.0.sql'));
-    $check('[SA1] ★ the install SQL and 2.3.0.sql make #__alfa_stock_alerts alike, with one waiting request per address and unit and one row per unsubscribe secret; NEW_TABLES lists it', $try(static function () use ($install, $update, $create, $path): array {
+    $update = (string) file_get_contents($path('administrator/sql/updates/mysql/3.0.0.sql'));
+    $check('[SA1] ★ the install SQL and 3.0.0.sql make #__alfa_stock_alerts alike, with one waiting request per address and unit and one row per unsubscribe secret; NEW_TABLES lists it', $try(static function () use ($install, $update, $create, $path): array {
         if (!class_exists('com_alfaInstallerScript', false)) {
             require_once $path('script.php');
         }

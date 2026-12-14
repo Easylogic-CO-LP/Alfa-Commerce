@@ -13,7 +13,7 @@
  * component writes and answers.
  *
  *   [FE1] the schema: each table holds featured, tinyint NOT NULL, 0 by default, after state, and the key
- *         idx_featured_state (featured, state); the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS and
+ *         idx_featured_state (featured, state); the install SQL, the 3.0.0 update and the installer's NEW_COLUMNS and
  *         NEW_KEYS state the same definitions.
  *   [FE2] ★ products: the form's switch writes the column on a save, a REST shape too (true is featured, null is not);
  *         the list's Featured writes the selected products not featured yet, and marks those alone changed
@@ -189,7 +189,7 @@ foreach ($tables as $table) {
 
 $admin = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $install = is_file($admin . '/sql/install.mysql.utf8.sql') ? (string) file_get_contents($admin . '/sql/install.mysql.utf8.sql') : '';
-$update = is_file($admin . '/sql/updates/mysql/2.3.0.sql') ? (string) file_get_contents($admin . '/sql/updates/mysql/2.3.0.sql') : '';
+$update = is_file($admin . '/sql/updates/mysql/3.0.0.sql') ? (string) file_get_contents($admin . '/sql/updates/mysql/3.0.0.sql') : '';
 $stated = ['error' => 'not read'];
 
 try {
@@ -218,7 +218,7 @@ try {
 }
 
 $same = ['after' => 'state', 'install' => true, 'update' => true, 'key_install' => true, 'key_update' => true];
-$check('[FE1] the install SQL, the 2.3.0 update and the installer\'s NEW_COLUMNS and NEW_KEYS state the same column and key', $stated, array_fill_keys($tables, $same));
+$check('[FE1] the install SQL, the 3.0.0 update and the installer\'s NEW_COLUMNS and NEW_KEYS state the same column and key', $stated, array_fill_keys($tables, $same));
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 

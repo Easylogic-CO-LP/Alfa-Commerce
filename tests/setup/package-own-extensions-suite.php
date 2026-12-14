@@ -20,7 +20,7 @@
  *   [OE4] ★ the words: no file of the core (its code, forms, layouts, media, language and SQL; the manifest and the
  *         installer script are the package's own list) writes the code name of a module the manifest bundles, or
  *         speaks of one as the cart, filters, catalogue, search or articles module.
- *   [OE5] ★ the column comments of an updated shop: the 2.3.0 step restates the item fields' filterable column byte
+ *   [OE5] ★ the column comments of an updated shop: the 3.0.0 step restates the item fields' filterable column byte
  *         for byte as the install SQL defines it, so an updated shop's comment is a fresh one's; and no column comment
  *         of the install SQL or an update step names a module.
  *
@@ -350,8 +350,8 @@ foreach (glob($sql . '/updates/mysql/*.sql') ?: [] as $file) {
 
 preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_item_fields` \((.*?)\n\)[^;]*;/s', $install, $table);
 preg_match('/^\s*(`filterable` .*?),?$/m', $table[1] ?? '', $fresh);
-preg_match_all('/^ALTER TABLE `#__alfa_item_fields` MODIFY (`filterable` .*?)\s*;$/m', $updates['2.3.0.sql'] ?? '', $updated);
-$check('[OE5] ★ the 2.3.0 step restates the item fields\' filterable column, once, byte for byte as the install SQL defines it', [
+preg_match_all('/^ALTER TABLE `#__alfa_item_fields` MODIFY (`filterable` .*?)\s*;$/m', $updates['3.0.0.sql'] ?? '', $updated);
+$check('[OE5] ★ the 3.0.0 step restates the item fields\' filterable column, once, byte for byte as the install SQL defines it', [
     $updated[1],
     str_contains($fresh[1] ?? '', 'COMMENT'),
 ], [[$fresh[1] ?? 'the install SQL holds no such column'], true]);
@@ -371,7 +371,7 @@ $check('[OE5] ★ no column comment of the install SQL or an update step names a
     array_filter($comments, static fn (array $one): bool => preg_match('/\bthe (?:cart|search|filters?|catalogue|catalog|mini-cart|articles) modules?\b/i', $one[1]) === 1
         || array_filter($modules, static fn (string $element): bool => stripos($one[1], $element) !== false) !== []),
 )), []);
-$check('[OE5] the comments are read: the install SQL\'s and the update steps\'', [\count($comments) > 300, isset($updates['2.3.0.sql'])], [true, true]);
+$check('[OE5] the comments are read: the install SQL\'s and the update steps\'', [\count($comments) > 300, isset($updates['3.0.0.sql'])], [true, true]);
 
 echo "\n" . str_repeat('=', 70) . "\npackage own extensions: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
