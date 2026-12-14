@@ -21,16 +21,16 @@ use Joomla\Database\DatabaseInterface;
 /**
  * What a product's Labels tab chose, in two homes.
  *
- * The labels the product is given one by one are rows of `#__alfa_item_labels`: a row per label (#__alfa_labels), with a
- * corner of the image, a place on the card and a place on the product page of its own when they were chosen (NULL = the
- * label's own). A label with categories shows by itself on the products of those categories
+ * The labels the product is given one by one are rows of `#__alfa_item_labels`: a row per label (#__alfa_labels), with
+ * a corner of the image, a place on the card and a place on the product page of its own when they were chosen (NULL =
+ * the label's own). A label with categories shows by itself on the products of those categories
  * ({@see CategoryScope::labels()}); a product turns such a label off for itself alone with a row of its own marked
  * hidden ({@see self::HIDDEN}), as it hides a page section. A label given one by one always shows: its row is never
- * hidden. The product's own labels and the New label's corner on it are the product's `label_settings` column, JSON: {"new": {"corner": ""},
- * "own": [{name by language, bg, color, class, list_slot, item_slot ('' = not shown there), corner, publish_up,
- * publish_down}, ...]}; NULL = no own label and the New label in its own corner. Whether the product counts as new, and
- * so shows the automatic New label, is a column of its own, `new_label`: NULL as the shop, {@see self::NEW_ALWAYS} or
- * {@see self::NEW_NEVER}.
+ * hidden. The product's own labels and the New label's corner on it are the product's `label_settings` column, JSON:
+ * {"new": {"corner": ""}, "own": [{name by language, bg, color, class, list_slot, item_slot ('' = not shown there),
+ * corner, publish_up, publish_down}, ...]}; NULL = no own label and the New label in its own corner. Whether the
+ * product counts as new, and so shows the automatic New label, is a column of its own, `new_label`: NULL as the shop,
+ * {@see self::NEW_ALWAYS} or {@see self::NEW_NEVER}.
  *
  * The save asks {@see self::refusals()} before its transaction and writes the rows with {@see self::replace()} inside
  * it; the settings travel with the row as a column. The item delete removes a deleted product's rows with its other
@@ -577,9 +577,9 @@ final class ItemLabels
      * A REST write's labels in the item form's shape. The labels as a read states them (ids, with the corners and the
      * places of the card and of the product page chosen for some, by label id, and the ids of those it turns off where
      * their categories would show them, hidden_labels) are folded into the Labels tab's map, the only shape its form
-     * keeps; a label sent in both is given one by one. A null the write sends for the New label's choice, the date it stays new until, its
-     * corner or the own labels reads as their empty value (as the shop, by the days, as the label, none): the form
-     * keeps an empty value and drops a null, which would keep the stored one.
+     * keeps; a label sent in both is given one by one. A null the write sends for the New label's choice, the date it
+     * stays new until, its corner or the own labels reads as their empty value (as the shop, by the days, as the label,
+     * none): the form keeps an empty value and drops a null, which would keep the stored one.
      *
      * @param array<string, mixed> $data The write's data, as the API reads it.
      * @param array<string, mixed> $body The request body, as sent.

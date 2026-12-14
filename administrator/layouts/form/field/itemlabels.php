@@ -10,12 +10,12 @@
  *
  * A product's Labels tab (ItemlabelsField): a table of the shop's labels in their order, each with a tick (this product
  * is given it one by one), a place on the card, a place on the product page and a corner of the image for this product,
- * each empty for the label's own. A label with categories says whether they show it on this product as it is saved,
- * and offers Hide on this product, which turns it off here alone, as a product hides a page section; the tick wins, so
- * the stylesheet hides the choice while the tick is on (admin.css, .product-labels). The first choice of each names what the label has. The labels are listed by the one rule of the
- * record pickers: an unpublished label or one outside its dates is offered too, marked, so products are ticked before
- * its day; an archived or trashed one is listed only while the product ticks it, marked. A template overrides this
- * layout at html/layouts/com_alfa/form/field/itemlabels.php.
+ * each empty for the label's own. A label with categories says whether they show it on this product as it is saved, and
+ * offers Hide on this product, which turns it off here alone, as a product hides a page section; the tick wins, so the
+ * stylesheet hides the choice while the tick is on (admin.css, .product-labels). The first choice of each names what
+ * the label has. The labels are listed by the one rule of the record pickers: an unpublished label or one outside its
+ * dates is offered too, marked, so products are ticked before its day; an archived or trashed one is listed only while
+ * the product ticks it, marked. A template overrides this layout at html/layouts/com_alfa/form/field/itemlabels.php.
  *
  * The corner counts only where the label sits in the image: on the card or on the product page, at the place chosen
  * in the row (each option's data-slot, the label's own for its first). The stylesheet shows the corner select only

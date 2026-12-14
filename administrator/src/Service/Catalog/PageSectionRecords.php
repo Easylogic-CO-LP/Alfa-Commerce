@@ -289,9 +289,9 @@ final class PageSectionRecords
 
     /**
      * Of these sections, in their order, those a product of these categories shows to a visitor with these access
-     * levels at this moment: a section its categories reach ({@see CategoryScope::reaches()}), whose access level is one of the
-     * visitor's, and whose publishing dates hold the moment (begun: no start, or a start at or before it; not ended:
-     * no end, or an end at or after it).
+     * levels at this moment: a section its categories reach ({@see CategoryScope::reaches()}), whose access level is
+     * one of the visitor's, and whose publishing dates hold the moment (begun: no start, or a start at or before it;
+     * not ended: no end, or an end at or after it).
      *
      * @param list<array> $sections Sections as {@see self::published()} reads them.
      * @param list<int> $categoryIds The product's categories.
@@ -468,9 +468,9 @@ final class PageSectionRecords
     /**
      * Why a picker of the page section a product's row replaces marks a section, by the one rule of the record pickers
      * ({@see RecordPickerPolicy}): archived or in the trash first; then, when the product's categories are known, a
-     * section whose categories do not reach them ({@see CategoryScope::reaches()}), which a product's row cannot turn on and
-     * whose place it takes only once they do; then unpublished, then outside its dates. Null for a section the product
-     * shows by its categories, published within its dates.
+     * section whose categories do not reach them ({@see CategoryScope::reaches()}), which a product's row cannot turn
+     * on and whose place it takes only once they do; then unpublished, then outside its dates. Null for a section the
+     * product shows by its categories, published within its dates.
      *
      * @param array $section The section, as {@see self::every()} reads one.
      * @param list<int>|null $categoryIds The product's categories; null when they are not known.
