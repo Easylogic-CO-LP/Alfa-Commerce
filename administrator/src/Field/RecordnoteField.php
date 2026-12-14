@@ -29,7 +29,7 @@ use Joomla\CMS\Language\Text;
  *
  * kind is section, ownsection (a row of a product's Sections tab, named own-<id>), field or label.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class RecordnoteField extends NoteField
 {
@@ -37,14 +37,14 @@ class RecordnoteField extends NoteField
      * The field type.
      *
      * @var string
-     * @since 2.3.0
+     * @since 3.0.0
      */
     protected $type = 'Recordnote';
 
     /**
      * The records a note is for.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const KINDS = ['section', 'ownsection', 'field', 'label'];
 
@@ -59,7 +59,7 @@ class RecordnoteField extends NoteField
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lines(string $kind, int $id, string $key = ''): array
     {
@@ -105,7 +105,7 @@ class RecordnoteField extends NoteField
      *
      * @return string
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     protected function getLabel()
     {

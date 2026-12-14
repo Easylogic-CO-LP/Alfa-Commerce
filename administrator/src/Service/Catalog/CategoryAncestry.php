@@ -39,7 +39,7 @@ use Joomla\Database\DatabaseInterface;
  * ({@see self::reach()}, read by CatalogAccessPolicy), and the category a product's link goes through
  * ({@see self::linkCategory()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CategoryAncestry
 {
@@ -48,7 +48,7 @@ final class CategoryAncestry
      *
      * @var array<string, array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $categories = [];
 
@@ -57,7 +57,7 @@ final class CategoryAncestry
      *
      * @var array<string, array<int, true>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $visible = [];
 
@@ -67,7 +67,7 @@ final class CategoryAncestry
      *
      * @var array<string, array{open: array<int, true>, closed: array<int, true>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $reach = [];
 
@@ -80,7 +80,7 @@ final class CategoryAncestry
      *
      * @return list<array{id: int, name: string|null, alias: string|null, state: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ancestors(int $categoryId, bool $storefront = false): array
     {
@@ -118,7 +118,7 @@ final class CategoryAncestry
      *
      * @return array<int, array{own: int, descendants: int}> By category id; a category that does not exist counts 0.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function productCounts(array $categoryIds): array
     {
@@ -194,7 +194,7 @@ final class CategoryAncestry
      * @return array<int, array{name: string, path: list<array{id: int, name: string}>}> By category id, in the order
      *                                                                                    asked, each once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shown(array $categoryIds): array
     {
@@ -226,7 +226,7 @@ final class CategoryAncestry
      *
      * @return array<int, list<int>> By parent id; a parent with none shown inside it is absent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shownChildren(array $parentIds): array
     {
@@ -268,7 +268,7 @@ final class CategoryAncestry
      * @param int $categoryId The category.
      * @param bool $unpublished Whether an unpublished category, or one under an unpublished one, opens too.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pageOpens(int $categoryId, bool $unpublished = false): bool
     {
@@ -291,7 +291,7 @@ final class CategoryAncestry
      *
      * @return array{open: array<int, true>, closed: array<int, true>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reach(?CatalogAccessPolicy $policy, bool $anyState = false): array
     {
@@ -342,7 +342,7 @@ final class CategoryAncestry
      * @param int[] $categoryIds The product's categories.
      * @param int $asked The category asked, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function linkCategory(int $default, array $categoryIds, int $asked = 0): int
     {
@@ -374,7 +374,7 @@ final class CategoryAncestry
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function withDescendants(array $categoryIds): array
     {
@@ -408,7 +408,7 @@ final class CategoryAncestry
      * Forget what this request read: the next question reads the categories again. For a run that changes the
      * categories and reads them again in the same request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -429,7 +429,7 @@ final class CategoryAncestry
      *
      * @return list<array{id: int, name: string}>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function chain(int $categoryId, array $all, array $visible, array $states): ?array
     {
@@ -453,7 +453,7 @@ final class CategoryAncestry
      *
      * @return array<int, array{0: int, 1: int, 2: string, 3: string, 4: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function all(): array
     {
@@ -491,7 +491,7 @@ final class CategoryAncestry
      *
      * @return array<int, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function visible(): array
     {
@@ -506,7 +506,7 @@ final class CategoryAncestry
      *
      * @return array<int, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function visibleTo(CatalogAccessPolicy $policy): array
     {
@@ -530,7 +530,7 @@ final class CategoryAncestry
      *
      * @param CatalogAccessPolicy $policy The policy.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function principalsKey(CatalogAccessPolicy $policy): string
     {

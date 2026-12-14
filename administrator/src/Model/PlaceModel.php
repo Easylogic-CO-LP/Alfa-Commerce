@@ -44,7 +44,7 @@ class PlaceModel extends AlfaAdminModel
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = true;
 
@@ -65,7 +65,7 @@ class PlaceModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0, 2, -2];
     /**
@@ -273,7 +273,7 @@ class PlaceModel extends AlfaAdminModel
      *
      * @return bool True on success.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function publish(&$pks, $value = 1)
     {
@@ -528,7 +528,7 @@ class PlaceModel extends AlfaAdminModel
      * @param DatabaseInterface $db The connection.
      * @param array<int, array{addresses: int, orders: int}> $holders By place ({@see AddressPlaces::holdersOf()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function heldRefusal(DatabaseInterface $db, array $holders): DeleteRefusedException
     {
@@ -563,7 +563,7 @@ class PlaceModel extends AlfaAdminModel
      *
      * @return bool True on success.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function saveorder($pks = [], $order = null)
     {
@@ -593,7 +593,7 @@ class PlaceModel extends AlfaAdminModel
      *
      * @throws RuntimeException When the user may not create places.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function loadRegions(array $pks): array
     {
@@ -672,7 +672,7 @@ class PlaceModel extends AlfaAdminModel
      * @return array{places: array<int, list<array{text: string, type: string}>>, pending: string} Each place's
      *               sentences with their kind (message, warning, error), and the languages' sentence ('' for none).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function regionsSaid(array $summary, bool $html): array
     {
@@ -722,7 +722,7 @@ class PlaceModel extends AlfaAdminModel
      *
      * @param int $placeId The place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function keyOf(int $placeId): ?string
     {

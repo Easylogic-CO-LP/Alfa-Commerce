@@ -31,25 +31,25 @@ use Joomla\Registry\Registry;
  *
  * A tab shows as many manufacturers as its number says, and all of them when the number is 0.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ManufacturersProvider implements ProviderInterface
 {
     /**
      * @var string[] What an entry shows: its logo and its name, its logo only, or its name only.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SHOW = ['logo_name', 'logo', 'name'];
 
     /**
      * @var string[] Where an entry leads: the catalogue filtered by the manufacturer, or the manufacturer's own page.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LINK = ['products', 'page'];
 
     /**
      * @var array<string, string> The order, as the setting names it, and the list ordering the model is handed for it.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ORDERING = ['name' => 'name', 'ordering' => 'a.ordering'];
 
@@ -61,7 +61,7 @@ final class ManufacturersProvider implements ProviderInterface
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function query(array $row, string $display): array
     {
@@ -85,7 +85,7 @@ final class ManufacturersProvider implements ProviderInterface
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function records(array $query, Registry $params): array
     {
@@ -143,7 +143,7 @@ final class ManufacturersProvider implements ProviderInterface
      *
      * @return array<int, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function varies(array $query, Registry $params): array
     {

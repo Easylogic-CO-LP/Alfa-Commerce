@@ -97,7 +97,7 @@ final class CartOpener
      *
      * @return array{lines: int, quantity: int} Both 0 when there is no cart, or it could not be read (logged).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function counts(?CartSubject $subject = null): array
     {

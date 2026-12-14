@@ -27,7 +27,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
  * job that calls other systems runs its steps outside the runner's transaction and waits the tasks' ladder between
  * failed tries.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PluginJob implements JobHandler
 {
@@ -35,7 +35,7 @@ final class PluginJob implements JobHandler
      * The claim order of every extension job: behind the stock drain (100), the price sets (50), the catalogue (30)
      * and search (10) rebuilds, beside the price index tidy, ahead of the prune.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRIORITY = 5;
 
@@ -43,7 +43,7 @@ final class PluginJob implements JobHandler
      * @param PluginId $owner The plugin that declared it.
      * @param array<string, mixed> $declaration Its declaration row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly PluginId $owner, private readonly array $declaration)
     {
@@ -59,7 +59,7 @@ final class PluginJob implements JobHandler
      * @throws OwnerUnavailable When the plugin is disabled or no longer installed.
      * @throws TaskFailure When it cannot be booted for another reason.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function boot(AlfaPluginHelper $helper, PluginId $owner): LoadedPlugin
     {
@@ -77,7 +77,7 @@ final class PluginJob implements JobHandler
     /**
      * As declared: its label, weight, span and whether it calls other systems.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function policy(): JobPolicy
     {
@@ -102,7 +102,7 @@ final class PluginJob implements JobHandler
      *
      * @param JobRun $run The job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function total(JobRun $run): int
     {
@@ -119,7 +119,7 @@ final class PluginJob implements JobHandler
      * @throws TaskFailure How the step failed: as the plugin said it, or failed when it ended with neither next() nor
      *                     finished(), or with both.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function chunk(JobRun $run, int $units): JobChunk
     {

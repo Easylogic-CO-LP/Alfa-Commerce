@@ -19,7 +19,7 @@ defined('_JEXEC') or die;
  * own: the attribute with this module's number in it, ready to paste. Until the module is
  * saved it has no number, and the field says so.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class FiltersOpenerField extends FormField
 {
@@ -27,7 +27,7 @@ class FiltersOpenerField extends FormField
      * Field type id: must match the filename and the XML `type` attribute.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'FiltersOpener';
 
@@ -36,7 +36,7 @@ class FiltersOpenerField extends FormField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getInput(): string
     {

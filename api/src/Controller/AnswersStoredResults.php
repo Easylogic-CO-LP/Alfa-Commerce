@@ -19,7 +19,7 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  * the stock check, the Dashboard's checks): where it stands, its sections, and one section's findings a page at a time.
  * For a controller that uses {@see HasApiGuards}.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait AnswersStoredResults
 {
@@ -34,7 +34,7 @@ trait AnswersStoredResults
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected static function storedStatus(string $key, array $status): array
     {
@@ -61,7 +61,7 @@ trait AnswersStoredResults
      * @param array $status The status ({@see StoredResult::status()}).
      * @param list<string> $sections The check's sections, in its page's order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected static function storedSections(array $status, array $sections): ?object
     {
@@ -95,7 +95,7 @@ trait AnswersStoredResults
      *
      * @throws Save When filter[section] is none of the check's sections (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function storedFindings(array $sections, callable $page)
     {

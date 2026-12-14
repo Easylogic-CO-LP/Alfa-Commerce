@@ -18,21 +18,21 @@ namespace Alfa\Component\Alfa\Administrator\Background;
  *
  * @api ANSWERS: the row written or joined, or why nothing was written.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Enqueued
 {
     /**
      * Refused: a task with the same once() key waits or runs with other data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OTHER_DATA = 'other_data';
 
     /**
      * Refused: the moment given to notBefore() is more than 365 days ahead.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TOO_FAR = 'too_far';
 
@@ -44,7 +44,7 @@ final class Enqueued
      *
      * @internal Made by core's enqueue only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly int $id,

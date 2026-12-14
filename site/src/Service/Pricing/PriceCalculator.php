@@ -154,7 +154,7 @@ class PriceCalculator
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function unitDiscounts(PriceDataCollection $data, int $itemId, int $combinationId): array
     {
@@ -304,7 +304,7 @@ class PriceCalculator
      *
      * @return array<int, array<int, PriceResult>> Results by product id, then by combination id (0 for the product).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function calculateUnits(array $units, $quantities, PriceContext $context): array
     {

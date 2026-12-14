@@ -38,17 +38,17 @@ use Throwable;
  * Visibility stays the catalogue's: this answers candidate ids, which the listing's query filters by the visitor's
  * access, the publish window and the stock rule.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WordIndexProvider implements SearchProviderInterface
 {
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private readonly WordMatcher $matcher;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private readonly CatalogJoinProvider $live;
 
@@ -57,7 +57,7 @@ final class WordIndexProvider implements SearchProviderInterface
      * @param WordMatcher|null $matcher Injected for testing.
      * @param CatalogJoinProvider|null $live Injected for testing: what reads the products the index does not represent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(?DatabaseInterface $db = null, ?WordMatcher $matcher = null, ?CatalogJoinProvider $live = null)
     {
@@ -71,7 +71,7 @@ final class WordIndexProvider implements SearchProviderInterface
      *
      * @param SearchQuery $query The query.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function search(SearchQuery $query): SearchResult
     {

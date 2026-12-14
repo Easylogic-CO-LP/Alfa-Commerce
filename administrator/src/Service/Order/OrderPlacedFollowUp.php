@@ -26,7 +26,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderPlacementEmail;
  * leaves it to the runner, due at once ({@see \Alfa\Component\Alfa\Administrator\Service\Task\Tasks::mailInBackground()}),
  * so neither the customer nor the other system waits for the mail server.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderPlacedFollowUp
 {
@@ -38,7 +38,7 @@ final class OrderPlacedFollowUp
      * @param bool $customer Whether the customer is told; false for a creation made silent for the customer, whose
      *                       e-mail goes to the status's administrator recipients alone, as a silent status change's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owe(int $orderId, int $statusId, bool $customer = true): void
     {

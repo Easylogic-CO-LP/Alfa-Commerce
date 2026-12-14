@@ -48,7 +48,7 @@ use Throwable;
  * Each write is the screen's save: the address checked, the topics in the shop's order, a redirect fault cleared, the
  * consumers of the shop's changes read again. Its deliveries are {@see WebhookdeliveriesController}'s.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class WebhooksController extends ApiController
 {
@@ -64,7 +64,7 @@ class WebhooksController extends ApiController
     /**
      * The secret's keys, which only the shop writes: its two routes make and stop them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SECRET_KEYS = ['secret', 'previous_secret', 'new_secret', 'rotation', 'end_overlap'];
 
@@ -72,7 +72,7 @@ class WebhooksController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'webhooks';
 
@@ -80,7 +80,7 @@ class WebhooksController extends ApiController
      * The default view for the display method.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'webhooks';
 
@@ -90,7 +90,7 @@ class WebhooksController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -105,7 +105,7 @@ class WebhooksController extends ApiController
      *
      * @throws Save When filter[state] is neither 1 nor 0 (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -145,7 +145,7 @@ class WebhooksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function edit()
     {
@@ -162,7 +162,7 @@ class WebhooksController extends ApiController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete($id = null)
     {
@@ -183,7 +183,7 @@ class WebhooksController extends ApiController
      * @throws Save When rotation is neither (422), or the secret cannot be sealed (409, the screen's sentence).
      * @throws RefusedException When the stored address is no longer one the shop sends to (422 at /url).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function secret()
     {
@@ -217,7 +217,7 @@ class WebhooksController extends ApiController
      * @throws Save When no replaced secret signs (409), or the save is refused otherwise (409, the screen's sentence).
      * @throws RefusedException When the stored address is no longer one the shop sends to (422 at /url).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function endoverlap()
     {
@@ -241,7 +241,7 @@ class WebhooksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function test()
     {
@@ -270,7 +270,7 @@ class WebhooksController extends ApiController
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function unwrittenKeys(): array
     {
@@ -280,7 +280,7 @@ class WebhooksController extends ApiController
     /**
      * Where they are made instead.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function unwrittenReason(): string
     {
@@ -295,7 +295,7 @@ class WebhooksController extends ApiController
      *
      * @throws Save When the body carries a secret's key, or topics that are not a list of the shop's topics (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseUnwrittenKeys(bool $update): void
     {
@@ -335,7 +335,7 @@ class WebhooksController extends ApiController
      *
      * @param array $data The save data after core's PATCH backfill.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preprocessSaveData(array $data): array
     {
@@ -361,7 +361,7 @@ class WebhooksController extends ApiController
      * @throws RefusedException When the save refuses a stored value (422 at its field: the address, /url).
      * @throws Save When the save is refused otherwise (409, with its sentence).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function saveAsStored(int $id, array $asked): void
     {
@@ -413,7 +413,7 @@ class WebhooksController extends ApiController
      *
      * @throws RuntimeException When the form cannot be made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function webhookForm(mixed $model, array $data): Form
     {
@@ -433,7 +433,7 @@ class WebhooksController extends ApiController
      *
      * @throws Save When the body is not a JSON object (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function actionBody(string $example): array
     {

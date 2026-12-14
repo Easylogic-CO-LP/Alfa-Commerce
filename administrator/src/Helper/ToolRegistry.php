@@ -409,7 +409,7 @@ final class ToolRegistry
      * @param string $ownerHint The `group/name` the caller sent back, or ''.
      * @param Input $input The request, its one-time key under `once`.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusalOf(string $actionId, string $ownerHint, Input $input): ?string
     {
@@ -427,7 +427,7 @@ final class ToolRegistry
      *
      * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function run(string $actionId, array $data = [], string $ownerHint = ''): array
     {
@@ -451,7 +451,7 @@ final class ToolRegistry
      *
      * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function plan(string $actionId, array $data = [], string $ownerHint = ''): array
     {
@@ -479,7 +479,7 @@ final class ToolRegistry
      *
      * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function step(string $actionId, int $offset, array $data = [], string $ownerHint = ''): array
     {
@@ -506,7 +506,7 @@ final class ToolRegistry
      *
      * @throws RuntimeException When the action answered a failure (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function answered(ExecuteToolActionEvent $event): ExecuteToolActionEvent
     {

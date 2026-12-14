@@ -24,7 +24,7 @@ use Joomla\Database\ParameterType;
  * Page section table: one of the sections the product pages show, under the gallery and the buy box or at the place
  * of the page its placement names.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionTable extends Table
 {
@@ -32,7 +32,7 @@ class PagesectionTable extends Table
      * Indicates that columns fully support the NULL value in the database
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $_supportNullValue = true;
 
@@ -41,7 +41,7 @@ class PagesectionTable extends Table
      *
      * @param DatabaseDriver $db A database connector object
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(DatabaseDriver $db)
     {
@@ -58,7 +58,7 @@ class PagesectionTable extends Table
      *
      * @return bool True when the row may be stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function check()
     {
@@ -114,7 +114,7 @@ class PagesectionTable extends Table
      *
      * @param int $level The level.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function viewLevel(int $level): bool
     {

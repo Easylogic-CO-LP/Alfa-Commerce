@@ -49,7 +49,7 @@ final class InstallSteps
      * at this moment, so no period that began before the install or the update is announced. A row that exists is
      * kept as it is. The install SQL writes it for a new shop; an update gets it here.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function seedPriceWindowsCursor(): void
     {
@@ -322,7 +322,7 @@ final class InstallSteps
      *
      * @return array<string, mixed> What was done ({@see PlaceImport::applyPackage()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function importPlaces(): array
     {

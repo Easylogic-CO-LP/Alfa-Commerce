@@ -66,7 +66,7 @@ class ItemsController extends ApiController
      * ({@see ItemWriteService}): item fields' values, options, specifications and combinations with their stock.
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const GRAPH_KEYS = ['field_values', 'options', 'informational', 'combinations'];
 
@@ -90,14 +90,14 @@ class ItemsController extends ApiController
      * The item models this request made, so the answer can say what their saves did not apply.
      *
      * @var list<AdminItemModel>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $itemModels = [];
 
     /**
      * The prices_state the update sent with its prices, or null when it sent none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $pricesState = null;
 
@@ -105,7 +105,7 @@ class ItemsController extends ApiController
      * The steps of the product's graph the request sends, laid on the item model's write; null for a write without one.
      *
      * @var (Closure(ItemWriteService): void)|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?Closure $graph = null;
 
@@ -113,7 +113,7 @@ class ItemsController extends ApiController
      * The warnings of the graph's keys a part does not take.
      *
      * @var list<array<string, string>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $graphWarnings = [];
 
@@ -122,7 +122,7 @@ class ItemsController extends ApiController
      * payments_scope and payments): a kind it sends none of is not here, and its list stays as it is.
      *
      * @var array<string, mixed>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $methodLists = [];
 
@@ -131,14 +131,14 @@ class ItemsController extends ApiController
      * (field_order, field_required); empty when it sends neither.
      *
      * @var array<string, mixed>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $fieldChoices = [];
 
     /**
      * The product a copy copies ({@see self::copy()}), laid on the item model's save; 0 for any other write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $copyOf = 0;
 
@@ -148,7 +148,7 @@ class ItemsController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -167,7 +167,7 @@ class ItemsController extends ApiController
      *
      * @throws Save When the body is not a list of 1 to UnitBatch::MAX_UNITS units (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function units()
     {
@@ -222,7 +222,7 @@ class ItemsController extends ApiController
      *
      * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel|false
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getModel($name = '', $prefix = '', $config = [])
     {
@@ -251,7 +251,7 @@ class ItemsController extends ApiController
      * The keys of a product as its form loads it that a copy does not take: its identity and housekeeping, its stock (a
      * copy starts with none; stock comes in through the inventory) and the read-only figures.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const NOT_COPIED = ['id', 'asset_id', 'checked_out', 'checked_out_time', 'created', 'created_by', 'modified', 'modified_by', 'hits',
         'stock', 'available_quantity', 'inventory_stock', 'inventory_stock_baseline', 'projection_dirty_at', 'commerce_changed_at', 'version', 'typeAlias', 'tagsHelper'];
@@ -271,7 +271,7 @@ class ItemsController extends ApiController
      *
      * @throws Save When the copy is refused (409) or does not validate (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function copy()
     {
@@ -349,7 +349,7 @@ class ItemsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -391,7 +391,7 @@ class ItemsController extends ApiController
      * @throws Save When its related links are refused (422), another write held its rows (409, Retry-After), or the
      *              save was refused otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function save($recordKey = null)
     {
@@ -438,7 +438,7 @@ class ItemsController extends ApiController
      * @param AdminItemModel $model The model that saved.
      * @param \Throwable|null $previous The failure that led here.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refusalOf(AdminItemModel $model, ?\Throwable $previous = null): Save|RefusedException|null
     {
@@ -661,7 +661,7 @@ class ItemsController extends ApiController
      * @throws Save When the body carries an unwritten key or a stock shape the item does not take (422).
      * @throws ItemGraphRefusedException When its method lists or its graph cannot be read (422, at its JSON pointer).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseUnwrittenKeys(bool $update): void
     {
@@ -686,7 +686,7 @@ class ItemsController extends ApiController
      *
      * @throws ItemGraphRefusedException When either cannot be taken.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function readFieldChoices(array $body, bool $update): void
     {
@@ -761,7 +761,7 @@ class ItemsController extends ApiController
      *
      * @throws ItemGraphRefusedException When a list cannot be saved as sent (422, at its JSON pointer).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function readMethodLists(array $body, bool $update): void
     {
@@ -790,7 +790,7 @@ class ItemsController extends ApiController
      *
      * @throws Save When they do (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseLabelPlacesAlone(array $body): void
     {
@@ -814,7 +814,7 @@ class ItemsController extends ApiController
      *
      * @throws Save When prices_state is sent on a create, without prices, or in another shape (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function sentPricesState(array $body, bool $update): ?string
     {
@@ -843,7 +843,7 @@ class ItemsController extends ApiController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function add()
     {
@@ -860,7 +860,7 @@ class ItemsController extends ApiController
      *
      * @return mixed What core's edit answers, or this controller with the refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function edit()
     {
@@ -881,7 +881,7 @@ class ItemsController extends ApiController
      *
      * @throws ItemGraphRefusedException When a part cannot be read (422, each refusal at its JSON pointer).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function readGraph(array $body): void
     {
@@ -1018,7 +1018,7 @@ class ItemsController extends ApiController
      *
      * @throws Save When a stock key has another shape, or inventory_stock names something that is no stock location (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseStockShapes(array $body): void
     {

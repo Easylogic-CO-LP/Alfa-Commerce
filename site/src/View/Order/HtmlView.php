@@ -32,14 +32,14 @@ use Joomla\CMS\Uri\Uri;
  * block, then what the customer may do with it. Only an order of their account; any other answers 404 with the page's
  * one line. A visitor who is not logged in is sent to log in and back here. Never stored, never indexed.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends BaseHtmlView
 {
     /**
      * The order; null when it is not the customer's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected ?OrderConfirmation $confirmation = null;
 
@@ -47,42 +47,42 @@ class HtmlView extends BaseHtmlView
      * What the gateway drew on the order's page through orderComplete(): one surface descriptor; null when it drew
      * nothing or could not be asked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected ?array $gatewayBlock = null;
 
     /**
      * Whether the order's gateway of record could not be asked: the neutral line, no block.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected bool $providerUnavailable = false;
 
     /**
      * The address of Pay now while the order may be paid again; '' otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $payAgainUrl = '';
 
     /**
      * Whether the customer may cancel the order (CustomerCancel::verdict()), and if not why.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $cancel = '';
 
     /**
      * Whether the page offers Order again: while the shop sells online, never in the print view.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected bool $reorder = false;
 
     /**
      * The print view (tmpl=component and print=1), which shows the order alone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected bool $print = false;
 
@@ -91,7 +91,7 @@ class HtmlView extends BaseHtmlView
      *
      * @param string|null $tpl The template.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null)
     {

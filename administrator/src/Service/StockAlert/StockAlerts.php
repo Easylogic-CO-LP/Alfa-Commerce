@@ -43,49 +43,49 @@ use Throwable;
  * sent once. A unit in stock that could not be bought at its rise (unpublished, no price) is looked at again once a day
  * ({@see StockAlertsDailyJob}), which owes it to the same job.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlerts
 {
     /**
      * The table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_stock_alerts';
 
     /**
      * The requests one network address may make in an hour.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PER_ADDRESS_HOUR = 10;
 
     /**
      * The new requests one e-mail address may be given in an hour.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PER_EMAIL_HOUR = 5;
 
     /**
      * The waiting requests one e-mail address may hold.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WAITING_PER_EMAIL = 20;
 
     /**
      * How many days a sent request is kept when Options say nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEEP_DAYS = 30;
 
     /**
      * Taken: written, or the address already waits for the unit (the same answer).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ASKED = 'asked';
 
@@ -93,49 +93,49 @@ final class StockAlerts
      * Refused: the unit offers no alert now (it can be bought, its stock action is not Notify, no price applies to the
      * visitor, or the shop shows its catalogue only).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_OFFERED = 'not_offered';
 
     /**
      * Refused: the shop takes requests from signed-in customers only, and the visitor is not signed in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SIGN_IN = 'sign_in';
 
     /**
      * Refused: the consent box was not ticked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NO_CONSENT = 'no_consent';
 
     /**
      * Refused: the e-mail address is not one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BAD_EMAIL = 'bad_email';
 
     /**
      * Refused: a limit was reached.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TOO_MANY = 'too_many';
 
     /**
      * Who may ask, Options (Stock): everyone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WHO_EVERYONE = 'everyone';
 
     /**
      * Who may ask, Options (Stock): signed-in customers only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WHO_MEMBERS = 'members';
 
@@ -143,14 +143,14 @@ final class StockAlerts
      * The log category of the requests and their e-mails, the stock's (com_alfa_inventory.php): lines name a request by
      * its id, a product by its id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LOG = 'com_alfa.inventory';
 
     /**
      * @param DatabaseInterface $db The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
@@ -161,7 +161,7 @@ final class StockAlerts
      *
      * @param string $email The address as typed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function normalEmail(string $email): string
     {
@@ -176,7 +176,7 @@ final class StockAlerts
      *
      * @return string 64 hexadecimal characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function addressHash(string $address, string $secret): string
     {
@@ -192,7 +192,7 @@ final class StockAlerts
      *                               the product could not be read.
      * @param int $combinationId The variant asked for, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function offeredBy(?object $cartState, int $combinationId): bool
     {
@@ -217,7 +217,7 @@ final class StockAlerts
      *
      * @return string self::ASKED, or the refusal: NOT_OFFERED, SIGN_IN, NO_CONSENT, BAD_EMAIL or TOO_MANY.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function ask(int $itemId, int $combinationId, string $email, bool $consent, bool $offered, bool $membersOnly, int $userId, int $placeId, string $language, string $addressHash, string $now): string
     {
@@ -287,7 +287,7 @@ final class StockAlerts
      *
      * @phpstan-impure
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function waits(int $itemId, int $combinationId, string $email): bool
     {
@@ -312,7 +312,7 @@ final class StockAlerts
      * @param string $value Its value.
      * @param string $since The moment, UTC.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function countSince(string $column, string $value, string $since): int
     {
@@ -332,7 +332,7 @@ final class StockAlerts
      *
      * @param string $email The address, normal.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function waitingOf(string $email): int
     {
@@ -360,7 +360,7 @@ final class StockAlerts
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for a product without variants.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owe(DatabaseDriver $db, int $itemId, int $combinationId): void
     {
@@ -388,7 +388,7 @@ final class StockAlerts
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitingFor(int $itemId, int $combinationId): int
     {
@@ -415,7 +415,7 @@ final class StockAlerts
      *
      * @return array<int, array{user: int, place: int}> By the request's id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitingAfter(int $itemId, int $combinationId, int $afterId, int $limit): array
     {
@@ -448,7 +448,7 @@ final class StockAlerts
      *
      * @return list<array{item: int, combination: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitingUnits(array $after, int $limit): array
     {
@@ -466,7 +466,7 @@ final class StockAlerts
      *
      * @param array{item: int, combination: int} $after The last unit looked at, zeros at the start.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function countWaitingUnits(array $after): int
     {
@@ -478,7 +478,7 @@ final class StockAlerts
      *
      * @param array{item: int, combination: int} $after The unit.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function unitsAfter(array $after): QueryInterface
     {
@@ -499,7 +499,7 @@ final class StockAlerts
      *
      * @return object|null Its row; null when there is none (unsubscribed, or deleted).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function find(int $id): ?object
     {
@@ -523,7 +523,7 @@ final class StockAlerts
      *
      * @return string 64 hexadecimal characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function unsubscribeSecret(int $id, string $secret): string
     {
@@ -537,7 +537,7 @@ final class StockAlerts
      *
      * @return string 64 hexadecimal characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tokenOf(string $secret): string
     {
@@ -550,7 +550,7 @@ final class StockAlerts
      * @param int $id The request.
      * @param string $secret The link's secret ({@see self::unsubscribeSecret()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function keepToken(int $id, string $secret): void
     {
@@ -572,7 +572,7 @@ final class StockAlerts
      * @param int $id The request.
      * @param string $now The moment, UTC (Y-m-d H:i:s).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function markSent(int $id, string $now): void
     {
@@ -592,7 +592,7 @@ final class StockAlerts
      *
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function waitingForProduct(int $itemId): int
     {
@@ -613,7 +613,7 @@ final class StockAlerts
      *
      * @return int How many were deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(array $ids): int
     {
@@ -639,7 +639,7 @@ final class StockAlerts
      *
      * @return bool True when there was one; false when the link names none (deleted already, or never made).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function forget(string $secret): bool
     {
@@ -667,7 +667,7 @@ final class StockAlerts
      *
      * @return int How many were deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function forgetCustomer(int $userId, string $email): int
     {
@@ -700,7 +700,7 @@ final class StockAlerts
      * @param int $itemId The product.
      * @param list<int> $combinationIds The variants.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function forgetCombinations(int $itemId, array $combinationIds): void
     {
@@ -723,7 +723,7 @@ final class StockAlerts
     /**
      * How many days a sent request is kept (Options, Stock: Keep sent requests for).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function keepDays(): int
     {
@@ -735,7 +735,7 @@ final class StockAlerts
      *
      * @param string $before The moment, UTC (Y-m-d H:i:s).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function countSentBefore(string $before): int
     {
@@ -757,7 +757,7 @@ final class StockAlerts
      *
      * @return int How many were deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function deleteSentBefore(string $before, int $limit): int
     {

@@ -136,7 +136,7 @@ final class Shipment
      * rate comes out wrong).
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taxRate(): string
     {
@@ -149,7 +149,7 @@ final class Shipment
      * of the goods).
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taxMode(): string
     {
@@ -167,7 +167,7 @@ final class Shipment
      *
      * @throws OrderCurrencyException When the order names no currency.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taxParts(): array
     {

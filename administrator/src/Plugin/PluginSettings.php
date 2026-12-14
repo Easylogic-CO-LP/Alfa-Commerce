@@ -19,7 +19,7 @@ use SimpleXMLElement;
  * plugin's manifest. A plugin keeps its settings there, as every Joomla plugin does, and Tools > Extensions leads to
  * them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PluginSettings
 {
@@ -28,7 +28,7 @@ final class PluginSettings
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SETS_NOTHING = ['hidden', 'note', 'spacer'];
 
@@ -39,7 +39,7 @@ final class PluginSettings
      * @param string $group The plugin's group (its folder).
      * @param string $element The plugin's element.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function declared(string $group, string $element): bool
     {
@@ -59,7 +59,7 @@ final class PluginSettings
      *
      * @param SimpleXMLElement $manifest A plugin's manifest.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function declaredIn(SimpleXMLElement $manifest): bool
     {
@@ -78,7 +78,7 @@ final class PluginSettings
      *
      * @param User $user The user.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mayEdit(User $user): bool
     {

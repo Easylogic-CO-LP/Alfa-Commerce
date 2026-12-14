@@ -47,14 +47,14 @@ use Throwable;
  *       Log::add('Refund #' . $id . ' could not be recorded: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.payments.mygateway');
  *   }
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ErrorText
 {
     /**
      * The longest text answered, in characters, before the cut's mark.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LIMIT = 1000;
 
@@ -74,7 +74,7 @@ final class ErrorText
      *
      * @return string The cleaned text, on one line, at most LIMIT characters and the cut's mark.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(Throwable|string $failure): string
     {

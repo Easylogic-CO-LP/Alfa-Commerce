@@ -31,21 +31,21 @@ use Joomla\Database\DatabaseDriver;
  * order of their ids, each from its chain as it is now; the last marks the language built, and the Countries/Regions
  * list then pages through that order. Light; it calls no other system.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PlaceOrderJob implements JobHandler
 {
     /**
      * The handler's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'places.order';
 
     /**
      * Places one step orders first; the runner sizes the next steps by the time it took.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FIRST_BATCH = 500;
 
@@ -54,7 +54,7 @@ final class PlaceOrderJob implements JobHandler
      *
      * @param string $suffix The language's table suffix or tag (de_de, de-DE).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scopeFor(string $suffix): string
     {
@@ -66,7 +66,7 @@ final class PlaceOrderJob implements JobHandler
      *
      * @param string $suffix The language's table suffix or tag (de_de, de-DE).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueueFor(string $suffix): Enqueued
     {
@@ -81,7 +81,7 @@ final class PlaceOrderJob implements JobHandler
      *
      * @param string $scopeKey The job's scope key ({@see self::scopeFor()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function covers(string $scopeKey): string
     {

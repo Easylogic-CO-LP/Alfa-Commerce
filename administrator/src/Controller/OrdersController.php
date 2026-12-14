@@ -52,7 +52,7 @@ class OrdersController extends AdminController
      *
      * @throws NotAllowed Without a POST, the form token or the right to view orders.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recheckReconciliation(): void
     {

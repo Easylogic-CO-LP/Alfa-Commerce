@@ -28,7 +28,7 @@ use Closure;
  * Core always draws the row, so the method's image, title and description show wherever the block shows, also when
  * its plugin draws nothing; a plugin adds to it, never in place of it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class MethodSurfaces
 {
@@ -37,7 +37,7 @@ final class MethodSurfaces
      *
      * @var array<string, array{group: string, slot: ItemSurface, event: class-string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const KINDS = [
         'payment' => ['group' => 'alfa-payments', 'slot' => ItemSurface::PaymentMethods, 'event' => PaymentsItemViewEvent::class],
@@ -67,7 +67,7 @@ final class MethodSurfaces
      *     redirect: PaymentsItemViewEvent|ShipmentsItemViewEvent|null,
      * }
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function collect(object $item, array $slots, array $images, Closure $ask, bool $sellsOnline): array
     {
@@ -115,7 +115,7 @@ final class MethodSurfaces
      *
      * @return array<string, mixed> The surface descriptor.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function row(object $method, ?object $image): array
     {

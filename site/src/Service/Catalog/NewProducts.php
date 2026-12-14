@@ -34,35 +34,35 @@ use Joomla\Database\DatabaseInterface;
  * A product with no day stored to count from (no day it was made, and, counted from the day it was published, no
  * publish-up date either) has no date, and is new only when it chose to be or has a date of its own. Every date is UTC, as it is stored, and the clock is the pricing engine's (ActiveDateCondition::now()).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class NewProducts
 {
     /**
      * Counted from the day the product was made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FROM_CREATED = 'created';
 
     /**
      * Counted from the day the product was published (its publish-up date, else the day it was made).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FROM_PUBLISHED = 'published';
 
     /**
      * The shop's days setting.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PARAM_DAYS = 'new_product_days';
 
     /**
      * The shop's counted-from setting.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PARAM_FROM = 'new_product_from';
 
@@ -70,14 +70,14 @@ final class NewProducts
      * The product's column of its own date: it counts as new until this moment (UTC), whatever the days; NULL for the
      * days.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const UNTIL_COLUMN = 'new_until';
 
     /**
      * The days a product counts as new for the shop; 0 when the shop does not count products as new.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function days(): int
     {
@@ -87,7 +87,7 @@ final class NewProducts
     /**
      * From which date the shop counts: FROM_CREATED or FROM_PUBLISHED.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function countedFrom(): string
     {
@@ -102,7 +102,7 @@ final class NewProducts
      * @param string|null $publishUp Its publish-up date.
      * @param string|null $from FROM_CREATED or FROM_PUBLISHED; the shop's setting when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function date(?string $created, ?string $publishUp, ?string $from = null): ?string
     {
@@ -116,7 +116,7 @@ final class NewProducts
      *
      * @param string|null $date The moment as stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function moment(?string $date): ?string
     {
@@ -135,7 +135,7 @@ final class NewProducts
      * @param mixed $choice The product's choice as stored (its new_label column); null as the shop.
      * @param string|null $ownUntil Its own date (its new_until column); null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function until(?string $created, ?string $publishUp, ?int $days = null, ?string $from = null, mixed $choice = null, ?string $ownUntil = null): ?string
     {
@@ -171,7 +171,7 @@ final class NewProducts
      * @param mixed $choice The product's choice as stored (its new_label column); null as the shop.
      * @param string|null $ownUntil Its own date (its new_until column); null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isNew(?string $created, ?string $publishUp, ?int $days = null, ?string $now = null, ?string $from = null, mixed $choice = null, ?string $ownUntil = null): bool
     {
@@ -200,7 +200,7 @@ final class NewProducts
      * @param object $item The product's row.
      * @param string|null $now The moment (UTC); the engine's clock when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isItemNew(object $item, ?string $now = null): bool
     {
@@ -219,7 +219,7 @@ final class NewProducts
      * @param string $itemAlias The items table's alias.
      * @param string|null $from FROM_CREATED or FROM_PUBLISHED; the shop's setting when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function dateSql(string $itemAlias, ?string $from = null): string
     {
@@ -240,7 +240,7 @@ final class NewProducts
      * @param string|null $daysSql The days, as SQL (a literal, a column, or an expression of both); null for none.
      * @param string|null $from FROM_CREATED or FROM_PUBLISHED; the shop's setting when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function endSql(string $itemAlias, ?string $daysSql, ?string $from = null): string
     {
@@ -255,7 +255,7 @@ final class NewProducts
      * The days a product counts as new for as the shop has them, as SQL: the shop's days; null when the shop counts
      * none (0), so only a product's own date counts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shopDaysSql(): ?string
     {
@@ -274,7 +274,7 @@ final class NewProducts
      * @param string $momentSql The moment, as quoted SQL (UTC).
      * @param string|null $from FROM_CREATED or FROM_PUBLISHED; the shop's setting when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function withinSql(string $itemAlias, ?string $daysSql, string $momentSql, ?string $from = null): string
     {
@@ -294,7 +294,7 @@ final class NewProducts
      * @param string $momentSql The moment, as quoted SQL (UTC).
      * @param string|null $from FROM_CREATED or FROM_PUBLISHED; the shop's setting when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function newSql(string $itemAlias, ?string $daysSql, string $momentSql, ?string $from = null): string
     {
@@ -311,7 +311,7 @@ final class NewProducts
      * @param string $itemAlias The items table's alias.
      * @param string $momentSql The moment, as quoted SQL (UTC).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shopNewSql(string $itemAlias, string $momentSql): string
     {
@@ -330,7 +330,7 @@ final class NewProducts
      * @param string $itemAlias The items table's alias.
      * @param string $momentSql The moment, as quoted SQL (UTC).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reachedByRuleSql(string $ruleAlias, string $itemAlias, string $momentSql): string
     {

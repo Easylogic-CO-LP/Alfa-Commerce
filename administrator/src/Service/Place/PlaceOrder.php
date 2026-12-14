@@ -36,35 +36,35 @@ use Throwable;
  * this table, a content language added) is made by the background job of that language ({@see PlaceOrderJob}),
  * which then marks it built; until then the list shows the places in the order of their ids.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PlaceOrder
 {
     /**
      * The table of the paths.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_places_tree';
 
     /**
      * The #__alfa_meta row of the content languages whose paths are built: {"<suffix>": "<UTC>"}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META_BUILT = 'places.tree';
 
     /**
      * The bytes of a name's sort key a path keeps: enough to order any two names that differ in their first words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEY_BYTES = 64;
 
     /**
      * Rows one statement reads or writes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const ROWS_PER_STATEMENT = 500;
 
@@ -73,14 +73,14 @@ final class PlaceOrder
      *
      * @var array<string, Collator|false>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $collators = [];
 
     /**
      * @param DatabaseDriver $db The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseDriver $db)
     {
@@ -91,7 +91,7 @@ final class PlaceOrder
      *
      * @param string $suffix The language's table suffix (el_gr).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function built(string $suffix): bool
     {
@@ -104,7 +104,7 @@ final class PlaceOrder
      * @param string $suffix The language's table suffix.
      * @param bool $built Built, or to be built again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function markBuilt(string $suffix, bool $built = true): void
     {
@@ -130,7 +130,7 @@ final class PlaceOrder
      *
      * @return string[] The languages' suffixes asked for.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function oweUnbuilt(): array
     {
@@ -155,7 +155,7 @@ final class PlaceOrder
      * @param int[] $placeIds The places.
      * @param string[]|null $suffixes The languages' table suffixes; every content language when null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function refresh(array $placeIds, ?array $suffixes = null): void
     {
@@ -202,7 +202,7 @@ final class PlaceOrder
      *
      * @return array{last: int, more: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rebuild(string $suffix, int $after, int $limit): array
     {
@@ -231,7 +231,7 @@ final class PlaceOrder
      *
      * @param int[] $placeIds The places.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function forget(array $placeIds): void
     {
@@ -252,7 +252,7 @@ final class PlaceOrder
      * @param int $placeId The place.
      * @param string $suffix The language's table suffix.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pathOf(int $placeId, string $suffix): ?string
     {
@@ -269,7 +269,7 @@ final class PlaceOrder
      *
      * @return array<int, array{path: string, depth: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function compute(array $placeIds, string $suffix): array
     {
@@ -341,7 +341,7 @@ final class PlaceOrder
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function names(array $placeIds, string $suffix): array
     {
@@ -382,7 +382,7 @@ final class PlaceOrder
      *
      * @return array<int, array{path: string, depth: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stored(array $placeIds, string $suffix): array
     {
@@ -414,7 +414,7 @@ final class PlaceOrder
      * @param string $to Its new path.
      * @param int $depthDelta How many levels the place moved down (up when negative).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function moveBelow(string $suffix, string $from, string $to, int $depthDelta): void
     {
@@ -435,7 +435,7 @@ final class PlaceOrder
      * @param string $suffix The language's table suffix.
      * @param array<int, array{path: string, depth: int}> $paths By place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function write(string $suffix, array $paths): void
     {
@@ -464,7 +464,7 @@ final class PlaceOrder
      * @param string $name The name.
      * @param string $suffix The language's table suffix.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function key(string $name, string $suffix): string
     {
@@ -480,7 +480,7 @@ final class PlaceOrder
      *
      * @param string $suffix The language's table suffix (el_gr).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function collator(string $suffix): Collator|false
     {
@@ -504,7 +504,7 @@ final class PlaceOrder
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function readBuilt(): array
     {

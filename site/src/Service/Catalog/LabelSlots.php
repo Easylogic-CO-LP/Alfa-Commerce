@@ -21,21 +21,21 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
  * kept with no slot for a context ('') is not shown automatically there: drawn nowhere by itself, and still among the
  * product's labels for a template override ({@see Labels::carried()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class LabelSlots
 {
     /**
      * The image slot: the only one where a label's corner counts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const IMAGE = 'image';
 
     /**
      * The language key of each slot's name, by slot value, in the order the forms offer them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const TEXTS = [
         'image' => 'COM_ALFA_DISCOUNT_TAG_SLOT_IMAGE',
@@ -54,7 +54,7 @@ final class LabelSlots
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(bool $isListing): array
     {
@@ -70,7 +70,7 @@ final class LabelSlots
      * @param string $slot The slot's value.
      * @param bool $isListing True for a catalogue card, false for the product page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function takes(string $slot, bool $isListing): bool
     {
@@ -83,7 +83,7 @@ final class LabelSlots
      * @param mixed $slot The slot, as posted or stored.
      * @param bool $isListing True for a catalogue card, false for the product page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function kept(mixed $slot, bool $isListing): string
     {
@@ -97,7 +97,7 @@ final class LabelSlots
      *
      * @param string $slot The slot's value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function text(string $slot): string
     {

@@ -52,21 +52,21 @@ use Joomla\Database\DatabaseInterface;
  * The product's own switch is the product's: a variant set in the Studio to take the rules is priced with them while
  * its product is not, and is not counted here.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RuleReach
 {
     /**
      * A discount rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DISCOUNT = 'discount';
 
     /**
      * A tax rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TAX = 'tax';
 
@@ -75,32 +75,32 @@ final class RuleReach
      * reached by nothing), manufacturers and products; a discount's unit of the product, its exceptions and its
      * new-products choice; the shopper's place, customer groups and account.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PART_CATEGORIES = 'categories';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PART_MANUFACTURERS = 'manufacturers';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PART_PRODUCTS = 'products';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PART_UNIT = 'unit';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PART_EXCLUDED = 'excluded';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PART_NEW = 'new';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PART_PLACES = 'places';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PART_GROUPS = 'groups';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PART_USERS = 'users';
 
     /**
@@ -108,7 +108,7 @@ final class RuleReach
      *
      * @var array<string, array{categories: string, manufacturers: string, items: string|null, places: string, groups: string, users: string, key: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SCOPES = [
         self::DISCOUNT => [
@@ -136,7 +136,7 @@ final class RuleReach
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function guestGroups(): array
     {
@@ -162,7 +162,7 @@ final class RuleReach
      *
      * @throws InvalidArgumentException For a kind that is neither.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sql(string $kind, string $ruleId, string $itemId, ?array $groupIds = null, ?string $now = null, bool $productSwitch = true, bool $productItself = false): string
     {
@@ -187,7 +187,7 @@ final class RuleReach
      *
      * @throws InvalidArgumentException For a kind that is neither.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function parts(string $kind, string $ruleId, string $itemId, ?array $groupIds = null, ?string $now = null, bool $productSwitch = true, bool $productItself = false): array
     {
@@ -214,7 +214,7 @@ final class RuleReach
      *
      * @throws InvalidArgumentException For a kind that is neither.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function productSql(string $kind, string $ruleId, string $itemId, ?string $now = null): string
     {
@@ -234,7 +234,7 @@ final class RuleReach
      *
      * @throws InvalidArgumentException For a kind that is neither.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scopeSql(string $kind, string $ruleId, string $itemId): string
     {
@@ -252,7 +252,7 @@ final class RuleReach
      *
      * @return string A parenthesised condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function excludedSql(string $ruleId, string $itemId, ?string $categoryLinks = null): string
     {
@@ -274,7 +274,7 @@ final class RuleReach
      *
      * @return string A parenthesised condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function switchedOffSql(string $itemId): string
     {
@@ -293,7 +293,7 @@ final class RuleReach
      *
      * @throws InvalidArgumentException For a kind that is neither.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function scopes(string $kind): array
     {
@@ -315,7 +315,7 @@ final class RuleReach
      *
      * @throws InvalidArgumentException For a kind that is neither.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function productParts(string $kind, string $ruleId, string $itemId, ?string $now, bool $productSwitch = true, bool $productItself = false): array
     {
@@ -349,7 +349,7 @@ final class RuleReach
      * @param bool $productItself Whether only the product itself counts, not a variant of it.
      * @param bool $productSwitch Whether the product's own switch counts; false reads it as on (see sql()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function unitSql(string $ruleId, string $itemId, bool $productItself = false, bool $productSwitch = true): string
     {
@@ -375,7 +375,7 @@ final class RuleReach
      * @param string $alias The alias of #__alfa_item_combinations in the caller's statement.
      * @param string $productOn The condition that the product's switch is on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function variantTakesRulesSql(string $alias, string $productOn): string
     {
@@ -395,7 +395,7 @@ final class RuleReach
      *
      * @return string A parenthesised condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function noUnitSql(string $ruleId, string $itemId): string
     {
@@ -418,7 +418,7 @@ final class RuleReach
      *
      * @return string A parenthesised condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function switchedOutSql(string $ruleId, string $itemId): string
     {
@@ -437,7 +437,7 @@ final class RuleReach
      *
      * @return string A parenthesised condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sharedUnitSql(string $ruleA, string $ruleB, string $itemId): string
     {
@@ -469,7 +469,7 @@ final class RuleReach
      *
      * @return string A parenthesised condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itselfSql(string $ruleId, string $itemId): string
     {
@@ -490,7 +490,7 @@ final class RuleReach
      *
      * @return string A parenthesised condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function takesVariantSql(string $ruleId, string $itemId, string $combinationId): string
     {
@@ -513,7 +513,7 @@ final class RuleReach
      *
      * @return array<string, string> PART_CATEGORIES, PART_MANUFACTURERS and PART_PRODUCTS => a condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function scopeParts(array $scopes, string $ruleId, string $itemId): array
     {
@@ -545,7 +545,7 @@ final class RuleReach
      * @param string $ruleId The rule's id as SQL.
      * @param string|null $in The values that match, as SQL inside IN (...); null for none besides the "every" row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function scope(array $scopes, string $table, string $column, string $ruleId, ?string $in): string
     {
@@ -561,7 +561,7 @@ final class RuleReach
     /**
      * The database, for quoting names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

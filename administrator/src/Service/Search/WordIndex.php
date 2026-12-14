@@ -49,21 +49,21 @@ use Throwable;
  * through the live tables instead, at most {@see self::LIVE_ITEMS} of them, so a search is right meanwhile within that
  * bound and says so when more of them are waiting ({@see WordMatcher}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WordIndex
 {
     /**
      * The index's table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_search_words';
 
     /**
      * The #__alfa_meta row of the index's state.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META = 'search.words';
 
@@ -71,7 +71,7 @@ final class WordIndex
      * The version of how words are made (the folding table, the pieces, the weights): part of the settings a build is
      * for, so a change of it writes every product again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VERSION = 1;
 
@@ -80,7 +80,7 @@ final class WordIndex
      * represent them yet (a first build in progress, a product changed and owed its words, a new content language).
      * More than these are waiting: the search answers for these and says it is incomplete.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LIVE_ITEMS = 500;
 
@@ -89,47 +89,47 @@ final class WordIndex
      * in word order, so the whole word comes before the longer words it begins; past the bound the search says more
      * products may match than it read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WORD_ROWS = 20000;
 
-    /** The product's name. @since 2.3.0 */
+    /** The product's name. @since 3.0.0 */
     public const FIELD_NAME = 1;
 
-    /** The product's alias. @since 2.3.0 */
+    /** The product's alias. @since 3.0.0 */
     public const FIELD_ALIAS = 2;
 
-    /** The product's SKU, GTIN or MPN. @since 2.3.0 */
+    /** The product's SKU, GTIN or MPN. @since 3.0.0 */
     public const FIELD_CODE = 4;
 
-    /** A variant's SKU, GTIN or MPN. @since 2.3.0 */
+    /** A variant's SKU, GTIN or MPN. @since 3.0.0 */
     public const FIELD_VARIANT_CODE = 8;
 
-    /** A variant's name. @since 2.3.0 */
+    /** A variant's name. @since 3.0.0 */
     public const FIELD_VARIANT_NAME = 16;
 
-    /** A value of a searchable field, its name or its alias. @since 2.3.0 */
+    /** A value of a searchable field, its name or its alias. @since 3.0.0 */
     public const FIELD_VALUE = 32;
 
-    /** The brand's name or alias. @since 2.3.0 */
+    /** The brand's name or alias. @since 3.0.0 */
     public const FIELD_BRAND = 64;
 
-    /** A category's name or alias. @since 2.3.0 */
+    /** A category's name or alias. @since 3.0.0 */
     public const FIELD_CATEGORY = 128;
 
-    /** The short description. @since 2.3.0 */
+    /** The short description. @since 3.0.0 */
     public const FIELD_SHORT_DESC = 256;
 
-    /** The full description. @since 2.3.0 */
+    /** The full description. @since 3.0.0 */
     public const FIELD_FULL_DESC = 512;
 
-    /** The meta title and meta description. @since 2.3.0 */
+    /** The meta title and meta description. @since 3.0.0 */
     public const FIELD_META = 1024;
 
     /**
      * The parts the admin's product list searches: the name, the alias and the codes of the product and its variants.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ADMIN_FIELDS = self::FIELD_NAME | self::FIELD_ALIAS | self::FIELD_CODE | self::FIELD_VARIANT_CODE;
 
@@ -139,7 +139,7 @@ final class WordIndex
      *
      * @var array<int, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const WEIGHTS = [
         self::FIELD_CODE => 10,
@@ -159,21 +159,21 @@ final class WordIndex
      * The weight of the words of the name's first piece: a product named by the word comes before one that names it
      * further on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const NAME_START_WEIGHT = 9;
 
     /**
      * Rows one statement writes or removes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const STATEMENT_ROWS = 500;
 
     /**
      * Item ids one owing statement covers.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const OWE_RANGE = 1000;
 
@@ -182,7 +182,7 @@ final class WordIndex
      *
      * @var array{build: int, signature: string, since: array<string, int>, built_at: ?string, passed_at: ?string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?array $state = null;
 
@@ -191,7 +191,7 @@ final class WordIndex
      *
      * @var array<string, array{since: ?int, live: int[], partial: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $coverage = [];
 
@@ -201,7 +201,7 @@ final class WordIndex
      *
      * @return array{build: int, signature: string, since: array<string, int>, built_at: ?string, passed_at: ?string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function state(): array
     {
@@ -247,7 +247,7 @@ final class WordIndex
      * Forget what this request read of the index (its state and coverage): a writer that changed them reads them
      * again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -260,7 +260,7 @@ final class WordIndex
      *
      * @param array{build: int, signature: string, since: array<string, int>, built_at: ?string, passed_at: ?string} $state The state.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function saveState(array $state): void
     {
@@ -281,7 +281,7 @@ final class WordIndex
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function languages(): array
     {
@@ -292,7 +292,7 @@ final class WordIndex
      * The settings a build is for, as one fingerprint: how words are made, what the shop's search covers, the content
      * languages and the default language (whose names stand in for a language that has none).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function signature(): string
     {
@@ -314,7 +314,7 @@ final class WordIndex
      *
      * @return array{build: int, signature: string, since: array<string, int>, built_at: ?string, passed_at: ?string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function advance(): array
     {
@@ -348,7 +348,7 @@ final class WordIndex
      * Record a pass of the index's job that ended: when the first one ended (the index is built), and the last. A
      * product whose words failed stays owed and is read directly by a search meanwhile.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function passed(): void
     {
@@ -369,7 +369,7 @@ final class WordIndex
      * Whether the settings the index was built for are no longer the shop's: its job writes every product again at its
      * next run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function settingsChanged(): bool
     {
@@ -383,7 +383,7 @@ final class WordIndex
      * restore or a change made outside the shop. The settings it is for are forgotten, so the job's next pass begins a
      * new build and writes every product again; meanwhile every product is found by the words it has.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rebuild(): void
     {
@@ -404,7 +404,7 @@ final class WordIndex
      *
      * @return int|null The job, or null when it could not be queued.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function requestBuild(): ?int
     {
@@ -426,7 +426,7 @@ final class WordIndex
      *
      * @return array<string, array{0: int, 1: int}> Word => [parts, weight].
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function wordsOf(SearchDocument $document, SearchScope $scope): array
     {
@@ -500,7 +500,7 @@ final class WordIndex
      *
      * @return array<string, array{0: int, 1: int}> Word => [parts, weight].
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function wordsOfNameAndCodes(string $name, array $codes): array
     {
@@ -527,7 +527,7 @@ final class WordIndex
      * @param int $field The part it comes from (a FIELD_ bit).
      * @param int|null $weight Its weight when not the part's own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function add(array &$words, string $text, int $field, ?int $weight = null): void
     {
@@ -541,7 +541,7 @@ final class WordIndex
      *
      * @param int $field A FIELD_ bit.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function weightOf(int $field): int
     {
@@ -559,7 +559,7 @@ final class WordIndex
      *
      * @throws Throwable What the database met; the change is rolled back whole.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function write(int $itemId, array $byLanguage, int $build): void
     {
@@ -637,7 +637,7 @@ final class WordIndex
      *
      * @param int[] $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function remove(array $itemIds): void
     {
@@ -657,7 +657,7 @@ final class WordIndex
      *
      * @param int[] $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owe(array $itemIds): void
     {
@@ -681,7 +681,7 @@ final class WordIndex
      *
      * @param string $condition An SQL condition on #__alfa_items (its column names bare), from core's own code only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function oweWhere(string $condition): void
     {
@@ -707,7 +707,7 @@ final class WordIndex
      * @param DatabaseInterface $db The connection.
      * @param string $search The code as typed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function codeWordsSql(DatabaseInterface $db, string $search): ?string
     {
@@ -733,7 +733,7 @@ final class WordIndex
      *
      * @param string $tag A language tag in any form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function languageFor(string $tag): string
     {
@@ -756,7 +756,7 @@ final class WordIndex
      *                                                       the index (null when the index has none in the language),
      *                                                       the products read live, and whether more are waiting.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function coverage(string $language, bool $published): array
     {
@@ -803,7 +803,7 @@ final class WordIndex
      *
      * @return array{items: int, current: int, owed: int, state: array{build: int, signature: string, since: array<string, int>, built_at: ?string, passed_at: ?string}}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function progress(): array
     {
@@ -824,7 +824,7 @@ final class WordIndex
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ids(array $itemIds): array
     {
@@ -837,7 +837,7 @@ final class WordIndex
     /**
      * The site's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

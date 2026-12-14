@@ -138,7 +138,7 @@ final class DocumentTypeRegistry
      *
      * @throws RuntimeException When the definition declares another value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function originalRule(string $family, ?string $declared, string $alias): string
     {

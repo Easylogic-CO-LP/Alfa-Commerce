@@ -495,7 +495,7 @@ final class InventoryFixtures
      * @throws \LogicException When the work is already sealed, or when a transaction is open (the copies are made
      *                         outside one).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function begin(): void
     {
@@ -527,7 +527,7 @@ final class InventoryFixtures
      *
      * @throws \LogicException When a transaction is open: the copies are made outside one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function hold(): void
     {
@@ -552,7 +552,7 @@ final class InventoryFixtures
      *
      * @throws \LogicException When no operator was named and begin() did not run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function operator(): int
     {
@@ -574,7 +574,7 @@ final class InventoryFixtures
      * @throws \RuntimeException When the run changed a row of the shop's or wrote outside its copies, each named
      *                           (ProcessSeam::untouched()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function end(): void
     {
@@ -594,7 +594,7 @@ final class InventoryFixtures
     /**
      * @return bool Whether the work is sealed: after begin(), before end().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function begun(): bool
     {
@@ -612,7 +612,7 @@ final class InventoryFixtures
      * @throws \LogicException While the work is sealed (the seal refuses the table), and off a run, before any
      *                         statement: it would be a real row of the shop's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function address(array $columns): int
     {
@@ -1757,7 +1757,7 @@ final class InventoryFixtures
      * @throws \InvalidArgumentException On an order that is not a fixture, or a status that is not a published one of
      *                                   the run's own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function orderStatus(int $orderId, int $statusId): int
     {
@@ -4026,7 +4026,7 @@ final class InventoryFixtures
      *
      * @return string The JSON marker.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function fieldMarker(): string
     {

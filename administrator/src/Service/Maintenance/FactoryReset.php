@@ -217,7 +217,7 @@ final class FactoryReset
      *
      * @return list<array{owner: string, name: string, waiting: int, failed: int, held: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function extensionWork(): array
     {

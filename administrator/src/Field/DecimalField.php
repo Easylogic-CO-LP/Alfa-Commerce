@@ -25,7 +25,7 @@ use Joomla\CMS\Form\Field\NumberField;
  * from the minimum up passes; a step given as a number (step="0.001") is drawn as it is written. The input asks a
  * phone for the keyboard with a decimal point, and shows the value as the exact text it holds (form/field/decimal).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class DecimalField extends NumberField
 {
@@ -34,7 +34,7 @@ class DecimalField extends NumberField
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Decimal';
 
@@ -43,14 +43,14 @@ class DecimalField extends NumberField
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $layout = 'form.field.decimal';
 
     /**
      * The step as the form wrote it: "any", or a number kept as its text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $stepText = 'any';
 
@@ -61,7 +61,7 @@ class DecimalField extends NumberField
      * @param mixed $value The value.
      * @param string|null $group The group.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setup(\SimpleXMLElement $element, $value, $group = null)
     {
@@ -81,7 +81,7 @@ class DecimalField extends NumberField
      *
      * @param string $layoutId The layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getRenderer($layoutId = 'default')
     {
@@ -97,7 +97,7 @@ class DecimalField extends NumberField
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLayoutData()
     {

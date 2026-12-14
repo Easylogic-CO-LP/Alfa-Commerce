@@ -24,7 +24,7 @@ use Joomla\CMS\Router\Route;
  * Display data:
  *   orderId  int  the order
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 $orderId = (int) ($displayData['orderId'] ?? 0);

@@ -21,7 +21,7 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  * The Webhooks view: a webhook as its screen keeps it, never its secret, which only the answer to the request that
  * made it carries ({@see WebhookModel::takeMadeSecret()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class JsonApiView extends BaseApiView
 {
@@ -29,7 +29,7 @@ class JsonApiView extends BaseApiView
      * The fields to render item in the documents
      *
      * @var array
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderItem = [
         'id',
@@ -62,7 +62,7 @@ class JsonApiView extends BaseApiView
      * The fields to render items in the documents
      *
      * @var array
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderList = [
         'id',
@@ -85,7 +85,7 @@ class JsonApiView extends BaseApiView
      *
      * @return object|false
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function prepareItem($item)
     {

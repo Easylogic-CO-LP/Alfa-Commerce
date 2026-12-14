@@ -38,21 +38,21 @@ use Joomla\Database\ParameterType;
  * The daily job ({@see StockAlertsDailyJob}) owes it for a unit that waits and is on sale, so a request whose unit came
  * back in stock before it could be bought is not left waiting for another rise.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlertsJob implements JobHandler
 {
     /**
      * The handler's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'stock.alerts';
 
     /**
      * The requests a first step takes: a bite, from which the runner sizes the next by the time it took.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FIRST_BATCH = 50;
 
@@ -62,7 +62,7 @@ final class StockAlertsJob implements JobHandler
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for a product without variants.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owe(int $itemId, int $combinationId): void
     {
@@ -76,7 +76,7 @@ final class StockAlertsJob implements JobHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function policy(): JobPolicy
     {
@@ -86,7 +86,7 @@ final class StockAlertsJob implements JobHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function total(JobRun $run): int
     {
@@ -99,7 +99,7 @@ final class StockAlertsJob implements JobHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function chunk(JobRun $run, int $units): JobChunk
     {
@@ -153,7 +153,7 @@ final class StockAlertsJob implements JobHandler
      *
      * @return array<int, true> By the request's id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withStaff(int $itemId): array
     {
@@ -182,7 +182,7 @@ final class StockAlertsJob implements JobHandler
     /**
      * The requests, on the shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function alerts(): StockAlerts
     {
@@ -192,7 +192,7 @@ final class StockAlertsJob implements JobHandler
     /**
      * The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

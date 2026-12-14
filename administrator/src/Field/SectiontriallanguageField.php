@@ -29,7 +29,7 @@ use SimpleXMLElement;
  *   The popup opened from the Greek editor tab    -> Ελληνικά chosen, the page read in Greek
  *   English chosen instead, Try it                 -> the page read in English
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class SectiontriallanguageField extends ListField
 {
@@ -37,7 +37,7 @@ class SectiontriallanguageField extends ListField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Sectiontriallanguage';
 
@@ -45,7 +45,7 @@ class SectiontriallanguageField extends ListField
      * The site's languages the trial takes, read once: code => name.
      *
      * @var array<string, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $languages = [];
 
@@ -58,7 +58,7 @@ class SectiontriallanguageField extends ListField
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setup(SimpleXMLElement $element, $value, $group = null)
     {
@@ -78,7 +78,7 @@ class SectiontriallanguageField extends ListField
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {
@@ -96,7 +96,7 @@ class SectiontriallanguageField extends ListField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getInput()
     {

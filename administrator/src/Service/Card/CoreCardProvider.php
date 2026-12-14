@@ -109,7 +109,7 @@ final class CoreCardProvider
      *
      * @var array<string, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TILES = [
         'unfulfilled' => 100,
@@ -151,7 +151,7 @@ final class CoreCardProvider
 
     /**
      * @var array|null The Dashboard's kept figures, read once a request.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $figures = null;
 
@@ -383,7 +383,7 @@ final class CoreCardProvider
      *
      * @param CollectCardsEvent $event The broadcast.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function attentionTiles(CollectCardsEvent $event): void
     {
@@ -428,7 +428,7 @@ final class CoreCardProvider
      * @param string $id The finding's key.
      * @param array $status The figures' status (DashboardFiguresStore::status()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function figureTile(AttentionTile $tile, string $id, array $status): void
     {
@@ -533,7 +533,7 @@ final class CoreCardProvider
      * @param string $id prices, stock or reconciliation.
      * @param array $status The check's status (StoredResult::status()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function checkTile(AttentionTile $tile, string $id, array $status): void
     {
@@ -594,7 +594,7 @@ final class CoreCardProvider
      * @param string $view The list.
      * @param array $filter The filter, the keys named only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function list(string $view, array $filter): string
     {
@@ -611,7 +611,7 @@ final class CoreCardProvider
      *
      * @return list<array{text: string, url: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function priceLines(array $counts, bool $building, string $share): array
     {
@@ -636,7 +636,7 @@ final class CoreCardProvider
      *
      * @return list<array{text: string, url: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stockLines(array $counts): array
     {
@@ -661,7 +661,7 @@ final class CoreCardProvider
      *
      * @return list<array{text: string, url: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function reconciliationLines(array $counts): array
     {
@@ -684,7 +684,7 @@ final class CoreCardProvider
      *
      * @return array<string, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function largestFirst(array $counts): array
     {
@@ -705,7 +705,7 @@ final class CoreCardProvider
      * The Dashboard's figures as its job last kept them (DashboardFiguresStore), read once a request; empty before the
      * job first ran.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function figures(): array
     {
@@ -718,7 +718,7 @@ final class CoreCardProvider
      *
      * @param string $name orders_today, orders_awaiting or low_stock.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function tile(string $name): string
     {
@@ -734,7 +734,7 @@ final class CoreCardProvider
      * Money rule, kept literally: takings are summed PER CURRENCY and the tile shows the store's own, so a shop that
      * also sold in another currency is told so instead of being handed a number that means nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function takingsTile(): string
     {
@@ -754,7 +754,7 @@ final class CoreCardProvider
      * The takings hero over the viewer's period, from the takings kept for it; no card before the figures were first
      * computed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function trendCard(): array
     {

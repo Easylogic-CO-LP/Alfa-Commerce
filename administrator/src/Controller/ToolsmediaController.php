@@ -150,7 +150,7 @@ class ToolsmediaController extends BaseController
      * @param string $none The key saying why nothing was removed.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function sayDeleted(int $deleted, string $done, string $none): void
     {

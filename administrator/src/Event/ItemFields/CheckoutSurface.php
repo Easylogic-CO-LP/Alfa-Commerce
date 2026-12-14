@@ -17,7 +17,7 @@ defined('_JEXEC') or die;
  * plugin draws after placement (onOrderProcessView, onOrderCompleteView). Each event
  * exposes only its own slot, so a plugin cannot aim at another page's.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 enum CheckoutSurface: string
 {

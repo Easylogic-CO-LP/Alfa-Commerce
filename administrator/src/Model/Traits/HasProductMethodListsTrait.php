@@ -38,7 +38,7 @@ use Joomla\Database\DatabaseInterface;
  * and the lists keep their other methods; a list names nothing but them, refused, since a list with no row left would
  * mean every method.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait HasProductMethodListsTrait
 {
@@ -47,14 +47,14 @@ trait HasProductMethodListsTrait
      * ({@see self::leftWithoutPublished()}).
      *
      * @var int
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private int $leftWithout = 0;
 
     /**
      * The kind of method the model keeps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract public function methodKind(): MethodKind;
 
@@ -70,7 +70,7 @@ trait HasProductMethodListsTrait
      *
      * @return bool True on success; false when the change waits for its confirmation (the model's error says why).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function publish(&$pks, $value = 1)
     {
@@ -117,7 +117,7 @@ trait HasProductMethodListsTrait
      * out of the published state; 0 when it left none, or did not change the state. The REST answer says it
      * (meta.warnings).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function leftWithoutPublished(): int
     {
@@ -135,7 +135,7 @@ trait HasProductMethodListsTrait
      * @param int $id The method; 0 for a new one.
      * @param bool $loadData Whether the form is drawn with the method's data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function placeUnpublishWarning(Form $form, int $id, bool $loadData): void
     {
@@ -171,7 +171,7 @@ trait HasProductMethodListsTrait
      * @return int|null The products the save leaves with no published method, for {@see self::leftWithoutPublished()}
      *                  once it is saved; null when it is not made (the model's error says why).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function unpublishOnSave(array &$data): ?int
     {
@@ -200,7 +200,7 @@ trait HasProductMethodListsTrait
      *
      * @return array{ids: int[], count: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function leavingPublished(array $ids, int $state): array
     {
@@ -238,7 +238,7 @@ trait HasProductMethodListsTrait
      *
      * @throws DeleteRefusedException When the lists refuse the delete, or it waits for its confirmation.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function judgeListsBeforeDelete(DatabaseInterface $db, array $pks): int
     {
@@ -269,7 +269,7 @@ trait HasProductMethodListsTrait
      *
      * @param int $leftWithout The products, as {@see self::judgeListsBeforeDelete()} counted them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function sayLeftWithoutAfterDelete(int $leftWithout): void
     {
@@ -294,7 +294,7 @@ trait HasProductMethodListsTrait
      * @param string $list The kind of list the products have (ItemMethods::LIST_*), for the link.
      * @param bool $confirm Whether the delete waits for a confirmation.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function listRefusal(string $key, int $count, array $ids, string $list, bool $confirm = false): DeleteRefusedException
     {
@@ -322,7 +322,7 @@ trait HasProductMethodListsTrait
      * @param int[] $ids The methods; none for every product whose list holds no published method.
      * @param string $list The kind of list (ItemMethods::LIST_*).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function productsLink(array $ids, string $list): string
     {

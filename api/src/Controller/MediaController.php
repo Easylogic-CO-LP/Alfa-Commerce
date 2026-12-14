@@ -40,7 +40,7 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  * - POST v1/alfa/media/clean {"kind": "orphan"}: the screen's Delete all, of every orphan row, every row whose file is
  *   missing, or every untracked file (kind orphan, missing or untracked): meta.deleted and meta.message.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class MediaController extends ApiController
 {
@@ -50,14 +50,14 @@ class MediaController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'media';
 
     /**
      * The sorts the list offers, by the name a request gives, as the screen's columns.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SORTS = ['id' => 'a.id', 'item_id' => 'a.item_id', 'origin' => 'a.origin', 'type' => 'a.type', 'ordering' => 'a.ordering', 'path' => 'a.path', 'has_parent' => 'has_parent'];
 
@@ -66,7 +66,7 @@ class MediaController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -83,7 +83,7 @@ class MediaController extends ApiController
      *
      * @throws Save When a filter or the sort is none the list takes (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -134,7 +134,7 @@ class MediaController extends ApiController
      *
      * @throws ResourceNotFound When there is no such row (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete($id = null)
     {
@@ -150,7 +150,7 @@ class MediaController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function untracked()
     {
@@ -171,7 +171,7 @@ class MediaController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function deleteFiles()
     {
@@ -193,7 +193,7 @@ class MediaController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function clean()
     {
@@ -217,7 +217,7 @@ class MediaController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function cleaned(string $kind, int $deleted, array $warnings)
     {
@@ -236,7 +236,7 @@ class MediaController extends ApiController
      *
      * @throws Save When list[direction] is neither asc nor desc (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function listModel(string $source): ToolsmediaModel
     {
@@ -265,7 +265,7 @@ class MediaController extends ApiController
      *
      * @param string $name The filter.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function filterValue(string $name): string
     {
@@ -282,7 +282,7 @@ class MediaController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function listAnswer(array $rows, int $total)
     {

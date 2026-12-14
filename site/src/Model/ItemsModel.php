@@ -153,7 +153,7 @@ class ItemsModel extends UrlListModel
      * ranks them) and says so ({@see self::getSearchLimit()}): the visitor reads that more matched and narrows the search.
      *
      * @var int
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SEARCH_CANDIDATE_LIMIT = 1000;
 
@@ -161,7 +161,7 @@ class ItemsModel extends UrlListModel
      * The candidate cap the search of the current read reached (more products matched than it reads), or null when it
      * found them all or no search ran. Set by the search branch of getListQuery(), read by the view.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected ?int $searchLimitReached = null;
 
@@ -176,7 +176,7 @@ class ItemsModel extends UrlListModel
      * options that do not match the products shown.
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FACET_STATES = [
         'filter.id',
@@ -300,7 +300,7 @@ class ItemsModel extends UrlListModel
      *
      * @var array<string, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $listCounts = [];
 
@@ -324,7 +324,7 @@ class ItemsModel extends UrlListModel
      *
      * Only meaningful after {@see self::getItems()} has run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getSearchLimit(): ?int
     {
@@ -383,7 +383,7 @@ class ItemsModel extends UrlListModel
      *
      * @return array{0: string, 1: string} The column and the direction.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function effectiveOrdering(?string $column = null, ?string $direction = null): array
     {
@@ -404,7 +404,7 @@ class ItemsModel extends UrlListModel
      *
      * @param string $column The sort column.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function readsIndex(string $column): bool
     {
@@ -425,7 +425,7 @@ class ItemsModel extends UrlListModel
      *
      * @return list<array{0: string, 1: string}> The expressions and their directions, in order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function orderTerms(string $column, string $direction, Closure $named): array
     {
@@ -453,7 +453,7 @@ class ItemsModel extends UrlListModel
      * item's choice over the Options' on the site, the Options' where the model is driven headlessly (the REST
      * catalogue, the search service), which has no menu to merge.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function includesSubcategories(): bool
     {
@@ -466,7 +466,7 @@ class ItemsModel extends UrlListModel
      * new reads another context's prices until its own is prepared in the background; while the index is built after
      * the update, every visitor reads the previous index, as before. Read once a request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pricesReadable(): bool
     {
@@ -482,7 +482,7 @@ class ItemsModel extends UrlListModel
      * not apply because the visitor's own prices are not in the price index yet: a filter then listed nothing and a
      * sort fell back, and the page says so.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pricesPending(): bool
     {
@@ -494,7 +494,7 @@ class ItemsModel extends UrlListModel
      * them yet and more of them were waiting than one search reads directly (SearchResult::$partial). The page, the
      * type-ahead and the REST catalogue say so.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function searchPartial(): bool
     {
@@ -589,14 +589,14 @@ class ItemsModel extends UrlListModel
      * Whether the last read of the list asked for a sort or a filter by a price that it could not apply for this visitor,
      * because their own prices are not in the price index yet ({@see self::pricesReadable()}).
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private bool $pricesPending = false;
 
     /**
      * Whether the last read's search could not search every product ({@see self::searchPartial()}).
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private bool $searchPartial = false;
 
@@ -1259,7 +1259,7 @@ class ItemsModel extends UrlListModel
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function contextCategoryLayouts(): array
     {
@@ -1336,7 +1336,7 @@ class ItemsModel extends UrlListModel
      *
      * @return $this
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function drawingNoField(): static
     {
@@ -1353,7 +1353,7 @@ class ItemsModel extends UrlListModel
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function cardFieldIds(object $item): array
     {
@@ -1388,7 +1388,7 @@ class ItemsModel extends UrlListModel
      *
      * @throws \InvalidArgumentException When the whole shop (0) is asked with categories.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function firstOfCategories(array $listOptions, int $count): array
     {
@@ -1537,7 +1537,7 @@ class ItemsModel extends UrlListModel
      *
      * @return \Joomla\Database\QueryInterface
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function visibleCategories(): \Joomla\Database\QueryInterface
     {
@@ -2050,7 +2050,7 @@ class ItemsModel extends UrlListModel
      *
      * @return int
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function _getListCount($query)
     {
@@ -2140,7 +2140,7 @@ class ItemsModel extends UrlListModel
      * leaves it out and the sort places it last. The sale filter needs no basis: a product is on sale when either
      * saving is above zero, and the stored one is.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function savingExpression(): string
     {
@@ -2160,7 +2160,7 @@ class ItemsModel extends UrlListModel
      *
      * @param \Joomla\Database\QueryInterface $query Mutated in place
      * @param bool $pricedOnly Whether the read lists only the products with a figure for the visitor.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function applyPreviousPriceIndexJoin($query, bool $pricedOnly): void
     {
@@ -2717,7 +2717,7 @@ class ItemsModel extends UrlListModel
      *
      * @param object $item The card, priced.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function withdrawCartWithoutPrice(object $item): void
     {
@@ -2849,7 +2849,7 @@ class ItemsModel extends UrlListModel
      * @param object $item The resolved card (->variant, ->preselected).
      * @param string $link The product page's address, routed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preselectedAddress(object $item, string $link): string
     {
@@ -3278,7 +3278,7 @@ class ItemsModel extends UrlListModel
      *
      * @param object $item The drawn card (->sellsOnline, ->fields, ->listingFieldIds, ->surfaces).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function catalogueOnlyBuyArea(object $item): void
     {
@@ -3462,7 +3462,7 @@ class ItemsModel extends UrlListModel
      *
      * @return array<int, array{id: int, name: string, count?: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getAvailableLabels(bool $withCounts = false): array
     {
@@ -3525,7 +3525,7 @@ class ItemsModel extends UrlListModel
      *
      * @return array<int, array{id: int, name: string, count?: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getAvailableDiscounts(bool $withCounts = false): array
     {
@@ -3594,7 +3594,7 @@ class ItemsModel extends UrlListModel
      * products. A filters module set to Use Global follows the same setting through its own helper, and one set to Show
      * or Hide follows its own choice.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function discountFilterShown(): bool
     {
@@ -3609,7 +3609,7 @@ class ItemsModel extends UrlListModel
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function offeredDiscounts(array $ids): array
     {
@@ -3636,7 +3636,7 @@ class ItemsModel extends UrlListModel
      * @api READ ONLY: the key of the facets of the current result, for an extension that stores figures of them (the
      *      filters modules do), served while getFacetStamp() is the one they were stored under.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getFacetKey(): string
     {
@@ -3673,7 +3673,7 @@ class ItemsModel extends UrlListModel
      *
      * @return array{0: int, 1: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getFacetStamp(): array
     {
@@ -3697,7 +3697,7 @@ class ItemsModel extends UrlListModel
      *
      * @return int[] Product ids, most sold first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getBestSellingIds(int $days, int $limit): array
     {
@@ -3749,7 +3749,7 @@ class ItemsModel extends UrlListModel
      *
      * @return array<int, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getManufacturerCounts(array $manufacturerIds): array
     {
@@ -4979,7 +4979,7 @@ class ItemsModel extends UrlListModel
      *
      * @param object $item The product's row, with its categories (category_ids) and its main category.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function linkCategoryOf(object $item): int
     {

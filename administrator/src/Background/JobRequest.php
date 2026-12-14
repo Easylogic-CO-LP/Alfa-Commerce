@@ -31,21 +31,21 @@ use InvalidArgumentException;
  *
  * @api WRITE: the job, written in the caller's transaction (DURABLE: it commits or rolls back with it).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class JobRequest
 {
     /**
      * The most data, encoded: 16 KiB.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DATA_MAX = 16384;
 
     /**
      * How far ahead notBefore() may be: 365 days.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const AHEAD_DAYS = 365;
 
@@ -54,21 +54,21 @@ final class JobRequest
      *
      * @var array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $data = [];
 
     /**
      * What it covers, or '' for one job of the name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $scope = '';
 
     /**
      * Not before this moment, or null for now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?DateTimeImmutable $notBefore = null;
 
@@ -78,7 +78,7 @@ final class JobRequest
      *
      * @internal Made by BackgroundWork::job() only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly string $owner, private readonly string $name)
     {
@@ -91,7 +91,7 @@ final class JobRequest
      *
      * @throws InvalidArgumentException When it cannot be encoded or is larger.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function with(array $data): self
     {
@@ -114,7 +114,7 @@ final class JobRequest
      *
      * @throws InvalidArgumentException When the scope is not of that shape.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function scope(string $scope): self
     {
@@ -134,7 +134,7 @@ final class JobRequest
      *
      * @param DateTimeInterface $when The moment.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function notBefore(DateTimeInterface $when): self
     {
@@ -146,7 +146,7 @@ final class JobRequest
     /**
      * Write the job, or join the one of its scope that waits or runs.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function enqueue(): Enqueued
     {

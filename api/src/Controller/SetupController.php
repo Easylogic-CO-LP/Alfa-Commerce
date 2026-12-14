@@ -25,7 +25,7 @@ use Joomla\CMS\MVC\Controller\ApiController;
  * by anyone who may enter Alfa Commerce (core.manage), as the card; a step ignored, shown again or fixed by a Super
  * User (core.admin), as the card's buttons. Check again is POST v1/alfa/setup/check (ChecksController).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class SetupController extends ApiController
 {
@@ -35,7 +35,7 @@ class SetupController extends ApiController
      * The content type of the answers.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'setup';
 
@@ -43,7 +43,7 @@ class SetupController extends ApiController
      * The view the answers use.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'setup';
 
@@ -53,7 +53,7 @@ class SetupController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -76,7 +76,7 @@ class SetupController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function checklist()
     {
@@ -90,7 +90,7 @@ class SetupController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function ignore()
     {
@@ -103,7 +103,7 @@ class SetupController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function showAgain()
     {
@@ -118,7 +118,7 @@ class SetupController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function provision()
     {
@@ -154,7 +154,7 @@ class SetupController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function changeIgnored(callable $change)
     {
@@ -190,7 +190,7 @@ class SetupController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function said(array $status): array
     {
@@ -218,7 +218,7 @@ class SetupController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function step(array $row): array
     {
@@ -259,7 +259,7 @@ class SetupController extends ApiController
      *
      * @param string $text The sentence, with its markup.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function plain(string $text): string
     {

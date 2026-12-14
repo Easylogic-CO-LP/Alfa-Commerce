@@ -35,14 +35,14 @@ use Throwable;
  * The Security tab keeps the counts only, so the report and its filters stay readable beside an integrity verdict
  * that can list a thousand files, and a filter reloads this page alone. Read only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends BaseHtmlView
 {
     /**
      * Where the user's filters are kept between visits, as a Joomla list keeps its own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FILTER_STATE = 'com_alfa.apiroutes.filter';
 
@@ -53,7 +53,7 @@ class HtmlView extends BaseHtmlView
      * plugin are enabled. Drawn from a fixed-path partial, as the integrity verdict is.
      *
      * @var array{shown: list<ApiAddress>, filtered: bool, summary: array{addresses: int, plugins: int, accounts: int, superUsers: int}, sections: array{core: array{all: int, shown: list<ApiAddress>}, extensions: list<array{source: string, name: string, all: int, shown: list<ApiAddress>, refused: list<\Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRefusal>, unavailable: string}>}, holders: list<array{permissions: list<string>, endpoints: int, groups: list<array<string, mixed>>, accounts: list<array<string, mixed>>}>, titles: array<string, string>, sources: array<string, string>, tokenGroups: array{every: bool, titles: list<string>}, tokenPlugin: bool, webservices: bool, unreadable: bool}
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $apiRoutes = [
         'shown' => [], 'filtered' => false, 'summary' => ['addresses' => 0, 'plugins' => 0, 'accounts' => 0, 'superUsers' => 0],
@@ -64,7 +64,7 @@ class HtmlView extends BaseHtmlView
     /**
      * The filters of the endpoints (forms/filter_apiroutes.xml), drawn by Joomla's search tools.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?Form $filterForm = null;
 
@@ -73,7 +73,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $activeFilters = [];
 
@@ -82,7 +82,7 @@ class HtmlView extends BaseHtmlView
      * overridable layout system) so a template override cannot hide an endpoint, a permission or an account that
      * holds a token; the template only echoes this string.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public string $apiRoutesHtml = '';
 
@@ -91,7 +91,7 @@ class HtmlView extends BaseHtmlView
      *
      * @param string|null $tpl The template name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null): void
     {
@@ -119,7 +119,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array{shown: list<ApiAddress>, filtered: bool, summary: array{addresses: int, plugins: int, accounts: int, superUsers: int}, sections: array{core: array{all: int, shown: list<ApiAddress>}, extensions: list<array{source: string, name: string, all: int, shown: list<ApiAddress>, refused: list<\Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRefusal>, unavailable: string}>}, holders: list<array{permissions: list<string>, endpoints: int, groups: list<array<string, mixed>>, accounts: list<array<string, mixed>>}>, titles: array<string, string>, sources: array<string, string>, tokenGroups: array{every: bool, titles: list<string>}, tokenPlugin: bool, webservices: bool, unreadable: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function apiRoutes(): array
     {
@@ -165,7 +165,7 @@ class HtmlView extends BaseHtmlView
      * @param array<string, string> $titles Permission => title.
      * @param array{search: string, source: string, permission: string} $chosen The request's filters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function filterForm(array $sources, array $titles, array $chosen): ?Form
     {
@@ -210,7 +210,7 @@ class HtmlView extends BaseHtmlView
     /**
      * The toolbar: back to the Security tab of Tools, then the Webhooks, whose consumers call these endpoints.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function addToolbar(): void
     {

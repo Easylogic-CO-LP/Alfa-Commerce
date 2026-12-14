@@ -17,14 +17,14 @@ use RuntimeException;
  * A write of a product's stock refused because the stock it was made on changed since it was read
  * ({@see StockState::assertUnchanged()}): nothing of the write is kept, and the writer reads the stock again.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockStateChanged extends RuntimeException
 {
     /**
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly int $itemId)
     {

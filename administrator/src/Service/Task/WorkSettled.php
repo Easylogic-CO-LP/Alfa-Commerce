@@ -27,14 +27,14 @@ use Throwable;
  * task, so the plugin is told once the end is final, even if the server stops in between. A plugin without the method
  * is not told; it reads its work with find().
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WorkSettled implements TaskHandler
 {
     /**
      * The task's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'work.settled';
 
@@ -46,7 +46,7 @@ final class WorkSettled implements TaskHandler
      * @param int $id The task or job that ended.
      * @param string $reason Staff's reason for Mark resolved or Cancel; '' otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owe(string $owner, int $id, string $reason = ''): void
     {
@@ -60,7 +60,7 @@ final class WorkSettled implements TaskHandler
     /**
      * Retried on the tasks' ladder, and run again when interrupted: the plugin's method must be safe to repeat.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function policy(): TaskPolicy
     {
@@ -82,7 +82,7 @@ final class WorkSettled implements TaskHandler
      *
      * @throws TaskFailure When the plugin cannot be told now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function run(TaskRun $run): void
     {

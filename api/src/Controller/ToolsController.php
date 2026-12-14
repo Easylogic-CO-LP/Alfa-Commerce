@@ -42,7 +42,7 @@ use RuntimeException;
  * fresh key each time. A tool no one lists is refused at /action, a tool that cannot run now (disabled) 409, and a
  * failure the tool reports 409 with its own sentence.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ToolsController extends ApiController
 {
@@ -52,7 +52,7 @@ class ToolsController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'tools';
 
@@ -61,7 +61,7 @@ class ToolsController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -76,7 +76,7 @@ class ToolsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -91,7 +91,7 @@ class ToolsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function run()
     {
@@ -103,7 +103,7 @@ class ToolsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function plan()
     {
@@ -127,7 +127,7 @@ class ToolsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function chunk()
     {
@@ -147,7 +147,7 @@ class ToolsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function tool(array $keys, callable $call)
     {
@@ -244,7 +244,7 @@ class ToolsController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function published(PluginAction $tool): array
     {
@@ -276,7 +276,7 @@ class ToolsController extends ApiController
      *
      * @param PluginAction $tool The tool.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ownerOf(PluginAction $tool): string
     {

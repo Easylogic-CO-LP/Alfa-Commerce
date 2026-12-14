@@ -287,7 +287,7 @@ class ProjectionManager
      *
      * @return bool True when they were rebuilt now, false when they were left to the catalogue job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function syncWhere(string $condition, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null, bool $words = true): bool
     {
@@ -320,7 +320,7 @@ class ProjectionManager
      * @param string $condition An SQL condition on #__alfa_items, from core's own code only.
      * @param int[]|null $itemIds The items, when read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function oweWords(string $condition, ?array $itemIds): void
     {
@@ -347,7 +347,7 @@ class ProjectionManager
      *
      * @return int[]|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reachBefore(string $condition, bool $words = true): ?array
     {
@@ -377,7 +377,7 @@ class ProjectionManager
      *
      * @return bool True when they were rebuilt now, false when they were left to the catalogue job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function syncReached(?array $itemIds, string $cause = PricesChangedEvent::CAUSE_ITEM, ?int $causeId = null): bool
     {
@@ -827,7 +827,7 @@ class ProjectionManager
      *
      * @param array{item: int, lock: IndexRebuildLock, held: int[]} $change What markChange() answered.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function leaveChanged(array $change): void
     {
@@ -881,7 +881,7 @@ class ProjectionManager
      *
      * @param string $condition An SQL condition on #__alfa_items, from core's own code only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function oweWhere(string $condition): void
     {
@@ -903,7 +903,7 @@ class ProjectionManager
      * The catalogue job enqueued for items marked already; a failure to enqueue it is logged (a tick's due read turns
      * an old mark into the job).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function enqueueRebuild(): void
     {
@@ -935,7 +935,7 @@ class ProjectionManager
      *
      * @return int The items marked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function markForRebuildWhere(string $condition): int
     {
@@ -996,7 +996,7 @@ class ProjectionManager
      *
      * @return array<int, string> Item id => its projection_dirty_at; the items marked only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function marks(array $itemIds): array
     {

@@ -18,21 +18,21 @@ use Joomla\CMS\Event\AbstractEvent;
  * ({@see \Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService}). Raised once a write, after its
  * commit, to each listener on its own: one listener's failure is logged and the next still hears it. Read only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class CombinationsChangedEvent extends AbstractEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaCombinationsChanged';
 
     /**
      * The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function itemId(): int
     {
@@ -42,7 +42,7 @@ class CombinationsChangedEvent extends AbstractEvent
     /**
      * Whether the write changed the price rows of the combination it saved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pricesChanged(): bool
     {
@@ -54,7 +54,7 @@ class CombinationsChangedEvent extends AbstractEvent
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function created(): array
     {
@@ -66,7 +66,7 @@ class CombinationsChangedEvent extends AbstractEvent
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function changed(): array
     {
@@ -78,7 +78,7 @@ class CombinationsChangedEvent extends AbstractEvent
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function archived(): array
     {
@@ -90,7 +90,7 @@ class CombinationsChangedEvent extends AbstractEvent
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removed(): array
     {
@@ -100,7 +100,7 @@ class CombinationsChangedEvent extends AbstractEvent
     /**
      * Where the write came from: admin, api or sync.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function origin(): string
     {

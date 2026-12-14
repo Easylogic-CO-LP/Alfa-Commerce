@@ -26,7 +26,7 @@
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Cart\HtmlView $this
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 defined('_JEXEC') or die;

@@ -34,14 +34,14 @@ use Joomla\Database\ParameterType;
  * larger one, as the notify button asks it. A customer is the account the request was made with, or a guest, at the
  * place the product page was priced for, or with no place known; priced in the shop's default currency.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class BuyableUnit
 {
     /**
      * @param DatabaseInterface $db The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
@@ -53,7 +53,7 @@ final class BuyableUnit
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onSale(int $itemId, int $combinationId): bool
     {
@@ -95,7 +95,7 @@ final class BuyableUnit
      * @param int $userId The customer's account, 0 for a guest.
      * @param int $placeId The place the product page was priced for, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function by(int $itemId, int $combinationId, int $userId, int $placeId): bool
     {

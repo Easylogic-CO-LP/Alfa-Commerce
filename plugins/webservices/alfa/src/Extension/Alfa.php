@@ -414,7 +414,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param AfterApiRouteEvent $event The routed request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onAfterApiRoute(AfterApiRouteEvent $event): void
     {
@@ -433,7 +433,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * @param ApiRouter $router The router.
      * @param array{component: string, public: bool} $defaults The defaults of every core route.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function smallParityRoutes(ApiRouter $router, array $defaults): void
     {
@@ -510,7 +510,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * @param ApiRouter $router The router.
      * @param string $resource The resource (items, categories, ...).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function resource(ApiRouter $router, string $resource): void
     {
@@ -537,7 +537,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * @param string $path The resource's address below v1/alfa (items, documentseries, ...).
      * @param string $controller Its controller (items, series, ...).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function listStatus(ApiRouter $router, string $path, string $controller): void
     {
@@ -563,7 +563,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param ErrorEvent $event The application's error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onError(ErrorEvent $event): void
     {

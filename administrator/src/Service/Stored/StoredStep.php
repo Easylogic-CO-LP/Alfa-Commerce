@@ -16,7 +16,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stored;
  * is at its end, the finding rows it found by section, and the facts it learnt of a section (its count, when the
  * section is counted in one statement rather than by its rows).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StoredStep
 {
@@ -27,7 +27,7 @@ final class StoredStep
      * @param array<string, list<array>> $rows The finding rows found, by section, in each section's order.
      * @param array<string, array<string, mixed>> $sections Facts of a section, merged into what the summary says of it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly array $state,

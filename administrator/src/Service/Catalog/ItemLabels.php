@@ -39,14 +39,14 @@ use Joomla\Database\DatabaseInterface;
  * list that filters by labels, a label's Reach and the filters' counts ask {@see self::carriesSql()} and
  * {@see self::pairsSql()}, the same rule as a condition.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemLabels
 {
     /**
      * The pivot of the labels a product ticks.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_item_labels';
 
@@ -54,21 +54,21 @@ final class ItemLabels
      * The column of a product's row that turns off, for that product alone, a label it gets from the label's
      * categories: 1 = hidden, 0 = the label is given to the product one by one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const HIDDEN = 'hidden';
 
     /**
      * The REST API's field of the labels a product turns off where their categories would show them: their ids.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const HIDDEN_FIELD = 'hidden_labels';
 
     /**
      * The product's column of its own labels and the New label's corner on it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SETTINGS_COLUMN = 'label_settings';
 
@@ -78,21 +78,21 @@ final class ItemLabels
      * product counts as new everywhere the shop asks (NewProducts): the label, the New arrivals filter and the discount
      * rules that leave new products out.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NEW_COLUMN = 'new_label';
 
     /**
      * The product always counts as new and shows the New label, whatever its age and the shop's days.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NEW_ALWAYS = 1;
 
     /**
      * The product never counts as new and never shows the New label.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NEW_NEVER = 0;
 
@@ -102,7 +102,7 @@ final class ItemLabels
      *
      * @param mixed $value The choice, as posted or stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function newChoice(mixed $value): ?int
     {
@@ -125,7 +125,7 @@ final class ItemLabels
      *
      * @return array{ticks: array<int, array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}>>, hidden: array<int, list<int>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rowsOf(DatabaseInterface $db, array $itemIds): array
     {
@@ -162,7 +162,7 @@ final class ItemLabels
      *
      * @return array<int, array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forItems(DatabaseInterface $db, array $itemIds): array
     {
@@ -185,7 +185,7 @@ final class ItemLabels
      *
      * @return array<int, list<array{name: string, bg: string, color: string, now: bool}>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function chips(DatabaseInterface $db, array $settings, string $now, ?array $categories = null): array
     {
@@ -261,7 +261,7 @@ final class ItemLabels
      *                                      categories; null for a label that names none.
      * @param list<int> $categoryIds The product's categories.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shows(int $labelId, array $ticks, array $hidden, ?array $scope, array $categoryIds): bool
     {
@@ -283,7 +283,7 @@ final class ItemLabels
      *
      * @return array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scopesOf(DatabaseInterface $db, iterable $labels): array
     {
@@ -317,7 +317,7 @@ final class ItemLabels
      *
      * @return array<int, list<int>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoriesOf(DatabaseInterface $db, array $itemIds): array
     {
@@ -353,7 +353,7 @@ final class ItemLabels
      * @param string|null $within A statement that selects the category ids a product's categories are counted among
      *                            (the storefront's: those the visitor sees), or null for every category.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function carriesSql(DatabaseInterface $db, array $labelIds, array $scopes, string $itemId, ?string $within = null): string
     {
@@ -396,7 +396,7 @@ final class ItemLabels
      * @param string|null $within A statement that selects the category ids a product's categories are counted among,
      *                            or null for every category.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pairsSql(DatabaseInterface $db, array $labelIds, array $scopes, ?string $within = null): string
     {
@@ -434,7 +434,7 @@ final class ItemLabels
      *
      * @return array{corner: string|null, list_slot: string|null, item_slot: string|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function choice(mixed $corner, mixed $listSlot, mixed $itemSlot): array
     {
@@ -455,7 +455,7 @@ final class ItemLabels
      *
      * @return array<int, array{on: int, hidden: int, corner: string, list_slot: string, item_slot: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function formValue(array $rows, array $hidden = []): array
     {
@@ -487,7 +487,7 @@ final class ItemLabels
      *
      * @return list<int>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hiddenPosted(mixed $labels): ?array
     {
@@ -524,7 +524,7 @@ final class ItemLabels
      *
      * @return array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}> By label id; NULL for the label's own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function posted(mixed $labels, mixed $corners = [], mixed $listSlots = [], mixed $itemSlots = []): array
     {
@@ -586,7 +586,7 @@ final class ItemLabels
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fromWire(array $data, array $body): array
     {
@@ -623,7 +623,7 @@ final class ItemLabels
      *
      * @return array{new: array{corner: string}, own: list<array<string, mixed>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function settingsOf(mixed $stored): array
     {
@@ -650,7 +650,7 @@ final class ItemLabels
      *
      * @return string|null The JSON, or NULL for nothing of the product's own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function settingsPosted(mixed $newCorner, mixed $own): ?string
     {
@@ -705,7 +705,7 @@ final class ItemLabels
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusals(?string $settings): array
     {
@@ -729,7 +729,7 @@ final class ItemLabels
      * @param array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}> $rows By label id: the product's choice.
      * @param list<int>|null $hidden The labels it turns off; null keeps the stored ones.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replace(DatabaseInterface $db, int $itemId, array $rows, ?array $hidden = null): void
     {
@@ -770,7 +770,7 @@ final class ItemLabels
      * @param array<int, array{corner: string|null, list_slot: string|null, item_slot: string|null}> $rows By label id: the choice a new row
      *                                                                             takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function add(DatabaseInterface $db, array $itemIds, array $rows): void
     {
@@ -826,7 +826,7 @@ final class ItemLabels
      * @param string|null $listSlot The card's place, or NULL to keep each product's.
      * @param string|null $itemSlot The product page's place, or NULL to keep each product's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function place(DatabaseInterface $db, array $itemIds, array $labelIds, ?string $corner, ?string $listSlot, ?string $itemSlot): void
     {
@@ -859,7 +859,7 @@ final class ItemLabels
      * @param int[] $itemIds The products.
      * @param int[] $labelIds The labels.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function remove(DatabaseInterface $db, array $itemIds, array $labelIds): void
     {

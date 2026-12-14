@@ -23,7 +23,7 @@ use Joomla\CMS\Language\Text;
  *
  * The field says which accounts it picks (audience()) and the words of its search box (searchHint()).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait HasAccountSearchTrait
 {
@@ -32,14 +32,14 @@ trait HasAccountSearchTrait
     /**
      * The accounts the picker searches: AccountSearch::ALL or AccountSearch::STAFF.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract protected function audience(): string;
 
     /**
      * The language key of the search box's words, with %d for the letters a search starts from.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract protected function searchHint(): string;
 
@@ -48,7 +48,7 @@ trait HasAccountSearchTrait
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {
@@ -78,7 +78,7 @@ trait HasAccountSearchTrait
      *
      * @return array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLayoutData()
     {
@@ -96,7 +96,7 @@ trait HasAccountSearchTrait
      *
      * @param string $layoutId The layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getRenderer($layoutId = 'default')
     {

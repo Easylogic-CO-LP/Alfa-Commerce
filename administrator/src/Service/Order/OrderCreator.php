@@ -559,7 +559,7 @@ final class OrderCreator
      *
      * @throws RuntimeException When the line's money is not an OrderLineMoney or not stated whole.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lineMoney(int|string $index, array $line, Currency $currency): OrderLineMoney
     {

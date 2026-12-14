@@ -22,35 +22,35 @@ namespace Alfa\Component\Alfa\Administrator\Background;
  *
  * @api WRITE: the declaration of one job, read when the plugin is installed, updated, saved or enabled.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class JobDeclaration
 {
     /**
      * Its name in Background, a key of the plugin's language file.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $label = '';
 
     /**
      * Its Covers text, a key whose %s is the scope; '' for the scope as given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $covers = '';
 
     /**
      * Whether it shares the one heavy slot.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private bool $heavy = false;
 
     /**
      * Whether its steps call another system.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private bool $callsOut = false;
 
@@ -59,14 +59,14 @@ final class JobDeclaration
      *
      * @var array{minutes: int, hours: int, days: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $every = ['minutes' => 0, 'hours' => 0, 'days' => 0];
 
     /**
      * Whether a failure shows as danger.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private bool $urgent = false;
 
@@ -75,7 +75,7 @@ final class JobDeclaration
      *
      * @param string $languageKey The key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function label(string $languageKey): self
     {
@@ -90,7 +90,7 @@ final class JobDeclaration
      *
      * @param string $languageKey The key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function covers(string $languageKey): self
     {
@@ -102,7 +102,7 @@ final class JobDeclaration
     /**
      * It shares the one heavy slot: no other heavy job, core's or another extension's, runs at the same time.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function heavy(): self
     {
@@ -115,7 +115,7 @@ final class JobDeclaration
      * Its steps call another system (HTTP, mail): they run outside the runner's transaction, a failed step waits
      * longer between tries (1 min to 24 h), and every call must be safe to repeat.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function callsOtherSystems(): self
     {
@@ -133,7 +133,7 @@ final class JobDeclaration
      * @param int $hours The span in hours.
      * @param int $days The span in days.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function every(int $minutes = 0, int $hours = 0, int $days = 0): self
     {
@@ -145,7 +145,7 @@ final class JobDeclaration
     /**
      * A failure shows in the attention notice as danger, not as a warning.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function urgent(): self
     {
@@ -161,7 +161,7 @@ final class JobDeclaration
      *
      * @internal
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function describe(): array
     {

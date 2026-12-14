@@ -164,7 +164,7 @@ class Transition
      * The note to the customer: typed by staff for this one change, printed in the status e-mail's note position and
      * kept on the order's history. '' for none. Never the status's own text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $customerNote = '';
 
@@ -172,7 +172,7 @@ class Transition
      * Whether staff asked that the customer be e-mailed about this change, whatever the status says. The e-mail is
      * then sent even for a status that does not tell the customer by itself.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private bool $tellCustomer = false;
 
@@ -374,7 +374,7 @@ class Transition
      * @param int $fromStatusId The status the order is in.
      * @param int $toStatusId The status it would enter.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function leavesCancelledFamily(int $fromStatusId, int $toStatusId): bool
     {
@@ -414,7 +414,7 @@ class Transition
      *
      * @param string $note What the customer is told.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function customerNote(string $note): self
     {
@@ -427,7 +427,7 @@ class Transition
      * E-mail the customer about this change even when the status entered does not tell the customer by itself: the
      * operator's tick on the order screen. silent() and silentCustomer() still win.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function tellCustomer(): self
     {

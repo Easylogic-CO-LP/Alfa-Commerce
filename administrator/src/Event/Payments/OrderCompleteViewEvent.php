@@ -35,7 +35,7 @@ class OrderCompleteViewEvent extends PaymentsLayoutEvent
      * The payment's block on this page. Fluent:
      * orderComplete()->setLayout('default_order_completed')->setData([...]).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function orderComplete(): SurfaceBuilder
     {

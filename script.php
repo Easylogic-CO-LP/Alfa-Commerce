@@ -214,7 +214,7 @@ class com_alfaInstallerScript extends InstallerScript
      * The discounts' sale tag positions as the install SQL's CREATE has them: empty is no badge there, the default.
      *
      * @var array<string, string>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const DISCOUNT_TAG_SLOTS = [
         'tag_list_slot' => "varchar(50) NOT NULL DEFAULT '' COMMENT 'ItemListSurface slot of the discount name''s badge on catalogue cards; empty = no badge there'",
@@ -237,7 +237,7 @@ class com_alfaInstallerScript extends InstallerScript
      * table added to this release's file after a site recorded this schema would never be made there otherwise.
      *
      * @var list<string>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const NEW_TABLES = [
         '#__alfa_search_words',
@@ -419,7 +419,7 @@ class com_alfaInstallerScript extends InstallerScript
      * the install SQL creates them so for a new shop.
      *
      * @var array<string, array<string, string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const WIDER_COLUMNS = [
         '#__alfa_media' => [
@@ -435,7 +435,7 @@ class com_alfaInstallerScript extends InstallerScript
      * ({@see self::giveColumnDefaults()}); the install SQL creates them so for a new shop. The defaults are the forms'.
      *
      * @var array<string, array<string, string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const DEFAULTED_COLUMNS = [
         '#__alfa_payments' => [
@@ -461,7 +461,7 @@ class com_alfaInstallerScript extends InstallerScript
      * default of 0; the installation gives them this definition ({@see self::inheritVariantSizes()}).
      *
      * @var array<string, string>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const VARIANT_SIZES = [
         'weight' => "decimal(24,8) DEFAULT NULL COMMENT 'NULL = inherit item'",
@@ -475,7 +475,7 @@ class com_alfaInstallerScript extends InstallerScript
      * SQL's CREATE has it. The installation adds each one a table lacks ({@see self::addMissingKeys()}).
      *
      * @var array<string, array<string, string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const NEW_KEYS = [
         '#__alfa_items' => [
@@ -531,7 +531,7 @@ class com_alfaInstallerScript extends InstallerScript
      * checks allow exactly these drops.
      *
      * @var string[]
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const REMOVED_TABLES = ['#__alfa_inventory_transfers'];
 
@@ -542,7 +542,7 @@ class com_alfaInstallerScript extends InstallerScript
      * ({@see self::uninstallRemovedPlugins()}).
      *
      * @var array<string, list<string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const REMOVED_PLUGINS = [
         'content' => ['alfafields', 'alfaitems'],
@@ -555,7 +555,7 @@ class com_alfaInstallerScript extends InstallerScript
      * setup.shipping_options_move said the shipping Options were not moved onto the shipping methods.
      *
      * @var string[]
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const RETIRED_NOTICES = ['alfa.collation', 'setup.shipping_options_move'];
 
@@ -606,7 +606,7 @@ class com_alfaInstallerScript extends InstallerScript
      *   sections composer, decision 7).
      *
      * @var array{options: string[], menus: string[], modules: string[]}
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const RETIRED_SETTINGS = [
         'options' => ['item_methods', 'media_fetch_timeout', 'media_fetch_max_size'],
@@ -619,7 +619,7 @@ class com_alfaInstallerScript extends InstallerScript
      * product list.
      *
      * @var string[]
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const RETIRED_SETTINGS_VIEWS = ['item', 'items'];
 
@@ -630,7 +630,7 @@ class com_alfaInstallerScript extends InstallerScript
      * filters module's Discount rules (show_discount), decision 6 of 11 Dec ({@see self::switchesToChoices()}).
      *
      * @var array<string, string[]>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const SWITCHES_NOW_CHOICES = ['mod_alfa_filters' => ['show_discount']];
 
@@ -645,7 +645,7 @@ class com_alfaInstallerScript extends InstallerScript
      * is the shop's own choice and stays ({@see self::dropOldDefaults()}).
      *
      * @var array<string, array<string, string>>
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const OLD_DEFAULTS = ['mod_alfa_filters' => [
         'checkbox_color' => '#007bff',
@@ -1156,7 +1156,7 @@ class com_alfaInstallerScript extends InstallerScript
      *   #__alfa_payments.color NOT NULL with no default -> DEFAULT 'rgba(0, 0, 0, 1)': a save without a colour is saved
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function giveColumnDefaults(): void
     {
@@ -1230,7 +1230,7 @@ class com_alfaInstallerScript extends InstallerScript
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function inheritVariantSizes(): void
     {
@@ -1340,7 +1340,7 @@ class com_alfaInstallerScript extends InstallerScript
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function namePartialZeroSizes(): void
     {
@@ -1381,7 +1381,7 @@ class com_alfaInstallerScript extends InstallerScript
      * and the maintenance log, and the next installation widens it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function widenColumns(): void
     {
@@ -1446,7 +1446,7 @@ class com_alfaInstallerScript extends InstallerScript
      * named in an error and the maintenance log, and the next installation keys it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function keyDiscountUnits(): void
     {
@@ -1500,7 +1500,7 @@ class com_alfaInstallerScript extends InstallerScript
      * corner, list_slot, item_slot). A table of today's shape, or none, is left alone.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function recreateItemLabels(): void
     {
@@ -1537,7 +1537,7 @@ class com_alfaInstallerScript extends InstallerScript
      * screens that read it need it, and the next installation creates it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function createMissingTables(): void
     {
@@ -1592,7 +1592,7 @@ class com_alfaInstallerScript extends InstallerScript
      * the next installation adds it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function addMissingKeys(): void
     {
@@ -1633,7 +1633,7 @@ class com_alfaInstallerScript extends InstallerScript
      * the key, and the next installation adds the key.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function keyPlaceColumns(): void
     {
@@ -1672,7 +1672,7 @@ class com_alfaInstallerScript extends InstallerScript
      * carry. It never fails the installation.
      *
      * @return  bool False when the table refused, so its switches stay.
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function discountTagPlaces(): bool
     {
@@ -1744,7 +1744,7 @@ class com_alfaInstallerScript extends InstallerScript
      * never fails the installation.
      *
      * @return  string[] The fields' tables whose rules still name keys: their keys stay this time.
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function showonRulesByNumber(): array
     {
@@ -1893,7 +1893,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   array<array-key, int>  $ids   The family's fields: key => number (a key of digits is held as an int).
      *
      * @return  array The rule with its operands by number.
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private static function operandsByNumber(array $node, array $ids): array
     {
@@ -2319,7 +2319,7 @@ class com_alfaInstallerScript extends InstallerScript
      * tries again. It never fails the installation.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function uninstallRemovedPlugins(): void
     {
@@ -2955,7 +2955,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   string  $type  Install route, as {@see self::postflightType()} gives it.
      *
      * @return  bool
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function comesFromLineBefore(string $type): bool
     {
@@ -2972,7 +2972,7 @@ class com_alfaInstallerScript extends InstallerScript
      * failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function raiseThumbnailBox(): void
     {
@@ -3013,7 +3013,7 @@ class com_alfaInstallerScript extends InstallerScript
      * said, never a failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function addAddressFields(): void
     {
@@ -3097,7 +3097,7 @@ class com_alfaInstallerScript extends InstallerScript
      * of its own) is said, never a failed install.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function sealWebhookSecrets(): void
     {
@@ -3132,7 +3132,7 @@ class com_alfaInstallerScript extends InstallerScript
      * failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function fillSkuRegistry(): void
     {
@@ -3266,7 +3266,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   \Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps  $steps  The installation's steps.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function importPlaces(\Alfa\Component\Alfa\Administrator\Service\Setup\InstallSteps $steps): void
     {
@@ -3378,7 +3378,7 @@ class com_alfaInstallerScript extends InstallerScript
      * setting is; nothing when there are none, or when the shop chose Shown. A failure is said, never a failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function sayUnpublishedCategoryProducts(): void
     {
@@ -3431,7 +3431,7 @@ class com_alfaInstallerScript extends InstallerScript
      * record has its addresses. A failure is said, never a failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function fillMissingAddresses(): void
     {
@@ -4585,7 +4585,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   mixed  $parent  The installer adapter providing the package manifest.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function retireSettings($parent): void
     {
@@ -4691,7 +4691,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   string                                 $place  The place, as the log names it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function retireFrom(\Joomla\Database\DatabaseInterface $db, string $table, string $where, array $stale, string $place): void
     {
@@ -4744,7 +4744,7 @@ class com_alfaInstallerScript extends InstallerScript
      * maintenance log names the module and how many, never a value; a failure is written there and the update goes on.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function switchesToChoices(): void
     {
@@ -4825,7 +4825,7 @@ class com_alfaInstallerScript extends InstallerScript
      * maintenance log names how many modules, never a value; a failure is written there and the update goes on.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function moveGroupLengths(): void
     {
@@ -4906,7 +4906,7 @@ class com_alfaInstallerScript extends InstallerScript
      * written to the maintenance log and the update goes on.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function dropOldDefaults(): void
     {
@@ -4964,7 +4964,7 @@ class com_alfaInstallerScript extends InstallerScript
      * update: the notice stays until staff dismiss it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function clearRetiredNotices(): void
     {
@@ -5030,7 +5030,7 @@ class com_alfaInstallerScript extends InstallerScript
      * is said, never a failed install.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function wideMetaValues(): void
     {
@@ -5076,7 +5076,7 @@ class com_alfaInstallerScript extends InstallerScript
      * a failed install: such a line is read from its money until the next installation fills it.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function fillExactLineUnits(): void
     {
@@ -5125,7 +5125,7 @@ class com_alfaInstallerScript extends InstallerScript
      * place, so 175.004 kept as 175.00399999999999 is 175.00400000. A failure is said, never a failed install.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function exactPriceValues(): void
     {
@@ -5181,7 +5181,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   string  $type  install or update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function beginWordIndex(string $type): void
     {
@@ -5236,7 +5236,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   string  $type  install or update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function migratePriceIndex(string $type): void
     {
@@ -5359,7 +5359,7 @@ class com_alfaInstallerScript extends InstallerScript
      * @param   \Joomla\Database\DatabaseInterface  $db  The connection.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function priceIndexShape(\Joomla\Database\DatabaseInterface $db): void
     {
@@ -5411,7 +5411,7 @@ class com_alfaInstallerScript extends InstallerScript
      * failed install: the periods are then not announced, and the Clear everything checks name the missing row.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function seedPriceWindowsCursor(): void
     {
@@ -5502,7 +5502,7 @@ class com_alfaInstallerScript extends InstallerScript
      * message. A failure is said, never a failed update.
      *
      * @return  void
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function moveCustomerCancelStatusToRole(): void
     {

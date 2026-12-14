@@ -29,14 +29,14 @@ use Throwable;
  * queue or discarded, one change tried again now, a consumer paused or resumed, and finished deliveries deleted. Each a
  * POST with the form token, by staff holding alfa.tools.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OutboundController extends BaseController
 {
     /**
      * Where every action returns to: the outgoing notifications screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const PAGE = 'index.php?option=com_alfa&view=outbound';
 
@@ -46,7 +46,7 @@ class OutboundController extends BaseController
      *
      * @throws NotAllowed When the user may not use Tools.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(): void
     {
@@ -86,7 +86,7 @@ class OutboundController extends BaseController
      * Put the consumer's changes given up back in the queue, a batch at a time: the message says how many were put
      * back and whether more remain for the next Retry.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function retry(): void
     {
@@ -109,7 +109,7 @@ class OutboundController extends BaseController
      * and is answered in its own frame): a change given up is put back in the queue, one waiting out a backoff is made
      * due now ({@see OutboundConsumers::retryRow()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function retryRow(): void
     {
@@ -135,7 +135,7 @@ class OutboundController extends BaseController
     /**
      * Discard the consumer's changes given up.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function discard(): void
     {
@@ -145,7 +145,7 @@ class OutboundController extends BaseController
     /**
      * Pause the consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pause(): void
     {
@@ -159,7 +159,7 @@ class OutboundController extends BaseController
     /**
      * Resume the consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resume(): void
     {
@@ -180,7 +180,7 @@ class OutboundController extends BaseController
      * @param string|null $page Where the outcome is said; null for the Background screen.
      * @param string $gone What is said when the record named no longer exists.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function act(callable $call, string $field = 'id', ?string $page = null, string $gone = 'COM_ALFA_OUTBOUND_GONE'): void
     {
@@ -213,7 +213,7 @@ class OutboundController extends BaseController
      * The screen an action returns to, with the page the screen was opened from when the action's form carried it
      * on, so the screen's way back stays.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function page(): string
     {

@@ -249,7 +249,7 @@ class ItemConfigurationHelper
      *
      * @return array<int, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hiddenFields(object $item, array $request): array
     {
@@ -290,7 +290,7 @@ class ItemConfigurationHelper
      *
      * @param object $field The field (its type names its plugin).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isDrawn(object $field): bool
     {
@@ -311,7 +311,7 @@ class ItemConfigurationHelper
      *
      * @return array<int, array{value_id: ?int, payload: ?string}> The rows of the fields that show, by field id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function visibleRows(object $item, array $rows): array
     {
@@ -331,7 +331,7 @@ class ItemConfigurationHelper
      *
      * @return array The selection, in the same shape.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function withoutFields(array $request, array $fieldIds): array
     {
@@ -354,7 +354,7 @@ class ItemConfigurationHelper
      * @param array $request The selection, requestSelection() shape.
      * @param int $fieldId The field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function answerOf(array $request, int $fieldId): mixed
     {
@@ -387,7 +387,7 @@ class ItemConfigurationHelper
      *
      * @param object $field The field, as the field loader resolved it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ruleOf(object $field): ?array
     {
@@ -793,7 +793,7 @@ class ItemConfigurationHelper
      *
      * @return array{selection: array<int, int>, optionValueIds: array<int, int>, payloads: array}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function drawnSelection(object $item): array
     {

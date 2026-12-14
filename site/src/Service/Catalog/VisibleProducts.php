@@ -22,7 +22,7 @@ use Joomla\Database\QueryInterface;
  * (published, inside its publish window by the shared clock, allowed by {@see CatalogAccessPolicy}). Read in one
  * statement for the products not asked yet in the request; the caller bounds how many it asks at once.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class VisibleProducts
 {
@@ -31,7 +31,7 @@ final class VisibleProducts
      *
      * @var array<int, bool>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $visible = [];
 
@@ -42,7 +42,7 @@ final class VisibleProducts
      *
      * @return array<int, bool> Each product asked, by id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(array $itemIds): array
     {
@@ -78,7 +78,7 @@ final class VisibleProducts
      *
      * @return array<int, bool> Each product asked, by id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function out(array $itemIds): array
     {
@@ -106,7 +106,7 @@ final class VisibleProducts
      * @param DatabaseInterface $db The database.
      * @param list<int> $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function published(DatabaseInterface $db, array $itemIds): QueryInterface
     {
@@ -124,7 +124,7 @@ final class VisibleProducts
     /**
      * Forget what this request answered: after a product changed in the same request, and between the runs of a test.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {

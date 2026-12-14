@@ -133,7 +133,7 @@ final class CartService
      *
      * @return CartAddResult The line it landed on, and what the cart comes to.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function addCommand(AddToCartCommand $command): CartAddResult
     {
@@ -173,7 +173,7 @@ final class CartService
      *
      * @param OpenedCart $cart The cart the add was made on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function notAdded(OpenedCart $cart): CartAddResult
     {
@@ -464,7 +464,7 @@ final class CartService
      *
      * @return array{lines: int, quantity: int} Both 0 for a person with no cart.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function counts(): array
     {

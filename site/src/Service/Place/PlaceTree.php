@@ -65,14 +65,14 @@ final class PlaceTree
     /**
      * The deepest chain read: a country and at most seven levels inside it. A deeper or cyclic chain ends there.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DEPTH = 8;
 
     /**
      * The most ids one read names: the reads of a long list of places go in pieces of this size.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const IDS_PER_READ = 500;
 
@@ -81,7 +81,7 @@ final class PlaceTree
      *
      * @var array<int, array{0: int, 1: int, 2: string, 3: string, 4: int, 5: int}|false>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $rows = [];
 
@@ -90,7 +90,7 @@ final class PlaceTree
      *
      * @var array<string, array<int, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $names = [];
 
@@ -99,7 +99,7 @@ final class PlaceTree
      *
      * @var array<string, list<object>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $offered = [];
 
@@ -234,7 +234,7 @@ final class PlaceTree
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function names(array $placeIds): array
     {
@@ -282,7 +282,7 @@ final class PlaceTree
      *
      * @return string The label, '' for a place that does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function label(int $placeId): string
     {
@@ -297,7 +297,7 @@ final class PlaceTree
      *
      * @return array<int, string> id => label, '' for a place that does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function labels(array $placeIds): array
     {
@@ -327,7 +327,7 @@ final class PlaceTree
      *
      * @param int[] $placeIds The places.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function prime(array $placeIds): void
     {
@@ -363,7 +363,7 @@ final class PlaceTree
      *
      * @return array<int, array{parent: int, state: int}> By id, for the places that exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tree(array $placeIds): array
     {
@@ -385,7 +385,7 @@ final class PlaceTree
      *
      * @return list<object> Each with id, parent_id (0), depth (0), state and name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function countries(): array
     {
@@ -407,7 +407,7 @@ final class PlaceTree
      *
      * @return list<object> Each with id, parent_id, depth (0 for a country) and name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function offered(): array
     {
@@ -467,7 +467,7 @@ final class PlaceTree
      *
      * @return int The `#__alfa_currencies` id, or 0.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function currencyOf(int $placeId): int
     {
@@ -495,7 +495,7 @@ final class PlaceTree
      *
      * @return array<int, string> id => label.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function search(string $term, int $exclude = 0, int $limit = 50): array
     {
@@ -554,7 +554,7 @@ final class PlaceTree
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function inside(int $placeId): array
     {
@@ -590,7 +590,7 @@ final class PlaceTree
      *
      * @return array<int, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function countInside(array $placeIds): array
     {
@@ -631,7 +631,7 @@ final class PlaceTree
      *
      * @return array<int, array{0: int, 1: int, 2: string, 3: string, 4: int, 5: int}> id => [parent, state, code2, code3, ordering, currency].
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function read(string $where, array $ids, bool $published = false): array
     {
@@ -684,7 +684,7 @@ final class PlaceTree
     /**
      * The collator of the request's language, for the order of names; null when intl has none for it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function collator(): ?Collator
     {
@@ -700,7 +700,7 @@ final class PlaceTree
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

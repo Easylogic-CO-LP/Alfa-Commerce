@@ -16,7 +16,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
  * key of a page section, the column of a checkout field, the name of an uploaded file. Each place asks it with its own
  * "is it taken" and its own length limit.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class FreeName
 {
@@ -44,7 +44,7 @@ final class FreeName
      * @param bool $inBytes Whether the limit counts bytes (a file name) rather than characters (a column).
      * @param string $tail What the name ends in, kept whole; '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function after(string $name, callable $taken, int $limit, bool $inBytes = false, string $tail = ''): string
     {
@@ -67,7 +67,7 @@ final class FreeName
      * @param int $limit The most it may have.
      * @param bool $inBytes Whether the limit counts bytes rather than characters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function cut(string $name, int $limit, bool $inBytes): string
     {

@@ -23,13 +23,13 @@ use Joomla\CMS\Toolbar\ToolbarHelper;
 /**
  * View class for one of the shop's page sections.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends FormView
 {
     /**
      * @var string The entity a plugin targets with $context->targets('pagesection').
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'pagesection';
 
@@ -38,7 +38,7 @@ class HtmlView extends FormView
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function initializeView()
     {
@@ -59,7 +59,7 @@ class HtmlView extends FormView
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function addToolbar()
     {

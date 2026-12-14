@@ -163,7 +163,7 @@ final class OwnMethods
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tables(): array
     {
@@ -188,7 +188,7 @@ final class OwnMethods
      *
      * @return array The method's 'params'.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function charging(string $cost): array
     {
@@ -207,7 +207,7 @@ final class OwnMethods
      *
      * @throws \LogicException When engage() has not run in this process.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shipment(array $method): int
     {
@@ -229,7 +229,7 @@ final class OwnMethods
      *
      * @throws \LogicException When engage() has not run in this process.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function payment(array $method): int
     {
@@ -252,7 +252,7 @@ final class OwnMethods
      *
      * @return int Its id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function make(DatabaseInterface $db, string $kind, array $method): int
     {

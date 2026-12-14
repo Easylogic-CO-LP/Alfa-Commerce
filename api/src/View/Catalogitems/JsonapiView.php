@@ -127,7 +127,7 @@ class JsonApiView extends BaseApiView
      *
      * @return string The document.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList(?array $items = null)
     {

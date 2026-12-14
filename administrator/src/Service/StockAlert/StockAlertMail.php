@@ -28,14 +28,14 @@ use Joomla\Database\ParameterType;
  * e-mail of the shop finds its layouts ({@see EmailLayouts}): an administrator template's override, then the
  * component's.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlertMail
 {
     /**
      * The layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LAYOUT_ID = 'emails.stockalert.default';
 
@@ -47,7 +47,7 @@ final class StockAlertMail
      *
      * @return array{subject: string, html: string} The subject, plain text, and the message.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function compose(object $alert, string $secret): array
     {
@@ -89,7 +89,7 @@ final class StockAlertMail
      * @param int $combinationId The variant, 0 for none.
      * @param string $tag The language (el-GR).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function productName(int $itemId, int $combinationId, string $tag): string
     {
@@ -108,7 +108,7 @@ final class StockAlertMail
      * @param int $combinationId The variant, 0 for none.
      * @param string $tag The language (el-GR).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function productUrl(int $itemId, int $combinationId, string $tag): string
     {

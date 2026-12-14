@@ -34,7 +34,7 @@ use WeakMap;
  *
  *   a product page, Card (switch on) and Bank (switch off): {apayment} -> Card; {apayment 2} (Bank) -> Bank
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ProductMethods
 {
@@ -49,7 +49,7 @@ final class ProductMethods
      *
      * @var array<string, list<object>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $shopWide = [];
 
@@ -59,7 +59,7 @@ final class ProductMethods
      *
      * @var WeakMap<object, array<string, array>>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?WeakMap $judged = null;
 
@@ -77,7 +77,7 @@ final class ProductMethods
      *
      * @return array The methods keyed by number, in the shop's order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function judge(object $item, string $kind, array $groups, int $userId): array
     {
@@ -109,7 +109,7 @@ final class ProductMethods
      *
      * @return list<object> Each method: id, name, description, image and the rest of its row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(string $kind, ?object $item): array
     {
@@ -146,7 +146,7 @@ final class ProductMethods
      *
      * @param object $method The method (description).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function descriptionHtml(object $method): string
     {
@@ -166,7 +166,7 @@ final class ProductMethods
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forCode(array $methods, int $id, bool $onProductPage): array
     {
@@ -187,7 +187,7 @@ final class ProductMethods
      *
      * @return array<int|string, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function inBlock(array $methods): array
     {
@@ -205,7 +205,7 @@ final class ProductMethods
      *
      * @return array{categories: int[], manufacturers: int[], shipments: int[], payments: int[]}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function line(object $item): array
     {
@@ -220,7 +220,7 @@ final class ProductMethods
     /**
      * Forget what this request read, between the runs of a test.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -236,7 +236,7 @@ final class ProductMethods
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withImages(string $kind, array $methods): array
     {

@@ -127,7 +127,7 @@ class OrderModel extends AlfaAdminModel
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = true;
 
@@ -148,7 +148,7 @@ class OrderModel extends AlfaAdminModel
      * The states its list's Change status sets: Trash and, in the trash, Restore (published).
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, -2];
 
@@ -397,7 +397,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @return array{buyer_name?: string, buyer_email?: string} Empty when the order cannot be read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function documentBuyer(int $orderId): array
     {
@@ -921,7 +921,7 @@ class OrderModel extends AlfaAdminModel
      * The most history entries the order screen shows, the newest: a display limit. The screen says how many the order
      * has when it has more ({@see self::countOrderActivity()}).
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const HISTORY_SHOWN = 100;
 
@@ -1205,7 +1205,7 @@ class OrderModel extends AlfaAdminModel
      * @param array $extra The non-field surfaces a rule may read (invoice_differs).
      * @param string[] $sent The keys the submission sent in the section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function noteNotKept(string $section, array $fields, array $values, array $extra, array $sent): void
     {
@@ -1253,7 +1253,7 @@ class OrderModel extends AlfaAdminModel
      * @param array $data The submission (raw or validated).
      * @param bool $isNew Whether the order is being created.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function keepsStoredInvoice(array $data, bool $isNew): bool
     {
@@ -1275,7 +1275,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @param int $orderId The order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function hasOwnInvoice(int $orderId): bool
     {
@@ -1302,7 +1302,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @return bool False here; the API's order model answers true.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function keepsOmittedDetails(): bool
     {
@@ -1323,7 +1323,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @return array The submission with its sections completed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function withStoredDetails(array $data, int $orderId, ?int $visibilityId): array
     {
@@ -1392,7 +1392,7 @@ class OrderModel extends AlfaAdminModel
      * @throws InvalidArgumentException When it names anything else: a currency the shop does not publish, one that
      *                                  does not exist, or a value that is not an id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function sentCurrencyId(array $data): ?int
     {
@@ -3438,7 +3438,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @throws RuntimeException When the edit is refused; the message is for the operator.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function previewOrderItemLine(
         array $data,
@@ -4729,7 +4729,7 @@ class OrderModel extends AlfaAdminModel
      * @param Money $amount The payment sent.
      * @param string $sentence What the payments ledger told staff, '' when it told nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function createdPaymentRefusal(int $orderId, Money $amount, string $sentence): string
     {
@@ -4771,7 +4771,7 @@ class OrderModel extends AlfaAdminModel
      * @throws OrderPartRefusedException When the update would change the pair, or the pair is malformed (MALFORMED),
      *                                   or another order holds it (OrderExternalReferenceTakenException).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseExternalReferenceChange(array $data, ?object $stored, int $orderId): void
     {
@@ -4833,7 +4833,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @throws OrderPartRefusedException When a part is refused.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function writeCreatedParts(int $orderId, array $parts): array
     {
@@ -7163,7 +7163,7 @@ class OrderModel extends AlfaAdminModel
      * @param int $actorId The acting user, 0 for the system.
      * @param array $context The entry's structured data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function tellActivity(int $orderId, string $event, int $actorId, array $context): void
     {
@@ -7320,7 +7320,7 @@ class OrderModel extends AlfaAdminModel
      * @param int      $orderId The order.
      * @param string[] $events  Exact event names, for example order.status_changed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getOrderActivityByEvents(int $orderId, array $events): array
     {
@@ -7350,7 +7350,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @param int $orderId The order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function countOrderActivity(int $orderId): int
     {

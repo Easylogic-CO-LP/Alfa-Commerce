@@ -24,7 +24,7 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
  * The code and the override print a section of any other placement too, besides its place.
  * The cases are listed in the order the section form offers them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 enum PageSectionPlacement: string
 {
@@ -58,7 +58,7 @@ enum PageSectionPlacement: string
      *
      * @param string|null $value The stored value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(?string $value): self
     {
@@ -70,7 +70,7 @@ enum PageSectionPlacement: string
      *
      * @param string|null $value The stored or posted value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tryOf(?string $value): ?self
     {
@@ -83,7 +83,7 @@ enum PageSectionPlacement: string
      * The product page slot a section of this placement is contributed to; null for the sections under the product,
      * which draw it among themselves, and for a section placed nowhere by itself, which no slot draws.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function surface(): ?ItemSurface
     {
@@ -97,7 +97,7 @@ enum PageSectionPlacement: string
      * Whether the product page draws a section of this placement by itself: every placement but manual, whose section
      * is printed only by its code in a text or by a template override.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function drawnByItself(): bool
     {
@@ -107,7 +107,7 @@ enum PageSectionPlacement: string
     /**
      * The language key of the placement's name, for the section form and the list.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function text(): string
     {

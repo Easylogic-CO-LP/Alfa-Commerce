@@ -224,7 +224,7 @@ final class DefaultSeal
      *
      * @return T The same driver.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function watched(DatabaseInterface $db): DatabaseInterface
     {
@@ -251,7 +251,7 @@ final class DefaultSeal
      *
      * @return \mysqli The connection, open.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mysqli(string $host, string $user, string $password, string $database, string $prefix): \mysqli
     {
@@ -352,7 +352,7 @@ final class DefaultSeal
      *
      * @return bool
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lets(object $connection, string $table): bool
     {
@@ -465,7 +465,7 @@ final class DefaultSeal
      *
      * @throws \RuntimeException When the session cannot be held.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function session(object $connection, string $sql): void
     {
@@ -585,7 +585,7 @@ final class DefaultSeal
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusals(): array
     {

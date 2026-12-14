@@ -65,41 +65,41 @@ use Throwable;
  *
  * @api CONTRACT: a plugin extends it to keep a result of its own, which its Dashboard tile reads.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 abstract class StoredResult
 {
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const STATE_NEVER = 'never';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const STATE_RUNNING = 'running';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const STATE_COMPLETE = 'complete';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const STATE_FAILED = 'failed';
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const STATE_STALE = 'stale';
 
     /**
      * The most finding rows one stored piece holds: a work bound of the reader, who reads the pieces a page covers.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PIECE_ROWS = 500;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected readonly DatabaseDriver $db;
 
     /**
      * @param DatabaseDriver|null $db The connection; the site's when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final public function __construct(?DatabaseDriver $db = null)
     {
@@ -109,21 +109,21 @@ abstract class StoredResult
     /**
      * The prefix of the result's rows in #__alfa_meta: lowercase letters and underscores.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract public static function key(): string;
 
     /**
      * The name of the job that computes it, one job for the whole shop: core's, or that of the plugin owner() names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract public static function handler(): string;
 
     /**
      * Whose job computes it: core's (com_alfa), or the plugin's that keeps the result, as group.element.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owner(): string
     {
@@ -135,7 +135,7 @@ abstract class StoredResult
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract public static function sections(): array;
 
@@ -147,7 +147,7 @@ abstract class StoredResult
      *
      * @return array<string, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract public static function counts(array $summary): array;
 
@@ -158,7 +158,7 @@ abstract class StoredResult
      *                    (section => facts, its count among them), pieces (section => [piece, rows] in order), and what
      *                    the result says beside them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function summary(): ?array
     {
@@ -178,7 +178,7 @@ abstract class StoredResult
      *
      * @return array{rows: list<array>, total: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rows(string $section, int $offset = 0, int $limit = 0): array
     {
@@ -243,7 +243,7 @@ abstract class StoredResult
      *
      * @return list<array{0: int, 1: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function append(string $section, array $rows, array $pieces): array
     {
@@ -291,7 +291,7 @@ abstract class StoredResult
     /**
      * Remove the rows a run gathered and never kept: a run that begins clears what an abandoned one left.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function clearStaged(): void
     {
@@ -305,7 +305,7 @@ abstract class StoredResult
      *
      * @param array $summary The summary, its pieces those of the gathered rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function publish(array $summary): void
     {
@@ -334,7 +334,7 @@ abstract class StoredResult
      * @param array $summary The summary (see summary()); its pieces are those of the rows given.
      * @param array<string, list<array>> $rowsBySection The finding rows of each section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function store(array $summary, array $rowsBySection): void
     {
@@ -353,7 +353,7 @@ abstract class StoredResult
      *
      * @param DatabaseDriver|null $db The connection; the site's when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function markStale(?DatabaseDriver $db = null): void
     {
@@ -368,7 +368,7 @@ abstract class StoredResult
      *
      * @param DatabaseDriver|null $db The connection the change is written on; the site's when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function markStaleAfterCommit(?DatabaseDriver $db = null): void
     {
@@ -397,7 +397,7 @@ abstract class StoredResult
      * @throws InvalidArgumentException When the plugin that owns the job is not installed and enabled, or does not
      *                                  declare the job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owe(int $minutes = 0): Enqueued
     {
@@ -419,7 +419,7 @@ abstract class StoredResult
      * @throws InvalidArgumentException When the plugin that owns the job is not installed and enabled, or does not
      *                                  declare the job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checkNow(): Enqueued
     {
@@ -434,7 +434,7 @@ abstract class StoredResult
      *
      * @throws InvalidArgumentException When the owner is not an installed and enabled alfa plugin.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function work(): BackgroundWork
     {
@@ -456,7 +456,7 @@ abstract class StoredResult
     /**
      * The moment of the last change marked, or null when none was.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function staleSince(): ?string
     {
@@ -471,7 +471,7 @@ abstract class StoredResult
      *
      * @return array{state: string, summary: array|null, stale_since: string|null, job: array|null, failure: string, error: string, next_run_at: string|null, scheduled: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function status(): array
     {
@@ -545,7 +545,7 @@ abstract class StoredResult
      *
      * @param array $status A status (status()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function startsAt(array $status): ?string
     {
@@ -571,7 +571,7 @@ abstract class StoredResult
      *
      * @return array{counts: array<string, int>, failure: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function attention(array $status): array
     {
@@ -589,7 +589,7 @@ abstract class StoredResult
      *
      * @param array $status A status, as status() answers it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function failureWords(array $status): NotificationText|string
     {
@@ -603,7 +603,7 @@ abstract class StoredResult
      *
      * @param array $summary The stored summary.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function outOfDateSince(array $summary): ?string
     {
@@ -618,7 +618,7 @@ abstract class StoredResult
      *
      * @param string $name The fact.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function value(string $name): ?string
     {
@@ -639,7 +639,7 @@ abstract class StoredResult
      * @param string $name The fact.
      * @param string $value Its value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function write(string $name, string $value): void
     {
@@ -657,7 +657,7 @@ abstract class StoredResult
      * @param string $section The section.
      * @param int $piece The piece.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function rowsName(string $section, int $piece): string
     {
@@ -670,7 +670,7 @@ abstract class StoredResult
      * @param string $section The section.
      * @param int $piece The piece.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function nextName(string $section, int $piece): string
     {
@@ -683,7 +683,7 @@ abstract class StoredResult
      *
      * @param string $prefix The prefix.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function prefixLike(string $prefix): string
     {
@@ -693,7 +693,7 @@ abstract class StoredResult
     /**
      * @param mixed $value A value to keep.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function encode(mixed $value): string
     {
@@ -707,7 +707,7 @@ abstract class StoredResult
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function decode(?string $json): array
     {

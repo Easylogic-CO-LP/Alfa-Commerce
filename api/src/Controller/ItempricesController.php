@@ -36,7 +36,7 @@ use RuntimeException;
  * what it stores. The answer is the preview: final = a * net + b, the tax factor, the decimals, the taxes and discounts
  * named, the base net and whether it is a sale, whether the rules leave it out.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ItempricesController extends ApiController
 {
@@ -45,7 +45,7 @@ class ItempricesController extends ApiController
     /**
      * The keys a preview's body takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BODY_KEYS = ['currency_id', 'country_id', 'usergroup_id', 'user_id', 'quantity_start', 'quantity_end', 'combination_id', 'variant_rules',
         'id_category_default', 'categories', 'manufacturers', 'discount_rules'];
@@ -53,26 +53,26 @@ class ItempricesController extends ApiController
     /**
      * The keys of the product as its form holds it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FORM_KEYS = ['id_category_default', 'categories', 'manufacturers', 'discount_rules'];
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'pricepreviews';
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'pricepreviews';
 
     /**
      * A product's prices are the product's: the product's permissions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -84,7 +84,7 @@ class ItempricesController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -96,7 +96,7 @@ class ItempricesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function preview()
     {
@@ -115,7 +115,7 @@ class ItempricesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function previewNew()
     {
@@ -128,7 +128,7 @@ class ItempricesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function previewOf(int $itemId)
     {

@@ -201,7 +201,7 @@ final class OrderConfirmation
      *
      * @return string '' for a guest's order that carries no key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pageUrl(object $order): string
     {
@@ -369,7 +369,7 @@ final class OrderConfirmation
      * The address of the order's Pay now, while its buyer may pay it again (PayAgain): the order's payment step, never
      * a new order; '' while it may not.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function payAgainUrl(): string
     {
@@ -579,7 +579,7 @@ final class OrderConfirmation
      *
      * @return object[] Each: carrier, tracking.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function parcels(int $orderId): array
     {

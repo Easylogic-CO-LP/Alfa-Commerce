@@ -21,7 +21,7 @@ use Joomla\CMS\Uri\Uri;
  * prints its own, from the same trail (the application's pathway), so {@see PageHead} asks for this one only on a page
  * that holds none.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class BreadcrumbData
 {
@@ -34,7 +34,7 @@ final class BreadcrumbData
      *
      * @return array<string, mixed>|null Null for a trail of fewer than two parts, which says nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(CMSApplication $app): ?array
     {
@@ -72,7 +72,7 @@ final class BreadcrumbData
      *
      * @param string $link The part's link.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function address(string $link): string
     {

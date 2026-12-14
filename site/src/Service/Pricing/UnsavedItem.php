@@ -76,7 +76,7 @@ final class UnsavedItem
      * Whether the discount rules apply to the product as its form holds it; false when its switch excludes it from
      * every rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rulesApply(): bool
     {

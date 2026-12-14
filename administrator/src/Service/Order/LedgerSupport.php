@@ -53,7 +53,7 @@ trait LedgerSupport
      * The bound on the wait for an order's lock inside {@see PaymentLedger::withLockWait()}, in seconds; null outside
      * it, where the lock waits the server's own limit. Each class using the trait holds its own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static ?int $lockWait = null;
 
@@ -114,7 +114,7 @@ trait LedgerSupport
      *
      * @return bool False if any named order does not exist, or if the row cannot be locked (another writer holds it)
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lockOrderRows(object $db, array $ids): bool
     {
@@ -679,7 +679,7 @@ trait LedgerSupport
      * @param Throwable $failure The failure; its text goes to the log only.
      * @param string $context The call it concerns, for the log only; empty when the message names it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function warnFailure(string $message, Throwable $failure, string $context = ''): void
     {
@@ -699,7 +699,7 @@ trait LedgerSupport
      * @param int $rowId Unused here.
      * @param bool $existing Unused here.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function noteVerdict(
         string $kind,

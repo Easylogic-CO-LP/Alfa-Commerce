@@ -25,7 +25,7 @@ use Throwable;
 /**
  * The link of a back-in-stock e-mail that deletes the request it answered, with the address kept for it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class StockalertController extends BaseController
 {
@@ -37,7 +37,7 @@ class StockalertController extends BaseController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function unsubscribe(): void
     {

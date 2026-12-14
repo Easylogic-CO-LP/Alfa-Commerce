@@ -99,7 +99,7 @@ class OrderopsController extends OrdersController
     /**
      * The tasks that issue a document or propose one, each asking Sales Documents create beside Orders edit.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const DOCUMENT_TASKS = ['issueDocument', 'correction', 'issueCorrection'];
 
@@ -107,14 +107,14 @@ class OrderopsController extends OrdersController
      * What a payment's change takes: its method, the provider's reference and the note, as the payment window changes
      * them; its amount and status move only through the settle and the refund.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const PAYMENT_CHANGES = ['id_payment_method', 'transaction_id', 'note'];
 
     /**
      * The field a verb refused, answered with its JSON pointer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $refusedField = null;
 
@@ -275,7 +275,7 @@ class OrderopsController extends OrdersController
      *
      * @throws Save 422 at the part or the field that is not one.
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function lineConfiguration(array $body): ?array
     {
@@ -316,7 +316,7 @@ class OrderopsController extends OrdersController
      * The wording of a line's configuration refusals: the storefront catalogue's (COM_ALFA_CART_INVALID_SELECTION has
      * no admin twin), the admin wording re-applied over it, as the order popup does.
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function loadLineLanguage(): void
     {
@@ -624,7 +624,7 @@ class OrderopsController extends OrdersController
      *
      * @throws Save When the body carries a note (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseParcelNote(array $body): void
     {
@@ -649,7 +649,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function updatePayment()
     {
@@ -697,7 +697,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removePayment()
     {
@@ -720,7 +720,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removeShipment()
     {
@@ -738,7 +738,7 @@ class OrderopsController extends OrdersController
      *
      * @throws Save When it names no payment method (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function paymentMethodId(mixed $value): int
     {
@@ -769,7 +769,7 @@ class OrderopsController extends OrdersController
      *
      * @throws Save When the model refuses the removal (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function runOrderRemoval(string $method, int $rowId, int $orderId): void
     {
@@ -1059,7 +1059,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recordDispute()
     {
@@ -1088,7 +1088,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function changeDispute()
     {
@@ -1141,7 +1141,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function disputeEvidence()
     {
@@ -1183,7 +1183,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function closeDispute()
     {
@@ -1225,7 +1225,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reopenDispute()
     {
@@ -1249,7 +1249,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reconcileDispute()
     {
@@ -1291,7 +1291,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function addCoupon()
     {
@@ -1337,7 +1337,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removeCoupon()
     {
@@ -1372,7 +1372,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function payFromCredit()
     {
@@ -1442,7 +1442,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function issueDocument()
     {
@@ -1535,7 +1535,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function correction()
     {
@@ -1567,7 +1567,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function issueCorrection()
     {
@@ -1620,7 +1620,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function actions()
     {
@@ -1647,7 +1647,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function runPaymentAction()
     {
@@ -1661,7 +1661,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function runShipmentAction()
     {
@@ -1671,7 +1671,7 @@ class OrderopsController extends OrdersController
     /**
      * The order screen's words for a coupon's refusal: the administrator's language of the component.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function couponLanguage(): void
     {
@@ -1686,7 +1686,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function fieldVerb(Closure $verb)
     {
@@ -1710,7 +1710,7 @@ class OrderopsController extends OrdersController
     /**
      * The field the last refusal named, cleared as it is read; null when a refusal named none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function takeRefusedField(): ?string
     {
@@ -1733,7 +1733,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function disputeAct(int $orderId, string $act, object $payment, ?object $dispute, array $values, string $amountField = 'amount')
     {
@@ -1782,7 +1782,7 @@ class OrderopsController extends OrdersController
      * @param string $code The code.
      * @param string $sentence The sentence.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function answerCodedRefusal(string $code, string $sentence): void
     {
@@ -1801,7 +1801,7 @@ class OrderopsController extends OrdersController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function disputeBody(array $fields, array $required): array
     {
@@ -1835,7 +1835,7 @@ class OrderopsController extends OrdersController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function disputeValues(array $body): array
     {
@@ -1885,7 +1885,7 @@ class OrderopsController extends OrdersController
      * @param array<string, mixed> $body The body.
      * @param string $field The field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function decimalField(array $body, string $field): string
     {
@@ -1910,7 +1910,7 @@ class OrderopsController extends OrdersController
      * @param array<string, mixed> $body The body.
      * @param string $field The field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function utcField(array $body, string $field): string
     {
@@ -1937,7 +1937,7 @@ class OrderopsController extends OrdersController
      *
      * @throws Save Always.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseField(string $field, string $sentence): never
     {
@@ -1951,7 +1951,7 @@ class OrderopsController extends OrdersController
      *
      * @param int $orderId The order the dispute must belong to.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireOwnedDispute(int $orderId): object
     {
@@ -1969,7 +1969,7 @@ class OrderopsController extends OrdersController
      *
      * @param object $dispute The record.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireDisputedPayment(object $dispute): object
     {
@@ -2187,7 +2187,7 @@ class OrderopsController extends OrdersController
      *
      * @throws Save 409 when the issuer is external.
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function requireIssuer(): void
     {
@@ -2204,7 +2204,7 @@ class OrderopsController extends OrdersController
      *
      * @return array<int, array{selected: int, quantity: int|float}>
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function documentLines(mixed $value): array
     {
@@ -2236,7 +2236,7 @@ class OrderopsController extends OrdersController
      * @param mixed $value The body's charges.
      * @param bool $isCredit Whether the document is a credit, which alone states amounts.
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function documentCharges(mixed $value, bool $isCredit): array
     {
@@ -2279,7 +2279,7 @@ class OrderopsController extends OrdersController
      * @param object $document The issued document's row.
      * @param bool $payIn Whether the note is paid into the customer's account now.
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function answerIssued(int $orderId, object $document, bool $payIn): void
     {
@@ -2326,7 +2326,7 @@ class OrderopsController extends OrdersController
      *
      * @throws NotAllowed When the identity lacks a permission the action asks (403).
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     private function runRowAction(string $group, string $rowKey, string $routeKey)
     {
@@ -2606,7 +2606,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function previewNewLine()
     {
@@ -2627,7 +2627,7 @@ class OrderopsController extends OrdersController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function previewLine()
     {
@@ -2652,7 +2652,7 @@ class OrderopsController extends OrdersController
      *
      * @throws RefusedException 422 at /id_item or /quantity when either is missing, or the quantity is not one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function newLineData(int $orderId, array $body): array
     {
@@ -2686,7 +2686,7 @@ class OrderopsController extends OrdersController
      * @throws RefusedException 422 at /id_item (locked) for another product, at /quantity for a quantity that is not
      *                          one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function changedLineData(int $orderId, object $line, array $body): array
     {
@@ -2710,7 +2710,7 @@ class OrderopsController extends OrdersController
      *
      * @return array{price: CustomPriceCommand, manualDiscountPercent: ?float, manualDiscountScope: ?ManualDiscountScope, configuration: ?array}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function lineInstructions(array $body): array
     {
@@ -2728,7 +2728,7 @@ class OrderopsController extends OrdersController
      *
      * @throws Save 409 when the order model refuses the line.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function answerLinePreview(array $data, array $body)
     {

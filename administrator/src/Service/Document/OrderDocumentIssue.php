@@ -36,7 +36,7 @@ use Throwable;
  *
  * payIn() pays a committed credit note into the customer's account, a step of its own, and says what became of it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderDocumentIssue
 {
@@ -52,28 +52,28 @@ final class OrderDocumentIssue
     /**
      * A pay-in that landed: the note's amount is in the account.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const PAID_IN = 'paid_in';
 
     /**
      * A pay-in the note was owed nothing for: its credit is already in the account, or was refunded.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const ALREADY_PAID_IN = 'already_paid_in';
 
     /**
      * A pay-in that did not land while the note still waits for it: the note's row offers it again.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const WAITS = 'waits';
 
     /**
      * A pay-in refused for a note that no longer stands (voided, or gone): it waits for nothing.
      *
-     * @since 2.3.0
+     * @since 3.0.0
      */
     public const REFUSED = 'refused';
 
@@ -102,7 +102,7 @@ final class OrderDocumentIssue
      *
      * @throws DocumentRefusedException|RuntimeException When the document is refused; nothing is issued.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function issue(
         int $orderId,
@@ -297,7 +297,7 @@ final class OrderDocumentIssue
      *
      * @throws RefusedException When it is not such a note (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function waitingCreditNote(int $orderId, int $documentId): object
     {
@@ -322,7 +322,7 @@ final class OrderDocumentIssue
      *
      * @return array{0: string, 1: string} The sentence and its kind (success, notice, warning).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function payInSaid(object $payIn, object $document, bool $html): array
     {
@@ -371,7 +371,7 @@ final class OrderDocumentIssue
      * @return object{state: string, entry: object|null, reason: string} PAID_IN with the ledger's entry (its
      *                balance_after), or ALREADY_PAID_IN, WAITS or REFUSED with the reason in plain words.
      *
-     * @since   2.3.0
+     * @since   3.0.0
      */
     public static function payIn(object $document): object
     {

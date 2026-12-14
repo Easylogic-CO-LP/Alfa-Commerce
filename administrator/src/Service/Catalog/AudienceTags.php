@@ -26,7 +26,7 @@ use Joomla\Database\DatabaseInterface;
  *   Clothes for the group Wholesale                         -> groups: category, [Wholesale], category Clothes
  *   a product for everyone                                  -> no entry
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AudienceTags
 {
@@ -44,7 +44,7 @@ final class AudienceTags
      *         named on), the names in name order, a row without a name by its number (#41); category is the main
      *         category's name when a list comes from it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function read(DatabaseInterface $db, string $record, array $ids, ?callable $categoryNames = null): array
     {
@@ -101,7 +101,7 @@ final class AudienceTags
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function categoryNames(DatabaseInterface $db, array $ids): array
     {
@@ -130,7 +130,7 @@ final class AudienceTags
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function names(DatabaseInterface $db, string $table, string $column, array $ids): array
     {

@@ -59,28 +59,28 @@ use Throwable;
  *
  * @api CHANGE CATALOGUE: add, change, order or remove a product's options and set its specifications.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemOptionService
 {
     /**
      * The price changes an option can make.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OPERATIONS = ['+', '-', '%', '-%'];
 
     /**
      * What a fixed amount changes: the price before tax (start) or after it (final); null follows the shop's setting.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const APPLY_ON = ['start', 'final'];
 
     /**
      * No price change.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const NO_DELTA = ['operation' => null, 'amount' => null, 'apply_on' => null];
 
@@ -88,14 +88,14 @@ final class ItemOptionService
      * The steps, in the order given.
      *
      * @var list<array{op: string, id: int, ids: list<int>, delta: array{operation: ?string, amount: ?string, apply_on: ?string}, pointer: string}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $steps = [];
 
     /**
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(private readonly int $itemId)
     {
@@ -106,7 +106,7 @@ final class ItemOptionService
      *
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(int $itemId): self
     {
@@ -122,7 +122,7 @@ final class ItemOptionService
      * @param string|null $applyOn start or final for a fixed amount; null follows the shop's setting.
      * @param string $pointer Where the option stands in the caller's request (a JSON pointer), for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function add(int $valueId, ?string $operation = null, ?string $amount = null, ?string $applyOn = null, string $pointer = ''): self
     {
@@ -140,7 +140,7 @@ final class ItemOptionService
      * @param string|null $applyOn start, final or null.
      * @param string $pointer Where the option stands in the caller's request, for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function change(int $valueId, ?string $operation, ?string $amount, ?string $applyOn = null, string $pointer = ''): self
     {
@@ -155,7 +155,7 @@ final class ItemOptionService
      * @param list<int> $valueIds The options' values.
      * @param string $pointer Where they stand in the caller's request, for their refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function remove(array $valueIds, string $pointer = ''): self
     {
@@ -170,7 +170,7 @@ final class ItemOptionService
      *
      * @param list<int> $valueIds The options' values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function order(array $valueIds): self
     {
@@ -185,7 +185,7 @@ final class ItemOptionService
      * @param list<int> $valueIds The values.
      * @param string $pointer Where the list stands in the caller's request, for its refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function informational(array $valueIds, string $pointer = ''): self
     {
@@ -197,7 +197,7 @@ final class ItemOptionService
     /**
      * Judge every step, then write them all in one transaction, in the order given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function save(): ItemOptionResult
     {
@@ -289,7 +289,7 @@ final class ItemOptionService
      *
      * @return list<array{value_id: int, field_id: int, operation: ?string, amount: ?string, apply_on: ?string, ordering: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function options(int $itemId): array
     {
@@ -316,7 +316,7 @@ final class ItemOptionService
      *
      * @return list<array{value_id: int, field_id: int, ordering: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function specifications(int $itemId): array
     {
@@ -334,7 +334,7 @@ final class ItemOptionService
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refusals(DatabaseDriver $db): array
     {
@@ -426,7 +426,7 @@ final class ItemOptionService
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function deltaRefusals(array $delta, string $pointer, int $valueId = 0, ?array $lowest = null): array
     {
@@ -486,7 +486,7 @@ final class ItemOptionService
      *
      * @return array{operation: ?string, amount: ?string, apply_on: ?string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function columns(array $delta): array
     {
@@ -504,7 +504,7 @@ final class ItemOptionService
     /**
      * Insert an option, last in the product's list.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function insert(DatabaseDriver $db, int $valueId, array $delta): int
     {
@@ -526,7 +526,7 @@ final class ItemOptionService
     /**
      * Set an option's price change.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function update(DatabaseDriver $db, int $valueId, array $delta): int
     {
@@ -551,7 +551,7 @@ final class ItemOptionService
      *
      * @return int The cart selections removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function delete(DatabaseDriver $db, array $valueIds, array &$removed): int
     {
@@ -590,7 +590,7 @@ final class ItemOptionService
      *
      * @param list<int> $valueIds The options' values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function reorder(DatabaseDriver $db, array $valueIds): void
     {
@@ -613,7 +613,7 @@ final class ItemOptionService
      *
      * @param list<int> $valueIds The values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function replaceInformational(DatabaseDriver $db, array $valueIds): void
     {
@@ -650,7 +650,7 @@ final class ItemOptionService
     /**
      * A value with its field's facts, or null when it does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function value(DatabaseDriver $db, int $valueId): ?object
     {
@@ -664,7 +664,7 @@ final class ItemOptionService
     /**
      * A field's name in the language read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function fieldName(int $fieldId): string
     {
@@ -674,7 +674,7 @@ final class ItemOptionService
     /**
      * A value's name in the language read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function valueName(int $valueId): string
     {
@@ -684,7 +684,7 @@ final class ItemOptionService
     /**
      * A record's name in the language read, or its id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function textOf(int $id, string $column, string $table): string
     {
@@ -706,7 +706,7 @@ final class ItemOptionService
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ids(array $values): array
     {
@@ -716,7 +716,7 @@ final class ItemOptionService
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

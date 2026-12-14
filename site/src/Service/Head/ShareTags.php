@@ -17,7 +17,7 @@ namespace Alfa\Component\Alfa\Site\Service\Head;
  * where the page shows none. Several tags that only mean something together (a picture and its size, a price and
  * its currency) go out together or not at all.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ShareTags
 {
@@ -34,7 +34,7 @@ final class ShareTags
      *
      * @return list<array<string, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(string $type, string $title, string $description, string $address, string $siteName, iterable $medias = [], ?StatedPrice $price = null): array
     {
@@ -59,7 +59,7 @@ final class ShareTags
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function picture(iterable $medias): array
     {

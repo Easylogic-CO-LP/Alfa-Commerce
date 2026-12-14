@@ -125,7 +125,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      *
      * @throws NotAllowed To a browser's navigation, in catalogue-only mode.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function execute($task)
     {
@@ -370,7 +370,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      * catalogue-only mode refuses every cart task before it). StockAlerts takes the rest: who may ask, the consent box,
      * the address, the limits and one waiting request per address and unit. No address is written to a log.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function notify(): void
     {
@@ -453,7 +453,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      * @param bool $taken Whether the request was taken.
      * @param string $message The sentence the window shows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stockAlertAnswer(bool $taken, string $message): void
     {
@@ -813,7 +813,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      * placed, so no second order, stock movement or order e-mail. Refused: the shop's home page (no such order for this
      * address) or the order's confirmation page, with the reason.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pay(): void
     {

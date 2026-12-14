@@ -27,7 +27,7 @@ use Throwable;
  * the Options' settings only, and its PATCH writes the rules ({"rules": ...}, the whole set at once), so a client
  * reads here what it sends there. Asked of a Super User of Alfa Commerce (core.admin), as the tab is shown.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PermissionsController extends ApiController
 {
@@ -37,7 +37,7 @@ class PermissionsController extends ApiController
      * The content type of the answer.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'permissions';
 
@@ -45,7 +45,7 @@ class PermissionsController extends ApiController
      * The view the answer uses.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'permissions';
 
@@ -54,7 +54,7 @@ class PermissionsController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -71,7 +71,7 @@ class PermissionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rules()
     {
@@ -114,7 +114,7 @@ class PermissionsController extends ApiController
      *
      * @return list<array{name: string, title: string, description: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function permissions(): array
     {

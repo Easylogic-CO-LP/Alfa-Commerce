@@ -92,7 +92,7 @@ trait HasActionLogTrait
      *
      * @return int|null The row's id; null when it is not written (nothing written, the reason logged).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function recordActionLogPending(string $languageKey, array $facts = [], int $itemId = 0): ?int
     {
@@ -122,7 +122,7 @@ trait HasActionLogTrait
      *
      * @return bool True when the row was deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function withdrawActionLog(int $rowId): bool
     {

@@ -58,7 +58,7 @@ final class OrderDocumentStock extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function work(TaskRun $run): void
     {

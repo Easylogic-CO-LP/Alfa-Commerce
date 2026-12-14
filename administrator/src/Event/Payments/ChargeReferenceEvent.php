@@ -69,7 +69,7 @@ class ChargeReferenceEvent extends ChargeAnswerEvent
      * credential alone (AlfaPluginHelper::bootSingle(), declares() and dispatchTo()).
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onPaymentChargeReference';
 
@@ -218,7 +218,7 @@ class ChargeReferenceEvent extends ChargeAnswerEvent
     /**
      * The payment row a success or a pending answer names (0 for any other answer, or none).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getPaymentId(): int
     {
@@ -235,7 +235,7 @@ class ChargeReferenceEvent extends ChargeAnswerEvent
      *
      * @throws InvalidArgumentException When it is under 1.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function bookedRow(int $paymentId, string $answer): int
     {

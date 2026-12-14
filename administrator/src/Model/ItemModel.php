@@ -139,14 +139,14 @@ class ItemModel extends AlfaAdminModel
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = true;
 
     /**
      * What the last save of this model came to.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?ItemWriteResult $written = null;
 
@@ -154,7 +154,7 @@ class ItemModel extends AlfaAdminModel
      * The steps of the product's graph a REST write sends with it, laid on the write the save builds.
      *
      * @var (Closure(ItemWriteService): void)|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?Closure $graph = null;
 
@@ -196,7 +196,7 @@ class ItemModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0, 2, -2];
 
@@ -253,7 +253,7 @@ class ItemModel extends AlfaAdminModel
      * the label's own (ItemLabels::choice()); read from the batch's label_place before its commands run.
      *
      * @var array{corner: string|null, list_slot: string|null, item_slot: string|null}
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $batchLabelPlace = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
 
@@ -261,7 +261,7 @@ class ItemModel extends AlfaAdminModel
      * The main category the batch gives (category_main), 0 for each product's own; read from the batch before its
      * commands run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $batchMain = 0;
 
@@ -270,7 +270,7 @@ class ItemModel extends AlfaAdminModel
      * manufacturer_id); read from the batch before its commands run (batchListAction()).
      *
      * @var array<string, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $batchActions = ['category_id' => self::BATCH_ADD, 'manufacturer_id' => self::BATCH_ADD];
 
@@ -278,14 +278,14 @@ class ItemModel extends AlfaAdminModel
      * The batch's actions on a product's list: give the records, take them away, or make them the list in place of the
      * ones it has (an archived or trashed record a product has stays with it, as the product form keeps it).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BATCH_ADD = 'add';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const BATCH_REMOVE = 'remove';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const BATCH_REPLACE = 'replace';
 
     /**
@@ -294,7 +294,7 @@ class ItemModel extends AlfaAdminModel
      * table.
      *
      * @var array<string, array{action: string, junction: string, column: string, table: string}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BATCH_LISTS = [
         'category_id' => ['action' => 'category_action', 'junction' => '#__alfa_items_categories', 'column' => 'category_id', 'table' => '#__alfa_categories'],
@@ -307,7 +307,7 @@ class ItemModel extends AlfaAdminModel
      * primary column of the records' language tables.
      *
      * @var array<string, array{0: string, 1: string, 2: string, 3: string}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BATCH_NEW_CHOICES = [
         'manufacturer_id' => ['#__alfa_items_manufacturers', 'manufacturer_id', 'COM_ALFA_BATCH_MANUFACTURER_LABEL', 'id_manufacturer'],
@@ -317,7 +317,7 @@ class ItemModel extends AlfaAdminModel
     /**
      * The tables of the batch fields that are lists of ids.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BATCH_ID_TABLES = [
         'category_id' => '#__alfa_categories',
@@ -335,7 +335,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function batchFields(): array
     {
@@ -356,7 +356,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return array{0: array, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function judgeBatch(array $commands, array $pks): array
     {
@@ -448,7 +448,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return array{0: string, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function batchListAction(string $field, mixed $value, bool $required): array
     {
@@ -476,7 +476,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return array{0: int, 1: list<Refusal>} The main category, 0 for each product's own, and the refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function batchCategoryPlan(array $commands, string $action, array $pks): array
     {
@@ -547,7 +547,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return array<int, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function batchMainsOf(array $pks): array
     {
@@ -580,7 +580,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return array<int, array{0: list<int>, 1: list<int>}> By product: [what it has, what it will have].
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function batchListsAfter(string $listField, array $pks, string $action, array $listed): array
     {
@@ -634,7 +634,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return array{0: array{corner: string|null, list_slot: string|null, item_slot: string|null}, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function batchLabelPlaceOf(mixed $value, bool $adding): array
     {
@@ -828,7 +828,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return bool True on success.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function batchLabelAdd($value, $pks, $contexts)
     {
@@ -873,7 +873,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return bool True on success.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function batchLabelRemove($value, $pks, $contexts)
     {
@@ -900,7 +900,7 @@ class ItemModel extends AlfaAdminModel
      * @param array $posted The ids the save asks for.
      * @param array $stored The ids the product holds now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function newChoiceRefusal(string $label, string $table, string $langPk, array $posted, array $stored): ?string
     {
@@ -927,7 +927,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function recordNames(string $table, string $langPk, array $ids): array
     {
@@ -1059,7 +1059,7 @@ class ItemModel extends AlfaAdminModel
      * @param mixed $data The data expected for the form.
      * @param string $group The plugin group to import.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preprocessForm(Form $form, $data, $group = 'content')
     {
@@ -1214,7 +1214,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @param Form $form The item form to adjust in place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function showShopStockMessages(Form $form): void
     {
@@ -1247,7 +1247,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @param Form $form The item form to adjust in place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function offerNewLabelCorner(Form $form): void
     {
@@ -1273,7 +1273,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @param Form $form The item form to adjust in place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function describeNewUntil(Form $form): void
     {
@@ -1425,7 +1425,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function withoutUnsentStock(array $data, array $sent): array
     {
@@ -1443,7 +1443,7 @@ class ItemModel extends AlfaAdminModel
     /**
      * The state of the product's own prices the writer read, when it sent one ({@see self::expectPricesState()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $expectedPricesState = null;
 
@@ -1453,7 +1453,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @param string $state The state the writer read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function expectPricesState(string $state): void
     {
@@ -1463,7 +1463,7 @@ class ItemModel extends AlfaAdminModel
     /**
      * The state of the product's stock the writer read, when it sent one ({@see self::expectStockState()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $expectedStockState = null;
 
@@ -1473,7 +1473,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @param string $state The state the writer read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function expectStockState(string $state): void
     {
@@ -1483,7 +1483,7 @@ class ItemModel extends AlfaAdminModel
     /**
      * The product the next save copies, when the REST API's copy names it ({@see self::expectCopyOf()}); 0 otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $copyOf = 0;
 
@@ -1493,7 +1493,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @param int $originalId The product copied.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function expectCopyOf(int $originalId): void
     {
@@ -1552,7 +1552,7 @@ class ItemModel extends AlfaAdminModel
      * @param array $files The files as posted, by variant id.
      * @param ItemWriteService $write The write, for its warnings.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function saveCombinationImages(int $itemId, array $files, ItemWriteService $write): void
     {
@@ -1615,7 +1615,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @param Closure(ItemWriteService): void $steps The steps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function expectGraph(Closure $steps): void
     {
@@ -1625,7 +1625,7 @@ class ItemModel extends AlfaAdminModel
     /**
      * What the last save of this model came to, for a caller that reports it (the REST API's meta.warnings).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function written(): ?ItemWriteResult
     {
@@ -1693,7 +1693,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return bool True on success, False on error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function write(ItemWriteService $write): bool
     {
@@ -2849,7 +2849,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function featuredChanged(array $ids): void
     {
@@ -3386,7 +3386,7 @@ class ItemModel extends AlfaAdminModel
      * @param array $data The save's data: options, deleted_option_value_ids, info_values, deleted_info_value_ids.
      * @param ItemWriteService $write The write, told the refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function saveOptionLists(int $itemId, array $data, ItemWriteService $write): void
     {
@@ -4255,7 +4255,7 @@ class ItemModel extends AlfaAdminModel
      *
      * @return string[] One refusal per figure, sale or period refused.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function priceRefusals(array $rows, ?array $lowest = null): array
     {
@@ -4505,7 +4505,7 @@ class ItemModel extends AlfaAdminModel
      * @param string $sentence The refusal.
      * @param bool $escaped Whether the sentence is already escaped for HTML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseDelete(string $sentence, bool $escaped = false): void
     {

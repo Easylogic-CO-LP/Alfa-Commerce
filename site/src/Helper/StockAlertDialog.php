@@ -29,28 +29,28 @@ use Joomla\CMS\Router\Route;
  * variant, and the site's captcha is set up with the page as Joomla sets up any form's; a window brought in by a later
  * request would carry a captcha nothing sets up. Its script and style are the buy form's (CardAssets::buy()).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlertDialog
 {
     /**
      * Whether a product on the page offers the button.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static bool $owed = false;
 
     /**
      * Whether the page drew the window.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static bool $drawn = false;
 
     /**
      * A product on the page offers the notify button for one of its units: the page owes the window.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function owe(): void
     {
@@ -60,7 +60,7 @@ final class StockAlertDialog
     /**
      * Whether the shop takes requests from signed-in customers only (Options, Stock, Who can ask).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function membersOnly(): bool
     {
@@ -70,7 +70,7 @@ final class StockAlertDialog
     /**
      * The window's form: Joomla's captcha, when the site has one. The request's task validates the same form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function form(): Form
     {
@@ -83,7 +83,7 @@ final class StockAlertDialog
     /**
      * The window, once per page, when a product on it offered the button and the shop sells online; '' otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function draw(): string
     {

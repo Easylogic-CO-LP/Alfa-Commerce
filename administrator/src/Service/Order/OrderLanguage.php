@@ -24,7 +24,7 @@ use Throwable;
  * order: its e-mails, and the links they carry, which name the language so the page they open is the one of the
  * order's menu items.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderLanguage
 {
@@ -35,7 +35,7 @@ final class OrderLanguage
      *
      * @return string A tag such as 'en-GB'.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tagOf(int $idLanguage): string
     {
@@ -65,7 +65,7 @@ final class OrderLanguage
      *
      * @param object $order The order's row (id_language).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function linkSuffix(object $order): string
     {
@@ -78,7 +78,7 @@ final class OrderLanguage
      *
      * @param int $orderId The order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function linkSuffixOf(int $orderId): string
     {

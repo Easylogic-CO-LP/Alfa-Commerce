@@ -383,7 +383,7 @@ class ItemFieldsAdminHelper
      *
      * @return string|null The words, or null when no choice is the shop's setting.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stockActionGlobalText(array $options): ?string
     {
@@ -404,7 +404,7 @@ class ItemFieldsAdminHelper
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OWN_VALUE_TABS = [
         'name' => '',
@@ -433,7 +433,7 @@ class ItemFieldsAdminHelper
      *
      * @return array{fields: list<array{field: string, label: string, tab: string}>, prices: int, adjusts: int, images: int, tabs: array<string, int>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ownValues(object $combination, array $descriptors): array
     {
@@ -479,7 +479,7 @@ class ItemFieldsAdminHelper
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function languageTitles(): array
     {
@@ -1073,7 +1073,7 @@ class ItemFieldsAdminHelper
      * @throws RuntimeException With a merchant-readable message when generation is refused.
      * @throws StockHeldRefusedException When the product's own stock still holds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function generateFromPanel(int $itemId, array $valuesByField): array
     {
@@ -1626,7 +1626,7 @@ class ItemFieldsAdminHelper
      *
      * @return array{saved: bool, state: string, summary: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function saveVisibility(int $itemId, int $fieldId, string $rule): array
     {
@@ -1644,7 +1644,7 @@ class ItemFieldsAdminHelper
      *
      * @return array{state: string, summary: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function visibilityOf(int $itemId, int $fieldId): array
     {
@@ -2587,7 +2587,7 @@ class ItemFieldsAdminHelper
      * @return array{product: string[], variants: array<int, string>} What holds every deletion back, and one text for
      *                                                                   each combination held back, by id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function combinationDeleteRefusals(int $itemId, array $combinationIds): array
     {
@@ -2618,7 +2618,7 @@ class ItemFieldsAdminHelper
      *
      * @return array{allowed: list<int>, refused: bool, html: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function combinationDeleteAnswer(int $itemId, array $combinationIds): array
     {
@@ -2654,7 +2654,7 @@ class ItemFieldsAdminHelper
      *
      * @return array{product: string[], variants: array<int, string>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function deleteRefusalsOf(int $itemId, array $deletedIds, InventoryService $inventory): array
     {
@@ -3162,7 +3162,7 @@ class ItemFieldsAdminHelper
      *
      * @return array<int, array{quick: array, quick_baseline?: array}> By combination id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function priceCells(array $payload): array
     {
@@ -3197,7 +3197,7 @@ class ItemFieldsAdminHelper
      *
      * @throws RuntimeException When a cell is refused; nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function savePriceCells(int $itemId, array $payload): void
     {
@@ -3244,7 +3244,7 @@ class ItemFieldsAdminHelper
      *
      * @return array<int, array{stock: string, stock_baseline?: string}> By combination id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stockCells(array $payload): array
     {
@@ -3280,7 +3280,7 @@ class ItemFieldsAdminHelper
      *
      * @throws RuntimeException When a figure is refused; nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function saveStockCells(int $itemId, array $payload): void
     {
@@ -3352,7 +3352,7 @@ class ItemFieldsAdminHelper
      * @return array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> By combination id, in
      *                                                                                          the shape posted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function locationStockCells(array $payload): array
     {
@@ -3388,7 +3388,7 @@ class ItemFieldsAdminHelper
      *
      * @param array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> $cells The cells.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function locationStockFigures(array $cells): int
     {
@@ -3405,7 +3405,7 @@ class ItemFieldsAdminHelper
      *
      * @return string[] Translated refusal texts; empty when the save may run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function locationStockRefusals(int $itemId, array $cells): array
     {
@@ -3461,7 +3461,7 @@ class ItemFieldsAdminHelper
      * @throws RuntimeException When a figure is not a number or names no enabled location, or a target is refused
      *                          (the refusals, each naming its variant, as markup); nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function bulkLocationStock(int $itemId, array $combinationIds, array $figures): array
     {
@@ -3550,7 +3550,7 @@ class ItemFieldsAdminHelper
      *
      * @return array{variants: int, locations: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function bulkStockCounts(array $moved, array $notApplied): array
     {
@@ -3578,7 +3578,7 @@ class ItemFieldsAdminHelper
      *
      * @throws RuntimeException When a figure is refused; nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function saveLocationStockCells(int $itemId, array $cells): array
     {
@@ -3627,7 +3627,7 @@ class ItemFieldsAdminHelper
      * @return array<int, array{sku: string, sku_baseline: ?string}> By combination id; sku_baseline null when the box
      *                                                                posted none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function skuCells(array $payload): array
     {
@@ -3652,7 +3652,7 @@ class ItemFieldsAdminHelper
      *
      * @param string $typed What was typed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function skuText(string $typed): string
     {
@@ -3670,7 +3670,7 @@ class ItemFieldsAdminHelper
      *
      * @return array<int, string> The new SKU of each changed combination, as stored, by combination id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function changedSkus(int $itemId, array $cells): array
     {
@@ -3712,7 +3712,7 @@ class ItemFieldsAdminHelper
      *
      * @return string[] Translated refusal texts; empty when the save may run.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function skuRefusals(int $itemId, array $skus, bool $markup): array
     {
@@ -3750,7 +3750,7 @@ class ItemFieldsAdminHelper
      *
      * @return int How many variants' SKUs were written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function writeSkus(int $itemId, array $skus): int
     {
@@ -4989,7 +4989,7 @@ class ItemFieldsAdminHelper
      *
      * @return array<int, string> The formatted figures by combination id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function gridRenderedFigures(int $itemId): array
     {
@@ -5409,7 +5409,7 @@ class ItemFieldsAdminHelper
      * @param string $label The combination's label.
      * @param string $value What was typed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function invalidPriceText(string $label, string $value): string
     {

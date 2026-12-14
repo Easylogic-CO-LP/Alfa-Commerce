@@ -52,7 +52,7 @@ class PlacesController extends AdminController
      * message per selected place says what was added, or why nothing was: a download that failed changed nothing and
      * says to press the button again later or to add the regions by hand with New.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function loadRegions(): void
     {
@@ -101,7 +101,7 @@ class PlacesController extends AdminController
      * place whose parent is picked or a place inside it ({@see PlaceTree::search()}). A request without the form's
      * token, or of a user who may neither add nor edit places, is refused (403, the fancy select then lists nothing).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function search(): void
     {

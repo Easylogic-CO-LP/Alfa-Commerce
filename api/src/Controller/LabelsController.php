@@ -19,7 +19,7 @@ use Joomla\CMS\MVC\Controller\ApiController;
  * The Labels controller: the shop's labels (v1/alfa/labels), listed, read, made, changed and deleted with the
  * permissions of the Labels screen (alfa.labels.view, create, edit, delete).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelsController extends ApiController
 {
@@ -29,7 +29,7 @@ class LabelsController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'labels';
 
@@ -37,7 +37,7 @@ class LabelsController extends ApiController
      * The default view for the display method.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'labels';
 
@@ -47,7 +47,7 @@ class LabelsController extends ApiController
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function preserveOnPatch(): array
     {
@@ -59,7 +59,7 @@ class LabelsController extends ApiController
      *
      * @return static A BaseController object to support chaining.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -95,7 +95,7 @@ class LabelsController extends ApiController
     /**
      * A label is deleted from the trash only, as the administrator's list of labels deletes it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function deletesFromTrash(): bool
     {

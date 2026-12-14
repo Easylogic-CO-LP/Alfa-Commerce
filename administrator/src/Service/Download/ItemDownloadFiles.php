@@ -23,14 +23,14 @@ use Throwable;
  *
  * @api CHANGE CATALOGUE: a product's downloadable files.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemDownloadFiles
 {
     /**
      * The table of the files.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_item_downloads';
 
@@ -52,7 +52,7 @@ final class ItemDownloadFiles
      *
      * @throws \RuntimeException When the store refuses the file; nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function upload(
         int $itemId,
@@ -113,7 +113,7 @@ final class ItemDownloadFiles
      *
      * @throws \RuntimeException When the store refuses the file; nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replace(object $row, string $sourcePath, bool $isUpload, string $fileName, int $userId): object
     {
@@ -143,7 +143,7 @@ final class ItemDownloadFiles
      *
      * @param object $row The file's row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function delete(object $row): void
     {
@@ -163,7 +163,7 @@ final class ItemDownloadFiles
      *
      * @param int $id The row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function find(int $id): ?object
     {
@@ -186,7 +186,7 @@ final class ItemDownloadFiles
      *
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function nextOrdering(int $itemId): int
     {

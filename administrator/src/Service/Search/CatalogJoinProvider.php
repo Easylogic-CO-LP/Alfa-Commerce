@@ -126,7 +126,7 @@ final class CatalogJoinProvider implements SearchProviderInterface
      * @param SearchQuery $query The query.
      * @param int[] $itemIds The products to read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function searchWithin(SearchQuery $query, array $itemIds): SearchResult
     {
@@ -156,7 +156,7 @@ final class CatalogJoinProvider implements SearchProviderInterface
      * @param SearchQuery $query The query.
      * @param int[]|null $itemIds Only these products; null for every product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function searchAmong(SearchQuery $query, ?array $itemIds): SearchResult
     {

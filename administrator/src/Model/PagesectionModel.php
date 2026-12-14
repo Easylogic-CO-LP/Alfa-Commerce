@@ -39,7 +39,7 @@ use Throwable;
  * ({@see PageSectionRecords}). Its body is a text with variables each product fills with its own ({@see TextTokens}).
  * Its place in the list is its place on the page, among the sections shown at the same place.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionModel extends AlfaAdminModel
 {
@@ -47,13 +47,13 @@ class PagesectionModel extends AlfaAdminModel
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = true;
 
     /**
      * @var string The entity a plugin targets with $context->targets('pagesection').
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'pagesection';
 
@@ -61,25 +61,25 @@ class PagesectionModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0, 2, -2];
 
     /**
      * @var string The prefix to use with controller messages.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $text_prefix = 'COM_ALFA';
 
     /**
      * @var string Alias to manage history control
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $typeAlias = 'com_alfa.pagesection';
 
     /**
      * @var object|bool|null The record the form was filled from, as getItem() gave it; null until read.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $item = null;
 
@@ -91,7 +91,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @return Form|bool A Form object on success, false on failure
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getForm($data = [], $loadData = true)
     {
@@ -118,7 +118,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @return object|bool The record, false on failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItem($pk = null)
     {
@@ -147,7 +147,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @throws Throwable What ended the transaction; nothing of the save is kept.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function save($data)
     {
@@ -265,7 +265,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @return bool True on success.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(&$pks)
     {
@@ -330,7 +330,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @return mixed The data for the form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function loadFormData()
     {
@@ -358,7 +358,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function prepareTable($table)
     {
@@ -393,7 +393,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function cleanCache($group = null)
     {
@@ -416,7 +416,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @param int $id The section.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function storedKey(int $id): string
     {
@@ -438,7 +438,7 @@ class PagesectionModel extends AlfaAdminModel
      * @param array $data The form data (title_<language> keys).
      * @param string $body The body in the shop's default language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function keyFromData(array $data, string $body): string
     {
@@ -478,7 +478,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function variableNotices(array $data): array
     {
@@ -500,7 +500,7 @@ class PagesectionModel extends AlfaAdminModel
      *
      * @param string $tag The tag.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function languageCode(string $tag): string
     {

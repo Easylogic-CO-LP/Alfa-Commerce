@@ -128,7 +128,7 @@ final class VariantHelper
      * @param PriceContext|null $context The visitor's context; session when null.
      * @param int[]|null $shownFieldIds The fields a listing card draws (null = every field; see resolve()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function resolveWithoutPrice(object $item, array $selection, array $optionValueIds = [], array $payloads = [], ?PriceContext $context = null, ?array $shownFieldIds = null): void
     {
@@ -147,7 +147,7 @@ final class VariantHelper
      * @param object $item The item.
      * @param PriceResult|null $result The calculator's result; null when the item was not priced.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function priceOnto(object $item, ?PriceResult $result): void
     {
@@ -331,7 +331,7 @@ final class VariantHelper
      *
      * @param object $item The item, its cart state set.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function settleNotify(object $item): void
     {
@@ -420,7 +420,7 @@ final class VariantHelper
      *
      * @return string STATUS_IN_STOCK, STATUS_BACKORDER or STATUS_OUT_OF_STOCK; out of stock for a pair that is no unit.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stockStatusOf(object $item, ?int $combinationId): string
     {
@@ -675,7 +675,7 @@ final class VariantHelper
      *
      * @return array{selection: array<int, int>, optionValueIds: array<int, int>, payloads: array}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function selectionOf(array $selected, array $options, array $payloads): array
     {
@@ -835,7 +835,7 @@ final class VariantHelper
      *
      * @return array<int, array<string, string>> Combination id => [name, short_desc, ... => text], only what it writes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ownTexts(array $combinationIds): array
     {

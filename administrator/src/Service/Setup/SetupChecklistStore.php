@@ -29,21 +29,21 @@ use Throwable;
  * Out of date: a save that can change a step's answer marks it with one write and owes a run of the job; a product save
  * owes it a few minutes later, so a burst of product saves is judged by one run.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SetupChecklistStore extends StoredResult
 {
     /**
      * The one section: the steps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SECTION = 'checks';
 
     /**
      * The minutes a product save waits before the run it owes, so a burst of saves is judged once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRODUCT_SAVE_MINUTES = 5;
 
@@ -69,7 +69,7 @@ final class SetupChecklistStore extends StoredResult
      *
      * @return array<string, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function counts(array $summary): array
     {
@@ -85,7 +85,7 @@ final class SetupChecklistStore extends StoredResult
      * @param int $minutes Not before this many minutes; 0 for now.
      * @param DatabaseDriver|null $db The connection the change is written on; the site's when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function changed(int $minutes = 0, ?DatabaseDriver $db = null): void
     {

@@ -42,7 +42,7 @@ abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
     /**
      * The history line of a task that ended without its work because its order no longer exists.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OUTCOME_ORDER_GONE = 'order_gone';
 
@@ -64,7 +64,7 @@ abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
      *
      * @param TaskRun $run The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final public function run(TaskRun $run): void
     {
@@ -83,7 +83,7 @@ abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
      *
      * @throws TaskFailure To end the run failed, retried or held.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract protected function work(TaskRun $run): void;
 
@@ -240,7 +240,7 @@ abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
      *
      * @param TaskRun $run The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function orderGone(TaskRun $run): bool
     {

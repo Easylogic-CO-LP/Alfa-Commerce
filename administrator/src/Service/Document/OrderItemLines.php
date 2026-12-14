@@ -609,7 +609,7 @@ final class OrderItemLines
      * @param float $quantity The drafted quantity.
      * @param float $of The line's own quantity.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function wholeLine(float $quantity, float $of): bool
     {
@@ -624,7 +624,7 @@ final class OrderItemLines
      *
      * @return array{0: string|null, 1: string|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function statedOf(object $row): array
     {

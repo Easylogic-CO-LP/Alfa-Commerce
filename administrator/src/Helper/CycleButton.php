@@ -17,14 +17,14 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
  * [data-cycle]); the variants grid of the product form and the price window of the items list draw them here, so the
  * two never differ.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CycleButton
 {
     /**
      * The operations of an amount, in the order a click walks them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OPERATIONS = ['+', '-', '%', '-%'];
 
@@ -34,7 +34,7 @@ final class CycleButton
      * @param string $name The hidden input's name.
      * @param string|null $current The operation stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function operation(string $name, ?string $current): string
     {
@@ -57,7 +57,7 @@ final class CycleButton
      * @param array<string, string> $options Value => label, in the order a click walks them.
      * @param string $extra Attributes added to the wrapper, as markup (data-quick-mode).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function values(string $name, ?string $current, array $options, string $extra = ''): string
     {
@@ -76,7 +76,7 @@ final class CycleButton
      *
      * @param mixed $value The value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function escape(mixed $value): string
     {

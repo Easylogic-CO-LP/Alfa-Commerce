@@ -124,7 +124,7 @@ trait HasTransportUrlsTrait
      *
      * @return string Absolute, TLS-forced.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function returnUrlFor(string $element, array $extra = [], ?string $language = null): string
     {
@@ -161,7 +161,7 @@ trait HasTransportUrlsTrait
      *
      * @return array{code: string, prefixed: bool}|null Null while the language filter is off.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function languageOfAddress(?string $language): ?array
     {

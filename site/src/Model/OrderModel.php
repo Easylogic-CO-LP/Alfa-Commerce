@@ -19,7 +19,7 @@ use Joomla\CMS\MVC\Model\BaseDatabaseModel;
  * One order of the customer logged in, read by the order pages' read service (OrderConfirmation): only an order of
  * their account, not in the trash, never by a key, an e-mail or a name.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OrderModel extends BaseDatabaseModel
 {
@@ -28,7 +28,7 @@ class OrderModel extends BaseDatabaseModel
      *
      * @param int $id The order the request names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getOrder(int $id): ?OrderConfirmation
     {

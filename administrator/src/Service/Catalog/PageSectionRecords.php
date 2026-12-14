@@ -40,21 +40,21 @@ use Joomla\Database\ParameterType;
  * The categories are the shared scope's, the labels' too ({@see CategoryScope::sections()}): it judges whether they
  * reach a product and states the same rule as a condition for the lists.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PageSectionRecords
 {
     /**
      * The table of the page sections.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_page_sections';
 
     /**
      * The primary column of the language tables.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LANG_PK = 'id_page_section';
 
@@ -62,21 +62,21 @@ final class PageSectionRecords
      * The translated columns, kept in the language tables.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TEXTS = ['title', 'body'];
 
     /**
      * The categories a section applies to, by id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORIES = '#__alfa_page_section_categories';
 
     /**
      * The categories a section is not shown in, with those below them, by id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const EXCLUDED = '#__alfa_page_section_excluded_categories';
 
@@ -84,28 +84,28 @@ final class PageSectionRecords
      * The keys the product page gives its own sections: no page section takes one of them.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RESERVED = ['description', 'specifications'];
 
     /**
      * The longest key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEY_LENGTH = 64;
 
     /**
      * What a key of digits alone takes before it, so it never reads as a section's number ({@see self::key()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NUMBER_KEY_PREFIX = 'section-';
 
     /**
      * The label of the work a committed write of the sections leaves: the pages Joomla's page cache stored, dropped.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STORED_PAGES_DROPPED = 'the stored pages dropped after a change of the sections';
 
@@ -113,7 +113,7 @@ final class PageSectionRecords
      * The published sections read in this request, by language.
      *
      * @var array<string, list<array<string, mixed>>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $published = [];
 
@@ -124,7 +124,7 @@ final class PageSectionRecords
      *
      * @param string $key The key as typed or stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function key(string $key): string
     {
@@ -139,7 +139,7 @@ final class PageSectionRecords
      *
      * @param string $key The key as typed or stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function readsAsNumber(string $key): bool
     {
@@ -151,7 +151,7 @@ final class PageSectionRecords
      *
      * @param string $key The key as typed or stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function slug(string $key): string
     {
@@ -171,7 +171,7 @@ final class PageSectionRecords
      *
      * @return array{id: int, code: string, call: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function printedBy(int $id, bool $own = false): array
     {
@@ -190,7 +190,7 @@ final class PageSectionRecords
      *
      * @param string $key The key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reserved(string $key): bool
     {
@@ -206,7 +206,7 @@ final class PageSectionRecords
      * @param string $key The key asked, normalised ({@see self::key()}), not empty.
      * @param int $id The section that takes it (0 for a new one).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function freeKey(DatabaseInterface $db, string $key, int $id): string
     {
@@ -229,7 +229,7 @@ final class PageSectionRecords
      *
      * @return list<array{id: int, key: string, placement: string, access: int, publish_up: string|null, publish_down: string|null, with_subcategories: bool, categories: list<int>, excluded: list<int>, title: string, body: string, default_title: string, default_body: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function published(DatabaseInterface $db): array
     {
@@ -280,7 +280,7 @@ final class PageSectionRecords
      *
      * @return list<array<string, mixed>> As {@see self::published()} reads them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forItem(DatabaseInterface $db, array $categoryIds, array $levels, ?string $now = null): array
     {
@@ -300,7 +300,7 @@ final class PageSectionRecords
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shownOf(array $sections, array $categoryIds, array $levels, string $now): array
     {
@@ -322,7 +322,7 @@ final class PageSectionRecords
      *
      * @return string|null UTC `Y-m-d H:i:s`.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function nextChange(DatabaseInterface $db, array $categoryIds, array $levels, ?string $now = null): ?string
     {
@@ -341,7 +341,7 @@ final class PageSectionRecords
      *
      * @return string|null UTC `Y-m-d H:i:s`.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function nextChangeOf(array $sections, array $categoryIds, array $levels, string $now): ?string
     {
@@ -364,7 +364,7 @@ final class PageSectionRecords
     /**
      * Forget what was read, for a process that changes the sections and reads them again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -381,7 +381,7 @@ final class PageSectionRecords
      *
      * @return list<array{id: int, key: string, state: int, placement: string, publish_up: string|null, publish_down: string|null, categories: list<int>, with_subcategories: bool, excluded: list<int>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function every(DatabaseInterface $db): array
     {
@@ -419,7 +419,7 @@ final class PageSectionRecords
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pickerNames(DatabaseInterface $db, ?array $ids = null): array
     {
@@ -478,7 +478,7 @@ final class PageSectionRecords
      *
      * @return string|null One of RecordPickerPolicy's reasons, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pickerReason(array $section, ?array $categoryIds, ?string $now = null): ?string
     {
@@ -511,7 +511,7 @@ final class PageSectionRecords
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function reaching(array $sections, array $categoryIds, array $levels): array
     {
@@ -530,7 +530,7 @@ final class PageSectionRecords
      *
      * @param mixed $value The stored value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function moment(mixed $value): ?string
     {
@@ -546,7 +546,7 @@ final class PageSectionRecords
      * @param string $key The key.
      * @param int $id The section asking (0 for a new one).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function heldByAnother(DatabaseInterface $db, string $key, int $id): bool
     {

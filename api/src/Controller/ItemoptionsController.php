@@ -40,7 +40,7 @@ use Joomla\Database\DatabaseInterface;
  * content language) and, with include=translations, the value's every language. Writes ask alfa.items.edit (the task
  * is edit), reads alfa.items.view.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ItemoptionsController extends ApiController
 {
@@ -50,26 +50,26 @@ class ItemoptionsController extends ApiController
     /**
      * The keys an option's body takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BODY_KEYS = ['value_id', 'operation', 'amount', 'apply_on', 'ordering'];
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'itemoptions';
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'itemoptions';
 
     /**
      * An option is its product's: the product's permissions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -81,7 +81,7 @@ class ItemoptionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -103,7 +103,7 @@ class ItemoptionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -118,7 +118,7 @@ class ItemoptionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function edit()
     {
@@ -204,7 +204,7 @@ class ItemoptionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function replaceInformational(int $itemId)
     {
@@ -233,7 +233,7 @@ class ItemoptionsController extends ApiController
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shown(int $itemId, array $rows): array
     {
@@ -257,7 +257,7 @@ class ItemoptionsController extends ApiController
      *
      * @throws RefusedException When it is not (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireOption(int $itemId, int $valueId): array
     {
@@ -275,7 +275,7 @@ class ItemoptionsController extends ApiController
      *
      * @throws ResourceNotFound When it does not (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireItem(): int
     {
@@ -292,7 +292,7 @@ class ItemoptionsController extends ApiController
     /**
      * Whether the request is on the informational route.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function informationalRoute(): bool
     {

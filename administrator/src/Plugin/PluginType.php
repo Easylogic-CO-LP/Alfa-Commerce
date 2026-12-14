@@ -30,7 +30,7 @@ use Joomla\Database\ParameterType;
  *   mygateway, kept unchanged on a method whose plugin was uninstalled since -> saved: the method keeps its plugin,
  *                                                                               as its Type list shows it, "(not installed)"
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PluginType
 {
@@ -44,7 +44,7 @@ final class PluginType
      *
      * @return string The refusal, its type escaped for the page it is shown on; '' when the type may be saved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusal(string $group, string $type, ?string $stored = null): string
     {
@@ -75,7 +75,7 @@ final class PluginType
      *
      * @return string The refusal; '' when the row may be stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rowRefusal(Table $table, string $group): string
     {

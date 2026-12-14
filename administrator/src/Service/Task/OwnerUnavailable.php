@@ -18,7 +18,7 @@ use RuntimeException;
  * counted, and waits until the plugin is enabled again (the engine marks its declarations disabled as it puts the row
  * back).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OwnerUnavailable extends RuntimeException
 {

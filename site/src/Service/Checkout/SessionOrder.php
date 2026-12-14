@@ -93,7 +93,7 @@ final class SessionOrder
      * @param CMSWebApplicationInterface $app The storefront request.
      * @param int $orderId The order the address names, 1 or more.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function payAgain(CMSWebApplicationInterface $app, int $orderId): void
     {
@@ -106,7 +106,7 @@ final class SessionOrder
      * @param CMSWebApplicationInterface $app The storefront request.
      * @param int $orderId The session's order id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isPayAgain(CMSWebApplicationInterface $app, int $orderId): bool
     {

@@ -62,7 +62,7 @@ final class StatsCards
      * @param int|float $value The count.
      * @param int $decimals Its decimals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function count(int|float $value, int $decimals = 0): string
     {
@@ -179,7 +179,7 @@ final class StatsCards
      *
      * @param array $money The window's takings, as DashboardStatsService::money() answers them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function trendOf(array $money): array
     {

@@ -74,7 +74,7 @@ trait HasMultilingualNamesTrait
      * @param array $values The field's values by lower-snake language tag.
      * @param string $formatted The box's language, lower-snake.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function fallbackHint(array $values, string $formatted): string
     {
@@ -98,7 +98,7 @@ trait HasMultilingualNamesTrait
      * ({@see MultilingualHelper::storefrontFallsBack()}): the field's language table and column, or content_text="true"
      * for a content text kept as a {language: text} map (a product's own label).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function showsFallback(): bool
     {

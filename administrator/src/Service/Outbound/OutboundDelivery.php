@@ -64,29 +64,29 @@ use Throwable;
  * idle too: a sent change, or one no consumer took, after {@see self::SENT_KEEP_DAYS} days, a given up or discarded one
  * after {@see self::DEAD_KEEP_DAYS}.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OutboundDelivery
 {
-    /** A change that waits to be told. @since 2.3.0 */
+    /** A change that waits to be told. @since 3.0.0 */
     public const STATE_PENDING = 'pending';
 
-    /** A change the consumer took. @since 2.3.0 */
+    /** A change the consumer took. @since 3.0.0 */
     public const STATE_SENT = 'sent';
 
-    /** A change given up: after the last retry, or refused by the consumer for good. @since 2.3.0 */
+    /** A change given up: after the last retry, or refused by the consumer for good. @since 3.0.0 */
     public const STATE_DEAD = 'dead';
 
-    /** A change given up that staff discarded: never sent, no longer counted. @since 2.3.0 */
+    /** A change given up that staff discarded: never sent, no longer counted. @since 3.0.0 */
     public const STATE_DISCARDED = 'discarded';
 
-    /** A change its plugin does not take (the plugin has no onAlfaOutboundDeliver): settled, never an error. @since 2.3.0 */
+    /** A change its plugin does not take (the plugin has no onAlfaOutboundDeliver): settled, never an error. @since 3.0.0 */
     public const STATE_NO_CONSUMER = 'no_consumer';
 
     /**
      * The most changes in one batch; a consumer's own batch size is at most this.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BATCH = 100;
 
@@ -94,7 +94,7 @@ final class OutboundDelivery
      * The most bytes a webhook's request body carries: the changes that would take it past are left for the next
      * request. A single change is sent whatever its size.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BATCH_BYTES = 262144;
 
@@ -102,27 +102,27 @@ final class OutboundDelivery
      * The version of a webhook's body, its "version" field: raised only by a change a receiver written for the version
      * before would read wrongly (a field removed, renamed or given another meaning); a field added keeps it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PAYLOAD_VERSION = 1;
 
     /**
      * The retries a change is given before it is given up.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RETRIES = 6;
 
-    /** Days a sent change is kept. @since 2.3.0 */
+    /** Days a sent change is kept. @since 3.0.0 */
     public const SENT_KEEP_DAYS = 7;
 
-    /** Days a change given up or discarded is kept. @since 2.3.0 */
+    /** Days a change given up or discarded is kept. @since 3.0.0 */
     public const DEAD_KEEP_DAYS = 30;
 
     /**
      * The User-Agent of a webhook's request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const USER_AGENT = 'AlfaCommerce-Webhook';
 
@@ -130,7 +130,7 @@ final class OutboundDelivery
      * How a webhook's body and each change in it are written: one encoding, so a change's own text is exactly its part
      * of the body.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
 
@@ -140,7 +140,7 @@ final class OutboundDelivery
      *
      * @var Closure(string): array{host: string, port: int, ip: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private readonly Closure $vet;
 
@@ -149,7 +149,7 @@ final class OutboundDelivery
      *
      * @var Closure(string, array, string, array): array{status: int, body: string, error: string, retryAfter: int|null, location?: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private readonly Closure $post;
 
@@ -159,7 +159,7 @@ final class OutboundDelivery
      * @param Closure|null $post How a request is posted; null for the client's post().
      * @param int $bodyBytes The most bytes a request's body carries: {@see self::BATCH_BYTES} unless a suite asks less.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         private readonly WebhookClient $client = new WebhookClient(),
@@ -178,7 +178,7 @@ final class OutboundDelivery
      *
      * @return array{units: int, more: bool} The changes handed over, and whether more are due now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function run(int $consumerId): array
     {
@@ -228,7 +228,7 @@ final class OutboundDelivery
      *
      * @param list<array<string, mixed>> $changes The changes as they are told.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function body(array $changes): string
     {
@@ -250,7 +250,7 @@ final class OutboundDelivery
      * @throws OutboundAddressRefused When the address is refused; nothing was sent.
      * @throws WebhookSecretUnavailable When the secret cannot be opened; nothing was sent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function post(object $consumer, string $body, string $deliveryId): array
     {
@@ -276,7 +276,7 @@ final class OutboundDelivery
      *
      * @return array{answers: array<int, array{0: string, 1: string}>, retryAfter: int|null, ok: bool, result: string, told: array<int, string>, split: int, cut: int, fault?: array{status: int, location: string}}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function toWebhook(object $consumer, array $rows, array $values): array
     {
@@ -363,7 +363,7 @@ final class OutboundDelivery
      *
      * @return array{answers: array<int, array{0: string, 1: string}>, retryAfter: int|null, ok: bool, result: string, told: array<int, string>, split: int, cut: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function toPlugin(object $consumer, array $rows, array $values): array
     {
@@ -435,7 +435,7 @@ final class OutboundDelivery
      *
      * @param int $status The status.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function retriable(int $status): bool
     {
@@ -452,7 +452,7 @@ final class OutboundDelivery
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function due(DatabaseDriver $db, int $consumerId, int $limit = self::BATCH): array
     {
@@ -526,7 +526,7 @@ final class OutboundDelivery
      * @param DatabaseDriver $db The connection.
      * @param list<object> $rows The batch.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function release(DatabaseDriver $db, array $rows): void
     {
@@ -563,7 +563,7 @@ final class OutboundDelivery
      * @param array<int, string> $told By row id, the change as it was told, for the changes handed over.
      * @param int|null $took Milliseconds the hand-over took; null when nothing was handed over.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function settle(DatabaseDriver $db, int $consumerId, array $rows, array $answers, ?int $retryAfter, array $told, ?int $took): void
     {
@@ -678,7 +678,7 @@ final class OutboundDelivery
      *
      * @param int $step The step: the failed attempts before this one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function backoff(int $step): int
     {
@@ -695,7 +695,7 @@ final class OutboundDelivery
      * @param int $id The row.
      * @param string $reason Why, a language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function discard(DatabaseDriver $db, int $id, string $reason): void
     {
@@ -718,7 +718,7 @@ final class OutboundDelivery
      *
      * @return int The rows removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pruneSettled(int $limit): int
     {

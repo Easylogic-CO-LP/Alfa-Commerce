@@ -38,7 +38,7 @@ use Throwable;
  *
  * @internal ItemWriteService::save() runs it; a caller builds the write on ItemWriteService.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemGraphWrite
 {
@@ -46,7 +46,7 @@ final class ItemGraphWrite
      * What each part wrote, for the result.
      *
      * @var array{field_values: list<array>, options: list<array>, informational: ?list<int>, combinations: list<array>, stock: list<array>}
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $written = ['field_values' => [], 'options' => [], 'informational' => null, 'combinations' => [], 'stock' => []];
 
@@ -56,7 +56,7 @@ final class ItemGraphWrite
      * @param array $graph The write's graph.
      * @param string $origin admin, api or sync.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         private readonly ItemWriteService $write,
@@ -71,7 +71,7 @@ final class ItemGraphWrite
      *
      * @param array $tasksBefore The background tasks the request had left before the save.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function save(array $tasksBefore): ItemWriteResult
     {
@@ -158,7 +158,7 @@ final class ItemGraphWrite
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function values(): array
     {
@@ -190,7 +190,7 @@ final class ItemGraphWrite
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function options(int $itemId): array
     {
@@ -253,7 +253,7 @@ final class ItemGraphWrite
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function combinations(int $itemId, array &$stock): array
     {
@@ -315,7 +315,7 @@ final class ItemGraphWrite
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stock(int $itemId, array $lines): array
     {
@@ -357,7 +357,7 @@ final class ItemGraphWrite
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function productRefusals(): array
     {
@@ -380,7 +380,7 @@ final class ItemGraphWrite
      *
      * @param int|array $value The value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function valueId(int|array $value, string $pointer): int|Refusal
     {
@@ -404,7 +404,7 @@ final class ItemGraphWrite
      *
      * @param list<int> $valueIds The values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function combinationWith(int $itemId, array $valueIds): ?int
     {
@@ -421,7 +421,7 @@ final class ItemGraphWrite
     /**
      * The refusal of a field that does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function unknownField(int|string $field, string $pointer): Refusal
     {

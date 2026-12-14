@@ -289,7 +289,7 @@ final class OrderHistoryHelper
      *
      * @return string|null Null when the edit changed anything else, or the note's change is not readable.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function edited(array $context): ?string
     {

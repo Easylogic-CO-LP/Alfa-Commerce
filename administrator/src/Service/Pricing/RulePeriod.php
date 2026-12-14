@@ -22,28 +22,28 @@ use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
  * come is upcoming; an empty date, or the empty date, is an open end. The SQL of each status is built from the engine's
  * conditions, so a list filter and the engine never disagree about one rule.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RulePeriod
 {
     /**
      * The rule is in its period now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ACTIVE = 'active';
 
     /**
      * The rule's end has passed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const EXPIRED = 'expired';
 
     /**
      * The rule's start has not come.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const UPCOMING = 'upcoming';
 
@@ -52,14 +52,14 @@ final class RulePeriod
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const STATUSES = [self::ACTIVE, self::EXPIRED, self::UPCOMING];
 
     /**
      * The empty date a stored period may hold instead of NULL: an open end.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const EMPTY_DATE = '0000-00-00 00:00:00';
 
@@ -68,7 +68,7 @@ final class RulePeriod
      *
      * @param string|null $date The stored date (UTC, Y-m-d H:i:s).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isMoment(?string $date): bool
     {
@@ -85,7 +85,7 @@ final class RulePeriod
      *
      * @return string One of STATUSES.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function status(?string $publishUp, ?string $publishDown, ?string $now = null): string
     {
@@ -112,7 +112,7 @@ final class RulePeriod
      *
      * @return string The condition; '1 = 1' for an unknown status, so a filter value nobody offers narrows nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sql(string $status, string $startColumn, string $endColumn, ?string $now = null): string
     {
@@ -131,7 +131,7 @@ final class RulePeriod
      *
      * @param string $column The date column, with its alias.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function momentSql(string $column): string
     {

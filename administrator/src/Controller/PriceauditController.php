@@ -25,7 +25,7 @@ use Throwable;
  * The price check page's one action: ask for the check to run again. The check itself is the job's, and the page
  * follows it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PriceauditController extends BaseController
 {
@@ -37,7 +37,7 @@ class PriceauditController extends BaseController
      *
      * @throws NotAllowed When the user is not a Super User.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recheck(): void
     {

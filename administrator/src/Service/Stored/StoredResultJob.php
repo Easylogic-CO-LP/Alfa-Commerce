@@ -33,7 +33,7 @@ use Joomla\Database\DatabaseDriver;
  * The domain's work is the subclass's: where a run begins (begin()), one step (step()), what the summary says beside
  * the counts (describe()) and what follows the result kept (kept()).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 abstract class StoredResultJob implements JobHandler
 {
@@ -42,7 +42,7 @@ abstract class StoredResultJob implements JobHandler
      *
      * @param DatabaseDriver $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract protected function store(DatabaseDriver $db): StoredResult;
 
@@ -54,7 +54,7 @@ abstract class StoredResultJob implements JobHandler
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract protected function begin(DatabaseDriver $db): array;
 
@@ -65,7 +65,7 @@ abstract class StoredResultJob implements JobHandler
      * @param array<string, mixed> $state Where the step goes on from.
      * @param int $units At most this many units.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract protected function step(DatabaseDriver $db, array $state, int $units): StoredStep;
 
@@ -77,7 +77,7 @@ abstract class StoredResultJob implements JobHandler
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function describe(DatabaseDriver $db, array $state): array
     {
@@ -90,7 +90,7 @@ abstract class StoredResultJob implements JobHandler
      * @param StoredResult $store The store.
      * @param array $summary The summary kept.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function kept(StoredResult $store, array $summary): void
     {
@@ -102,7 +102,7 @@ abstract class StoredResultJob implements JobHandler
      *
      * @param array $summary The summary.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function sentence(array $summary): ?NotificationText
     {
@@ -116,7 +116,7 @@ abstract class StoredResultJob implements JobHandler
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected static function stateOf(JobRun $run): ?array
     {

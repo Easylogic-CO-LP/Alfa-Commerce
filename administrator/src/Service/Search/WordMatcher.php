@@ -35,33 +35,33 @@ use Joomla\Database\DatabaseInterface;
  * than {@see WordIndex::WORD_ROWS} rows is read to that bound, in word order, and the answer then says more products may
  * match than it read.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WordMatcher
 {
     /**
      * Product ids one narrowed read names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const NARROW_IDS = 1000;
 
     /**
      * The most index rows counted to order the words of a search: past it a word is as common as any.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const PROBE_ROWS = 1000;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private readonly DatabaseInterface $db;
 
     /**
      * @param DatabaseInterface|null $db Injected for testing; defaults to the container driver.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(?DatabaseInterface $db = null)
     {
@@ -77,7 +77,7 @@ final class WordMatcher
      *
      * @return list<array{forms: string[], parts: list<string[]>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function queryWords(string $keyword, ?LanguageTag $language): array
     {
@@ -124,7 +124,7 @@ final class WordMatcher
      * @return array{scores: array<int, int>, cut: bool} Product id => score; cut when a word's range held more rows
      *                                                   than one search reads.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function match(array $words, string $language, int $since, bool $published, int $fields = 0, array $without = []): array
     {
@@ -216,7 +216,7 @@ final class WordMatcher
      *                                                     search reads; partial when more products wait for their words
      *                                                     than one search reads directly.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function adminIds(string $keyword, string $tag): array
     {
@@ -264,7 +264,7 @@ final class WordMatcher
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function liveAdmin(array $itemIds, string $keyword, string $language): array
     {
@@ -314,7 +314,7 @@ final class WordMatcher
      *
      * @return array<int, int> Product id => score.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function liveScores(array $itemIds, array $words, string $language): array
     {
@@ -360,7 +360,7 @@ final class WordMatcher
      *
      * @return int 0 when the product does not hold it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function bestIn(array $word, array $stored): int
     {
@@ -386,7 +386,7 @@ final class WordMatcher
      * @param string[] $forms The forms.
      * @param array<string, array{0: int, 1: int}> $stored The product's words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function bestOfForms(array $forms, array $stored): int
     {
@@ -416,7 +416,7 @@ final class WordMatcher
      *
      * @return array{best: array<int, int>, cut: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function word(array $word, array $context, ?array $narrow): array
     {
@@ -464,7 +464,7 @@ final class WordMatcher
      * @param string[] $forms The forms.
      * @param array{language: string, since: int, published: bool, fields: int} $context What the read is for.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function probe(array $forms, array $context): int
     {
@@ -483,7 +483,7 @@ final class WordMatcher
      * @param string[] $forms The forms.
      * @param array{language: string, since: int, published: bool, fields: int} $context What the read is for.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function where(array $forms, array $context): string
     {
@@ -512,7 +512,7 @@ final class WordMatcher
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function answerable(array $itemIds, int $since, bool $published): array
     {
@@ -543,7 +543,7 @@ final class WordMatcher
      *
      * @return array{best: array<int, int>, cut: bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function forms(array $forms, array $context, ?array $narrow): array
     {

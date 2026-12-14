@@ -44,7 +44,7 @@ use Joomla\Database\DatabaseInterface;
  * runs the engine at most VARIANT_PRICES + 1 times for each of PAGE_PRODUCTS products, whatever the catalogue and the
  * list limit.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemListPrices
 {
@@ -52,7 +52,7 @@ final class ItemListPrices
      * Display bound: the most different variant prices one product's figure is computed from in the list. The same
      * number as the variants the price window edits in its grid (PriceWindow::GRID_VARIANTS).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VARIANT_PRICES = 20;
 
@@ -60,7 +60,7 @@ final class ItemListPrices
      * Work bound: the most products one list page prices. Past it a product's cell opens its price window instead of
      * showing a figure, and the page says so once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PAGE_PRODUCTS = 100;
 
@@ -68,7 +68,7 @@ final class ItemListPrices
      * The columns of a price row that decide what it charges: two variants whose own rows agree on these, in the same
      * order, with the same discount switch and the same discount rules naming them, have the same price.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const PRICING_COLUMNS = [
         'mode', 'value', 'operation', 'override_value', 'override_type',
@@ -84,7 +84,7 @@ final class ItemListPrices
      *
      * @return array<int, ItemPriceFigure> By product id, in the order given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forPage(array $itemIds): array
     {
@@ -105,7 +105,7 @@ final class ItemListPrices
      *
      * @return array<int, ItemPriceFigure> By product id, in the order asked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forItems(array $itemIds): array
     {
@@ -134,7 +134,7 @@ final class ItemListPrices
      *
      * @return array{products: array<int, true>, units: array<int, int[]>, weights: array<int, array<int, int>>, beyond: array<int, int>, quantities: array<int, int>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function plan(array $itemIds): array
     {
@@ -194,7 +194,7 @@ final class ItemListPrices
      *
      * @return array<int, ItemPriceFigure> By variant id, in the order asked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forVariants(int $itemId, array $combinationIds): array
     {
@@ -244,7 +244,7 @@ final class ItemListPrices
      *
      * @return array<int, array<int, string|null>> By product, then by variant.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function signatures(array $itemIds, ?array $combinationIds, bool $publishedOnly): array
     {
@@ -312,7 +312,7 @@ final class ItemListPrices
      *
      * @return array<int, array<int, PriceResult>> By product, then by unit.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function price(array $units, array $quantities): array
     {
@@ -335,7 +335,7 @@ final class ItemListPrices
      *
      * @return array<int, int> By product id, every id given.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function openingQuantities(array $itemIds): array
     {
@@ -364,7 +364,7 @@ final class ItemListPrices
      * @param array<int, int> $weights How many variants each unit stands for, by unit (0 for the product with no variant).
      * @param int $quantity The quantity the units were priced at.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function figure(array $results, array $weights, int $quantity): ItemPriceFigure
     {
@@ -411,7 +411,7 @@ final class ItemListPrices
      *
      * @param PriceResult[] $results The priced units, all charging the same.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function saleFrom(array $results): ?Money
     {
@@ -437,7 +437,7 @@ final class ItemListPrices
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ids(array $ids): array
     {

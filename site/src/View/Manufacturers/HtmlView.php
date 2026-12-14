@@ -29,7 +29,7 @@ class HtmlView extends BaseHtmlView
 {
     /**
      * @var string The page's class on the wrapper.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $pageClass = 'manufacturers-list-page';
 
@@ -45,14 +45,14 @@ class HtmlView extends BaseHtmlView
     /**
      * The list's filter form, for the search tools; null when the model has none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?Form $filterForm = null;
 
     /**
      * The filters the list applies.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $activeFilters = [];
 

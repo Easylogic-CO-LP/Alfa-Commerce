@@ -19,7 +19,7 @@ use Joomla\CMS\MVC\Controller\ApiController;
  * the screen asks (Inventory Movements: View). Reservations are made and let go by the orders they hold stock for,
  * never through this resource.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ReservationsController extends ApiController
 {
@@ -29,7 +29,7 @@ class ReservationsController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'reservations';
 
@@ -37,7 +37,7 @@ class ReservationsController extends ApiController
      * The default view for the display method.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'reservations';
 
@@ -51,7 +51,7 @@ class ReservationsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {

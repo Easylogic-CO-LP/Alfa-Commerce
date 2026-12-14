@@ -689,7 +689,7 @@ namespace Alfa\Component\Alfa\Administrator\Plugin {
      * name, and it answers the run's own folder, so no plugin, template or site is read. The real registry boots with
      * the site; this suite does not boot one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     final class AlfaPluginHelper
     {
@@ -697,7 +697,7 @@ namespace Alfa\Component\Alfa\Administrator\Plugin {
          * The folder of the plugin's own layouts, the run's.
          *
          * @var string
-         * @since  2.3.0
+         * @since  3.0.0
          */
         public static string $folder = '';
 
@@ -706,7 +706,7 @@ namespace Alfa\Component\Alfa\Administrator\Plugin {
          *
          * @return self The stand-in.
          *
-         * @since  2.3.0
+         * @since  3.0.0
          */
         public static function get(): self
         {
@@ -721,7 +721,7 @@ namespace Alfa\Component\Alfa\Administrator\Plugin {
          *
          * @return string Its path.
          *
-         * @since  2.3.0
+         * @since  3.0.0
          */
         public function layoutPath(PluginId $id, string $layout): string
         {

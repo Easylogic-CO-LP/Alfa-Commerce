@@ -51,7 +51,7 @@ require_once __DIR__ . '/SuiteRun.php';
 /**
  * The snapshot of one site and the judgement of two.
  *
- * @since 2.3.0
+ * @since 3.0.0
  */
 final class InstallCompare
 {

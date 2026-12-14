@@ -40,45 +40,45 @@ use Throwable;
  * switched behind Joomla's back (a SQL change, a restored backup) is followed within the hour. While it is 0 the
  * plugin's work waits, neither due nor claimed ({@see DueRead::runnableOwner()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WorkDeclarations
 {
     /**
      * The table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = DueRead::DECLARATIONS;
 
     /**
      * A declared name: lower-case words of letters, digits and _, joined by dots.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME_PATTERN = '/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/';
 
     /**
      * The longest name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME_MAX = 64;
 
     /**
      * The shortest and longest span of every(), in minutes: 5 minutes and 30 days.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const EVERY_MIN = 5;
 
-    /** @since 2.3.0 */
+    /** @since 3.0.0 */
     public const EVERY_MAX = 43200;
 
     /**
      * The #__alfa_meta row holding when the enabled flags were last compared with the extensions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const META_CHECKED = 'work.declarations.checked';
 
@@ -87,7 +87,7 @@ final class WorkDeclarations
      *
      * @var array<string, array<string, array<string, mixed>>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $rows = [];
 
@@ -97,7 +97,7 @@ final class WorkDeclarations
      *
      * @var array<string, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $reread = [];
 
@@ -109,7 +109,7 @@ final class WorkDeclarations
      *
      * @return array<string, mixed>|null The row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function find(string $owner, string $name): ?array
     {
@@ -136,7 +136,7 @@ final class WorkDeclarations
      *
      * @return array<string, mixed>|null The row; null when the plugin does not declare it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function findOrRead(PluginId $plugin, string $name): ?array
     {
@@ -157,7 +157,7 @@ final class WorkDeclarations
      *
      * @param string $owner group.element.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tellsSettled(string $owner): bool
     {
@@ -178,7 +178,7 @@ final class WorkDeclarations
      *
      * @param int[] $extensionIds Extension ids installed, updated, saved, enabled or disabled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function followPlugins(array $extensionIds): void
     {
@@ -220,7 +220,7 @@ final class WorkDeclarations
      * @param int[] $extensionIds The extensions.
      * @param bool $enabled Whether they are being enabled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function markExtensions(array $extensionIds, bool $enabled): void
     {
@@ -259,7 +259,7 @@ final class WorkDeclarations
      *
      * @return bool Whether the declarations were read and kept.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function read(PluginId $plugin): bool
     {
@@ -324,7 +324,7 @@ final class WorkDeclarations
      * @param string $owner group.element.
      * @param bool $enabled Whether it is enabled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function setEnabled(string $owner, bool $enabled): void
     {
@@ -355,7 +355,7 @@ final class WorkDeclarations
      * rows kept for staff, as evidence. A running task is one go and is not cancelled: it ends, or recovery holds it.
      * Never breaks the caller.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetMissing(): void
     {
@@ -388,7 +388,7 @@ final class WorkDeclarations
      *
      * @return int The tasks and jobs deleted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function removeWithData(PluginId $plugin): int
     {
@@ -407,7 +407,7 @@ final class WorkDeclarations
      * weight and span. Names no longer of core are removed. The installer and every update call it, and Clear
      * everything after it makes the tables again; nothing else writes core's rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function writeCore(): void
     {
@@ -438,7 +438,7 @@ final class WorkDeclarations
      * After Clear everything has made the tables again: core's rows, and the declarations of every enabled alfa plugin
      * read again, so the schedules resume.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function readAllAgain(): void
     {
@@ -464,7 +464,7 @@ final class WorkDeclarations
      *
      * @param DatabaseDriver $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checkEnabled(DatabaseDriver $db): void
     {
@@ -507,7 +507,7 @@ final class WorkDeclarations
      *
      * @param DatabaseDriver $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function oweSchedules(DatabaseDriver $db): void
     {
@@ -535,7 +535,7 @@ final class WorkDeclarations
      *
      * @return list<array{owner: string, name: string, waiting: int, failed: int, held: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function extensionCounts(): array
     {
@@ -565,7 +565,7 @@ final class WorkDeclarations
      *
      * @param string $owner group.element.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function loadLanguage(string $owner): void
     {
@@ -585,7 +585,7 @@ final class WorkDeclarations
     /**
      * Forget what this request read: the next read asks the table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -604,7 +604,7 @@ final class WorkDeclarations
      *
      * @return list<array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function validate(string $owner, array $declared, bool $runsTasks, bool $runsJobs, bool $tellsSettled): array
     {
@@ -685,7 +685,7 @@ final class WorkDeclarations
      * @param string $owner The owner.
      * @param list<array<string, mixed>> $rows Its rows.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function replace(string $owner, array $rows): void
     {
@@ -732,7 +732,7 @@ final class WorkDeclarations
      * @param string $owner The owner.
      * @param string $reason Why, for staff.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function cancelOwner(DatabaseDriver $db, string $owner, string $reason): void
     {
@@ -775,7 +775,7 @@ final class WorkDeclarations
     /**
      * The site's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

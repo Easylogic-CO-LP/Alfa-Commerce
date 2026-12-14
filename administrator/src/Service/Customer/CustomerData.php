@@ -40,14 +40,14 @@ use Joomla\Database\ParameterType;
  * its field, as the customer's order page names it, its content left for the extension to give. Dates are in UTC.
  * Amounts are in the currency beside them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CustomerData
 {
     /**
      * @param DatabaseInterface $db The shop's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
@@ -62,7 +62,7 @@ final class CustomerData
      *
      * @return array<string, list<array<string, int|string|null>>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function of(int $userId, string $email): array
     {
@@ -118,7 +118,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function customer(int $userId): array
     {
@@ -144,7 +144,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addresses(array $rows): array
     {
@@ -159,7 +159,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function orders(int $userId, string $email): array
     {
@@ -211,7 +211,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function orderLines(array $orderIds): array
     {
@@ -246,7 +246,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function storeCredit(int $userId): array
     {
@@ -272,7 +272,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function cartLines(array $cartIds): array
     {
@@ -293,7 +293,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function stockAlerts(int $userId, string $email): array
     {
@@ -321,7 +321,7 @@ final class CustomerData
      *
      * @return array<string, int|string|null>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function details(?array $row, string $prefix = ''): array
     {
@@ -346,7 +346,7 @@ final class CustomerData
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function address(int $id): ?array
     {
@@ -358,7 +358,7 @@ final class CustomerData
      *
      * @param int $id The place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function placeName(int $id): string
     {
@@ -371,7 +371,7 @@ final class CustomerData
      * @param int $itemId The product.
      * @param int $combinationId The variant, 0 for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function productName(int $itemId, int $combinationId): string
     {
@@ -388,7 +388,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function ofOrders(string $table, array $columns, array $orderIds, array $money = []): array
     {
@@ -428,7 +428,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function rowsOf(string $table, array $columns, string $column, int $userId): array
     {
@@ -445,7 +445,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function byAddress(string $table, array $columns, string $column, string $email): array
     {
@@ -479,7 +479,7 @@ final class CustomerData
      *
      * @return list<array<string, int|string|null>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function in(string $table, array $columns, string $column, array $ids): array
     {
@@ -502,7 +502,7 @@ final class CustomerData
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function currencyCodes(): array
     {

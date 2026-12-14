@@ -46,21 +46,21 @@ use Throwable;
  *
  * @api CHANGE STOCK: set or correct stock records with the stock editors' rules, in one transaction.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class InventoryCommands
 {
     /**
      * The keys a REST line takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LINE_KEYS = ['sku', 'item_id', 'combination_id', 'location_id', 'set', 'delta'];
 
     /**
      * The most lines one adjustment takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MAX_LINES = 500;
 
@@ -72,7 +72,7 @@ final class InventoryCommands
      *     line: int, pointer: string, named_at: string, item: int, combination: int, location: int, mode: string,
      *     quantity: float
      * }>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $lines = [];
 
@@ -80,7 +80,7 @@ final class InventoryCommands
      * Refusals found while the lines were read.
      *
      * @var list<Refusal>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $refusals = [];
 
@@ -88,7 +88,7 @@ final class InventoryCommands
      * Keys of a line the adjustment does not take.
      *
      * @var list<array{code: string, title: string, pointer: string}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $warnings = [];
 
@@ -102,12 +102,12 @@ final class InventoryCommands
      * The Idempotency-Key the adjustment is applied once under: user, key, request.
      *
      * @var array{0: int, 1: string, 2: array}|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $once = null;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct()
     {
@@ -116,7 +116,7 @@ final class InventoryCommands
     /**
      * An adjustment of stock records.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function adjust(): self
     {
@@ -131,7 +131,7 @@ final class InventoryCommands
      * @param int $locationId The location.
      * @param float $quantity The figure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function set(int $itemId, ?int $combinationId, int $locationId, float $quantity): self
     {
@@ -146,7 +146,7 @@ final class InventoryCommands
      * @param int $locationId The location.
      * @param float $quantity The change, positive for goods received.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delta(int $itemId, ?int $combinationId, int $locationId, float $quantity): self
     {
@@ -161,7 +161,7 @@ final class InventoryCommands
      * @param array $lines The lines.
      * @param string $pointer The JSON pointer of the list in the request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function lines(array $lines, string $pointer = '/lines'): self
     {
@@ -210,7 +210,7 @@ final class InventoryCommands
      * @param string $type The source's type.
      * @param int $id The source's id (the product an editor saves; 0 for none).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function source(string $type, int $id = 0): self
     {
@@ -225,7 +225,7 @@ final class InventoryCommands
      *
      * @param InventoryContext $context The context.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function by(InventoryContext $context): self
     {
@@ -242,7 +242,7 @@ final class InventoryCommands
      * @param string $key The key.
      * @param array $request The request's body.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function once(int $userId, string $key, array $request): self
     {
@@ -254,7 +254,7 @@ final class InventoryCommands
     /**
      * Judge every line, then apply them all in one transaction, or none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function apply(): InventoryAdjustment
     {
@@ -390,7 +390,7 @@ final class InventoryCommands
      * @param array $problem The problem, as validateTargets() states it.
      * @param array<int, string> $titles The locations' titles by id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function problemText(int $itemId, int $combinationId, array $problem, array $titles): ?string
     {
@@ -426,7 +426,7 @@ final class InventoryCommands
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function locationTitles(): array
     {
@@ -445,7 +445,7 @@ final class InventoryCommands
     /**
      * One line.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function line(int $itemId, ?int $combinationId, int $locationId, string $mode, float $quantity): self
     {
@@ -462,7 +462,7 @@ final class InventoryCommands
      *
      * @return list<array{line: int, pointer: string, named_at: string, item: int, combination: int, problem: array}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function dryRun(InventoryService $service): array
     {
@@ -502,7 +502,7 @@ final class InventoryCommands
     /**
      * The unit a REST line names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function unitOf(array $line, string $pointer): ?SkuUnit
     {
@@ -565,7 +565,7 @@ final class InventoryCommands
     /**
      * The location a REST line names; the default location when it names none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function locationOf(array $line, string $pointer, ?int &$default): ?int
     {
@@ -587,7 +587,7 @@ final class InventoryCommands
      *
      * @return array{0: string, 1: float}|null set or delta, and the quantity.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function quantityOf(array $line, string $pointer): ?array
     {
@@ -622,7 +622,7 @@ final class InventoryCommands
     /**
      * Note a refusal of a line as read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuse(string $code, string $sentence, string $pointer): void
     {
@@ -636,7 +636,7 @@ final class InventoryCommands
      *     line: int, pointer: string, named_at: string, item: int, combination: int, problem: array
      * } $problem The problem.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function problemRefusal(array $problem): Refusal
     {
@@ -667,7 +667,7 @@ final class InventoryCommands
      *
      * @param string $namedAt The field the request named the unit by; '' for a line a caller built.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function unitRefusal(string $code, int $itemId, int $combinationId, string $pointer, string $namedAt): Refusal
     {
@@ -690,7 +690,7 @@ final class InventoryCommands
      *
      * @param array|null $line The line.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function failureRefusal(Throwable $failure, ?array $line): Refusal
     {
@@ -727,7 +727,7 @@ final class InventoryCommands
     /**
      * The quantity a unit's stock record holds at a location now (0 without a record).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function recorded(DatabaseDriver $db, array $line): float
     {
@@ -742,7 +742,7 @@ final class InventoryCommands
     /**
      * A positive whole number given as an integer or its digits.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function positiveId(mixed $value): ?int
     {

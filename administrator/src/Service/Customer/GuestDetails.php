@@ -25,7 +25,7 @@ use Joomla\Database\ParameterType;
  * The address is the same letter by letter: the database's own comparison takes an accented letter for its plain one,
  * which is another person's address. Details an order names are that order's record, and are never among these.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class GuestDetails
 {
@@ -35,7 +35,7 @@ final class GuestDetails
      *
      * @var list<array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public readonly array $records;
 
@@ -44,7 +44,7 @@ final class GuestDetails
      *
      * @var list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public readonly array $cartIds;
 
@@ -54,7 +54,7 @@ final class GuestDetails
      * @param DatabaseInterface $db The shop's connection.
      * @param string $email The address, proven to be the person's; '' finds nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(DatabaseInterface $db, string $email)
     {
@@ -119,7 +119,7 @@ final class GuestDetails
      *
      * @param string $email The address.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function plain(string $email): string
     {

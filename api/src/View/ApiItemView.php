@@ -20,7 +20,7 @@ use LogicException;
  * answers that, not the record as the administrator's model loads it, and the model's getItem() stays the
  * administrator's, for every method that reads it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 abstract class ApiItemView extends JsonApiView
 {
@@ -33,7 +33,7 @@ abstract class ApiItemView extends JsonApiView
      *
      * @throws LogicException When the view's model has no REST answer of its own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($item = null)
     {

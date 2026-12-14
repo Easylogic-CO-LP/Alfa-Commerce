@@ -30,7 +30,7 @@ use SimpleXMLElement;
  * in code (the record's own shape, or {@see RelatedLink} values). What a row names is judged by the product save
  * ({@see RelatedItems::refusals()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class RelatedProductsField extends SubformField
 {
@@ -38,14 +38,14 @@ class RelatedProductsField extends SubformField
      * The form field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'RelatedProducts';
 
     /**
      * A row's form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ROW_FORM = 'administrator/components/com_alfa/forms/related_link.xml';
 
@@ -56,7 +56,7 @@ class RelatedProductsField extends SubformField
      * @param mixed $value The record's related rows.
      * @param string|null $group The field's group.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setup(SimpleXMLElement $element, $value, $group = null)
     {
@@ -90,7 +90,7 @@ class RelatedProductsField extends SubformField
      *
      * @return list<array{item_id: int, combination_id: int, values: array<int, int>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function filter($value, $group = null, ?Registry $input = null)
     {
@@ -106,7 +106,7 @@ class RelatedProductsField extends SubformField
      *
      * @return list<array{item_id: int, combination_id: int, values: array<int, int>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rows(mixed $value): array
     {
@@ -151,7 +151,7 @@ class RelatedProductsField extends SubformField
      *
      * @param mixed $value The value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function plain(mixed $value): mixed
     {
@@ -170,7 +170,7 @@ class RelatedProductsField extends SubformField
      * The layout's data: the subform's, and the address a row's variant cell is drawn again from when its product
      * changes ({@see \Alfa\Component\Alfa\Administrator\Controller\ItemController::relatedVariant()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLayoutData()
     {

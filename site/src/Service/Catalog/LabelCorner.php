@@ -16,7 +16,7 @@ namespace Alfa\Component\Alfa\Site\Service\Catalog;
  * Every label has one, a discount's sale tag too, and the labels of one corner stack one under the other there
  * (the item.labels layout). Top left when none was chosen.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 enum LabelCorner: string
 {
@@ -30,7 +30,7 @@ enum LabelCorner: string
      *
      * @param string|null $value The stored value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(?string $value): self
     {
@@ -40,7 +40,7 @@ enum LabelCorner: string
     /**
      * The language key of the corner's name, for the forms.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function text(): string
     {

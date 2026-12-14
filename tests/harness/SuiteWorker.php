@@ -23,7 +23,7 @@
  * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
- * @since      2.3.0
+ * @since      3.0.0
  */
 
 PHP_SAPI === 'cli' or exit;
@@ -58,7 +58,7 @@ final class SuiteWorker
      * @throws RuntimeException When it did not start, naming why, did not hold its suite's copies (ProcessSeam::adopted()),
      *                          or is not on its suite's isolated run (IsolatedRun::adopted()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function start(string $file, array $arguments = []): self
     {
@@ -111,7 +111,7 @@ final class SuiteWorker
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function send(array $command): void
     {
@@ -127,7 +127,7 @@ final class SuiteWorker
      *
      * @return array The answer, or ['error' => why there is none, with what the worker said].
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function read(float $deadline = 45.0): array
     {
@@ -164,7 +164,7 @@ final class SuiteWorker
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function stop(): void
     {
@@ -181,7 +181,7 @@ final class SuiteWorker
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function kill(): void
     {
@@ -196,7 +196,7 @@ final class SuiteWorker
     /**
      * Its pipes closed, the process waited for, its log removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function close(): void
     {
@@ -209,7 +209,7 @@ final class SuiteWorker
     /**
      * What the worker printed that was not an answer and what it logged, as one line.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function said(): string
     {
@@ -222,7 +222,7 @@ final class SuiteWorker
     /**
      * A text without the site's database names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function hidden(string $text): string
     {

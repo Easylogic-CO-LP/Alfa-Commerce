@@ -43,7 +43,7 @@ use Throwable;
  *
  * Rules, methods and price rows that name the customer stay as staff set them; the plugin tells staff about them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AccountDeletion
 {
@@ -60,7 +60,7 @@ final class AccountDeletion
      *
      * @throws Throwable When a statement fails: nothing is changed then.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(int $userId, string $name, string $email, ?DatabaseInterface $db = null): array
     {

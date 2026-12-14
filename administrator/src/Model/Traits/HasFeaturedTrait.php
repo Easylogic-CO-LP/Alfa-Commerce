@@ -32,7 +32,7 @@ use Throwable;
  *
  * Used by a record model of the component (an AlfaAdminModel) whose table has the featured column.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait HasFeaturedTrait
 {
@@ -44,7 +44,7 @@ trait HasFeaturedTrait
      *
      * @return bool True when the records hold the value; false with the reason as the model's error, nothing written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function featured(array $pks, int $value): bool
     {
@@ -114,7 +114,7 @@ trait HasFeaturedTrait
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function featuredChanged(array $ids): void
     {

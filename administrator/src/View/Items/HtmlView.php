@@ -60,7 +60,7 @@ class HtmlView extends BaseHtmlView
      * for a record that does not exist.
      *
      * @var array{kind: string, id: int, standing: array{published: bool, period: string, manual: list<string>, printed: array{id: int, code: string, call: string}}, total: int, narrowed: bool}|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?array $reach = null;
 
@@ -69,7 +69,7 @@ class HtmlView extends BaseHtmlView
      * alone reaches and the variants it leaves out, by label (DiscountUnits::variantsOf()).
      *
      * @var array<int, array{only: list<string>, except: list<string>}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $reachVariants = [];
 
@@ -78,21 +78,21 @@ class HtmlView extends BaseHtmlView
      * computed, and the page then says so once.
      *
      * @var array<int, ItemPriceFigure>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?array $priceFigures = [];
 
     /**
      * The code of the shop's default currency, the one the Price column is in; '' when it is not known.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public string $priceCurrency = '';
 
     /**
      * Whether the page holds more products than it prices (ItemListPrices::PAGE_PRODUCTS): the page then says so once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public bool $pricesBounded = false;
 
@@ -100,7 +100,7 @@ class HtmlView extends BaseHtmlView
      * Whether the shop keeps stock at several enabled locations: a product without variants then opens its stock window
      * from the Stock column, as one with variants does, and the inline stock editor is left to a shop with one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public bool $stockPerLocation = false;
 
@@ -154,7 +154,7 @@ class HtmlView extends BaseHtmlView
      * The Price column of the page's products, in one batch, under the page's work bound (ItemListPrices::forPage()). A
      * failure of the pricing (its data, its engine) leaves the column empty and says so, never the list unusable.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function preparePrices(): void
     {
@@ -177,7 +177,7 @@ class HtmlView extends BaseHtmlView
      * total, the one its pages are made of, read once and exact. The record and the published state are not the
      * visitor's to change, so their filters leave the filter bar and do not open it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function prepareReach(): void
     {
@@ -218,7 +218,7 @@ class HtmlView extends BaseHtmlView
     /**
      * The modal layout's own address, which its search, ordering and pages post to.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pickAddress(): string
     {

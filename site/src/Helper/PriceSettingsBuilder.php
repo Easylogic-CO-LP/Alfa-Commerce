@@ -131,7 +131,7 @@ class PriceSettingsBuilder
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function elements(): array
     {
@@ -152,7 +152,7 @@ class PriceSettingsBuilder
      * @param string $element Element name
      *
      * @throws InvalidArgumentException When the name is not one of the elements.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function element(string $element): string
     {

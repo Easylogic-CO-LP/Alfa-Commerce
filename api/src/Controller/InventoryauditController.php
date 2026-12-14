@@ -48,7 +48,7 @@ use RuntimeException;
  * Each action answers what it did with the page's sentence (meta.message); a refusal, with nothing written, 422 at the
  * value it names or 409 for the shop's state, in the page's words.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class InventoryauditController extends ApiController
 {
@@ -59,7 +59,7 @@ class InventoryauditController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'inventoryaudit';
 
@@ -68,7 +68,7 @@ class InventoryauditController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -85,7 +85,7 @@ class InventoryauditController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -99,7 +99,7 @@ class InventoryauditController extends ApiController
      *
      * @throws Save When filter[section] is none of the check's sections (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function findings()
     {
@@ -113,7 +113,7 @@ class InventoryauditController extends ApiController
      *
      * @throws Save When the check could not be queued (500), logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recheck()
     {
@@ -135,7 +135,7 @@ class InventoryauditController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function repair()
     {
@@ -152,7 +152,7 @@ class InventoryauditController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function repairAll()
     {
@@ -192,7 +192,7 @@ class InventoryauditController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function writeOff()
     {
@@ -210,7 +210,7 @@ class InventoryauditController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resolveLine()
     {
@@ -241,7 +241,7 @@ class InventoryauditController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function serveFirst()
     {
@@ -263,7 +263,7 @@ class InventoryauditController extends ApiController
      *
      * @throws Save When the action fails otherwise (500), in its words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function act(string $example, array $keys, callable $call)
     {
@@ -295,7 +295,7 @@ class InventoryauditController extends ApiController
      *
      * @throws RefusedException When it is not (422 at its pointer).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function id(array $body, string $key, bool $zero = false): int
     {
@@ -315,7 +315,7 @@ class InventoryauditController extends ApiController
      *
      * @throws RefusedException When it is not text (422 at /reason).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function reason(array $body): string
     {
@@ -333,7 +333,7 @@ class InventoryauditController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function published(): array
     {
@@ -345,7 +345,7 @@ class InventoryauditController extends ApiController
     /**
      * The page's model, which reads the stored result.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function model(): InventoryauditModel
     {

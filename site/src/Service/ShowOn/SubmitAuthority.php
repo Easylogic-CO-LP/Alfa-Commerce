@@ -87,7 +87,7 @@ final class SubmitAuthority
      *
      * @return string[] The hidden field names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hiddenFields(array $fields, array $values, array $extra = []): array
     {
@@ -136,7 +136,7 @@ final class SubmitAuthority
      *
      * @return array<int, true> The hidden fields, by number.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hiddenItemFields(array $rules, array $answers): array
     {

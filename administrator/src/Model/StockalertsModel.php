@@ -24,13 +24,13 @@ use Joomla\Database\ParameterType;
  * screens' view permission (the section of Stock movements, {@see AlfaHelper::PERMISSION_SECTIONS}); deleting is the
  * Stock group's delete permission, the one of Stock locations ({@see self::mayDelete()}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class StockalertsModel extends AlfaListModel
 {
     /**
      * @var string The entity a plugin targets with $context->targets('stockalert').
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'stockalert';
 
@@ -39,7 +39,7 @@ class StockalertsModel extends AlfaListModel
      *
      * @param array $config Configuration array.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct($config = [])
     {
@@ -63,7 +63,7 @@ class StockalertsModel extends AlfaListModel
      *
      * @param User|null $user The user, or null for the current identity.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mayDelete(?User $user = null): bool
     {
@@ -78,7 +78,7 @@ class StockalertsModel extends AlfaListModel
      * @param string $ordering  Default ordering column.
      * @param string $direction Default direction.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')
     {
@@ -91,7 +91,7 @@ class StockalertsModel extends AlfaListModel
      *
      * @return \Joomla\Database\QueryInterface
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getListQuery()
     {
@@ -177,7 +177,7 @@ class StockalertsModel extends AlfaListModel
      *
      * @return array<int, object>|false
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItems()
     {
@@ -207,7 +207,7 @@ class StockalertsModel extends AlfaListModel
      *
      * @return array<int, string> The name of each variant that links a value, by its id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function variantLabels(array $combinationIds): array
     {

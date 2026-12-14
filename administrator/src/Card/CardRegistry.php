@@ -379,7 +379,7 @@ final class CardRegistry
      *
      * @return list<AttentionTile>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tiles(string $screen): array
     {
@@ -391,7 +391,7 @@ final class CardRegistry
      *
      * @param string $screen Screen id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function dispatch(string $screen): CollectCardsEvent
     {

@@ -24,42 +24,42 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
  *   BEYOND  more different variant prices than the list sums up ({@see ItemListPrices::VARIANT_PRICES}): no figure
  *   DEFERRED not worked out on this page, a product past the page's work bound ({@see ItemListPrices::PAGE_PRODUCTS})
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemPriceFigure
 {
     /**
      * One figure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRICE = 'price';
 
     /**
      * The lowest to the highest.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RANGE = 'range';
 
     /**
      * No price applies.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NONE = 'none';
 
     /**
      * More different variant prices than the list sums up.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BEYOND = 'beyond';
 
     /**
      * Not worked out on this page: a product past the page's work bound.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DEFERRED = 'deferred';
 
@@ -74,7 +74,7 @@ final class ItemPriceFigure
      *                      that many are bought.
      * @param bool $sale Whether some of a range's variants are on sale (a single figure says it by $from).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         public readonly string $kind,
@@ -96,7 +96,7 @@ final class ItemPriceFigure
      * @param int $unpriced How many of the variants summed up have no price.
      * @param int $quantity The quantity it is priced at.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function price(Money $price, ?Money $from = null, int $unpriced = 0, int $quantity = 1): self
     {
@@ -112,7 +112,7 @@ final class ItemPriceFigure
      * @param int $quantity The quantity they are priced at.
      * @param bool $sale Whether some of the variants are on sale.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function range(Money $low, Money $high, int $unpriced = 0, int $quantity = 1, bool $sale = false): self
     {
@@ -122,7 +122,7 @@ final class ItemPriceFigure
     /**
      * No price applies.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function none(): self
     {
@@ -134,7 +134,7 @@ final class ItemPriceFigure
      *
      * @param int $prices How many different prices.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function beyond(int $prices): self
     {
@@ -144,7 +144,7 @@ final class ItemPriceFigure
     /**
      * Not worked out on this page: its price window prices it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function deferred(): self
     {

@@ -28,7 +28,7 @@ class HtmlView extends BaseHtmlView
     /**
      * @var string The page's class on the wrapper, what the page is (items-list-page, orders, ...), set by the view;
      *             '' for none. A template's own rules name it beside the wrapper's class (.alfa-app.orders).
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $pageClass = '';
 

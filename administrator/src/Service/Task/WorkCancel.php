@@ -28,7 +28,7 @@ use Throwable;
  * refused: it is one go, and stopping it half way would leave its effect unknown. Core's own work is cancelled only
  * when its policy says it may be: the shop's correctness work never is.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WorkCancel
 {
@@ -44,7 +44,7 @@ final class WorkCancel
      *
      * @return bool True when it was cancelled, or its cancel is asked of its running step.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cancel(int $id, ?string $owner, string $trigger, int $userId, string $reason): bool
     {
@@ -65,7 +65,7 @@ final class WorkCancel
      * @return string '' when it was cancelled, or its cancel is asked of its running step; else the refusal's
      *                language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ask(int $id, ?string $owner, string $trigger, int $userId, string $reason): string
     {
@@ -128,7 +128,7 @@ final class WorkCancel
      *
      * @param array<string, mixed>|null $row The row: type, owner, handler, state; null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusal(?array $row): string
     {
@@ -152,7 +152,7 @@ final class WorkCancel
      *
      * @param array<string, mixed> $row The row: type, owner, handler.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cancellable(array $row): bool
     {
@@ -174,7 +174,7 @@ final class WorkCancel
      * @param list<array<string, mixed>> $history Its history with the cancel.
      * @param string $reason Why.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function cancelWaiting(DatabaseDriver $db, array $row, array $history, string $reason): bool
     {

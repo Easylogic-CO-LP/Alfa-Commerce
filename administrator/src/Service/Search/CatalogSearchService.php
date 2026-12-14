@@ -632,7 +632,7 @@ final class CatalogSearchService
      *
      * @return CategoriesModel|ManufacturersModel
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function entityModel(SearchEntity $entity): ListModel
     {

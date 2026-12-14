@@ -97,7 +97,7 @@ class ModelField extends ListField
      *
      * @return list<array{value: mixed, text: string, disable: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function heldOptions(): array
     {
@@ -143,7 +143,7 @@ class ModelField extends ListField
      *
      * @return array The option set keyed by '<model>-<value>'
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function pickerOptions(string $modelName, string $columnValue, string $columnText): array
     {
@@ -260,7 +260,7 @@ class ModelField extends ListField
      *
      * @return list<object>|null The rows; null when the model could not be created or its rows could not be loaded.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function loadRecords(string $componentName, string $modelName, string $orderBy, string $orderDir, ?string $state = null): ?array
     {

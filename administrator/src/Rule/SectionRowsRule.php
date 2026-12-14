@@ -36,7 +36,7 @@ use UnexpectedValueException;
  * @see ItemSections::untitledRows(), ItemSections::refusedReplacements() and ItemSections::refusedPlacements() for the
  *      judgement.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class SectionRowsRule extends FormRule
 {
@@ -51,7 +51,7 @@ class SectionRowsRule extends FormRule
      *
      * @throws UnexpectedValueException Naming the rows that cannot.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function test(SimpleXMLElement $element, $value, $group = null, ?Registry $input = null, ?Form $form = null)
     {

@@ -23,35 +23,35 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
  * predefined labels (the Labels screen, Product data > Labels) and a product's own label. {@see Labels} decides which
  * labels a product shows.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final readonly class Label
 {
     /**
      * A discount's sale tag: its customer name, where the discount places it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KIND_SALE = 'sale';
 
     /**
      * The automatic label of a new product (NewProducts), set once in Options > General > Products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KIND_NEW = 'new';
 
     /**
      * One of the shop's predefined labels (the Labels screen), ticked on the product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KIND_PREDEFINED = 'predefined';
 
     /**
      * A product's own label, kept with the product, shown between its dates.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KIND_CUSTOM = 'custom';
 
@@ -67,7 +67,7 @@ final readonly class Label
      * @param string $itemSlot The page's slot (an ItemSurface value); '' = not shown automatically on the product page.
      * @param LabelCorner $corner Its corner of the image, when its slot is the image.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public string $key,
@@ -91,7 +91,7 @@ final readonly class Label
      * @param string $kind One of the KIND_ constants.
      * @param array<string, mixed> $settings name, bg, color, class, list_slot, item_slot, corner.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fromSettings(string $key, string $kind, array $settings): self
     {
@@ -119,7 +119,7 @@ final readonly class Label
      *
      * @param bool $isListing True for a catalogue card, false for the product page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function shownOn(bool $isListing): bool
     {
@@ -132,7 +132,7 @@ final readonly class Label
      *
      * @param bool $isListing True for a catalogue card, false for the product page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function slotFor(bool $isListing): ItemListSurface|ItemSurface
     {
@@ -146,7 +146,7 @@ final readonly class Label
      *
      * @param LabelCorner $corner The corner.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function inCorner(LabelCorner $corner): self
     {
@@ -159,7 +159,7 @@ final readonly class Label
      *
      * @param string $itemSlot The product page's slot (an ItemSurface value).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function atItemSlot(string $itemSlot): self
     {
@@ -172,7 +172,7 @@ final readonly class Label
      *
      * @param string $listSlot The card's slot (an ItemListSurface value).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function atListSlot(string $listSlot): self
     {
@@ -182,7 +182,7 @@ final readonly class Label
     /**
      * Whether the label sits in the image somewhere it shows: on a card or on the product page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function inImage(): bool
     {
@@ -195,7 +195,7 @@ final readonly class Label
      *
      * @return array{key: string, name: string, corner: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function toArray(): array
     {
@@ -209,7 +209,7 @@ final readonly class Label
      * @param string $listSlot The card's slot.
      * @param string $itemSlot The product page's slot.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function placed(LabelCorner $corner, string $listSlot, string $itemSlot): self
     {

@@ -39,7 +39,7 @@ use Joomla\CMS\Factory;
  * of {@see self::BATCH}, each batch one read of the listing. What bounds that work is the list itself, which staff
  * write row by row on the product.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RelatedProducts
 {
@@ -47,7 +47,7 @@ final class RelatedProducts
      * How many linked products one read of the listing takes. A batch size: a list longer than this is read in
      * further batches, so reaching it leaves nothing out.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const BATCH = 24;
 
@@ -58,7 +58,7 @@ final class RelatedProducts
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function visible(int $itemId): array
     {
@@ -134,7 +134,7 @@ final class RelatedProducts
      *
      * @return array{selection: array<int, int>, optionValueIds: array<int, int>}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function selectionOf(object $data, RelatedLink $link): ?array
     {
@@ -195,7 +195,7 @@ final class RelatedProducts
      * @param object $data The product's field data, with its published combinations.
      * @param array<int, int> $selection The dimension values by field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function carriedTogether(object $data, array $selection): bool
     {
@@ -215,7 +215,7 @@ final class RelatedProducts
      *
      * @return list<RelatedLink>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function onePerProduct(array $links): array
     {

@@ -132,7 +132,7 @@ final class TaskDocument
      *
      * @return array<string, mixed>|list<mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function resultOf(array $row): ?array
     {
@@ -156,7 +156,7 @@ final class TaskDocument
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function checkpointOf(array $row): ?array
     {

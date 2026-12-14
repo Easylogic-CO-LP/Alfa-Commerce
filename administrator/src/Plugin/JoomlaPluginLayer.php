@@ -315,7 +315,7 @@ final class JoomlaPluginLayer
      *
      * @return array{0: string, 1: string}|null The group and the element.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function identity(PluginInterface $plugin): ?array
     {

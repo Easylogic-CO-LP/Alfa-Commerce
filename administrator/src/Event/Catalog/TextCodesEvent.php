@@ -28,7 +28,7 @@ use Joomla\CMS\Event\AbstractEvent;
  * family does. A name is lower case letters, digits or underscores, starting with a letter, two or more; any other is
  * not taken.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class TextCodesEvent extends AbstractEvent
 {
@@ -36,7 +36,7 @@ final class TextCodesEvent extends AbstractEvent
      * The names declared so far, each once.
      *
      * @var array<string, true>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $names = [];
 
@@ -46,7 +46,7 @@ final class TextCodesEvent extends AbstractEvent
      * @param string $contributor The contributing plugin, group.element.
      * @param list<string> $names The codes' names, for example ['mycard', 'mylist'].
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function codes(string $contributor, array $names): static
     {
@@ -66,7 +66,7 @@ final class TextCodesEvent extends AbstractEvent
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function names(): array
     {

@@ -21,7 +21,7 @@ use Joomla\CMS\Language\Text;
  * moments here. Joomla's own relative dates are sentences of their own (a capital, a full stop), so they are not used
  * inside these lines.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StoredMoment
 {
@@ -31,7 +31,7 @@ final class StoredMoment
      * @param string $utc The moment, UTC (Y-m-d H:i:s).
      * @param int|null $now The time it is said at (a Unix time); null for now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function when(string $utc, ?int $now = null): string
     {
@@ -45,7 +45,7 @@ final class StoredMoment
      * @param string $utc The moment, UTC (Y-m-d H:i:s).
      * @param int|null $now The time it is said at (a Unix time); null for now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ago(string $utc, ?int $now = null): string
     {
@@ -64,7 +64,7 @@ final class StoredMoment
      *
      * @param string $utc The moment, UTC (Y-m-d H:i:s).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function date(string $utc): string
     {
@@ -77,7 +77,7 @@ final class StoredMoment
      * @param string $utc The moment, UTC (Y-m-d H:i:s).
      * @param int|null $now The time it is judged at (a Unix time); null for now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ahead(string $utc, ?int $now = null): bool
     {
@@ -90,7 +90,7 @@ final class StoredMoment
      * @param string $utc The moment, UTC (Y-m-d H:i:s).
      * @param int|null $now The time it is counted from (a Unix time); null for now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function secondsUntil(string $utc, ?int $now = null): int
     {

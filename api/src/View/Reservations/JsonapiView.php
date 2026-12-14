@@ -18,7 +18,7 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  * released_quantity), for which product, variant and location, its state, what made it (source_type, source_id,
  * source_line_id, operation_id, correlation_id), when it expires and the priority it claims its stock with.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class JsonApiView extends BaseApiView
 {
@@ -26,7 +26,7 @@ class JsonApiView extends BaseApiView
      * The fields of a reservation.
      *
      * @var array
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderList = [
         'id',

@@ -32,28 +32,28 @@ use Joomla\Database\DatabaseInterface;
  * the notice in the notifications says it for the places of the published sections, brought in line after a section
  * is saved, deleted or published, and when the setup checklist runs (the template changes outside the shop).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SectionTemplateCheck
 {
     /**
      * The notice's key in the notifications.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOTICE = 'alfa.sections.template';
 
     /**
      * What the work after a write of the sections does, as the log names it ({@see self::notify()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOTICE_FOLLOWED = 'the notice of the places the site template leaves out brought in line after a change of the sections';
 
     /**
      * The name of a main layout of the product page: not a part (default_images.php), as Joomla names a view's layouts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const LAYOUT = '/^[a-z0-9][a-z0-9-]*$/';
 
@@ -63,7 +63,7 @@ final class SectionTemplateCheck
      *
      * @return array<string, array{file: string, text: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pages(): array
     {
@@ -101,7 +101,7 @@ final class SectionTemplateCheck
      * @param string $text The page's text, with its parts.
      * @param PageSectionPlacement $placement The place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function prints(string $text, PageSectionPlacement $placement): bool
     {
@@ -123,7 +123,7 @@ final class SectionTemplateCheck
      *
      * @return list<array{file: string, places: list<PageSectionPlacement>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function gaps(array $placements): array
     {
@@ -148,7 +148,7 @@ final class SectionTemplateCheck
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lines(array $gaps): array
     {
@@ -171,7 +171,7 @@ final class SectionTemplateCheck
      *
      * @param DatabaseInterface $db The database.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function notify(DatabaseInterface $db): void
     {
@@ -200,7 +200,7 @@ final class SectionTemplateCheck
      *
      * @param list<array{file: string, places: list<PageSectionPlacement>}> $gaps The gaps ({@see self::gaps()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function push(array $gaps): void
     {
@@ -234,7 +234,7 @@ final class SectionTemplateCheck
      * @param string $text The page's text.
      * @param PageSectionPlacement $placement The place.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function printsSlot(string $text, PageSectionPlacement $placement): bool
     {

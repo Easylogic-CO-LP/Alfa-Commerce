@@ -30,7 +30,7 @@ use Joomla\Database\ParameterType;
  * (no account, or an account that no longer exists) needs the token alone; a customer account's order needs the token
  * and that customer logged in. Never an order in the trash. Never by e-mail or name.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderDocuments
 {
@@ -51,7 +51,7 @@ final class OrderDocuments
      * @return object[] Each: id, type (its name in the current language), number, date (the legal date, Y-m-d), voided,
      *                  url (the download's address, its token included).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(object $order): array
     {
@@ -94,7 +94,7 @@ final class OrderDocuments
      * @return array{0: string, 1: object|null} One of GRANTED, LOGIN, NOT_AVAILABLE, and the document's row
      *                                          (GRANTED only).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function open(int $documentId, string $token, int $viewerId): array
     {
@@ -140,7 +140,7 @@ final class OrderDocuments
      *
      * @param DatabaseDriver $db The database.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function readable(DatabaseDriver $db): DatabaseQuery
     {
@@ -163,7 +163,7 @@ final class OrderDocuments
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function types(): array
     {
@@ -173,7 +173,7 @@ final class OrderDocuments
     /**
      * The database.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

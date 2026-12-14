@@ -23,7 +23,7 @@ defined('_JEXEC') or die;
  * buy form while the shop sells online, and in catalogue-only mode, where there is no buy form, its values are listed
  * read only in the Specifications section (ReadOnlyFields). {@see self::of()} is where that is decided.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 enum FieldPlacement: string
 {
@@ -58,7 +58,7 @@ enum FieldPlacement: string
      *
      * @param object $field The field definition (->informational, ->placement).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(object $field): ?self
     {
@@ -72,7 +72,7 @@ enum FieldPlacement: string
     /**
      * The product page slot this placement names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function surface(): ItemSurface
     {
@@ -82,7 +82,7 @@ enum FieldPlacement: string
     /**
      * The language key of the placement's name, for the item field form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function text(): string
     {

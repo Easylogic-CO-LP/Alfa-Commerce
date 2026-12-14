@@ -20,7 +20,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
  * page shows no such price: no price applies, the shop shows its catalogue only, the visitor's group is not shown the
  * final price, or the price is zero, which the Options may print as a text and no search engine takes for an offer.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StatedPrice
 {
@@ -30,7 +30,7 @@ final class StatedPrice
      * @param string|null $before The price before the discounts, tax included, as the page prints it beside the final
      *                            one; null when the page prints none or nothing was taken off.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         public readonly string $amount,
@@ -43,7 +43,7 @@ final class StatedPrice
      *
      * @param array<string, mixed> $settings The visitor's price settings (PriceSettings::get()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isShown(array $settings): bool
     {
@@ -56,7 +56,7 @@ final class StatedPrice
      * @param PriceResult|null $price The result the page prints ($item->price), null for none.
      * @param array<string, mixed> $settings The visitor's price settings (PriceSettings::get()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(?PriceResult $price, array $settings): ?self
     {

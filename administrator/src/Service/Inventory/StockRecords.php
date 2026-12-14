@@ -22,19 +22,19 @@ use Joomla\Database\DatabaseInterface;
  *
  * @api READ ONLY: the stock records of units and locations.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockRecords
 {
     /**
      * The rows a page holds when the caller names none, and the most it takes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PAGE_DEFAULT = 100;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PAGE_MAX = 1000;
 
@@ -51,7 +51,7 @@ final class StockRecords
      *                                                   quantity, reserved_quantity, available), and the key of the next
      *                                                   page, null on the last.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function page(int $itemId, ?int $combinationId, int $locationId, int $limit, int $after): array
     {

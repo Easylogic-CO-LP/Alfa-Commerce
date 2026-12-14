@@ -27,14 +27,14 @@ use Joomla\CMS\Session\Session;
  * outcome (data-progress-target, an id), so the script never guesses where that is; that attribute is also how the
  * script finds the buttons it drives, so a button's classes stay free for how it looks.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ToolButton
 {
     /**
      * The address every tool request starts from: the component, with the form token.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ajaxBase(): string
     {
@@ -49,7 +49,7 @@ final class ToolButton
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function attributes(PluginAction $action, string $progress): array
     {
@@ -92,7 +92,7 @@ final class ToolButton
      *
      * @param array<string, string> $attributes The attributes, name => value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function html(array $attributes): string
     {
@@ -110,7 +110,7 @@ final class ToolButton
      *
      * @param PluginAction $action The action.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function label(PluginAction $action): string
     {

@@ -76,7 +76,7 @@ final class CartLineConfiguration
      *
      * @return array<int, array{value_id: ?int, payload: ?string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function rowsOf(object $item, int $lineId): array
     {

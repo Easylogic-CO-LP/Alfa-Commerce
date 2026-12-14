@@ -48,7 +48,7 @@ class ItemfieldModel extends AlfaAdminModel
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = true;
 
@@ -64,7 +64,7 @@ class ItemfieldModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0, 2, -2];
 
@@ -224,7 +224,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @return array{id: int, name: array<string, string>, code: string, state: int, valueparams: array}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function formRow(array $value): array
     {
@@ -248,7 +248,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function serviceFields(array $row, ?int $ordering): ?array
     {
@@ -287,7 +287,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function leftOut(array $storedIds, array $rows): array
     {
@@ -302,7 +302,7 @@ class ItemfieldModel extends AlfaAdminModel
      * @param Form $form The field's form.
      * @param string|null $folder The type's plugin folder, null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function addValueSettings(Form $form, ?string $folder): void
     {
@@ -333,7 +333,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @param Form $form The field's form, the type's settings already in the row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function describeRowOnce(Form $form): void
     {
@@ -374,7 +374,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @return list<array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withValuesInUse(int $fieldId, array $rows): array
     {
@@ -397,7 +397,7 @@ class ItemfieldModel extends AlfaAdminModel
      *        valueparams.
      * @param list<int> $storedIds The field's values, in their order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function valuesWrite(int $fieldId, array $rows, array $storedIds): ItemFieldValueService
     {
@@ -427,7 +427,7 @@ class ItemfieldModel extends AlfaAdminModel
      * @param list<array> $rows The rows that are saved, in their posted order.
      * @param list<int> $storedIds The values the list keeps, in their stored order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function reordered(array $rows, array $storedIds): bool
     {
@@ -448,7 +448,7 @@ class ItemfieldModel extends AlfaAdminModel
      * @param list<array> $rows The subform's rows.
      * @param list<int> $storedIds The field's values, in their order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function valuesRefusal(int $fieldId, array $rows, array $storedIds): ?string
     {
@@ -683,7 +683,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @param int[] $fieldIds The field ids.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function usingCondition(array $fieldIds): string
     {
@@ -703,7 +703,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @return array<int, array<string, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function searched(array $fieldIds): array
     {
@@ -739,7 +739,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function searchReached(array $before, array $after): array
     {
@@ -759,7 +759,7 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @param int[] $fieldIds The fields.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function searchableAmong(array $fieldIds): bool
     {

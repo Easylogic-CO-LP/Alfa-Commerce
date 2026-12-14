@@ -19,7 +19,7 @@ use Joomla\CMS\Language\Text;
  * preparation jobs then finish: by the work policy, the change being larger than a request works
  * (PriceIndexWorkPolicy), or by a rebuild lock refused, a calculation that failed or a failure that was logged.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceIndexSyncOutcome
 {
@@ -28,7 +28,7 @@ final class PriceIndexSyncOutcome
      * @param bool $pending Whether prices were left to the background work.
      * @param bool $large Whether the work policy left them, the change being larger than a request works.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly int $products, public readonly bool $pending, public readonly bool $large = false)
     {
@@ -37,7 +37,7 @@ final class PriceIndexSyncOutcome
     /**
      * The outcome of a sync that could not run: every price is left to the background work.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function left(): self
     {
@@ -47,7 +47,7 @@ final class PriceIndexSyncOutcome
     /**
      * This outcome and another's as one: the products of both, pending when either is.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function with(self $other): self
     {
@@ -59,7 +59,7 @@ final class PriceIndexSyncOutcome
      * left; nothing worked out now says so and that the background work follows, for a change too large for a request
      * as such.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function message(): string
     {
@@ -76,7 +76,7 @@ final class PriceIndexSyncOutcome
      * The message's type: a warning while prices are pending for a lock or a failure, information otherwise (the work
      * policy leaving a large change to the background is the normal way).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function type(): string
     {

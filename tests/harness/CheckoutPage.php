@@ -52,7 +52,7 @@ final class CheckoutPage
      *
      * @return array{0: OpenedCart, 1: CartSnapshot} The opened cart and its reading.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function settle(int $cartId, User $visitor): array
     {
@@ -69,7 +69,7 @@ final class CheckoutPage
      *
      * @return string The HTML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function form(CartSnapshot $snapshot, array $kinds): string
     {
@@ -149,7 +149,7 @@ final class CheckoutPage
      *
      * @return array{passed: bool, failures: list<array{code: string, params: array}>, told: list<string>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function check(OpenedCart $cart, MethodKind $kind, int $methodId, User $visitor): array
     {
@@ -175,7 +175,7 @@ final class CheckoutPage
     /**
      * The application the suite runs, whose document draws the page and whose queue holds what the visitor is shown.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function app(): CMSApplication
     {

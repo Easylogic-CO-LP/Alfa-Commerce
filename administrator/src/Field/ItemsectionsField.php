@@ -32,7 +32,7 @@ use Joomla\Database\ParameterType;
  *       <form> ... <field name="variables" type="sectionvariables" scope="product" editor_field="body" .../> </form>
  *   </field>
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ItemsectionsField extends SubformField
 {
@@ -40,7 +40,7 @@ class ItemsectionsField extends SubformField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Itemsections';
 
@@ -48,7 +48,7 @@ class ItemsectionsField extends SubformField
      * The categories the product has as saved, read once for the field's rows.
      *
      * @var list<int>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $saved = null;
 
@@ -57,7 +57,7 @@ class ItemsectionsField extends SubformField
      *
      * @return Form
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function loadSubForm()
     {
@@ -71,7 +71,7 @@ class ItemsectionsField extends SubformField
      *
      * @return Form[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function loadSubFormData(Form $subForm)
     {
@@ -83,7 +83,7 @@ class ItemsectionsField extends SubformField
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function productCategories(): array
     {
@@ -98,7 +98,7 @@ class ItemsectionsField extends SubformField
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function savedCategories(): array
     {
@@ -131,7 +131,7 @@ class ItemsectionsField extends SubformField
      *
      * @param Form $row The row's form, or the template's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function withCategories(Form $row): Form
     {

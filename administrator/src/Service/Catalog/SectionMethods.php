@@ -26,28 +26,28 @@ use Joomla\Database\DatabaseInterface;
  * page, and a method named by its number shows whatever that switch says. A text whose methods none of that holds
  * shows nothing for them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SectionMethods
 {
     /**
      * The payment methods, as the method lists name the kind.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PAYMENT = 'payment';
 
     /**
      * The shipping methods, as the method lists name the kind.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SHIPMENT = 'shipment';
 
     /**
      * The variable of each kind.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VARIABLES = [self::PAYMENT => TextTokens::PAYMENT, self::SHIPMENT => TextTokens::SHIPPING];
 
@@ -60,7 +60,7 @@ final class SectionMethods
      *
      * @return array<string, array{all: bool, ids: list<int>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function named(array $texts): array
     {
@@ -98,7 +98,7 @@ final class SectionMethods
      *
      * @return array<int, array{id: int, name: string, published: bool, available: bool, show_on_product: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function read(DatabaseInterface $db, string $kind): array
     {
@@ -154,7 +154,7 @@ final class SectionMethods
      *
      * @return list<array{text: string, link: string, list: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function warnings(DatabaseInterface $db, array $texts): array
     {

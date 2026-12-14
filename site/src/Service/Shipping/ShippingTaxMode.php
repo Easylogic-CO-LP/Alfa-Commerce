@@ -30,7 +30,7 @@ defined('_JEXEC') or die;
  * Under Proportional and Highest the method's own tax rules are not read, and a
  * charge carrying only untaxed goods is untaxed.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 enum ShippingTaxMode: string
 {
@@ -46,7 +46,7 @@ enum ShippingTaxMode: string
     /**
      * Whether the goods decide the tax: Proportional and Highest.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function followsItems(): bool
     {
@@ -56,7 +56,7 @@ enum ShippingTaxMode: string
     /**
      * The language key of the mode's name, as the method form names it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function label(): string
     {

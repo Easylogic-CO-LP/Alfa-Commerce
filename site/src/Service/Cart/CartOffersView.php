@@ -38,7 +38,7 @@ final class CartOffersView
      *
      * @var array<string, array<int, list<object>>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $images = [];
 
@@ -103,7 +103,7 @@ final class CartOffersView
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function refusalsFor(string $kind): array
     {
@@ -115,7 +115,7 @@ final class CartOffersView
      *
      * @param string $kind 'payment' or 'shipment'.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function notSharedFor(string $kind): string
     {
@@ -128,7 +128,7 @@ final class CartOffersView
      *
      * @param int $methodId The payment method being drawn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function feeFor(int $methodId): ?Money
     {
@@ -141,7 +141,7 @@ final class CartOffersView
      *
      * @param string $kind 'shipment' or 'payment'.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function needsKey(string $kind): string
     {
@@ -184,7 +184,7 @@ final class CartOffersView
      * @param string $kind 'payment' or 'shipment'.
      * @param int $methodId The method being drawn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function imageFor(string $kind, int $methodId): ?object
     {

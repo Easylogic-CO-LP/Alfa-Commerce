@@ -28,21 +28,21 @@ use Joomla\Database\DatabaseInterface;
  * (DiscountReach::store()) for the form's card to show with its moment. One job per rule, its scope the rule's id; a
  * second ask joins the one waiting or running. Light: it reads and writes the result only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DiscountReachJob implements JobHandler
 {
     /**
      * The handler's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'discount.reach';
 
     /**
      * The rules a first chunk compares: a batch, from which the runner sizes the next by the time it took.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FIRST_BATCH = 20;
 
@@ -51,7 +51,7 @@ final class DiscountReachJob implements JobHandler
      *
      * @param int $discountId The rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scopeFor(int $discountId): string
     {
@@ -63,7 +63,7 @@ final class DiscountReachJob implements JobHandler
      *
      * @param int $discountId The rule.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueueFor(int $discountId): Enqueued
     {

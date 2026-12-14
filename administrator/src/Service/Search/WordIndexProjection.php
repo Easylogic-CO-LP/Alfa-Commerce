@@ -29,24 +29,24 @@ use Throwable;
  * catalogue (unpublish, trash, archive) changes none of its words: the storefront reads the state live, and the admin's
  * product list still finds it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WordIndexProjection implements ProjectionInterface
 {
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private readonly DatabaseInterface $db;
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private readonly SearchDocumentBuilder $builder;
 
     /**
      * What the shop's search covers, read once per instance.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?SearchScope $scope = null;
 
@@ -55,7 +55,7 @@ final class WordIndexProjection implements ProjectionInterface
      *
      * @var string[]|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $languages = null;
 
@@ -63,7 +63,7 @@ final class WordIndexProjection implements ProjectionInterface
      * @param DatabaseInterface|null $db Injected for testing; defaults to the container driver.
      * @param SearchDocumentBuilder|null $builder Injected for testing; defaults to a new builder.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(?DatabaseInterface $db = null, ?SearchDocumentBuilder $builder = null)
     {
@@ -73,7 +73,7 @@ final class WordIndexProjection implements ProjectionInterface
 
     /**
      * @inheritDoc
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function syncItem(int $itemId): void
     {
@@ -82,7 +82,7 @@ final class WordIndexProjection implements ProjectionInterface
 
     /**
      * @inheritDoc
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function syncItems(array $itemIds): void
     {
@@ -97,7 +97,7 @@ final class WordIndexProjection implements ProjectionInterface
 
     /**
      * @inheritDoc
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function syncItemsOrFail(array $itemIds): void
     {
@@ -108,7 +108,7 @@ final class WordIndexProjection implements ProjectionInterface
 
     /**
      * @inheritDoc
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function deleteForItem(int $itemId): void
     {
@@ -123,7 +123,7 @@ final class WordIndexProjection implements ProjectionInterface
      *
      * @throws Throwable What the database met.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function deleteForItems(array $itemIds): void
     {
@@ -145,7 +145,7 @@ final class WordIndexProjection implements ProjectionInterface
      *                          were and its rebuild stays owed.
      * @throws Throwable What the database met.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function writeItem(int $itemId): void
     {
@@ -186,7 +186,7 @@ final class WordIndexProjection implements ProjectionInterface
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function existing(array $itemIds): array
     {
@@ -205,7 +205,7 @@ final class WordIndexProjection implements ProjectionInterface
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ids(array $itemIds): array
     {

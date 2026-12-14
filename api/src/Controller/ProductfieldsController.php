@@ -39,7 +39,7 @@ use RuntimeException;
  * Reads ask Products: View; a rule saved and an action run ask Products: Edit, an action on an order's line Orders: Edit
  * too, as on the screen. A field is named by its id.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ProductfieldsController extends ApiController
 {
@@ -47,20 +47,20 @@ class ProductfieldsController extends ApiController
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'productfields';
 
     /**
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'productfields';
 
     /**
      * A product's field rules are the product's: the product's permissions.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -73,7 +73,7 @@ class ProductfieldsController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -91,7 +91,7 @@ class ProductfieldsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function visibility()
     {
@@ -106,7 +106,7 @@ class ProductfieldsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function saveVisibility()
     {
@@ -151,7 +151,7 @@ class ProductfieldsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function actions()
     {
@@ -193,7 +193,7 @@ class ProductfieldsController extends ApiController
      *
      * @throws NotAllowed When the identity may not run it (403).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function act()
     {
@@ -239,7 +239,7 @@ class ProductfieldsController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function visibilityOf(int $itemId, int $fieldId): array
     {
@@ -259,7 +259,7 @@ class ProductfieldsController extends ApiController
      * @throws ResourceNotFound When the product is not there (404).
      * @throws RefusedException When the product's fields popup does not list the field (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireField(): array
     {

@@ -21,49 +21,49 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
  * the published combinations a visitor may buy ({@see self::forItem()}: the product page, the card and its reload, the
  * cart); the administrator hands the current ones, published and unpublished (the related links' save and clean-up).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SelectionRules
 {
     /**
      * A value of a dimension of the product that one of its combinations carries.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DIMENSION = 'dimension';
 
     /**
      * A value the product offers as an option, of its own field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OPTION = 'option';
 
     /**
      * The value is not a value of the field named (or no value at all).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_A_VALUE_OF_FIELD = 'not_a_value_of_field';
 
     /**
      * A value of a dimension of the product that none of its combinations carries.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_CARRIED = 'not_carried';
 
     /**
      * A value of an option field of the product that the product does not offer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_OFFERED = 'not_offered';
 
     /**
      * A field that is neither a dimension of the product nor the field of an option it offers.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_A_FIELD_OF_PRODUCT = 'not_a_field_of_product';
 
@@ -73,7 +73,7 @@ final class SelectionRules
      * @param array<int, true> $offered The values offered as options.
      * @param array<int, true> $optionFields The fields of the offered options that are no dimension.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function __construct(
         private readonly array $fieldOf,
@@ -91,7 +91,7 @@ final class SelectionRules
      * @param array<int, list<int>> $combinations The value ids of each combination, by combination id.
      * @param list<int> $offered The value ids the product offers as options.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(array $fieldOf, array $combinations, array $offered): self
     {
@@ -128,7 +128,7 @@ final class SelectionRules
      *
      * @param object $item The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forItem(object $item): self
     {
@@ -158,7 +158,7 @@ final class SelectionRules
      *
      * @return array<int, array<int, true>> Field id to value ids.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function dimensions(): array
     {
@@ -170,7 +170,7 @@ final class SelectionRules
      *
      * @param int $fieldId The field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function isDimension(int $fieldId): bool
     {
@@ -183,7 +183,7 @@ final class SelectionRules
      * @param int $fieldId The field.
      * @param int $valueId The value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function offersOption(int $fieldId, int $valueId): bool
     {
@@ -197,7 +197,7 @@ final class SelectionRules
      * @param int $fieldId The field named.
      * @param int $valueId The value named for it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function verdict(int $fieldId, int $valueId): string
     {

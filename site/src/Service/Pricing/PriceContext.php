@@ -558,7 +558,7 @@ class PriceContext
      *
      * @return Currency The currency, with its symbol, decimals, separators and pattern as the shop writes amounts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function currency(): Currency
     {

@@ -30,7 +30,7 @@ use Joomla\CMS\Session\Session;
  * Every JSON endpoint of the administrator's controllers refuses through it; tests/admin/json-refusal-suite.php posts a
  * bad token to each of them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait JsonRefusalTrait
 {
@@ -48,7 +48,7 @@ trait JsonRefusalTrait
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function requireToken(string $method = 'post', bool $postOnly = false): void
     {
@@ -75,7 +75,7 @@ trait JsonRefusalTrait
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function requirePermission(bool $allowed, string $sentence = ''): void
     {
@@ -93,7 +93,7 @@ trait JsonRefusalTrait
      *
      * @return void Never returns: the application is closed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseRequest(string $sentence, int $status = 403): void
     {
@@ -109,7 +109,7 @@ trait JsonRefusalTrait
      *
      * @return void Never returns: the application is closed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseInJson(string $sentence, int $status = 403): void
     {

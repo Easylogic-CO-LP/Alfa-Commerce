@@ -31,7 +31,7 @@ use Throwable;
  * categories it is not shown in (CategoryScope::labels()), and whether the storefront filters offer it
  * ({@see \Alfa\Component\Alfa\Site\Service\Catalog\Labels}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelModel extends AlfaAdminModel
 {
@@ -39,13 +39,13 @@ class LabelModel extends AlfaAdminModel
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = true;
 
     /**
      * @var string The entity a plugin targets with $context->targets('label').
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'label';
 
@@ -53,25 +53,25 @@ class LabelModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0, 2, -2];
 
     /**
      * @var string The prefix to use with controller messages.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $text_prefix = 'COM_ALFA';
 
     /**
      * @var string Alias to manage history control
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public $typeAlias = 'com_alfa.label';
 
     /**
      * @var object|false|null The record the form was filled from, as getItem() gave it; null until read.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $item = null;
 
@@ -83,7 +83,7 @@ class LabelModel extends AlfaAdminModel
      *
      * @return Form|bool A Form object on success, false on failure
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getForm($data = [], $loadData = true)
     {
@@ -110,7 +110,7 @@ class LabelModel extends AlfaAdminModel
      *
      * @return object|bool The record, false on failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItem($pk = null)
     {
@@ -136,7 +136,7 @@ class LabelModel extends AlfaAdminModel
      *
      * @throws Throwable What ended the transaction; nothing of the save is kept.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function save($data)
     {
@@ -217,7 +217,7 @@ class LabelModel extends AlfaAdminModel
      *
      * @return bool True on success.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete(&$pks)
     {
@@ -284,7 +284,7 @@ class LabelModel extends AlfaAdminModel
      *
      * @return mixed The data for the form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function loadFormData()
     {
@@ -312,7 +312,7 @@ class LabelModel extends AlfaAdminModel
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function prepareTable($table)
     {

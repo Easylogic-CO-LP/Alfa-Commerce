@@ -187,7 +187,7 @@ final class PriceUnits
      * @param PriceResult $price The priced result at the page's quantity.
      * @param string $figure One of FIGURES.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function plain(PriceResult $price, string $figure): string
     {
@@ -284,7 +284,7 @@ final class PriceUnits
      *
      * @throws InvalidArgumentException When the figure is not one of FIGURES.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stored(PriceResult $price, string $figure): ?string
     {

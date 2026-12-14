@@ -22,7 +22,7 @@ use Joomla\Registry\Registry;
  * bound: the tab's number, itself capped. It pays a fixed number of queries per tab, never one per record. A tab
  * creates only the provider of its own kind.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 interface ProviderInterface
 {
@@ -35,7 +35,7 @@ interface ProviderInterface
      *
      * @return array<string, mixed> Scalars and lists of scalars only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function query(array $row, string $display): array;
 
@@ -47,7 +47,7 @@ interface ProviderInterface
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function records(array $query, Registry $params): array;
 
@@ -60,7 +60,7 @@ interface ProviderInterface
      *
      * @return array<int, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function varies(array $query, Registry $params): ?array;
 }

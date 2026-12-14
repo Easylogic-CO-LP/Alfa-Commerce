@@ -52,7 +52,7 @@ use Throwable;
  * the country field's settings, the discount and tax forms; the prices editor) read it through placeReason() and
  * placeLabel(), over the chains PlaceTree reads for the places they hold.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RecordPickerPolicy
 {
@@ -61,7 +61,7 @@ final class RecordPickerPolicy
      *
      * @var int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OFFERED_STATES = [1, 0];
 
@@ -69,32 +69,32 @@ final class RecordPickerPolicy
      * Why a record is marked: its own state, its publishing dates, the state of one of its parent categories, or, for
      * a page section, the product's categories.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const UNPUBLISHED = 'unpublished';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const ARCHIVED = 'archived';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const TRASHED = 'trashed';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const NOT_STARTED = 'not_started';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const ENDED = 'ended';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const NOT_APPLYING = 'not_applying';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PARENT_ARCHIVED = 'parent_archived';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const PARENT_TRASHED = 'parent_trashed';
 
-    /** @since  2.3.0 */
+    /** @since  3.0.0 */
     public const MISSING = 'missing';
 
     /**
@@ -102,7 +102,7 @@ final class RecordPickerPolicy
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const MARKS = [
         self::UNPUBLISHED => 'COM_ALFA_PICKER_MARK_UNPUBLISHED',
@@ -121,7 +121,7 @@ final class RecordPickerPolicy
      *
      * @var list<string|null>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const OFFERED = [null, self::UNPUBLISHED, self::NOT_STARTED, self::ENDED];
 
@@ -130,7 +130,7 @@ final class RecordPickerPolicy
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const PLACE_MARKS = [
         self::UNPUBLISHED => 'COM_ALFA_PLACE_MARK_UNPUBLISHED',
@@ -151,7 +151,7 @@ final class RecordPickerPolicy
      *
      * @return string|null One of the reason constants, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stateReason(int $state, mixed $publishUp = null, mixed $publishDown = null, ?string $now = null): ?string
     {
@@ -186,7 +186,7 @@ final class RecordPickerPolicy
      *
      * @return bool True when it is available.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function offered(?string $reason): bool
     {
@@ -202,7 +202,7 @@ final class RecordPickerPolicy
      *
      * @return bool True when it is listed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lists(?string $reason, bool $held): bool
     {
@@ -218,7 +218,7 @@ final class RecordPickerPolicy
      *
      * @return bool True when it may be chosen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function choosable(?string $reason, bool $held): bool
     {
@@ -232,7 +232,7 @@ final class RecordPickerPolicy
      *
      * @return string The words.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function words(?string $reason): string
     {
@@ -254,7 +254,7 @@ final class RecordPickerPolicy
      *
      * @return string The text to show.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function label(string $text, ?string $reason): string
     {
@@ -273,7 +273,7 @@ final class RecordPickerPolicy
      *
      * @return array<int, string> Id => reason, in the posted order; empty when the save may go on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusedNew(array $posted, array $stored, Closure $reasonOf): array
     {
@@ -306,7 +306,7 @@ final class RecordPickerPolicy
      *
      * @return array<int, string|null>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reasonsOf(DatabaseInterface $db, string $table, array $ids, bool $dated = false): array
     {
@@ -347,7 +347,7 @@ final class RecordPickerPolicy
      *
      * @return string The message.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusalOf(string $field, array $refused, array $names): string
     {
@@ -367,7 +367,7 @@ final class RecordPickerPolicy
      *
      * @return array<int, array{parent: int, state: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoryTree(?DatabaseInterface $db = null): array
     {
@@ -388,7 +388,7 @@ final class RecordPickerPolicy
      *
      * @return array<int, array{parent: int, state: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoryTreeOf(iterable $rows): array
     {
@@ -412,7 +412,7 @@ final class RecordPickerPolicy
      *
      * @return string|null One of the reason constants, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoryReason(int $id, array $tree): ?string
     {
@@ -457,7 +457,7 @@ final class RecordPickerPolicy
      *
      * @return string|null self::TRASHED, self::UNPUBLISHED, self::MISSING, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function placeReason(int $id, array $tree): ?string
     {
@@ -491,7 +491,7 @@ final class RecordPickerPolicy
      *
      * @return string The text to show.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function placeLabel(string $text, ?string $reason): string
     {
@@ -515,7 +515,7 @@ final class RecordPickerPolicy
      *
      * @return array<int, array{value: string, text: string}> The options.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function offeredCategories(?array $candidates = null, ?DatabaseInterface $db = null): array
     {
@@ -567,7 +567,7 @@ final class RecordPickerPolicy
      *
      * @return array<int, string> Category id => reason, in the posted order; empty when the save may go on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusedNewCategories(array $posted, array $stored, ?array $tree = null): array
     {
@@ -594,7 +594,7 @@ final class RecordPickerPolicy
      *
      * @return string|null The message, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoryRefusalForSave(int $recordId, array $posted, string $table, string $recordColumn, array $alsoHeld = []): ?string
     {
@@ -612,7 +612,7 @@ final class RecordPickerPolicy
      *
      * @return string The message.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoryRefusal(array $refused): string
     {
@@ -626,7 +626,7 @@ final class RecordPickerPolicy
      *
      * @return array<int, string> Category id => name; a category without a name is left out.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoryNames(array $ids): array
     {
@@ -660,7 +660,7 @@ final class RecordPickerPolicy
      *
      * @param mixed $value The stored value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function moment(mixed $value): ?string
     {

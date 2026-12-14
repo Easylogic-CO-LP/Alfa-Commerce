@@ -60,7 +60,7 @@ defined('_JEXEC') or die;
  * split by: the charge is taxed at the highest of their rates. With no goods, or only
  * untaxed ones, the charge is untaxed under Proportional and Highest.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ShippingTaxSplit
 {
@@ -81,7 +81,7 @@ final class ShippingTaxSplit
      *
      * @throws InvalidArgumentException When the price is negative, a line is not one, or a figure is larger than a split holds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function charge(Money $entered, ShippingPriceEntryMode $entry, ShippingTaxMode $mode, array $chain, array $goods): ShippingCharge
     {
@@ -119,7 +119,7 @@ final class ShippingTaxSplit
      *
      * @throws InvalidArgumentException When the price is negative or the parts are fewer than two.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function again(Money $entered, ShippingPriceEntryMode $entry, array $parts): ShippingCharge
     {
@@ -148,7 +148,7 @@ final class ShippingTaxSplit
      *
      * @throws InvalidArgumentException When there are no parts or their goods' value is larger than a rate holds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rateOf(array $parts): string
     {
@@ -176,7 +176,7 @@ final class ShippingTaxSplit
      * @param array{rate: string, name: string, net: Money}|null $group The goods at the rate; null for none.
      * @param ShippingTaxMode $mode How the rate was decided.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function atRate(Money $entered, ShippingPriceEntryMode $entry, ?array $group, ShippingTaxMode $mode): ShippingCharge
     {
@@ -202,7 +202,7 @@ final class ShippingTaxSplit
      *
      * @throws InvalidArgumentException When the price is negative or a weight is larger than a split holds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function split(Money $entered, ShippingPriceEntryMode $entry, array $groups): ShippingCharge
     {
@@ -268,7 +268,7 @@ final class ShippingTaxSplit
      *
      * @throws InvalidArgumentException When a line's rate is not one, or its net is below zero or in another currency.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function groups(array $goods, Currency $currency): array
     {
@@ -306,7 +306,7 @@ final class ShippingTaxSplit
      *
      * @param array<int, array{rate: string, name: string, net: Money}> $groups In rate order, lowest first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function highest(array $groups): ?array
     {
@@ -320,7 +320,7 @@ final class ShippingTaxSplit
      *
      * @return AppliedTax[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function applied(array $group): array
     {
@@ -332,7 +332,7 @@ final class ShippingTaxSplit
      *
      * @param string $rate The rate's exact decimal text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function thousandths(string $rate): int
     {

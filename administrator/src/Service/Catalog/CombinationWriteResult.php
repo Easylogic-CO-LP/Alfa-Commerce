@@ -18,7 +18,7 @@ use Alfa\Component\Alfa\Administrator\Service\Refusal;
  * refusals that stopped it (nothing written), and the warnings of a save applied in part (its stock not changed,
  * the stock a tracking switch kept uncounted).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CombinationWriteResult
 {
@@ -30,7 +30,7 @@ final class CombinationWriteResult
      * @param list<int> $removed The combinations removed (deleted, or archived where order history names them).
      * @param list<int> $archived Of those, the ones archived.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly bool $saved,

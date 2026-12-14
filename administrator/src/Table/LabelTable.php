@@ -21,7 +21,7 @@ use Joomla\Database\DatabaseInterface;
 /**
  * Label table: one of the shop's labels, a badge a product ticks.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelTable extends Table
 {
@@ -29,7 +29,7 @@ class LabelTable extends Table
      * Indicates that columns fully support the NULL value in the database
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $_supportNullValue = true;
 
@@ -38,7 +38,7 @@ class LabelTable extends Table
      *
      * @param DatabaseInterface $db A database connector object
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(DatabaseInterface $db)
     {
@@ -54,7 +54,7 @@ class LabelTable extends Table
      *
      * @return bool True when the row may be stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function check()
     {

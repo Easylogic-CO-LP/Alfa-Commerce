@@ -590,7 +590,7 @@ final class CoreToolProvider
      *
      * @param ExecuteToolActionEvent $event The tool request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function runPending(ExecuteToolActionEvent $event): void
     {
@@ -638,7 +638,7 @@ final class CoreToolProvider
      *
      * @return array{bool, bool, bool}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function pendingStep(): array
     {
@@ -713,7 +713,7 @@ final class CoreToolProvider
     /**
      * How many products the waiting pricing contexts still have to prepare.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function pricesWaiting(): int
     {
@@ -812,7 +812,7 @@ final class CoreToolProvider
      *
      * @param ExecuteToolActionEvent $event The tool request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function checkPriceIndex(ExecuteToolActionEvent $event): void
     {
@@ -864,7 +864,7 @@ final class CoreToolProvider
      * when, how many items are still owed a rebuild, and the products left out with no price. Empty when the storefront
      * reads the price index.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function priceIndexBuildState(): string
     {
@@ -892,7 +892,7 @@ final class CoreToolProvider
      * (PriceAuditStore::status()), nothing worked out here. Empty when it cannot be read (the log says why); the card
      * still links to the page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function priceAuditStatus(): string
     {
@@ -1485,7 +1485,7 @@ final class CoreToolProvider
      *
      * @param ExecuteToolActionEvent $event The tool request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function buildWordIndex(ExecuteToolActionEvent $event): void
     {
@@ -1517,7 +1517,7 @@ final class CoreToolProvider
      *
      * @return array{owed: bool, text: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function wordIndexState(): array
     {

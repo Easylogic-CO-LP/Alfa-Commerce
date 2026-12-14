@@ -79,7 +79,7 @@ final class TaskStaff
      * Refusal: the work cannot be cancelled now (WorkCancel::refusal() says why: finished, never cancelled, a task
      * that runs, being started).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const REFUSED_NOT_CANCELLABLE = 5;
 
@@ -102,14 +102,14 @@ final class TaskStaff
      * The state of work of a row that runs now: a running task or job, or a waiting job being driven between two of
      * its steps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WORK_RUNNING = 'running';
 
     /**
      * The state of work of a row that waits for its turn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WORK_WAITING = 'waiting';
 
@@ -117,14 +117,14 @@ final class TaskStaff
      * The state of work of a row that stopped and waits for staff: a failed task or job, or a task whose outcome is
      * unknown.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WORK_ATTENTION = 'attention';
 
     /**
      * The state of work of a row that ended: done, marked resolved or cancelled.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WORK_FINISHED = 'finished';
 
@@ -133,7 +133,7 @@ final class TaskStaff
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WORK_STATES = [self::WORK_RUNNING, self::WORK_WAITING, self::WORK_ATTENTION, self::WORK_FINISHED];
 
@@ -143,7 +143,7 @@ final class TaskStaff
      *
      * @var array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WORK_TASK_STATES = [
         self::WORK_RUNNING => [Tasks::STATE_RUNNING],
@@ -158,7 +158,7 @@ final class TaskStaff
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const COLUMNS = [
         'id', 'type', 'owner', 'handler', 'state', 'subject_type', 'subject_id', 'scope_key', 'done_units', 'total_units',
@@ -175,7 +175,7 @@ final class TaskStaff
      * @param DatabaseInterface $db The connection.
      * @param string $alias The tasks table's alias in the query, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function drivenSql(DatabaseInterface $db, string $alias = ''): string
     {
@@ -193,7 +193,7 @@ final class TaskStaff
      * @param DatabaseInterface $db The connection.
      * @param string $alias The tasks table's alias in the query, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function workSql(DatabaseInterface $db, string $alias = ''): string
     {
@@ -214,7 +214,7 @@ final class TaskStaff
      * @param DatabaseInterface $db The connection.
      * @param string $alias The tasks table's alias in the query, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rankSql(DatabaseInterface $db, string $alias = ''): string
     {
@@ -226,7 +226,7 @@ final class TaskStaff
      *
      * @return array<string, int> By state of work ({@see self::WORK_STATES}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function workCounts(): array
     {
@@ -262,7 +262,7 @@ final class TaskStaff
      *                                        last Update all, '' when not); and the names of the users the histories
      *                                        name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function describe(array $rows): array
     {
@@ -372,7 +372,7 @@ final class TaskStaff
      *
      * @return list<array<string, mixed>> Rows as {@see self::describe()} tells them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function activeJobs(int $limit): array
     {
@@ -399,7 +399,7 @@ final class TaskStaff
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CHECKPOINT_HANDLERS = [Job\ThumbnailsRecreateJob::NAME, Job\StockRepairJob::NAME];
 
@@ -410,7 +410,7 @@ final class TaskStaff
      * @param DatabaseInterface $db The connection.
      * @param string $alias The tasks table's alias in the query, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checkpointSql(DatabaseInterface $db, string $alias = ''): string
     {
@@ -424,7 +424,7 @@ final class TaskStaff
      *
      * @param array<string, mixed> $row The row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function work(array $row): string
     {
@@ -448,7 +448,7 @@ final class TaskStaff
      *
      * @param array<string, mixed> $row The row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function progressText(array $row): string
     {
@@ -476,7 +476,7 @@ final class TaskStaff
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function report(array $row): ?array
     {
@@ -500,7 +500,7 @@ final class TaskStaff
      *
      * @return array{sentence: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function storedReport(array $row): ?array
     {
@@ -526,7 +526,7 @@ final class TaskStaff
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function reportLines(array $row): array
     {
@@ -597,7 +597,7 @@ final class TaskStaff
      *
      * @return array<int, array<int, string>> By context: group id => title.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function groupsOfContexts(DatabaseDriver $db, array $contextIds): array
     {
@@ -648,7 +648,7 @@ final class TaskStaff
      *
      * @param array<int, string> $groups The groups, id => title.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function groupsCovers(array $groups): string
     {
@@ -665,7 +665,7 @@ final class TaskStaff
      *
      * @throws Throwable The error, logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function deleteFinished(array $ids): array
     {
@@ -718,7 +718,7 @@ final class TaskStaff
      *
      * @param string $owner The owner.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function extensionName(string $owner): string
     {
@@ -731,7 +731,7 @@ final class TaskStaff
      *
      * @param array<string, mixed> $row The job's row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function extensionCovers(array $row): string
     {
@@ -752,7 +752,7 @@ final class TaskStaff
      *
      * @param array<string, mixed> $row The job's row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function waitReason(array $row): string
     {
@@ -773,7 +773,7 @@ final class TaskStaff
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function resultLines(string $result): array
     {
@@ -805,7 +805,7 @@ final class TaskStaff
      * @throws DomainException When no reason is given, or it cannot be cancelled (WorkCancel::refusal(): finished,
      *                         core's correctness work, a running task, being started); the message is a language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function cancel(int $id, int $userId, string $reason): void
     {
@@ -884,7 +884,7 @@ final class TaskStaff
      * @param int $id The job.
      * @param string $from The address of the page that started it, unrouted; '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function progressPage(int $id, string $from = ''): string
     {
@@ -899,7 +899,7 @@ final class TaskStaff
      *
      * @return Enqueued The same answer: the job's id and whether a waiting or running one was joined.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function askNow(Enqueued $queued): Enqueued
     {
@@ -1025,7 +1025,7 @@ final class TaskStaff
      *                         the language key).
      * @throws Throwable The unexpected error, logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function act(string $action, int $id, int $userId, string $reason = ''): array
     {
@@ -1071,7 +1071,7 @@ final class TaskStaff
      *
      * @param Throwable $e The error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function isRefusal(Throwable $e): bool
     {

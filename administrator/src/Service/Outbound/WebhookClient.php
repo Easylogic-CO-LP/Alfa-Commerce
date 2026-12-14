@@ -22,21 +22,21 @@ use RuntimeException;
  * not followed (the Location a redirect names is read and returned, for staff), the connection is given 5 seconds and
  * the whole request 15. A Retry-After the answer carries is read in seconds or as an HTTP date.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WebhookClient
 {
     /**
      * Seconds to connect.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CONNECT_SECONDS = 5;
 
     /**
      * Seconds for the whole request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TOTAL_SECONDS = 15;
 
@@ -53,7 +53,7 @@ final class WebhookClient
      *
      * @throws RuntimeException When PHP has no curl.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function post(string $url, array $vetted, string $body, array $headers): array
     {
@@ -124,7 +124,7 @@ final class WebhookClient
      * @param string $value The header's value.
      * @param int $now The moment it is read, Unix seconds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function retryAfter(string $value, int $now): ?int
     {

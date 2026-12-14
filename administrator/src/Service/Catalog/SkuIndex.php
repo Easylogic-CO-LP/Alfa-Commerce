@@ -40,28 +40,28 @@ use Joomla\Database\ParameterType;
  *
  * @api READ ONLY: unit() and holder() find the unit a SKU names; keep() and forget() are the writers' own calls.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SkuIndex
 {
     /**
      * The registry.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_skus';
 
     /**
      * The longest SKU, the catalogue columns' width.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MAX_LENGTH = 255;
 
     /**
      * The products the update's fill reads at a time.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FILL_RANGE = 1000;
 
@@ -72,7 +72,7 @@ final class SkuIndex
      *
      * @param string $sku The SKU, trimmed here.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function unit(string $sku): SkuUnit|Refusal
     {
@@ -136,7 +136,7 @@ final class SkuIndex
      *
      * @param string $sku The SKU, trimmed here.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holder(string $sku): ?SkuUnit
     {
@@ -168,7 +168,7 @@ final class SkuIndex
      * @throws SkuInUseException When a unit takes a SKU another unit holds, or two of its units take one; the
      *                           caller's transaction rolls back.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function keep(int $itemId, array $before = []): void
     {
@@ -258,7 +258,7 @@ final class SkuIndex
      *
      * @param list<int> $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(array $itemIds): void
     {
@@ -285,7 +285,7 @@ final class SkuIndex
      *                                                                        each a text's parameter
      *                                                                        (NotificationText::readParameter() says it).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fill(): array
     {
@@ -352,7 +352,7 @@ final class SkuIndex
      *
      * @return array<string, list<array>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function duplicates(int $limit = 20): array
     {
@@ -387,7 +387,7 @@ final class SkuIndex
      * How many SKUs are held by more than one unit, counted in one statement: the total of which
      * {@see self::duplicates()} names the first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function duplicateCount(): int
     {
@@ -404,7 +404,7 @@ final class SkuIndex
      *
      * @param DatabaseInterface $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function duplicateSkus(DatabaseInterface $db): string
     {
@@ -434,7 +434,7 @@ final class SkuIndex
      *
      * @param string $sku The SKU, trimmed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function wellFormed(string $sku): bool
     {
@@ -446,7 +446,7 @@ final class SkuIndex
      *
      * @param string $sku The SKU.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shown(string $sku): string
     {
@@ -461,7 +461,7 @@ final class SkuIndex
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function skusOf(int $itemId): array
     {
@@ -476,7 +476,7 @@ final class SkuIndex
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function unitsOf(DatabaseInterface $db, int $itemId): array
     {
@@ -520,7 +520,7 @@ final class SkuIndex
      *
      * @return list<SkuUnit>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function heldBy(string $sku, int $exceptItemId, ?array $exceptUnit = null): array
     {
@@ -556,7 +556,7 @@ final class SkuIndex
      * @param DatabaseInterface $db The connection.
      * @param string $sku The SKU.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lockedHolder(DatabaseInterface $db, string $sku): ?SkuUnit
     {
@@ -575,7 +575,7 @@ final class SkuIndex
      * @param string $sku The SKU.
      * @param SkuUnit $holder The unit that holds it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function inUse(string $sku, SkuUnit $holder): SkuInUseException
     {
@@ -593,7 +593,7 @@ final class SkuIndex
      * @param DatabaseInterface $db The connection.
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function hasCurrentCombinations(DatabaseInterface $db, int $itemId): bool
     {
@@ -610,7 +610,7 @@ final class SkuIndex
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

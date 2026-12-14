@@ -35,7 +35,7 @@ use Joomla\Database\DatabaseInterface;
  *   aaa, badge moved to another corner             -> the same facts: nothing rebuilt
  *   aaa, value 10 -> 15, or a category added       -> other facts: the products it reaches, before and after, rebuilt
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CatalogueFacts
 {
@@ -94,7 +94,7 @@ final class CatalogueFacts
      *
      * @return array<string, mixed> The facts; equal arrays mean nothing the catalogue holds changed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function linked(DatabaseInterface $db, string $table, string $languageKey, int $id): array
     {
@@ -132,7 +132,7 @@ final class CatalogueFacts
      *
      * @return array<string, mixed> The facts; equal arrays mean no price the rule gives changed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function discount(DatabaseInterface $db, int $id): array
     {

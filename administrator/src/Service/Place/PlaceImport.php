@@ -63,28 +63,28 @@ use Throwable;
  * loaded again ({@see PlaceRegionsJob}): the regions the version brings are added unpublished, the shop's own names and
  * codes stay, nothing is deleted.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PlaceImport
 {
     /**
      * The places table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_places';
 
     /**
      * The key column of the places' language tables.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LANG_PK = 'id_place';
 
     /**
      * The #__alfa_meta row of the list's version the shop applied: {"version": ..., "applied": UTC}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META_RELEASE = 'places.release';
 
@@ -92,7 +92,7 @@ final class PlaceImport
      * The #__alfa_meta row of the names per content language: {"<suffix>": {"version", "source", "at"} or with
      * "failed" and its reason when the last download did not bring them}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META_NAMES = 'places.names';
 
@@ -100,21 +100,21 @@ final class PlaceImport
      * The #__alfa_meta row of the countries whose regions staff loaded: {"<key>": {"version": ..., "at": UTC}}, the
      * version of the list they were loaded from.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const META_REGIONS = 'places.regions';
 
     /**
      * The country a new shop starts with published, as its installation always did.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NEW_SHOP_PUBLISHED = 'GR';
 
     /**
      * Rows one statement writes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const ROWS_PER_WRITE = 200;
 
@@ -123,7 +123,7 @@ final class PlaceImport
      *
      * @var array<string, int>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $currencies = null;
 
@@ -136,7 +136,7 @@ final class PlaceImport
      * @param array<int, array{0: string, 1: string, 2: int}> $earlierPlaces The regions an earlier installation wrote,
      *                                                                       by id ({@see EarlierSeed::PLACES}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         private readonly DatabaseDriver $db,
@@ -159,7 +159,7 @@ final class PlaceImport
      *
      * @throws Throwable What ended the transaction; nothing was changed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function applyPackage(): array
     {
@@ -323,7 +323,7 @@ final class PlaceImport
      * @throws RuntimeException When the place is not a country of the list.
      * @throws Throwable What ended the transaction; nothing was changed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function loadRegions(int $countryId, bool $renewal = false): array
     {
@@ -446,7 +446,7 @@ final class PlaceImport
      *
      * @throws Throwable What ended the step's transaction; the step's places are as they were.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function applyLanguage(string $suffix, array $source, array $names, int $after, int $limit): array
     {
@@ -514,7 +514,7 @@ final class PlaceImport
      *
      * @return string[] The language tags asked for.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function oweNames(bool $onlyOwed): array
     {
@@ -546,7 +546,7 @@ final class PlaceImport
      *
      * @param string[] $suffixes The languages' table suffixes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function oweNamesFor(array $suffixes): void
     {
@@ -561,7 +561,7 @@ final class PlaceImport
      * @param string $suffix The language's table suffix.
      * @param array<string, string> $entry version and source, or failed and at.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recordLanguage(string $suffix, array $entry): void
     {
@@ -576,7 +576,7 @@ final class PlaceImport
      *
      * @return array<string, array<string, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function languagesApplied(): array
     {
@@ -589,7 +589,7 @@ final class PlaceImport
      *
      * @return string[] The keys of those countries.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function oweRegions(): array
     {
@@ -607,7 +607,7 @@ final class PlaceImport
      *
      * @param string $country The country's key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function forgetLoaded(string $country): void
     {
@@ -621,7 +621,7 @@ final class PlaceImport
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function regionsOwed(): array
     {
@@ -642,7 +642,7 @@ final class PlaceImport
     /**
      * The version of the list the shop applied, or null when it applied none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function appliedVersion(): ?string
     {
@@ -659,7 +659,7 @@ final class PlaceImport
      * @param string|null $sent What the list last wrote in that language; null when it never did.
      * @param array<string, string> $list The list's names (its English name).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function unedited(string $current, ?string $sent, array $list): bool
     {
@@ -675,7 +675,7 @@ final class PlaceImport
      *
      * @return array<string, array{kind: string, id: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function languages(): array
     {
@@ -694,7 +694,7 @@ final class PlaceImport
      *
      * @param array<string, array{kind: string, id: string}> $languages The content languages.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function copyNamesIntoLanguages(array $languages): void
     {
@@ -721,7 +721,7 @@ final class PlaceImport
      *
      * @return array<int, true> The ids linked now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function linkCountries(array &$rows, array $countries, array &$report): array
     {
@@ -805,7 +805,7 @@ final class PlaceImport
      * @param array<string, array> $countries The list's countries, by key.
      * @param string $version The list's version.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function linkDropped(array &$rows, array $current, array $countries, string $version): void
     {
@@ -858,7 +858,7 @@ final class PlaceImport
      *
      * @return int The rows keyed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function linkSeededRegions(string $version, array $languages, bool $hasName): int
     {
@@ -918,7 +918,7 @@ final class PlaceImport
      * @param array $report The import's report.
      * @param bool $linkOwn Whether a row of the shop's own (no key) may be linked by its code.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function linkPlace(array &$rows, string $key, string $code, ?int $parentId, array &$report, bool $linkOwn = true): ?object
     {
@@ -976,7 +976,7 @@ final class PlaceImport
      * @param bool $firstLink Whether the row was linked by this run.
      * @param array $report The import's report.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function settle(object $row, string $key, array $data, array $names, array $languages, array $current, bool $firstLink, array &$report): void
     {
@@ -1057,7 +1057,7 @@ final class PlaceImport
      * @param object $row The row.
      * @param array<string, array<int, string>> $current The names stored now, by language and id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function heldText(object $row, array $current): string
     {
@@ -1087,7 +1087,7 @@ final class PlaceImport
      *
      * @return int The new place's id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addPlace(string $key, array $data, int $parentId, array $names, array $languages, int $state, bool $hasName): int
     {
@@ -1134,7 +1134,7 @@ final class PlaceImport
      * @param int[] $retire The places the list no longer has.
      * @param int[] $back The places it has again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function markRetired(array $retire, array $back): void
     {
@@ -1165,7 +1165,7 @@ final class PlaceImport
      *
      * @return array<int, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function rows(string $where, bool $withName, int $limit = 0): array
     {
@@ -1201,7 +1201,7 @@ final class PlaceImport
      *
      * @return array<int, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function descendants(int $countryId): array
     {
@@ -1225,7 +1225,7 @@ final class PlaceImport
      *
      * @return array<string, array<int, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function currentNames(array $ids, array $languages): array
     {
@@ -1261,7 +1261,7 @@ final class PlaceImport
      * @param string $suffix The language's table suffix.
      * @param array<int, string> $names Place id => name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function writeNames(string $suffix, array $names): void
     {
@@ -1292,7 +1292,7 @@ final class PlaceImport
      * @param int $id The place.
      * @param array<string, string|null> $set Column => value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function update(int $id, array $set): void
     {
@@ -1319,7 +1319,7 @@ final class PlaceImport
      * @param int $id The place.
      * @param array $record The record.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function writeRecord(int $id, array $record): void
     {
@@ -1333,7 +1333,7 @@ final class PlaceImport
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function record(object $row): array
     {
@@ -1347,7 +1347,7 @@ final class PlaceImport
      *
      * @param string $code The code.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function currencyId(string $code): int
     {
@@ -1372,7 +1372,7 @@ final class PlaceImport
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function readMeta(string $name): array
     {
@@ -1395,7 +1395,7 @@ final class PlaceImport
      * @param string $name The fact.
      * @param array $value Its value, written as JSON.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function writeMeta(string $name, array $value): void
     {

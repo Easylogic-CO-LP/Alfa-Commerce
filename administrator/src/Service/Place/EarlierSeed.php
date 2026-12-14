@@ -22,7 +22,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Place;
  * and gives it the list's names in every language and the list's codes; any other text is the shop's own and stays
  * ({@see PlaceImport}). A row whose codes changed since (East Timor, TP) is found by that exact row only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class EarlierSeed
 {
@@ -32,7 +32,7 @@ final class EarlierSeed
      *
      * @var array<string, list<array{0: string, 1: string, 2: string}>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const COUNTRIES = [
         'BA' => [['Bosnia and Herzegowina', 'BA', 'BIH']],
@@ -86,7 +86,7 @@ final class EarlierSeed
      *
      * @var array<int, array{0: string, 1: string, 2: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DROPPED = [
         151 => ['Netherlands Antilles', 'AN', 'ANT'],
@@ -105,7 +105,7 @@ final class EarlierSeed
      *
      * @var array<int, array{0: string, 1: string, 2: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PLACES = [
         257 => ['East Macedonia and Thrace', 'GR-A', 84],
@@ -134,7 +134,7 @@ final class EarlierSeed
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function names(string $key): array
     {

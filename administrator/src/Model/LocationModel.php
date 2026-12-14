@@ -48,7 +48,7 @@ class LocationModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish and Unpublish.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0];
 
@@ -436,7 +436,7 @@ class LocationModel extends AlfaAdminModel
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function capabilityList(string|array|null $stored): array
     {

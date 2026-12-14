@@ -29,7 +29,7 @@ use Throwable;
  * (payment_method_type), never the live method row, which staff may have edited. The process page asks it for its
  * payment page; the order completed page and the customer's order page ask it for its block about the order.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class GatewayOfRecord
 {
@@ -51,7 +51,7 @@ final class GatewayOfRecord
      *
      * @return string ASKED, UNAVAILABLE or FAILED.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ask(string $paymentType, OrderProcessViewEvent|OrderCompleteViewEvent $event): string
     {
@@ -93,7 +93,7 @@ final class GatewayOfRecord
      *
      * @return array|null The descriptor (layout, layoutData, layoutPluginType, layoutPluginName), or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function block(string $paymentType, OrderProcessViewEvent|OrderCompleteViewEvent $event): ?array
     {
@@ -114,7 +114,7 @@ final class GatewayOfRecord
      *                                                                 (the page says so in neutral words and draws no
      *                                                                 block); the block it drew, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function completeView(OrderConfirmation $order): array
     {

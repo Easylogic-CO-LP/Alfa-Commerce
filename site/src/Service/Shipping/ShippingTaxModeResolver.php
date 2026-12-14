@@ -23,7 +23,7 @@ defined('_JEXEC') or die;
  * (#__alfa_shipments.shipping_tax_mode), and shipping money asks this service, never
  * the method row itself. There is no shop-level default and no inheritance.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ShippingTaxModeResolver
 {
@@ -40,7 +40,7 @@ final class ShippingTaxModeResolver
      *
      * @throws UnexpectedValueException When the method stores a mode that is none of the three.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resolve(ShipmentPricingContext $context): ShippingTaxMode
     {
@@ -54,7 +54,7 @@ final class ShippingTaxModeResolver
      *
      * @throws UnexpectedValueException When the method stores a mode that is none of the three.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ofMethod(int $methodId): ShippingTaxMode
     {

@@ -32,14 +32,14 @@ use Joomla\CMS\Factory;
  * Light, maintenance, owed by the runner (the span of its policy), a bite a chunk: the oldest sent ones first, then
  * the units after the last one looked at.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlertsDailyJob implements JobHandler
 {
     /**
      * The handler's name, and its one scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'stock.alerts_daily';
 
@@ -97,7 +97,7 @@ final class StockAlertsDailyJob implements JobHandler
      *
      * @return array{item: int, combination: int, deleted: int, looked: int, owed: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function state(JobRun $run): array
     {
@@ -115,7 +115,7 @@ final class StockAlertsDailyJob implements JobHandler
     /**
      * The moment a request sent before it has been kept long enough, UTC.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function before(): string
     {
@@ -125,7 +125,7 @@ final class StockAlertsDailyJob implements JobHandler
     /**
      * The requests, on the site's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function alerts(): StockAlerts
     {

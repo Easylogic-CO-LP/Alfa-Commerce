@@ -38,7 +38,7 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  *
  * Pause and Resume are the webhook's status (PATCH v1/alfa/webhooks/:id, state).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class WebhookdeliveriesController extends ApiController
 {
@@ -52,7 +52,7 @@ class WebhookdeliveriesController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'webhookdeliveries';
 
@@ -60,14 +60,14 @@ class WebhookdeliveriesController extends ApiController
      * The default view for the display method: the deliveries view every consumer's changes are answered by.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'outbounddeliveries';
 
     /**
      * Gate this resource on the Webhooks section: a webhook's deliveries are its Deliveries tab.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function aclSection(): string
     {
@@ -80,7 +80,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -98,7 +98,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @throws Save When a filter or the sort is none the list takes (400).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -115,7 +115,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -136,7 +136,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function trynow()
     {
@@ -159,7 +159,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function retry()
     {
@@ -177,7 +177,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function discard()
     {
@@ -197,7 +197,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function delete($id = null)
     {
@@ -213,7 +213,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @param int $id The webhook.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function pinWebhook(int $id): void
     {
@@ -231,7 +231,7 @@ class WebhookdeliveriesController extends ApiController
      *
      * @throws RefusedException When it is not (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireDelivery(int $webhookId, int $deliveryId): void
     {

@@ -91,7 +91,7 @@ class PriceDataLoader
      * forgetLoaded(), which every writer of the rows calls.
      *
      * @var array<int, list<object>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $rowsOf = [];
 
@@ -108,7 +108,7 @@ class PriceDataLoader
      *
      * @var array<int, int|null>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $combinationSwitches = [];
 
@@ -214,7 +214,7 @@ class PriceDataLoader
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function excludedItems(array $productIds): array
     {
@@ -245,7 +245,7 @@ class PriceDataLoader
      *
      * @param int $combinationId The combination.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function combinationDiscountSwitch(int $combinationId): ?int
     {
@@ -265,7 +265,7 @@ class PriceDataLoader
      *
      * @param int[] $combinationIds The combinations.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function readCombinationSwitches(array $combinationIds): void
     {
@@ -312,7 +312,7 @@ class PriceDataLoader
      *
      * @return array<int, list<object>> The rows by product, in id order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function publishedRowsOf(array $itemIds): array
     {
@@ -361,7 +361,7 @@ class PriceDataLoader
      *
      * @return list<object> The rows that apply.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function applying(array $rows, PriceContext $context, ?array $combinationIds): array
     {
@@ -557,7 +557,7 @@ class PriceDataLoader
      *
      * @return array<int, object[]> The rows by combination id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function loadCombinationPriceRowsFor(array $itemIds, array $combinationIds, PriceContext $context): array
     {
@@ -886,7 +886,7 @@ class PriceDataLoader
      *
      * @param PriceContext $context The context, for its moment.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function newProductsSql(PriceContext $context): string
     {

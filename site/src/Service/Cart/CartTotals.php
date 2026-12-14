@@ -252,7 +252,7 @@ final class CartTotals
     /**
      * @return ShippingTaxMode How the carrier's charge was taxed: the method's Shipping tax; fixed when nothing is
      *                         charged or a carrier stated the charge.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function shipmentTaxMode(): ShippingTaxMode
     {
@@ -262,7 +262,7 @@ final class CartTotals
     /**
      * @return ShippingTaxPart[] The carrier's charge at each rate when it is split over several; empty when it is at one
      *                           rate or untaxed.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function shipmentTaxParts(): array
     {

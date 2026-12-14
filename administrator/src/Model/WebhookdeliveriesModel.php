@@ -20,14 +20,14 @@ use Joomla\CMS\Factory;
  * ({@see OutboundModel}) pinned to that consumer, a webhook address, so the tab and the outgoing notifications screen
  * never read the rows differently.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class WebhookdeliveriesModel extends OutboundModel
 {
     /**
      * The admin-contract entity of this screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'webhookdelivery';
 
@@ -38,7 +38,7 @@ class WebhookdeliveriesModel extends OutboundModel
      * @param string $ordering The default ordering.
      * @param string $direction The default direction.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function populateState($ordering = 'd.id', $direction = 'DESC')
     {

@@ -19,7 +19,7 @@ use Alfa\Component\Alfa\Api\Helper\ApiInclude;
  * API Label model: the admin model plus the name resolved in the request language, and every language's name when the
  * read asks for it (include=translations). A write posts the name per language as the admin form does (name_en_gb).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelModel extends AdminLabelModel implements AnswersItem
 {
@@ -31,7 +31,7 @@ class LabelModel extends AdminLabelModel implements AnswersItem
      *
      * @return mixed Object on success, false on failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getApiItem($pk = null)
     {

@@ -30,7 +30,7 @@ use Joomla\Database\QueryInterface;
  * that takes none). Filters: a search (an id, a product or order, a consumer's name or an error), the state of work,
  * the destination's kind (a webhook address, an extension), the consumer told and when the change was recorded.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OutboundModel extends AlfaListModel
 {
@@ -39,7 +39,7 @@ class OutboundModel extends AlfaListModel
     /**
      * The admin-contract entity of this screen.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'delivery';
 
@@ -49,7 +49,7 @@ class OutboundModel extends AlfaListModel
      * @param array<string, mixed> $config The model's configuration.
      * @param MVCFactoryInterface|null $factory The MVC factory.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct($config = [], ?MVCFactoryInterface $factory = null)
     {
@@ -67,7 +67,7 @@ class OutboundModel extends AlfaListModel
      * @param string $ordering The default ordering.
      * @param string $direction The default direction.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function populateState($ordering = 'rank', $direction = 'ASC')
     {
@@ -83,7 +83,7 @@ class OutboundModel extends AlfaListModel
      *
      * @return list<object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItems()
     {
@@ -134,7 +134,7 @@ class OutboundModel extends AlfaListModel
     /**
      * The list's query: the deliveries with their consumer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getListQuery(): QueryInterface
     {

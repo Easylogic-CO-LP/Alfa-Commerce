@@ -119,7 +119,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      *
      * @var string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SEARCH_SETTINGS = [
         'search_index_aliases',
@@ -158,7 +158,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      *
      * @var array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $alfaOptionsBeforeSave = null;
 
@@ -576,7 +576,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      *
      * @param ContentPrepareEvent $event The text being prepared, with its context.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onContentPrepare(ContentPrepareEvent $event): void
     {
@@ -594,7 +594,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      *
      * @param EditorButtonsSetupEvent $event The editor's buttons being set up.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onEditorButtonsSetup(EditorButtonsSetupEvent $event): void
     {
@@ -804,7 +804,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      *
      * @param Event|array $event
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onUserBeforeDeleteGroup($event): void
     {
@@ -849,7 +849,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      *
      * @param int $groupId The group.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function groupDeleteRefusal(int $groupId): ?string
     {
@@ -1036,7 +1036,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      *
      * @param int $userId The deleted account.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function noticeAccountStillNamed(int $userId): void
     {
@@ -1255,7 +1255,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * @param array $before The Options before the save.
      * @param array $after The Options saved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function followSearchSettings(array $before, array $after): void
     {
@@ -1279,7 +1279,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * @param array $before The Options before the save.
      * @param array $after The Options saved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function followCategoryRule(array $before, array $after): void
     {
@@ -1307,7 +1307,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * @param array $before The Options before the save.
      * @param array $after The Options saved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function followStockSettings(array $before, array $after): void
     {
@@ -1924,7 +1924,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      *
      * @param ErrorEvent $event The application's error event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onError(ErrorEvent $event): void
     {

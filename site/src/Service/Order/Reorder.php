@@ -36,7 +36,7 @@ use Joomla\Database\DatabaseDriver;
  * A line the stock can only partly fill goes in with what is available, and says so: PARTIAL. Nothing is placed and the
  * order is not touched.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Reorder
 {
@@ -69,7 +69,7 @@ final class Reorder
      * @return object[] One per line, in the order's order: name, wanted (the order's quantity), added (what went in),
      *                  outcome (one of the constants above).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function order(int $orderId): array
     {
@@ -141,7 +141,7 @@ final class Reorder
      *
      * @return array<int, array{0: string, 1: string}> Each: the sentence, and its message type (message or warning).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sentences(array $outcomes): array
     {
@@ -186,7 +186,7 @@ final class Reorder
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lines(int $orderId): array
     {
@@ -241,7 +241,7 @@ final class Reorder
     /**
      * The database.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseDriver
     {

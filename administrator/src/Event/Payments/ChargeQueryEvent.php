@@ -23,7 +23,7 @@
  *         setFailure($error, $decline)     it holds it as refused;
  *         setNotSent($reason)              it has no record of it: the same attempt may be sent again.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 namespace Alfa\Component\Alfa\Administrator\Event\Payments;
@@ -40,7 +40,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      * The event's name: the gateway's public method of this name handles it.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onPaymentChargeQuery';
 
@@ -48,7 +48,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      * The arguments every question carries.
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const REQUIRED = ['order', 'reference', 'attempt', 'amount'];
 
@@ -59,7 +59,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      *
      * @throws InvalidArgumentException When an argument is missing or of the wrong kind.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(string $name, array $arguments = [])
     {
@@ -75,7 +75,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
     /**
      * The order the attempt paid for.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getOrder(): Order
     {
@@ -87,7 +87,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getReference(): array
     {
@@ -97,7 +97,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
     /**
      * The attempt's number, from 1, as the charge carried it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getAttempt(): int
     {
@@ -107,7 +107,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
     /**
      * The attempt's amount, as the charge carried it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getAmount(): Money
     {
@@ -119,7 +119,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      *
      * @param string $transactionId The provider's id of the charge, exactly as it gives it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setSuccess(string $transactionId): void
     {
@@ -132,7 +132,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      * @param string $reference What the provider holds it by.
      * @param string $reason Operator-safe reason (translated, no secrets).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setPending(string $reference, string $reason): void
     {
@@ -146,7 +146,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      *
      * @throws InvalidArgumentException When it is not an object.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function onSetOrder(mixed $value): object
     {
@@ -166,7 +166,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      *
      * @throws InvalidArgumentException When it is not an array.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function onSetReference(mixed $value): array
     {
@@ -184,7 +184,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      *
      * @throws InvalidArgumentException When it is not an integer of at least 1.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function onSetAttempt(mixed $value): int
     {
@@ -202,7 +202,7 @@ class ChargeQueryEvent extends ChargeAnswerEvent
      *
      * @throws InvalidArgumentException When it is not a Money.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function onSetAmount(mixed $value): Money
     {

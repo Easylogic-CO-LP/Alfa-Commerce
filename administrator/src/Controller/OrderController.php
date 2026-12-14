@@ -1343,7 +1343,7 @@ class OrderController extends FormController
      * POST, token-checked, Orders edit. The card's sibling form posts the code, the coupon it replaces (0 = none) and
      * the order; {@see OrderCoupons::add()} decides, and the page says what it did or why it did not.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function addCoupon(): void
     {
@@ -1386,7 +1386,7 @@ class OrderController extends FormController
      * POST, token-checked, Orders edit. The button names the coupon (id_order_cart_rule); {@see OrderCoupons::remove()}
      * decides.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removeCoupon(): void
     {
@@ -1576,7 +1576,7 @@ class OrderController extends FormController
      * never pay here: the customer pays on the shop's payment page. A sent link is written to Joomla's User Actions
      * Log; the operator reads the outcome at once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function sendPaymentLink(): void
     {
@@ -1622,7 +1622,7 @@ class OrderController extends FormController
      * order's as they stand now. The ask goes on the history in the operator's name, the e-mail's own record follows
      * it, and the operator is told the outcome the single ended in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resendStatusEmail(): void
     {

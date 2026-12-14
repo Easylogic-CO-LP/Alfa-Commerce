@@ -58,7 +58,7 @@ class HtmlView extends BaseHtmlView
      * downloaded, each with the reason ({@see self::placesTip()}).
      *
      * @var array{failed: list<array{language: string, reason: string}>}
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $placesTip = ['failed' => []];
 
@@ -67,7 +67,7 @@ class HtmlView extends BaseHtmlView
      * gets the row's Load regions), and how many places the shop has inside it ({@see self::countryRows()}).
      *
      * @var array<int, array{listed: int, held: int}>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $countryRows = [];
 
@@ -76,7 +76,7 @@ class HtmlView extends BaseHtmlView
      * (the order the list opens in, once the language's order is built, {@see PlaceOrder}).
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public bool $treeOrder = false;
 
@@ -190,7 +190,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array{failed: list<array{language: string, reason: string}>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function placesTip(): array
     {
@@ -225,7 +225,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array<int, array{listed: int, held: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function countryRows(): array
     {

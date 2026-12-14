@@ -25,7 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAuditJob;
  * out of date once an operation was journaled after the version its run began at, from that operation's moment. Stock
  * changes write nothing for it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAuditStore extends StoredResult
 {
@@ -51,7 +51,7 @@ final class StockAuditStore extends StoredResult
      *
      * @return array<string, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function counts(array $summary): array
     {
@@ -75,7 +75,7 @@ final class StockAuditStore extends StoredResult
      *
      * @param array<string, int> $counts The categories with findings and their counts (counts()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sentence(array $counts): array
     {
@@ -95,7 +95,7 @@ final class StockAuditStore extends StoredResult
      *
      * @param array $summary The stored summary.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function outOfDateSince(array $summary): ?string
     {

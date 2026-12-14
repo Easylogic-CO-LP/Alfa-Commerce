@@ -565,7 +565,7 @@ class CartModel extends ItemModel
      *
      * @return int
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function profileIdOf(int $userId): int
     {

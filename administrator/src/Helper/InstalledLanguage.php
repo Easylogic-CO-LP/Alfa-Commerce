@@ -25,28 +25,28 @@ use Joomla\CMS\Language\LanguageHelper;
  *   fr-FR, no French pack in the administrator             -> null
  *   ../../tmp/x, el_GR, el-GR"><b>                         -> null
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class InstalledLanguage
 {
     /**
      * The storefront's side of the site: its language folder, language/.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SITE = 'site';
 
     /**
      * The administrator's side of the site: its language folder, administrator/language/.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ADMINISTRATOR = 'administrator';
 
     /**
      * Joomla's tag: the shape the Content Languages screen accepts and the only folder names Joomla lists as languages.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const SHAPE = '/^[a-z]{2,3}-[A-Z]{2}$/';
 
@@ -54,7 +54,7 @@ final class InstalledLanguage
      * The installed languages of each side, read once per request: client => [tag => true].
      *
      * @var array<string, array<string, true>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $installed = [];
 
@@ -67,7 +67,7 @@ final class InstalledLanguage
      *
      * @return string|null The tag; null when it must not be loaded.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function tag(string $tag, string $client = self::ADMINISTRATOR): ?string
     {
@@ -85,7 +85,7 @@ final class InstalledLanguage
      *
      * @return array<string, true> Tag => true.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function installed(string $client): array
     {

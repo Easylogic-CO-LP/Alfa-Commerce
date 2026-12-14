@@ -39,7 +39,7 @@ class HtmlView extends FormView
     /**
      * The Try on a product popup's id, the Reach menu item's target.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TRIAL_POPUP = 'alfaDiscountTrial';
 
@@ -47,7 +47,7 @@ class HtmlView extends FormView
      * The saved rule the form's Reach button lists and checks (DiscountReach); 0 for a new rule, which has nothing to
      * reach yet, no Reach button and no reach check card.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public int $reachOf = 0;
 
@@ -55,7 +55,7 @@ class HtmlView extends FormView
      * The rule's reach check as last done and stored (DiscountReach::stored()), for the card to show with its moment;
      * null when none is stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?array $reachStored = null;
 
@@ -63,7 +63,7 @@ class HtmlView extends FormView
      * Whether the screen draws the saved rule's Try on a product popup, which its Reach menu opens: for a user who may
      * edit discounts, as the trial's task asks.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public bool $tryOn = false;
 
@@ -162,7 +162,7 @@ class HtmlView extends FormView
      *
      * @param bool $canCheck Whether the user may ask for the check.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addReachButton(bool $canCheck): void
     {

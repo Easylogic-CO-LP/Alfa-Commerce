@@ -34,14 +34,14 @@ use Joomla\CMS\Session\Session;
  *
  *   The editor on its English tab, Try on a product   -> the popup's Language is English
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class SectiontrialField extends FormField
 {
     /**
      * The popup's id, the edit screen's and the button's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const POPUP = 'alfaSectionTrial';
 
@@ -49,7 +49,7 @@ class SectiontrialField extends FormField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Sectiontrial';
 
@@ -59,7 +59,7 @@ class SectiontrialField extends FormField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getInput()
     {
@@ -83,7 +83,7 @@ class SectiontrialField extends FormField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLabel()
     {

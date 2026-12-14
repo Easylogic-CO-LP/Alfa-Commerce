@@ -22,7 +22,7 @@ use Joomla\Database\DatabaseInterface;
 /**
  * The products the Stock alerts list filters by: those somebody asked about, by name, never every product of the shop.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class StockalertproductField extends ListField
 {
@@ -31,7 +31,7 @@ class StockalertproductField extends ListField
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'stockalertproduct';
 
@@ -40,7 +40,7 @@ class StockalertproductField extends ListField
      *
      * @return array The option set.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions(): array
     {

@@ -50,7 +50,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $showonSummaries = [];
 

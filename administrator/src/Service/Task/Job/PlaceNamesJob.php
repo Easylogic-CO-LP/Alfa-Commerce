@@ -45,28 +45,28 @@ use Joomla\Database\DatabaseInterface;
  * later the first time and a day later after that, and once a day after it gives up, until the names come. That
  * finishes one download; nothing is checked on a schedule. Light; its steps call cdn.alfacommerce.gr.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PlaceNamesJob implements JobHandler, TaskSettleListener
 {
     /**
      * The handler's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'places.names';
 
     /**
      * Places one step writes first; the runner sizes the next steps by the time it took.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FIRST_BATCH = 200;
 
     /**
      * Seconds the first failed download waits at least before it is tried again, and every later one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const RETRY_AFTER = [3600, 86400];
 
@@ -76,7 +76,7 @@ final class PlaceNamesJob implements JobHandler, TaskSettleListener
      *
      * @param string $suffix The language's table suffix or tag (de_de, de-DE).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scopeFor(string $suffix): string
     {
@@ -89,7 +89,7 @@ final class PlaceNamesJob implements JobHandler, TaskSettleListener
      *
      * @param string $scopeKey The job's scope key ({@see self::scopeFor()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function covers(string $scopeKey): string
     {
@@ -103,7 +103,7 @@ final class PlaceNamesJob implements JobHandler, TaskSettleListener
      * @param string $suffix The language's table suffix or tag (de_de, de-DE).
      * @param DateTimeImmutable|null $notBefore Not before this moment; at once when absent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueueFor(string $suffix, ?DateTimeImmutable $notBefore = null): Enqueued
     {
@@ -189,7 +189,7 @@ final class PlaceNamesJob implements JobHandler, TaskSettleListener
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function ownNames(DatabaseInterface $db, array $names): array
     {
@@ -205,7 +205,7 @@ final class PlaceNamesJob implements JobHandler, TaskSettleListener
      *
      * @param TaskSettlement $settlement How the job ended.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function settled(TaskSettlement $settlement): void
     {

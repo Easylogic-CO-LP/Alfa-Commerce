@@ -40,7 +40,7 @@ class InventoryauditModel extends BaseDatabaseModel
      *
      * @return array See StockAuditStore::status().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getStatus(): array
     {
@@ -56,7 +56,7 @@ class InventoryauditModel extends BaseDatabaseModel
      *
      * @return array{rows: list<array>, total: int, start: int, limit: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getPage(string $section, int $start, int $limit): array
     {
@@ -66,7 +66,7 @@ class InventoryauditModel extends BaseDatabaseModel
     }
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function store(): StockAuditStore
     {

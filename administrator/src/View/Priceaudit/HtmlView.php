@@ -32,7 +32,7 @@ use Joomla\CMS\Toolbar\ToolbarHelper;
  * Super Users only. The report is rendered from a fixed-path partial, not through the overridable template system, so
  * a template override cannot hide or fake a finding; the template only echoes the rendered string.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class HtmlView extends BaseHtmlView
 {
@@ -41,7 +41,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BADGES = [
         PriceAudit::SECTION_UNPRICED => 'bg-danger',
@@ -62,7 +62,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $status = [];
 
@@ -72,28 +72,28 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, array{rows: list<array>, total: int, start: int, limit: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $pages = [];
 
     /**
      * The section whose pages are walked, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public string $section = '';
 
     /**
      * The report, rendered from the fixed-path partial in {@see self::display()}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public string $reportHtml = '';
 
     /**
      * The shop's currency, which every money figure of the report is in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public Currency $currency;
 
@@ -104,7 +104,7 @@ class HtmlView extends BaseHtmlView
      *
      * @throws NotAllowed When the user is not a Super User.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null): void
     {
@@ -143,7 +143,7 @@ class HtmlView extends BaseHtmlView
      *
      * @param string $section A section of the report.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function badge(string $section): string
     {
@@ -154,7 +154,7 @@ class HtmlView extends BaseHtmlView
      * Build the toolbar: the check is reached from the discounts and taxes lists, from Tools > Maintenance, and from
      * the dashboard when it has something to act on; the way back leads to the lists its findings are put right on.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function addToolbar(): void
     {

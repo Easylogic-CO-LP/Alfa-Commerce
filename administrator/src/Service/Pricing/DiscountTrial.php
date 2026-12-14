@@ -47,7 +47,7 @@ use RuntimeException;
  *
  * The language tried is the product page's: the name the page gives the rule is its name for the shopper in it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DiscountTrial
 {
@@ -57,7 +57,7 @@ final class DiscountTrial
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const PART_REASONS = [
         RuleReach::PART_CATEGORIES => 'COM_ALFA_DISCOUNT_TRIAL_CATEGORIES',
@@ -91,7 +91,7 @@ final class DiscountTrial
      *
      * @throws RuntimeException When the rule does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function run(DatabaseInterface $db, int $discountId, int $itemId, User $visitor, string $visitorName, string $language): array
     {
@@ -198,7 +198,7 @@ final class DiscountTrial
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function whyNot(DatabaseInterface $db, object $rule, int $itemId, PriceContext $context, string $now, array $rows, array $applied): array
     {

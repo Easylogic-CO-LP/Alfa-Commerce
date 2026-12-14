@@ -21,7 +21,7 @@ use Doctrine\Inflector\InflectorFactory;
  * records, HasFeaturedTrait). The webservices plugin registers POST v1/alfa/<resource>/batch, /checkin, /state and
  * /featured for these alone, and the API's tasks run the same model (RunsListBatch, RunsListCheckin, RunsListStatus).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ApiListActions
 {
@@ -34,7 +34,7 @@ final class ApiListActions
      *
      * @return class-string<AlfaAdminModel>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function modelClass(string $resource): ?string
     {
@@ -57,7 +57,7 @@ final class ApiListActions
      *
      * @param string $resource The controller's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function modelName(string $resource): string
     {
@@ -69,7 +69,7 @@ final class ApiListActions
      *
      * @param string $resource The controller's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function batches(string $resource): bool
     {
@@ -83,7 +83,7 @@ final class ApiListActions
      *
      * @param string $resource The controller's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checksIn(string $resource): bool
     {
@@ -99,7 +99,7 @@ final class ApiListActions
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function states(string $resource): array
     {
@@ -113,7 +113,7 @@ final class ApiListActions
      *
      * @param string $resource The controller's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function features(string $resource): bool
     {

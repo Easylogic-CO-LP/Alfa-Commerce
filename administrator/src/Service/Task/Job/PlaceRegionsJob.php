@@ -40,21 +40,21 @@ use Joomla\Database\DatabaseDriver;
  * A download that fails changes nothing and is tried again by the runner, an hour later at first, then on the tasks'
  * longer waits, and once a day after the runner gives up, until it succeeds. Light; its step calls cdn.alfacommerce.gr.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PlaceRegionsJob implements JobHandler, TaskSettleListener
 {
     /**
      * The handler's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'places.regions';
 
     /**
      * Seconds a failed download waits at least before it is tried again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RETRY_AFTER = 3600;
 
@@ -64,7 +64,7 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
      *
      * @param string $country The country's key, in either case.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scopeFor(string $country): string
     {
@@ -77,7 +77,7 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
      *
      * @param string $scopeKey The job's scope key ({@see self::scopeFor()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function covers(string $scopeKey): string
     {
@@ -102,7 +102,7 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
      * @param string $country The country's key, in either case.
      * @param DateTimeImmutable|null $notBefore Not before this moment; at once when absent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueueFor(string $country, ?DateTimeImmutable $notBefore = null): Enqueued
     {
@@ -170,7 +170,7 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
      *
      * @param TaskSettlement $settlement How the job ended.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function settled(TaskSettlement $settlement): void
     {
@@ -186,7 +186,7 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
      *
      * @param string $country The key, in either case.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function key(string $country): string
     {
@@ -198,7 +198,7 @@ final class PlaceRegionsJob implements JobHandler, TaskSettleListener
      *
      * @param string $country The key, in either case.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function scope(string $country): string
     {

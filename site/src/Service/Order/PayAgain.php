@@ -54,7 +54,7 @@ use Throwable;
  *   PaymentsPlugin::supportsPayAgain() true: its process view opens a new attempt for an existing order. A gateway that
  *   does not answer, or fails to, is refused; core's Standard method, paid outside the shop, keeps the default.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PayAgain
 {
@@ -89,7 +89,7 @@ final class PayAgain
      * @param int $orderId The order the address names.
      * @param string $token The token the address carries.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function orderFromLink(int $orderId, string $token): ?object
     {
@@ -107,7 +107,7 @@ final class PayAgain
      *
      * @param int $orderId The order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function verdict(int $orderId): string
     {
@@ -121,7 +121,7 @@ final class PayAgain
      *
      * @param object $order The order's row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function verdictFor(object $order): string
     {
@@ -175,7 +175,7 @@ final class PayAgain
      *
      * @return string '' when the order carries no key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function link(object $order): string
     {
@@ -199,7 +199,7 @@ final class PayAgain
      *
      * @param string $verdict One of the constants above, not OPEN.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sentence(string $verdict): string
     {
@@ -220,7 +220,7 @@ final class PayAgain
      *
      * @param object $order The order's row.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function gatewayAvailable(object $order): bool
     {
@@ -264,7 +264,7 @@ final class PayAgain
      *
      * @param int $orderId The order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function row(int $orderId): ?object
     {
@@ -288,7 +288,7 @@ final class PayAgain
     /**
      * The database driver.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

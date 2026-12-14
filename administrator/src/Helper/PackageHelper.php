@@ -165,7 +165,7 @@ class PackageHelper
      * @throws RefusedException When there is nothing to export (409): unchanged, unverified or not_in_package.
      * @throws RuntimeException When the export failed (the tools log says why).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function exportArchive(string $installRoot, bool $changedOnly): array
     {
@@ -211,7 +211,7 @@ class PackageHelper
      *
      * @param Throwable $error What went wrong.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function exportFailed(Throwable $error): RuntimeException
     {
@@ -228,7 +228,7 @@ class PackageHelper
      * @param string $path Absolute path to the archive on disk.
      * @param string $filename The download's file name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function send(CMSApplication $app, string $path, string $filename): void
     {

@@ -26,7 +26,7 @@ use UnexpectedValueException;
  * the class here and gets that class back, checked: a lookup that finds no such model, or finds another class, is an
  * error that says what came instead, never a method called on a model that does not have it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Models
 {
@@ -49,7 +49,7 @@ final class Models
      * @throws InvalidArgumentException When the class is not a model of com_alfa or of a Joomla component.
      * @throws UnexpectedValueException When the factory gives no model of that class.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function create(string $class, array $config = [], ?MVCFactoryInterface $factory = null): BaseDatabaseModel
     {
@@ -78,7 +78,7 @@ final class Models
      *
      * @throws UnexpectedValueException When it is not one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(mixed $model, string $class): BaseDatabaseModel
     {
@@ -97,7 +97,7 @@ final class Models
      *
      * @throws UnexpectedValueException When the booted component has no MVC factory (com_alfa's always has).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function factory(string $component = 'com_alfa'): MVCFactoryInterface
     {

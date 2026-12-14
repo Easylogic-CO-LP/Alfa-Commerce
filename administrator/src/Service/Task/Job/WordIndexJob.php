@@ -43,21 +43,21 @@ use Throwable;
  * catalogue job does, and never runs beside it. It keeps its own transactions, as the catalogue job does: each product
  * is written in a transaction begun after its lock's grant.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WordIndexJob implements JobHandler
 {
     /**
      * The handler's name, and its one scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'search.words';
 
     /**
      * The products a pass names as failed in its report.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const REPORT_IDS = 20;
 
@@ -66,7 +66,7 @@ final class WordIndexJob implements JobHandler
      *
      * @return int The job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueue(): int
     {
@@ -165,7 +165,7 @@ final class WordIndexJob implements JobHandler
      * @param int $failures The products whose words failed.
      * @param int[] $failed The first of them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function finish(int $walked, int $failures, array $failed): JobChunk
     {
@@ -192,7 +192,7 @@ final class WordIndexJob implements JobHandler
     /**
      * The site's connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function db(): \Joomla\Database\DatabaseInterface
     {

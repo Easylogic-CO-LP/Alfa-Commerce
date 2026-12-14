@@ -239,7 +239,7 @@ class UserInfoHelper
      *
      * @return array The filtered field values; empty when validation failed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function adminValues(int $userId, array $posted, array &$errors): array
     {

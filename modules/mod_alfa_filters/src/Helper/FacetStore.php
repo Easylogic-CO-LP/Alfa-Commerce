@@ -41,7 +41,7 @@ use Throwable;
  * layout). The store follows the shop's caching switch (Options, Enable cache); off, only the request's own answer is
  * kept.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class FacetStore
 {
@@ -53,7 +53,7 @@ final class FacetStore
      *
      * @var int
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MAX_AGE = 300;
 
@@ -63,7 +63,7 @@ final class FacetStore
      *
      * @var int
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SLOTS = 256;
 
@@ -72,7 +72,7 @@ final class FacetStore
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const GROUP = 'mod_alfa_filters';
 
@@ -81,14 +81,14 @@ final class FacetStore
      *
      * @var array<string, array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $answers = [];
 
     /**
      * The cache, made once a request; false when the shop's caching is off or it cannot be made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static CallbackController|false|null $cache = null;
 
@@ -100,7 +100,7 @@ final class FacetStore
      * @param array $counts What the panel counts, as a key's part ([counts shown, discount rules shown]).
      * @param callable $count fn(): array, the counting.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function counted(object $model, array $counts, callable $count): array
     {
@@ -148,7 +148,7 @@ final class FacetStore
      *
      * @param object $model The items model.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function answered(object $model): ?array
     {
@@ -175,7 +175,7 @@ final class FacetStore
      * @param CallbackController $cache The cache.
      * @param string $id The slot.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function read(CallbackController $cache, string $id): ?array
     {
@@ -193,7 +193,7 @@ final class FacetStore
     /**
      * The cache, or false when the shop's caching is off or Joomla cannot make it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function cache(): CallbackController|false
     {

@@ -23,14 +23,14 @@ use Joomla\Database\DatabaseInterface;
  * manufacturers and its products; places, customer groups and customers narrow the shoppers, not the products. Every
  * condition is RuleReach's, the builder the reach itself is counted by.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DiscountExclusions
 {
     /**
      * @param DatabaseInterface $db The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
@@ -43,7 +43,7 @@ final class DiscountExclusions
      *
      * @return array{by_rule: int, own: int}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function counts(int $discountId): array
     {

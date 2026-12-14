@@ -25,7 +25,7 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
  * A payment method's checkup over the REST API: its Check connection, through the code the button runs and with its
  * permission (Payment Methods: Edit), because it spends the merchant's credentials on a call to the provider.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PaymentcheckupController extends ApiController
 {
@@ -35,7 +35,7 @@ class PaymentcheckupController extends ApiController
      * The content type of the answer.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'paymentcheckup';
 
@@ -43,7 +43,7 @@ class PaymentcheckupController extends ApiController
      * The view the answer uses.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'paymentcheckup';
 
@@ -52,7 +52,7 @@ class PaymentcheckupController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -74,7 +74,7 @@ class PaymentcheckupController extends ApiController
      *
      * @throws ResourceNotFound When there is no such method (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function check()
     {
@@ -119,7 +119,7 @@ class PaymentcheckupController extends ApiController
      *
      * @param string $text The text, with its markup.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function plain(string $text): string
     {

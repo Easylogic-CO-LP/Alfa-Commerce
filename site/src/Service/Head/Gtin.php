@@ -17,7 +17,7 @@ namespace Alfa\Component\Alfa\Site\Service\Head;
  * refuse: those each shop gives within its own walls, which name another product in every shop (they begin with 02, 04
  * or 2; of 8 digits, with 0 or 2), and a coupon's (05, 98 or 99).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Gtin
 {
@@ -28,7 +28,7 @@ final class Gtin
      *
      * @return array<string, string> gtin8, gtin12, gtin13 or gtin14 => the digits; empty when it is no such number.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function property(?string $barcode): array
     {
@@ -47,7 +47,7 @@ final class Gtin
      *
      * @param string $digits The number.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function checks(string $digits): bool
     {
@@ -65,7 +65,7 @@ final class Gtin
      *
      * @param string $digits The number.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function reserved(string $digits): bool
     {

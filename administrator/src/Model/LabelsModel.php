@@ -21,7 +21,7 @@ use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 /**
  * The list of the shop's labels: in their order, each with its categories and how many products show it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelsModel extends AlfaListModel
 {
@@ -29,13 +29,13 @@ class LabelsModel extends AlfaListModel
      * The page's rows once their categories and counts are read; null until then.
      *
      * @var list<object>|null
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?array $enriched = null;
 
     /**
      * @var string The entity a plugin targets with $context->targets('label').
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $alfaEntity = 'label';
 
@@ -45,7 +45,7 @@ class LabelsModel extends AlfaListModel
      * @param array $config An optional associative array of configuration settings.
      * @param MVCFactoryInterface|null $factory The factory.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct($config = [], ?MVCFactoryInterface $factory = null)
     {
@@ -73,7 +73,7 @@ class LabelsModel extends AlfaListModel
      *
      * @return mixed Array of data items on success, false on failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItems()
     {
@@ -143,7 +143,7 @@ class LabelsModel extends AlfaListModel
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function populateState($ordering = 'a.ordering', $direction = 'ASC')
     {
@@ -157,7 +157,7 @@ class LabelsModel extends AlfaListModel
      *
      * @return string A store id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getStoreId($id = '')
     {
@@ -170,7 +170,7 @@ class LabelsModel extends AlfaListModel
      *
      * @return \Joomla\Database\QueryInterface
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getListQuery()
     {

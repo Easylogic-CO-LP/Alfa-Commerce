@@ -37,21 +37,21 @@ use Throwable;
  * over with no answer: held for staff (Resend). Sending mail switched off: failed at once, never retried by itself; the
  * request waits. No address is written to the task's history or a log: a failure's text has the address taken out.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockAlertEmail implements TaskHandler
 {
     /**
      * The handler's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'stock.alert_email';
 
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function policy(): TaskPolicy
     {
@@ -67,7 +67,7 @@ final class StockAlertEmail implements TaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function run(TaskRun $run): void
     {

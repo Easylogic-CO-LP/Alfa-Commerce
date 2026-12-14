@@ -25,7 +25,7 @@ use Throwable;
  * layout form.field.deliverydestination, which a template overrides at
  * html/layouts/com_alfa/form/field/deliverydestination.php.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class DeliverydestinationField extends CheckoutfieldField
 {
@@ -33,7 +33,7 @@ class DeliverydestinationField extends CheckoutfieldField
      * Field type id: must match the XML `type` and this file's name.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'deliverydestination';
 
@@ -42,7 +42,7 @@ class DeliverydestinationField extends CheckoutfieldField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getInput()
     {
@@ -52,7 +52,7 @@ class DeliverydestinationField extends CheckoutfieldField
     /**
      * The line under the picker. A shop whose checkout fields cannot be read gets no line: the picker says so itself.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function status(): string
     {

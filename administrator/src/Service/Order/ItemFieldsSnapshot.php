@@ -321,7 +321,7 @@ class ItemFieldsSnapshot
      *
      * @return array{selection: array, optionValueIds: array, payloads: array}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function selectionOf(object $item, array $rows): array
     {

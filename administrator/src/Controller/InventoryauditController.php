@@ -84,7 +84,7 @@ class InventoryauditController extends BaseController
      *
      * @throws NotAllowed Without a POST, the form token or Super User rights.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reconcileAll(): void
     {
@@ -181,7 +181,7 @@ class InventoryauditController extends BaseController
      *
      * @throws NotAllowed Without a POST, the form token or Super User rights.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recheck(): void
     {
@@ -211,7 +211,7 @@ class InventoryauditController extends BaseController
      *
      * @return array|null What it did, or null when it was refused or failed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function say(User $operator, callable $call, string $refused = 'error', ?callable $type = null): ?array
     {
@@ -237,7 +237,7 @@ class InventoryauditController extends BaseController
      *
      * @param string $text The sentence.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function escape(string $text): string
     {

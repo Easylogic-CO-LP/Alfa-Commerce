@@ -34,20 +34,20 @@ use Throwable;
  * minutes later, so a burst of changes is judged by one run; the Dashboard's figures, which read the same money, are
  * marked with it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ReconciliationStore extends StoredResult
 {
-    /** The orders the facts call broken, and the orders that name no currency. @since 2.3.0 */
+    /** The orders the facts call broken, and the orders that name no currency. @since 3.0.0 */
     public const SECTION_NEEDS = 'needs';
 
-    /** The orders holding more than they ask. @since 2.3.0 */
+    /** The orders holding more than they ask. @since 3.0.0 */
     public const SECTION_OVERPAID = 'overpaid';
 
     /**
      * The minutes a change waits before the run it owes, so a burst of changes is judged once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CHANGE_MINUTES = 10;
 
@@ -88,7 +88,7 @@ final class ReconciliationStore extends StoredResult
      *
      * @param array<string, int> $counts The sections with orders and their counts (counts()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sentence(array $counts): array
     {
@@ -109,7 +109,7 @@ final class ReconciliationStore extends StoredResult
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function orderIds(string $section): array
     {
@@ -123,7 +123,7 @@ final class ReconciliationStore extends StoredResult
      *
      * @param DatabaseDriver|null $db The connection the change is written on; the site's when omitted.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function changed(?DatabaseDriver $db = null): void
     {

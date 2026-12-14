@@ -49,7 +49,7 @@ use Throwable;
  * customer. What other code of Alfa Commerce records itself is left to it: refunds, disputes, a cart taken over and
  * the order placed from it, Clear everything. Joomla records the saving of the Options.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Alfa extends CMSPlugin implements SubscriberInterface
 {
@@ -61,7 +61,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @var array<string, array{0: string, 1: string, 2: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const RECORDS = [
         'item' => ['#__alfa_items', 'id_item', 'name'],
@@ -86,7 +86,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const ORDER_EDITS = [
         'order.edited', 'order.customer_changed', 'item.added', 'item.edited', 'item.deleted',
@@ -99,7 +99,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @var array<string, bool>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $recorded = [];
 
@@ -108,7 +108,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @var array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $names = [];
 
@@ -117,7 +117,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @var array<int, array<string, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $prices = [];
 
@@ -126,7 +126,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function getSubscribedEvents(): array
     {
@@ -147,7 +147,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param BeforeSaveEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onContentBeforeSave(BeforeSaveEvent $event): void
     {
@@ -166,7 +166,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param AfterSaveEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onContentAfterSave(AfterSaveEvent $event): void
     {
@@ -199,7 +199,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param BeforeDeleteEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onContentBeforeDelete(BeforeDeleteEvent $event): void
     {
@@ -220,7 +220,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param AfterDeleteEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onContentAfterDelete(AfterDeleteEvent $event): void
     {
@@ -241,7 +241,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param AfterChangeStateEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onContentChangeState(AfterChangeStateEvent $event): void
     {
@@ -270,7 +270,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param CombinationsChangedEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onCombinationsChanged(CombinationsChangedEvent $event): void
     {
@@ -288,7 +288,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param RecordsChangedEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onRecordsChanged(RecordsChangedEvent $event): void
     {
@@ -311,7 +311,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param OrderActivityEvent $event The event.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function onOrderActivity(OrderActivityEvent $event): void
     {
@@ -361,7 +361,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * Who acts, when it is somebody of the staff: signed in to the administrator or the REST API. Null for a shopper,
      * the background work, the console, and while an extension is installed or updated.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function staff(): ?User
     {
@@ -386,7 +386,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * @param string $context The context, com_alfa.item.
      * @param bool $orders Whether an order is followed here: what is saved of one is told by its timeline.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function entityOf(string $context, bool $orders = false): ?string
     {
@@ -408,7 +408,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * @param bool $repriced Whether the save changed its prices.
      * @param string|null $title Its name; read when null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function recordSave(string $entity, int $id, bool $repriced, ?string $title = null): void
     {
@@ -432,7 +432,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      * @param string $title The record's name.
      * @param array<string, string> $more The sentence's other facts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function record(string $entity, int $id, string $act, string $title, array $more = []): void
     {
@@ -470,7 +470,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @return string The name; '' when the data does not give it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function nameIn(string $entity, array $data): string
     {
@@ -488,7 +488,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @return string The name, '#7' when it has none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function nameOf(string $entity, int $id): string
     {
@@ -520,7 +520,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param int $id The status.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function statusName(int $id): string
     {
@@ -536,7 +536,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function pricesOf(int $itemId): array
     {
@@ -557,7 +557,7 @@ final class Alfa extends CMSPlugin implements SubscriberInterface
      *
      * @param callable(): void $work The work.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function quietly(callable $work): void
     {

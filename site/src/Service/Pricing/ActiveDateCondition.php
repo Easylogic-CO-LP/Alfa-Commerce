@@ -43,7 +43,7 @@ class ActiveDateCondition
      * @param string|null $referenceDate Evaluate at this moment instead of the live UTC clock.
      *
      * @return string The SQL condition.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getStartedCondition(string $startField, ?string $referenceDate = null): string
     {

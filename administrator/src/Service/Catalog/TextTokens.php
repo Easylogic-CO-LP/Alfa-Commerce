@@ -44,7 +44,7 @@ use Joomla\CMS\Language\Text;
  * The syntax is a public service for an extension with codes of its own in braces: has(), pattern(), plain(), words()
  * and replace() with its own reader of a code read its codes the same way, and their empty lines go the same way.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class TextTokens
 {
@@ -67,7 +67,7 @@ final class TextTokens
      * Every code's name.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAMES = [self::FIELD, self::PRODUCT, self::PAYMENT, self::SHIPPING, self::SECTION];
 
@@ -75,7 +75,7 @@ final class TextTokens
      * The details of a product {aproduct} names, in the order the variables panel offers them.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DETAILS = ['name', 'sku', 'gtin', 'mpn', 'weight', 'width', 'height', 'depth', 'dimensions', 'manufacturer'];
 
@@ -83,7 +83,7 @@ final class TextTokens
      * The tokens of Joomla's own content plugins: never taken for a misspelt variable of ours.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const JOOMLA_TOKENS = ['field', 'fieldgroup', 'loadmodule', 'loadmoduleid', 'loadposition', 'emailcloak'];
 
@@ -106,14 +106,14 @@ final class TextTokens
      * What stands for a variable that printed nothing until its line is judged: a character of the private area,
      * which no text holds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const EMPTIED = "\u{E000}";
 
     /**
      * What stands for a line taken out until its paragraph is judged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const DROPPED = "\u{E001}";
 
@@ -121,7 +121,7 @@ final class TextTokens
      * What stands around the number of a variable's drawn markup while the lines are judged: the markup is put back
      * after, so no line of it is judged as a line of the text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const DRAWN = "\u{E002}";
 
@@ -129,7 +129,7 @@ final class TextTokens
      * The options each code takes, with what each accepts: a whole number over 0 (id) or one of a list of words.
      *
      * @var array<string, array<string, string|list<string>>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const OPTIONS = [
         self::FIELD => ['item' => 'id', 'show' => ['label', 'value']],
@@ -142,7 +142,7 @@ final class TextTokens
     /**
      * The elements whose start or end ends a line of text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BLOCKS = 'p|div|li|ul|ol|h[1-6]|dl|dt|dd|blockquote|table|thead|tbody|tfoot|tr|td|th|section|article|header|footer|aside|figure|figcaption|pre|hr';
 
@@ -153,7 +153,7 @@ final class TextTokens
      * @param string $text The text.
      * @param list<string> $names The variables' names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function has(string $text, array $names): bool
     {
@@ -171,7 +171,7 @@ final class TextTokens
      *
      * @param list<string> $names The variables' names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pattern(array $names): string
     {
@@ -188,7 +188,7 @@ final class TextTokens
      *
      * @return TextToken|string The token, or the reason it is not recognised.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function parse(string $name, string $said, string $typed = ''): TextToken|string
     {
@@ -305,7 +305,7 @@ final class TextTokens
      * @param (callable(string, string, string): (TextToken|string))|null $read The reader of a code, by its name as
      *        typed, what it says after its name and the whole code; {@see self::parse()} when null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replace(string $text, array $names, callable $draw, ?callable $isBlock = null, ?callable $read = null): string
     {
@@ -375,7 +375,7 @@ final class TextTokens
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function aroundComments(string $text): array
     {
@@ -394,7 +394,7 @@ final class TextTokens
      *
      * @param string $text The text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function outsideComments(string $text): string
     {
@@ -410,7 +410,7 @@ final class TextTokens
      * @param string $text The text.
      * @param list<string> $names The variables.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function strip(string $text, array $names = self::NAMES): string
     {
@@ -427,7 +427,7 @@ final class TextTokens
      *
      * @return list<array{typed: string, reason: string}> The token as typed and why, a language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function unrecognised(string $text): array
     {
@@ -467,7 +467,7 @@ final class TextTokens
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function notices(string $text): array
     {
@@ -502,7 +502,7 @@ final class TextTokens
      *
      * @param string $text The text, HTML.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function single(string $text): ?TextToken
     {
@@ -529,7 +529,7 @@ final class TextTokens
      * @param string $text The text, HTML.
      * @param string $name {@see self::PAYMENT} or {@see self::SHIPPING}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holdsBlock(string $text, string $name): bool
     {
@@ -554,7 +554,7 @@ final class TextTokens
      *
      * @param int|string $section The section's number, its key, or own-<id>.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sectionCode(int|string $section): string
     {
@@ -570,7 +570,7 @@ final class TextTokens
      * @param int $field The field's number.
      * @param string $show '' for the name and the values, value or label for one of them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fieldCode(int $field, string $show = ''): string
     {
@@ -583,7 +583,7 @@ final class TextTokens
      *
      * @param TextToken $token The code, recognised.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function namesAnother(TextToken $token): bool
     {
@@ -599,7 +599,7 @@ final class TextTokens
      *
      * @return list<TextToken>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(string $text, array $names): array
     {
@@ -626,7 +626,7 @@ final class TextTokens
      *
      * @param string $name The name as typed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function meant(string $name): string
     {
@@ -657,7 +657,7 @@ final class TextTokens
      *
      * @param string $name The word, lower case.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function looksLikeOurs(string $name): bool
     {
@@ -675,7 +675,7 @@ final class TextTokens
      *
      * @param string $said What the token holds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function plain(string $said): string
     {
@@ -690,7 +690,7 @@ final class TextTokens
      *
      * @return list<array{0: string, 1: string}>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function words(string $said): ?array
     {
@@ -729,7 +729,7 @@ final class TextTokens
      * @param string|list<string> $accepts What the option takes: id (a whole number over 0), or a list of words.
      * @param string $value The value as written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function accepted(string|array $accepts, string $value): int|string|null
     {
@@ -752,7 +752,7 @@ final class TextTokens
      *
      * @param string $text The text, with the marks of the variables that printed nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function dropEmptiedLines(string $text): string
     {
@@ -792,7 +792,7 @@ final class TextTokens
      *
      * @param string $part The line end.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function isLineBreak(string $part): bool
     {
@@ -805,7 +805,7 @@ final class TextTokens
      *
      * @param string $html The piece.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shows(string $html): bool
     {

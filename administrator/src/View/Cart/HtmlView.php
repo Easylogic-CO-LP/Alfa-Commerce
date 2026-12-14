@@ -145,7 +145,7 @@ class HtmlView extends BaseHtmlView
     /**
      * @var bool Whether the operator may enter a custom price on this cart (CartTakeover::mayPriceCustomCart()): the
      *           item window's quote says a line with no price waits for one, or has no price for this customer.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected bool $builderCustomPrice = false;
 
@@ -204,7 +204,7 @@ class HtmlView extends BaseHtmlView
      * administrator's own: the administrator's file is loaded again over the site's, so a key both files carry reads
      * as the administrator's says it and only the keys it lacks come from the site's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function speakStorefront(): void
     {

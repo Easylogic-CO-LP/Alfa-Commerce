@@ -26,7 +26,7 @@ use Joomla\Database\ParameterType;
  * human, what the shop took today, what is running out. Read by the Dashboard's job (DashboardFiguresJob), which keeps
  * them with the other figures; the tiles read what it kept.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DashboardFigures
 {
@@ -35,7 +35,7 @@ final class DashboardFigures
      * "today" is the one on their wall, not UTC's.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ordersToday(): int
     {
@@ -57,7 +57,7 @@ final class DashboardFigures
      * Orders still sitting in the initial status: the queue a human works from.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ordersAwaiting(): int
     {
@@ -88,7 +88,7 @@ final class DashboardFigures
      * @return array{amount: float, currency: int, others: int} The takings in the shop's currency, that currency, and how
      *                                                         many other currencies also took money today.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function takingsToday(): array
     {
@@ -130,7 +130,7 @@ final class DashboardFigures
      * and a product whose combinations are all archived is a simple product.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lowStockUnits(): int
     {
@@ -177,7 +177,7 @@ final class DashboardFigures
     }
 
     /**
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

@@ -39,7 +39,7 @@ use Joomla\CMS\MVC\Controller\ApiController;
  * A webhook's address, topics and secret are v1/alfa/webhooks; a consumer's changes are v1/alfa/outbound/deliveries
  * ({@see OutbounddeliveriesController}).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OutboundconsumersController extends ApiController
 {
@@ -50,7 +50,7 @@ class OutboundconsumersController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'outboundconsumers';
 
@@ -59,7 +59,7 @@ class OutboundconsumersController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -74,7 +74,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -90,7 +90,7 @@ class OutboundconsumersController extends ApiController
      *
      * @throws RefusedException When there is no such consumer (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -102,7 +102,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function retry()
     {
@@ -120,7 +120,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function discard()
     {
@@ -138,7 +138,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function pause()
     {
@@ -150,7 +150,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function resume()
     {
@@ -167,7 +167,7 @@ class OutboundconsumersController extends ApiController
      *
      * @throws RefusedException When there is no such consumer (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function deliver(bool $delivering, string $said)
     {
@@ -195,7 +195,7 @@ class OutboundconsumersController extends ApiController
      *
      * @throws RefusedException When there is no such consumer (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function consumer(int $id): array
     {
@@ -216,7 +216,7 @@ class OutboundconsumersController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function published(array $row): array
     {

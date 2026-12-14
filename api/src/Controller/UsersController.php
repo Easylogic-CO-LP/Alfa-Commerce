@@ -97,7 +97,7 @@ class UsersController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -122,7 +122,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function credit()
     {
@@ -143,7 +143,7 @@ class UsersController extends ApiController
      *
      * @throws ResourceNotFound When no account and no credit account go by that id (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function creditAccount()
     {
@@ -163,7 +163,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function addCredit()
     {
@@ -177,7 +177,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function deductCredit()
     {
@@ -192,7 +192,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function addresses()
     {
@@ -212,7 +212,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function addAddress()
     {
@@ -231,7 +231,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function updateAddress()
     {
@@ -248,7 +248,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function deleteAddress()
     {
@@ -276,7 +276,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function creditEntry(bool $add)
     {
@@ -338,7 +338,7 @@ class UsersController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function saveAddress(int $userId, ?int $existingId)
     {
@@ -382,7 +382,7 @@ class UsersController extends ApiController
      * @throws ResourceNotFound When there is no such profile (404).
      * @throws Save When the profile has no linked account (409).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireAccount(): array
     {
@@ -414,7 +414,7 @@ class UsersController extends ApiController
      *
      * @throws ResourceNotFound When the customer has no such address (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireAddress(int $userId): int
     {
@@ -435,7 +435,7 @@ class UsersController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function creditOf(int $id, int $userId): array
     {
@@ -465,7 +465,7 @@ class UsersController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function addressOf(?object $row): array
     {

@@ -77,7 +77,7 @@ class DiscountsController extends ApiController
      *
      * @return array<string, list<string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function taskActions(): array
     {
@@ -92,7 +92,7 @@ class DiscountsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reach()
     {
@@ -114,7 +114,7 @@ class DiscountsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function checkReach()
     {
@@ -143,7 +143,7 @@ class DiscountsController extends ApiController
      *
      * @param array|null $check The check.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shownCheck(?array $check): ?array
     {
@@ -163,7 +163,7 @@ class DiscountsController extends ApiController
      *
      * @throws ResourceNotFound When there is none (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function requireRule(): array
     {

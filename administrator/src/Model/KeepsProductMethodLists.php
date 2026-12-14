@@ -21,21 +21,21 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
  * delete those lists are warned of (the states unpublish.confirmed and delete.confirmed), and read what its last save
  * left.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 interface KeepsProductMethodLists
 {
     /**
      * The kind of method the model keeps.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function methodKind(): MethodKind;
 
     /**
      * How many products the last save of this model left with no published method on their lists.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function leftWithoutPublished(): int;
 }

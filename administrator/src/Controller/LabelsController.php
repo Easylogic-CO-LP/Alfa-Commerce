@@ -16,7 +16,7 @@ use Joomla\CMS\MVC\Controller\AdminController;
 /**
  * Labels list controller class.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelsController extends AdminController
 {
@@ -29,7 +29,7 @@ class LabelsController extends AdminController
      *
      * @return object The Model
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getModel($name = 'Label', $prefix = 'Administrator', $config = ['ignore_request' => true]): object
     {

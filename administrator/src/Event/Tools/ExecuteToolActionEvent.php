@@ -216,7 +216,7 @@ class ExecuteToolActionEvent extends AbstractEvent
      *
      * @param int $job The job's task id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setJob(int $job): static
     {
@@ -228,7 +228,7 @@ class ExecuteToolActionEvent extends AbstractEvent
     /**
      * The job the action queued or joined, or 0 when it queued none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getJob(): int
     {

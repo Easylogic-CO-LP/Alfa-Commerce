@@ -50,7 +50,7 @@ class ManufacturerModel extends AlfaAdminModel
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = true;
 
@@ -64,7 +64,7 @@ class ManufacturerModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0, 2, -2];
 
@@ -297,7 +297,7 @@ class ManufacturerModel extends AlfaAdminModel
      * @param DatabaseInterface $db The database.
      * @param int[] $manufacturerIds The manufacturers.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function linkedCondition(DatabaseInterface $db, array $manufacturerIds): string
     {

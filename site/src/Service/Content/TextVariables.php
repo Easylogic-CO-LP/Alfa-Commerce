@@ -59,14 +59,14 @@ use Throwable;
  * ({@see self::draw()}), which a template overrides as html/layouts/com_alfa/tokens/<name>.php. The data of a text is
  * read once per kind, never once per code, from what the product's page already read.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class TextVariables
 {
     /**
      * The context Alfa Commerce prepares a product page's texts in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PRODUCT_CONTEXT = 'com_alfa.item';
 
@@ -78,7 +78,7 @@ final class TextVariables
      * @param object $item The text's owner, as the content plugins receive it (text, introtext, fulltext).
      * @param string $context Where the text comes from.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function prepareItem(object $item, string $context): void
     {
@@ -112,7 +112,7 @@ final class TextVariables
      * @param string $text The text, HTML.
      * @param string $context Where the text comes from, as the content plugins are told.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function prepare(string $text, string $context): string
     {
@@ -141,7 +141,7 @@ final class TextVariables
      *
      * @param string $text The text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function strip(string $text): string
     {
@@ -159,7 +159,7 @@ final class TextVariables
      * @param string $name The layout's name: afield, aproduct, apayment or ashipping.
      * @param array<string, mixed> $displayData What the layout draws.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function draw(string $name, array $displayData): string
     {
@@ -175,7 +175,7 @@ final class TextVariables
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function read(string $text, ?object $page): array
     {
@@ -215,7 +215,7 @@ final class TextVariables
      * @param array<string, mixed> $read What the text's codes name ({@see self::read()}).
      * @param object|null $page The page's product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function token(TextToken $token, array $read, ?object $page): string
     {
@@ -234,7 +234,7 @@ final class TextVariables
      * @param TextToken $token The code, {asection 164}.
      * @param object|null $page The page's product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function section(TextToken $token, ?object $page): string
     {
@@ -249,7 +249,7 @@ final class TextVariables
      * @param TextToken $token The code, afield or aproduct, of the page's product.
      * @param array<string, mixed> $read What the text's codes name ({@see self::read()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function productData(TextToken $token, array $read): string
     {
@@ -291,7 +291,7 @@ final class TextVariables
      * @param list<object> $methods The methods that apply.
      * @param object|null $page The page's product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methods(TextToken $token, array $methods, ?object $page): string
     {
@@ -340,7 +340,7 @@ final class TextVariables
      * @param string $detail The detail ({@see TextTokens::DETAILS}).
      * @param array<string, mixed> $details The product's details ({@see ProductDetails}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function detail(string $detail, array $details): string
     {
@@ -358,7 +358,7 @@ final class TextVariables
      *
      * @param array<string, mixed> $details The product's details.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function dimensions(array $details): string
     {
@@ -372,7 +372,7 @@ final class TextVariables
      *
      * @param float $value The measure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function number(float $value): string
     {

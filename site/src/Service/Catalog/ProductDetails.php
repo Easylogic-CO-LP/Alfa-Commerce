@@ -26,7 +26,7 @@ use Joomla\Database\DatabaseInterface;
  * statement for the products, one for their manufacturers, never one per product or per token. The caller bounds how
  * many products it asks for at once.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ProductDetails
 {
@@ -35,7 +35,7 @@ final class ProductDetails
      *
      * @var array<int, array{name: string, sku: string, gtin: string, mpn: string, weight: float, width: float, height: float, depth: float, manufacturer: list<string>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $read = [];
 
@@ -48,7 +48,7 @@ final class ProductDetails
      *
      * @return array<int, array{name: string, sku: string, gtin: string, mpn: string, weight: float, width: float, height: float, depth: float, manufacturer: list<string>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(array $itemIds, ?object $pageItem = null): array
     {
@@ -82,7 +82,7 @@ final class ProductDetails
     /**
      * Forget what this request read, between the runs of a test.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {
@@ -98,7 +98,7 @@ final class ProductDetails
      *
      * @return array{name: string, sku: string, gtin: string, mpn: string, weight: float, width: float, height: float, depth: float, manufacturer: list<string>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function ofPageItem(object $item): array
     {
@@ -131,7 +131,7 @@ final class ProductDetails
      *
      * @param list<int> $itemIds The products, each one the visitor may open.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function read(array $itemIds): void
     {

@@ -53,7 +53,7 @@ abstract class AlfaFormView extends FormView
      *
      * @return void
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function display($tpl = null)
     {

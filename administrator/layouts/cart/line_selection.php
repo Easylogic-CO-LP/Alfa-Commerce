@@ -21,7 +21,7 @@
  * Display data:
  *   selections  object[]  the line's resolved selections, each with field_label and value_name
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 
 defined('_JEXEC') or die;

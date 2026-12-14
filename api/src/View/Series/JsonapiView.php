@@ -16,7 +16,7 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 /**
  * A document numbering series as its form shows it, and the series as their screen lists them.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class JsonApiView extends BaseApiView
 {
@@ -24,7 +24,7 @@ class JsonApiView extends BaseApiView
      * The fields to render item in the documents
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderItem = [
         'id',
@@ -56,7 +56,7 @@ class JsonApiView extends BaseApiView
      * The fields to render items in the documents
      *
      * @var string[]
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $fieldsToRenderList = [
         'id',
@@ -83,7 +83,7 @@ class JsonApiView extends BaseApiView
      *
      * @return object
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function prepareItem($item)
     {

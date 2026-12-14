@@ -17,7 +17,7 @@ namespace Alfa\Module\AlfaCatalog\Site\Provider;
  * The provider of each kind, made when a tab of that kind first asks for it: a module of categories never loads the
  * products provider, nor the listing model behind it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Providers
 {
@@ -27,13 +27,13 @@ final class Providers
 
     /**
      * @var string[] The kinds a tab may show, the default first.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KINDS = [self::KIND_PRODUCTS, self::KIND_CATEGORIES, self::KIND_MANUFACTURERS];
 
     /**
      * @var array<string, ProviderInterface> The providers made this request, by kind.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $made = [];
 
@@ -42,7 +42,7 @@ final class Providers
      *
      * @param mixed $kind The stored value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function kind(mixed $kind): string
     {
@@ -54,7 +54,7 @@ final class Providers
      *
      * @param string $kind One of KINDS.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(string $kind): ProviderInterface
     {
@@ -70,7 +70,7 @@ final class Providers
      *
      * @return string[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function made(): array
     {
@@ -84,7 +84,7 @@ final class Providers
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function ids(mixed $value): array
     {
@@ -100,7 +100,7 @@ final class Providers
      * @param mixed $value The stored value.
      * @param string[] $choices The choices, the default first.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function choice(mixed $value, array $choices): string
     {
@@ -115,7 +115,7 @@ final class Providers
      * @param int $max The largest number kept.
      * @param int $default The number of a row that stores none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function bounded(mixed $value, int $min, int $max, int $default): int
     {

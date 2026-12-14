@@ -19,28 +19,28 @@ namespace Alfa\Component\Alfa\Administrator\Service;
  * status with the sentence and the pointer. A refusal that waits for a confirmation carries how the request confirms
  * it (force=1), which an API answer says last.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Refusal
 {
     /**
      * The shop's data stands in the way: a SKU in use, a figure below what is reserved.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CONFLICT = 409;
 
     /**
      * The request is wrong: a value missing, malformed or naming nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const INVALID = 422;
 
     /**
      * A record the caller may not see, or that does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_FOUND = 404;
 
@@ -52,7 +52,7 @@ final class Refusal
      * @param string $confirm How the request confirms what the refusal waits for (Send the change again with force=1 to
      *                        confirm.); empty for a refusal no confirmation lifts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly string $code,
@@ -68,7 +68,7 @@ final class Refusal
      *
      * @param string $pointer The JSON pointer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function at(string $pointer): self
     {
@@ -80,7 +80,7 @@ final class Refusal
      * sentence written to be read on its own already leads with it ("note: send text, or leave it out.", "quantity
      * must be a whole number of 1 or more"), and is not led again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function placed(): string
     {

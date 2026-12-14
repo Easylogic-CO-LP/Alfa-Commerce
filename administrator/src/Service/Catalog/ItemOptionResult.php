@@ -17,7 +17,7 @@ use Alfa\Component\Alfa\Administrator\Service\Refusal;
  * What a save of a product's options and specifications did ({@see ItemOptionService::save()}): written, or refused
  * with nothing written.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ItemOptionResult
 {
@@ -29,7 +29,7 @@ final class ItemOptionResult
      * @param list<int> $removed The options removed.
      * @param int $cartSelectionsRemoved The cart selections of the product's lines that chose a removed option.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly bool $saved,

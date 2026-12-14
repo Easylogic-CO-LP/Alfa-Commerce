@@ -161,7 +161,7 @@ abstract class AlfaAdminModel extends AdminModel
      * commands are not Alfa's). The REST API offers POST <resource>/batch for such a model alone.
      *
      * @var array<string, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $batch_commands = [];
 
@@ -171,7 +171,7 @@ abstract class AlfaAdminModel extends AdminModel
      * model alone.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = false;
 
@@ -179,7 +179,7 @@ abstract class AlfaAdminModel extends AdminModel
      * Whether this model runs a list's Batch: it declares batch commands of its own. Read from the class, without a
      * model made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hasBatch(): bool
     {
@@ -192,7 +192,7 @@ abstract class AlfaAdminModel extends AdminModel
      * REST API offers POST <resource>/state for such a model alone, taking these values only.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [];
 
@@ -202,7 +202,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function listStates(): array
     {
@@ -218,7 +218,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array{0: list<int>, 1: list<Refusal>} The rows, and the refusals.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function judgeSelection(array $records): array
     {
@@ -243,7 +243,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array<int, int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function listValues(array $ids, string $column): array
     {
@@ -271,7 +271,7 @@ abstract class AlfaAdminModel extends AdminModel
      * Whether this model's list has a Check-in: its records carry an edit lock. Read from the class, without a model
      * made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hasCheckin(): bool
     {
@@ -283,7 +283,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function batchFields(): array
     {
@@ -302,7 +302,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return bool True on success; false with the model's error, a BatchRefusedException for refused values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function batch($commands, $pks, $contexts)
     {
@@ -343,7 +343,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array{0: array, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function judgeBatch(array $commands, array $pks): array
     {
@@ -360,7 +360,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array{0: mixed, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function batchIdList(mixed $value, string $field, string $table): array
     {
@@ -404,7 +404,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @param mixed $value The value.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected static function batchId(mixed $value): ?int
     {
@@ -423,7 +423,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function listRows(array $ids): array
     {
@@ -441,7 +441,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function batchRowsOf(string $table, array $ids, string $key = 'id'): array
     {
@@ -569,7 +569,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @param Form $form The form.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function apiPublishDates(Form $form): void
     {
@@ -715,7 +715,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return array|null Null when preprocessForm() left the data as it was.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function takePreparedData(): ?array
     {
@@ -729,7 +729,7 @@ abstract class AlfaAdminModel extends AdminModel
      * The table this model made last ({@see self::getTable()}): the one its save binds and checks, so a refusal the
      * table states for one of its fields is the save's ({@see self::save()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?Table $alfaTable = null;
 
@@ -744,7 +744,7 @@ abstract class AlfaAdminModel extends AdminModel
      * @return Table
      *
      * @throws \Exception
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getTable($name = '', $prefix = '', $options = [])
     {
@@ -770,7 +770,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @return bool Always false.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuseField(string $pointer, string $sentence, int $status = Refusal::INVALID, string $code = 'invalid'): bool
     {
@@ -1110,7 +1110,7 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @param PriceIndexSyncOutcome $outcome What the sync did.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function alfaSayRepriced(PriceIndexSyncOutcome $outcome): void
     {
@@ -1128,7 +1128,7 @@ abstract class AlfaAdminModel extends AdminModel
      * are brought up to date in the catalogue by the background work: the work policy left them, the change being
      * larger than a request works (PriceIndexWorkPolicy). The REST API has no screen for a message.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function alfaSayCatalogueFollows(): void
     {

@@ -31,7 +31,7 @@ use Joomla\CMS\User\User;
  * Actions Log as the button did, and answers the outcome; the caller says it in its own way (a message on the screen,
  * the answer of a route).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderMailActions
 {
@@ -41,7 +41,7 @@ final class OrderMailActions
      *
      * @return array<string, string> By outcome (EmailService::OUTCOME_*), and no_address.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function paymentLinkSentences(): array
     {
@@ -68,7 +68,7 @@ final class OrderMailActions
      *
      * @throws RefusedException When the order may not be paid again (409, the verdict's sentence).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sendPaymentLink(int $orderId, User $actor): array
     {
@@ -129,7 +129,7 @@ final class OrderMailActions
      *
      * @throws RefusedException When the note is refused (422 at /note) or the order has no status (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function resendStatusEmail(int $orderId, array $posted, User $actor): array
     {
@@ -183,7 +183,7 @@ final class OrderMailActions
      *
      * @param int $orderId The order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function order(int $orderId): ?object
     {

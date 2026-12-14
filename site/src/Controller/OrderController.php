@@ -33,7 +33,7 @@ use Throwable;
  * token, the customer logged in), download its documents (each link's own token). The pages themselves are the orders and order
  * views, and for a guest the order completed page's keyed address.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OrderController extends BaseController
 {
@@ -42,7 +42,7 @@ class OrderController extends BaseController
      * The answer is the order's page with the outcome's sentence; an order that is not the customer's, the list of
      * their orders.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function cancel(): void
     {
@@ -74,7 +74,7 @@ class OrderController extends BaseController
      * customer logged in, their own order. Lines that cannot go in are named with why, the rest go in; the answer is
      * the cart when anything went in, else the order's page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reorder(): void
     {
@@ -110,7 +110,7 @@ class OrderController extends BaseController
      * indexed, and the address never leaves the site in a Referer. A document that cannot be downloaded sends the
      * visitor back with the reason: their orders for a customer, the shop's home page for a guest.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function document(): void
     {
@@ -171,7 +171,7 @@ class OrderController extends BaseController
      *
      * @param int $orderId The order the request names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function loggedIn(int $orderId): bool
     {

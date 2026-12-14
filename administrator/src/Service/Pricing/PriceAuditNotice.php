@@ -24,21 +24,21 @@ use Alfa\Component\Alfa\Administrator\Service\Setup\ConditionNotice;
  * the bell again; a new kind or a failure does, unread, even when the last notice was dismissed. Super Users see it and
  * open the price check from it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceAuditNotice
 {
     /**
      * The notice's dedup key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KEY = 'price-audit';
 
     /**
      * The fact of a last run that failed, beside the kinds of finding.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FACT_FAILED = 'failed';
 
@@ -50,7 +50,7 @@ final class PriceAuditNotice
      * @return list<string> The facts it names: the kinds of finding, and FACT_FAILED for a failed last run; empty when
      *                      it is withdrawn.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function follow(array $status): array
     {

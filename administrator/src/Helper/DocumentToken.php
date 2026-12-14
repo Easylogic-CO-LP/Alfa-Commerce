@@ -16,7 +16,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
  * order page links each of its documents with this HMAC of the document's id, keyed with the order's own secret, so
  * the page never writes the secret and a link opens that one document alone.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class DocumentToken
 {
@@ -28,7 +28,7 @@ final class DocumentToken
      *
      * @return string Hex sha256 HMAC.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function for(int $documentId, string $secureKey): string
     {
@@ -43,7 +43,7 @@ final class DocumentToken
      * @param string $secureKey The order's secure_key (HMAC key).
      * @param string $candidate The token presented.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function verify(int $documentId, string $secureKey, string $candidate): bool
     {

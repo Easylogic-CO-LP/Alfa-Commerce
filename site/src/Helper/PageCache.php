@@ -42,7 +42,7 @@ final class PageCache
     /**
      * The seconds a page is stored after it is drawn, at most: the page cache stores it once it is sent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const DRAWING_SECONDS = 60;
 
@@ -90,7 +90,7 @@ final class PageCache
      *
      * @param string|null $moment The moment, UTC `Y-m-d H:i:s`; null for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function wouldServeAt(?string $moment): bool
     {
@@ -114,7 +114,7 @@ final class PageCache
      * Configuration's cache path, administrator/cache when none is set), which the site and the administrator share. A
      * cache that cannot be cleaned is said in the log and expires on its own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forget(): void
     {

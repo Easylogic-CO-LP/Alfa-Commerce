@@ -34,28 +34,28 @@ use Joomla\Database\ParameterType;
  *   a section placed Not shown automatically  -> applies to its products, shown only where its code is put
  *   a label whose card position is Not shown automatically -> on the cards, only where a template override prints it
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class Reach
 {
     /**
      * A discount rule's reach.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DISCOUNT = 'discount';
 
     /**
      * A page section's reach.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SECTION = 'section';
 
     /**
      * A label's reach (the Labels screen's labels).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LABEL = 'label';
 
@@ -63,21 +63,21 @@ final class Reach
      * The products list's filter of each kind: the list the Reach shows is that filter's, fixed to the record.
      *
      * @var array<string, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const FILTERS = [self::DISCOUNT => 'discount', self::SECTION => 'page_section', self::LABEL => 'label'];
 
     /**
      * Where a record is not shown automatically: on the product page.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ON_PAGE = 'page';
 
     /**
      * Where a record is not shown automatically: on the product cards of the lists.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const ON_CARDS = 'cards';
 
@@ -88,7 +88,7 @@ final class Reach
      * @param string $kind One of the kinds.
      * @param int $id The record.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function url(string $kind, int $id): string
     {
@@ -100,7 +100,7 @@ final class Reach
      *
      * @return array{kind: string, id: int}|null Null when the request is not a Reach list of a known kind and record.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function request(): ?array
     {
@@ -128,7 +128,7 @@ final class Reach
      * @return array{published: bool, period: string, manual: list<string>, printed: array{id: int, code: string, call: string}}|null
      *                                                                                                                                Null when the record does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function standing(DatabaseInterface $db, string $kind, int $id): ?array
     {

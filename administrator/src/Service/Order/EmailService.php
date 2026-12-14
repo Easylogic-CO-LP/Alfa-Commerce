@@ -129,7 +129,7 @@ class EmailService
      * administrator is not sent the order's details ({@see AccountSearch::staffCondition()}). Reported once, before
      * anything is sent, with how the recipient is named as its error; settled, never attempted again.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OUTCOME_SKIPPED = 'skipped';
 
@@ -137,7 +137,7 @@ class EmailService
      * How the unit of a recipient not sent to begins, before its role and address (skipped:admin:...): never the unit
      * of one sent to.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const UNIT_SKIPPED = 'skipped:';
 
@@ -167,7 +167,7 @@ class EmailService
      * the intro in the shipped layout); it is never authored on the status, so discovery leaves it out of the
      * composer and no default is seeded for it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOTE_POSITION = 'note';
 
@@ -831,7 +831,7 @@ class EmailService
      *
      * @return string An EXISTS (...) condition.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function staffRecipientsSql(string $statusColumn): string
     {
@@ -1029,7 +1029,7 @@ class EmailService
      *
      * @throws RuntimeException When the order may not be paid again, or it or its status cannot be read (nothing sent).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sendPaymentLink(int $orderId): array
     {
@@ -1099,7 +1099,7 @@ class EmailService
      * @throws RuntimeException When the site's mailer is not Joomla's: the shop's e-mails need its HTML and
      *                          attachments.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mailer(): Mail
     {
@@ -1133,7 +1133,7 @@ class EmailService
      *
      * @return array{0: string, 1: string} The outcome (self::OUTCOME_*) and its error.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sendStaffMessage(string $recipient, string $subject, string $text, int $orderId, string $language): array
     {
@@ -1173,7 +1173,7 @@ class EmailService
      * @param string $link The order's address on the administrator.
      * @param string $language The text's language, a tag.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function staffMessageHtml(string $subject, string $text, string $link, string $language): string
     {
@@ -1654,7 +1654,7 @@ class EmailService
      *
      * @return array<string, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function withNote(array $positions, string $note, string $langTag): array
     {
@@ -2283,7 +2283,7 @@ class EmailService
      * @return array{send: list<string>, skip: array<string, string>} The addresses sent to; the addresses not sent to,
      *                                                                 each with its recipient's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function adminRecipients(int $statusId): array
     {
@@ -2631,7 +2631,7 @@ class EmailService
      *
      * @return array<int, object{label: string, amount: \Alfa\Component\Alfa\Site\Service\Pricing\Money}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shippingTaxParts(int $orderId, mixed $charged): array
     {

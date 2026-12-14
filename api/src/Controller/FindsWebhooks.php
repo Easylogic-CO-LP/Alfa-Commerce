@@ -20,7 +20,7 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
  * webhook. An extension's row in the same table is not a webhook, and a route naming one answers 404, as one naming
  * nothing does.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait FindsWebhooks
 {
@@ -31,7 +31,7 @@ trait FindsWebhooks
      *
      * @throws ResourceNotFound When there is no webhook of that id (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function requireWebhook(int $id): object
     {

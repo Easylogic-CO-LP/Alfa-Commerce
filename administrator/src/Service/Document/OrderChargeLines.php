@@ -2783,7 +2783,7 @@ final class OrderChargeLines
      * @return array<int, array{0: float, 1: int, 2: int}> One [rate, gross, net] per VAT rate, the amounts in minor
      *                                                     units, the parts with something to claim only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shareClaims(int $orderId, object $rule, array $itemLines, string $docType, bool $final, Currency $currency): array
     {
@@ -2843,7 +2843,7 @@ final class OrderChargeLines
      * @param array<int, array{ordered: float, remaining: float}> $remaining The lines' quantities still to invoice.
      * @param Currency $currency The order's currency.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shareClaimable(object $rule, array $shares, array $remaining, Currency $currency): Money
     {
@@ -2882,7 +2882,7 @@ final class OrderChargeLines
      *
      * @return array<int, array<int, object>> By the rule, then by the order line.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function sharesOf(array $ruleIds): array
     {
@@ -2918,7 +2918,7 @@ final class OrderChargeLines
      * @param object $share The share, with its line's quantity ({@see self::sharesOf()}).
      * @param float|null $remaining The line's quantity still to invoice; null when not read.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function invoicedOf(object $share, ?float $remaining): float
     {
@@ -2936,7 +2936,7 @@ final class OrderChargeLines
      *
      * @return array{0: int, 1: int} The gross and the net.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shareAt(object $share, float $quantity, Currency $currency): array
     {
@@ -2973,7 +2973,7 @@ final class OrderChargeLines
      * @return array<int, array<string, int>> By the rule's id (#__alfa_order_cart_rule), its parts by rateKey(), in
      *                                        minor units; only rules held as shares.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shareCredits(int $orderId, object $charges, array $itemLines, Currency $currency): array
     {
@@ -3093,7 +3093,7 @@ final class OrderChargeLines
      *
      * @throws RuntimeException When the parcel holds parts that are not its charge's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function parcelParts(object $row, Money $incl, Money $excl, Money $leftIncl, Money $leftExcl, array $usedAtRate, Currency $currency): array
     {
@@ -3141,7 +3141,7 @@ final class OrderChargeLines
      *
      * @return array<int, array<string, array{incl: float, excl: float}>> By parcel id, then rateKey().
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shippingConsumedByRate(object $db, int $orderId): array
     {
@@ -3841,7 +3841,7 @@ final class OrderChargeLines
      * @return list<array{rate: float, vat_category: ?int, vat_exemption_code: ?string, incl: float, excl: float}>
      *         Largest first; empty when the rule holds no shares of the document's goods.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shareBuckets(object $db, int $documentId, int $ruleId): array
     {

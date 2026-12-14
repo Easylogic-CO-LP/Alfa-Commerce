@@ -29,7 +29,7 @@ use Joomla\Database\QueryInterface;
  * Each row is what the list prints: the order's id, the number the customer knows it by, when it was placed, its
  * status by the name a customer reads (OrderStatusHelper::customerName()) and its total in its own currency.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OrdersModel extends ListModel
 {
@@ -39,7 +39,7 @@ class OrdersModel extends ListModel
      * @param string|null $ordering Unused: the list is always newest first.
      * @param string|null $direction Unused.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function populateState($ordering = null, $direction = null)
     {
@@ -57,7 +57,7 @@ class OrdersModel extends ListModel
      *
      * @param string $id A prefix for the store id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getStoreId($id = '')
     {
@@ -67,7 +67,7 @@ class OrdersModel extends ListModel
     /**
      * The customer's orders, newest first; none at all when no customer is logged in.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getListQuery(): QueryInterface
     {
@@ -93,7 +93,7 @@ class OrdersModel extends ListModel
      *
      * @return object[] Each: id, number, created, status, total (Money).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getItems()
     {

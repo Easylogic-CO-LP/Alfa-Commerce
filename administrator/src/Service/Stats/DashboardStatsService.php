@@ -110,7 +110,7 @@ final class DashboardStatsService
      * The attention signals that read no window: the same for every period.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SIGNALS_ANY_PERIOD = ['unfulfilled', 'outofstock'];
 
@@ -118,7 +118,7 @@ final class DashboardStatsService
      * The attention signals read over the window.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SIGNALS_OF_PERIOD = ['unpaid', 'failed', 'bestseller', 'promo', 'refunds'];
 
@@ -714,7 +714,7 @@ final class DashboardStatsService
      *
      * @return array{key: string, count: int, money: float, extra: array}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function signal(string $key, int $staleHours = self::STALE_HOURS): ?array
     {

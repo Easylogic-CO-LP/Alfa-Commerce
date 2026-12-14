@@ -29,28 +29,28 @@ use Throwable;
  * on the final price (lowestOf()). Discount rules and cart rules keep their own percentage ceiling, and the pricing
  * engine floors every unit at zero for a value that never passed a save.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PriceFloor
 {
     /**
      * A decrease by a percentage above 100.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PERCENT = 'percent';
 
     /**
      * A decrease by an amount above the product's lowest price.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const AMOUNT = 'amount';
 
     /**
      * An amount written below zero, which turns the operation the other way.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SIGNED = 'signed';
 
@@ -69,7 +69,7 @@ final class PriceFloor
      *
      * @return array{net: string, final: string}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function lowestOf(int $itemId, ?array $rows = null, ?DatabaseInterface $db = null): ?array
     {
@@ -127,7 +127,7 @@ final class PriceFloor
      *
      * @param int $itemId The product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function taxFactor(int $itemId): float
     {
@@ -151,7 +151,7 @@ final class PriceFloor
      * @param array{net: string, final: string} $lowest The product's lowest price (lowestOf()).
      * @param string $target start for a change on the net price, final for one on the final price.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shownLowest(array $lowest, string $target): string
     {
@@ -165,7 +165,7 @@ final class PriceFloor
      *
      * @param string $amount The amount as stored.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function shown(string $amount): string
     {
@@ -183,7 +183,7 @@ final class PriceFloor
      *
      * @param mixed $figure The figure as typed; anything that is not a number is judged elsewhere.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function belowZero(mixed $figure): bool
     {
@@ -203,7 +203,7 @@ final class PriceFloor
      *                                                       none, which judges no amount.
      * @param string $target start for a change on the net price, final for one on the final price.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function changeRefusal(?string $operation, mixed $figure, ?array $lowest, string $target = 'start'): ?string
     {
@@ -231,7 +231,7 @@ final class PriceFloor
     /**
      * The figure as an exact amount; null for a blank or a figure that is not a number.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function amount(mixed $figure): ?ExactAmount
     {

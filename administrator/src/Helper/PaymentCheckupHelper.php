@@ -90,7 +90,7 @@ final class PaymentCheckupHelper
      *         The steps, the notice, whether the plugin offers Check connection and when it last checked, the
      *         addresses the provider must know, and whether this card's credential set is the one new payments use.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function card(int $methodId, string $variant, bool $check): array
     {

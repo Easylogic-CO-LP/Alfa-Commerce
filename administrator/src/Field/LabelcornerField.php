@@ -24,7 +24,7 @@ use Joomla\CMS\Language\Text;
  *   <field name="corner" type="labelcorner" default="top-left" label="..." />
  *   <field name="corner" type="labelcorner" none="COM_ALFA_LABEL_CORNER_AS_LABEL" label="..." />
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class LabelcornerField extends ListField
 {
@@ -32,7 +32,7 @@ class LabelcornerField extends ListField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Labelcorner';
 
@@ -42,7 +42,7 @@ class LabelcornerField extends ListField
      *
      * @return object[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {

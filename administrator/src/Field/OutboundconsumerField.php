@@ -22,7 +22,7 @@ use Joomla\Database\DatabaseInterface;
  * The consumers of the shop's changes the Background screen filters the outgoing notifications by: every webhook and
  * every extension that tells another system, by name.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class OutboundconsumerField extends ListField
 {
@@ -31,7 +31,7 @@ class OutboundconsumerField extends ListField
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'outboundconsumer';
 
@@ -40,7 +40,7 @@ class OutboundconsumerField extends ListField
      *
      * @return array The option set.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions(): array
     {

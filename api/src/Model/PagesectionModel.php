@@ -24,7 +24,7 @@ use Alfa\Component\Alfa\Api\Helper\ApiInclude;
  * Y-m-d H:i:s in the account's time zone (its own, else the site's), stored in UTC; a PATCH that leaves one out keeps
  * it.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PagesectionModel extends AdminPagesectionModel implements AnswersItem
 {
@@ -36,7 +36,7 @@ class PagesectionModel extends AdminPagesectionModel implements AnswersItem
      *
      * @return mixed Object on success, false on failure.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getApiItem($pk = null)
     {

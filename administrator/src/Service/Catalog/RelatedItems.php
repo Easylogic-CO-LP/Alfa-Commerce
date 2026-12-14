@@ -51,28 +51,28 @@ use Joomla\Database\ParameterType;
  * combination carries together. Values naming every dimension are stored as the combination they name, so one meaning
  * has one stored form. A product or combination gone between the check and the write is left out by the write itself.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RelatedItems
 {
     /**
      * The table.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TABLE = '#__alfa_items_links';
 
     /**
      * The links' values.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VALUES_TABLE = '#__alfa_items_link_values';
 
     /**
      * The kind of link core writes and reads: the product page's related products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TYPE_RELATED = 'related';
 
@@ -80,7 +80,7 @@ final class RelatedItems
      * The choices of the Related tab's variant cell, by product, for the request.
      *
      * @var array<int, array>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $choices = [];
 
@@ -92,7 +92,7 @@ final class RelatedItems
      *
      * @return list<RelatedLink>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function links(DatabaseInterface $db, int $itemId): array
     {
@@ -127,7 +127,7 @@ final class RelatedItems
      *
      * @return list<array{item_id: int, combination_id: int, values: array<int, int>}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rows(DatabaseInterface $db, int $itemId): array
     {
@@ -143,7 +143,7 @@ final class RelatedItems
      *
      * @return array<int, RelatedLink>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function posted(mixed $posted): array
     {
@@ -174,7 +174,7 @@ final class RelatedItems
      *
      * @return list<Refusal>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusals(DatabaseInterface $db, int $itemId, array $links): array
     {
@@ -292,7 +292,7 @@ final class RelatedItems
      * @param int $itemId The product.
      * @param array<int, RelatedLink> $links The links, in their order, checked by {@see self::refusals()}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function replace(DatabaseInterface $db, int $itemId, array $links): void
     {
@@ -381,7 +381,7 @@ final class RelatedItems
      * @param DatabaseInterface $db The database.
      * @param list<int> $itemIds The deleted products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function deleteFor(DatabaseInterface $db, array $itemIds): void
     {
@@ -422,7 +422,7 @@ final class RelatedItems
      *
      * @return list<int> The products whose links were removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetVanished(DatabaseInterface $db, array $linkedItemIds, string $cause): array
     {
@@ -517,7 +517,7 @@ final class RelatedItems
      *
      * @return list<int> The products whose links were removed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function forgetValues(DatabaseInterface $db, array $valueIds): array
     {
@@ -547,7 +547,7 @@ final class RelatedItems
      *
      * @return array{combinations: list<array{id: int, label: string, state: int}>, dimensions: list<array{id: int, name: string, values: list<array{id: int, name: string}>}>, options: list<array{id: int, name: string, values: list<array{id: int, name: string}>}>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function choices(DatabaseInterface $db, int $itemId): array
     {
@@ -656,7 +656,7 @@ final class RelatedItems
     /**
      * Forget the choices read in this request (after a write that changed them).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function clearChoices(): void
     {
@@ -671,7 +671,7 @@ final class RelatedItems
      * @param list<int> $itemIds The products whose links changed.
      * @param string $cause Why ({@see RelatedLinksChangedEvent::CAUSE_SAVE} and the others).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function announce(DatabaseInterface $db, array $itemIds, string $cause): void
     {
@@ -696,7 +696,7 @@ final class RelatedItems
      *
      * @param mixed $row {item_id, combination_id, values}, as an array or an object.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function linkOf(mixed $row): ?RelatedLink
     {
@@ -727,7 +727,7 @@ final class RelatedItems
      *
      * @return array<int, RelatedLink> By linked product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function linksFromRows(array $rows): array
     {
@@ -753,7 +753,7 @@ final class RelatedItems
      *
      * @return array<int, array{rules: SelectionRules, combinations: array<int, array<int, int>>}> By product.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function catalogOf(DatabaseInterface $db, array $itemIds, array $valueIds): array
     {
@@ -832,7 +832,7 @@ final class RelatedItems
      *
      * @return array{rules: SelectionRules, combinations: array<int, array<int, int>>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function emptyCatalog(): array
     {
@@ -848,7 +848,7 @@ final class RelatedItems
      *
      * @return list<array{code: string, values: list<int>, field: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function faults(array $catalog, RelatedLink $link): array
     {
@@ -898,7 +898,7 @@ final class RelatedItems
      * @param array{rules: SelectionRules, combinations: array<int, array<int, int>>} $catalog What the product takes.
      * @param RelatedLink $link The link, judged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function normalised(array $catalog, RelatedLink $link): RelatedLink
     {
@@ -936,7 +936,7 @@ final class RelatedItems
      *
      * @return array<int, string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function valueNames(DatabaseInterface $db, array $valueIds): array
     {

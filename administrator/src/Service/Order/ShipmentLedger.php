@@ -163,7 +163,7 @@ final class ShipmentLedger
      * letter case set aside, newest first, of which the first holding it exactly answers.
      *
      * @var int
-     * @since 2.3.0
+     * @since 3.0.0
      */
     private const REFERENCE_CANDIDATES = 20;
 
@@ -1089,7 +1089,7 @@ final class ShipmentLedger
      * @param int $methodId The parcel's method; none judges nothing.
      * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methodRefusal(int $orderId, int $methodId, array $items): ?string
     {
@@ -1106,7 +1106,7 @@ final class ShipmentLedger
      * @param int $methodId The parcel's method; none judges nothing.
      * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemListRefusal(int $orderId, int $methodId, array $items): ?string
     {
@@ -1140,7 +1140,7 @@ final class ShipmentLedger
      * @param int $methodId The parcel's method; none judges nothing.
      * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function categoryRefusal(int $orderId, int $methodId, array $items): ?string
     {
@@ -1523,7 +1523,7 @@ final class ShipmentLedger
      *
      * @param array $data The call's fields.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function chargeCarried(array $data): bool
     {
@@ -1550,7 +1550,7 @@ final class ShipmentLedger
      *
      * @return ShippingCharge|null Null when the input is not an amount of the order's money (said to staff).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemsCharge(array $data, ?object $stored, int $orderId, ShippingPriceEntryMode $entry, ShippingTaxMode $mode, array $frozen): ?ShippingCharge
     {
@@ -1585,7 +1585,7 @@ final class ShipmentLedger
      *
      * @return array<int, array{rate: string, name: string, net: Money}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function orderGoods(int $orderId, Currency $currency): array
     {
@@ -1621,7 +1621,7 @@ final class ShipmentLedger
      * @param ShippingCharge $charge The charge the input makes.
      * @param bool $absentToo True when a figure not sent is one left out, false when it is a stored figure's to keep.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function takeFromCharge(array &$data, ShippingCharge $charge, bool $absentToo): void
     {
@@ -1646,7 +1646,7 @@ final class ShipmentLedger
      *
      * @param ShippingCharge $charge The charge.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function chargeRateText(ShippingCharge $charge): string
     {
@@ -1662,7 +1662,7 @@ final class ShipmentLedger
      *
      * @return string|null The refusal as the operator reads it, naming the split.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemsRateRefusal(array $data, ShippingCharge $charge): ?string
     {
@@ -1688,7 +1688,7 @@ final class ShipmentLedger
      *
      * @return string|null The refusal as the operator reads it, naming the figures and the split.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function itemsChargeRefusal(array $data, ShippingCharge $charge, int $orderId): ?string
     {
@@ -1730,7 +1730,7 @@ final class ShipmentLedger
      * @param ShippingTaxMode $mode The shipping tax it states.
      * @param int $orderId Its order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function carrierPartsRefusal(array $data, array $parts, ShippingTaxMode $mode, int $orderId): ?string
     {
@@ -1772,7 +1772,7 @@ final class ShipmentLedger
      *
      * @param array $data The write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function partsRefusal(array $data): string
     {
@@ -1785,7 +1785,7 @@ final class ShipmentLedger
      *
      * @param array $data The write.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function taxModeRefusal(array $data): string
     {
@@ -1800,7 +1800,7 @@ final class ShipmentLedger
      *
      * @param ShippingCharge $charge The charge.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function splitShown(ShippingCharge $charge): string
     {
@@ -1820,7 +1820,7 @@ final class ShipmentLedger
      *
      * @param ShippingTaxPart[] $parts The parts.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function splitRatesShown(array $parts): string
     {
@@ -2707,7 +2707,7 @@ final class ShipmentLedger
      *
      * @throws OrderCurrencyException When the order names no currency: nothing is written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function updateIfStatusWrite(int $id, array $data, string $expectedStatus, string $writer = '', ?Closure $payloadMerge = null): int
     {
@@ -2939,7 +2939,7 @@ final class ShipmentLedger
      * @return object|null The shipment with ->params, as {@see self::get()} loads it; null when no shipment of the
      *                     plugin holds the reference, or either is empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function byReference(string $reference, string $element): ?object
     {
@@ -3122,7 +3122,7 @@ final class ShipmentLedger
      *
      * @param int $orderId Order PK
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lockOrderRow(int $orderId): void
     {
@@ -3143,7 +3143,7 @@ final class ShipmentLedger
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function lineIdsOf(int $orderId): array
     {
@@ -3165,7 +3165,7 @@ final class ShipmentLedger
      * @param int $asked The units asked for.
      * @param int $assigned The units the parcel carries now.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function noteCut(int $itemId, int $asked, int $assigned): void
     {
@@ -3231,7 +3231,7 @@ final class ShipmentLedger
      * @return array<int, array<int, int>> [ shipmentId => [ orderItemId => quantity ] ], the lines in id order; a parcel
      *                                     that carries no line is absent.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function itemQuantitiesOfOrder(int $orderId): array
     {

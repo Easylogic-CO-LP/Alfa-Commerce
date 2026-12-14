@@ -839,7 +839,7 @@ class OrderPlacement
      *
      * @param object $cartItem The cart line (CartItem wrapper).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseUnavailableLine(object $cartItem): void
     {
@@ -1663,7 +1663,7 @@ class OrderPlacement
      *
      * @return int The order's parcel; 0 when core could not record it (logged CRITICAL, staff told).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function recordParcel(string $carrier): int
     {
@@ -1740,7 +1740,7 @@ class OrderPlacement
      * @param Order $order The order.
      * @param string $carrier The element of the order's shipment plugin.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function noticeMissingParcel(Order $order, string $carrier): void
     {
@@ -1936,7 +1936,7 @@ class OrderPlacement
      * not such an order: its total is not zero.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function placedStatusId(): int
     {
@@ -2362,7 +2362,7 @@ class OrderPlacement
      *
      * @param MethodKind $kind The kind of method.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseUnavailable(MethodKind $kind): void
     {

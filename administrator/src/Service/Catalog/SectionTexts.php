@@ -24,7 +24,7 @@ use Joomla\Database\DatabaseInterface;
  * One statement per language table read (the page's language and the default one, those the site has), whatever the
  * number of sections.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SectionTexts
 {
@@ -40,7 +40,7 @@ final class SectionTexts
      *
      * @return array<int, array{title: string, body: string, default_title: string, default_body: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(DatabaseInterface $db, string $table, string $langPk, array $ids): array
     {

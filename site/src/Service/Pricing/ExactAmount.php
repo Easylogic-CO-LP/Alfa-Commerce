@@ -331,7 +331,7 @@ final class ExactAmount
      *
      * @return float The percentage, at two decimals; below zero for an amount below zero.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function percentOf(self $whole): float
     {

@@ -32,7 +32,7 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
  * nothing released; a check-in the model refuses (a record locked by someone else) answers 409 with the list's
  * sentence. Uses {@see AnswersFromServices} and {@see RunsListBatch::listRecords()}.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait RunsListCheckin
 {
@@ -43,7 +43,7 @@ trait RunsListCheckin
      *
      * @throws ResourceNotFound When the resource's list has no Check-in (404).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function checkin()
     {
@@ -102,7 +102,7 @@ trait RunsListCheckin
      *
      * @return array{0: list<int>, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     abstract protected function listRecords(mixed $value, string $purpose): array;
 }

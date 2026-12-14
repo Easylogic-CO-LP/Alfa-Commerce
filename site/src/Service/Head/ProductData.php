@@ -33,21 +33,21 @@ use Joomla\CMS\Uri\Uri;
  * Left out, as the shop holds none of it: ratings and reviews, the return policy, the shipping terms, the item's
  * condition, how long a price holds, and which of a product's fields is its colour or its size (variesBy).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class ProductData
 {
     /**
      * The longest description stated, in characters: each variant repeats its product's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const DESCRIPTION_LENGTH = 1000;
 
     /**
      * The stock statuses the storefront shows, as schema.org names them.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const AVAILABILITY = [
         InventoryAvailabilityService::STATUS_IN_STOCK => 'https://schema.org/InStock',
@@ -64,7 +64,7 @@ final class ProductData
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(object $item, array $settings, string $address): array
     {
@@ -82,7 +82,7 @@ final class ProductData
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pictures(iterable $medias): array
     {
@@ -108,7 +108,7 @@ final class ProductData
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function single(object $item, array $settings, string $address): array
     {
@@ -139,7 +139,7 @@ final class ProductData
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function group(object $item, array $settings, string $address): array
     {
@@ -172,7 +172,7 @@ final class ProductData
      *
      * @return list<array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function variants(object $item, array $settings, string $address, string $name, string $description): array
     {
@@ -237,7 +237,7 @@ final class ProductData
      *
      * @return array<int, StatedPrice|null>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function prices(object $item, array $ids, array $settings): array
     {
@@ -270,7 +270,7 @@ final class ProductData
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function offer(?StatedPrice $price, ?string $status, string $address): ?array
     {
@@ -296,7 +296,7 @@ final class ProductData
      *
      * @return array<string, string>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function brand(object $item): ?array
     {
@@ -317,7 +317,7 @@ final class ProductData
      * @param string $short The short description as written.
      * @param string $full The full description as written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function description(string $short, string $full): string
     {
@@ -334,7 +334,7 @@ final class ProductData
      *
      * @param string $sku The SKU.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function code(string $sku): string
     {
@@ -350,7 +350,7 @@ final class ProductData
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function stated(array $properties): array
     {

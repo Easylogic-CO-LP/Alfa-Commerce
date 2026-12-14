@@ -28,7 +28,7 @@ use Throwable;
  *
  * @api READ ONLY: a product's combinations with their values, prices, stock, shipping lists and texts.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CombinationReader
 {
@@ -40,7 +40,7 @@ final class CombinationReader
      *
      * @return list<array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(int $itemId, bool $archived = false): array
     {
@@ -56,7 +56,7 @@ final class CombinationReader
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function one(int $itemId, int $combinationId, bool $archived = false): ?array
     {
@@ -74,7 +74,7 @@ final class CombinationReader
      *
      * @return array{rows: list<array<string, mixed>>, next: int|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function page(string $sku, int $itemId, ?int $state, int $limit, int $after): array
     {
@@ -122,7 +122,7 @@ final class CombinationReader
      *
      * @return list<array<string, mixed>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function read(int $itemId, ?array $ids, bool $archived): array
     {
@@ -256,7 +256,7 @@ final class CombinationReader
     /**
      * The connection.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function db(): DatabaseInterface
     {

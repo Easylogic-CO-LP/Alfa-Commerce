@@ -21,21 +21,21 @@ namespace Alfa\Component\Alfa\Administrator\Service\Outbound;
  * when any v1 equals it (a constant-time comparison each), and refuses a moment older than
  * {@see self::TOLERANCE_SECONDS}, so a request captured on the way cannot be sent again later.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class WebhookSignature
 {
     /**
      * The header that carries the signature.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const HEADER = 'X-Alfa-Signature';
 
     /**
      * How old a signed moment a receiver takes, in seconds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const TOLERANCE_SECONDS = 300;
 
@@ -43,7 +43,7 @@ final class WebhookSignature
      * How long a replaced secret keeps signing alongside the new one, in hours: the rotation's overlap, which the
      * webhook screen's words name as well.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const OVERLAP_HOURS = 24;
 
@@ -56,7 +56,7 @@ final class WebhookSignature
      * @param string $body The body as sent.
      * @param string|null $previous The secret it replaced, while it still signs; null otherwise.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function header(string $secret, int $timestamp, string $body, ?string $previous = null): string
     {
@@ -76,7 +76,7 @@ final class WebhookSignature
      * @param string $body The body as received.
      * @param int $now The receiver's clock, Unix seconds.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function verify(string $secret, string $header, string $body, int $now): bool
     {
@@ -104,7 +104,7 @@ final class WebhookSignature
     /**
      * A new secret: 32 random bytes as 64 hex digits.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function newSecret(): string
     {

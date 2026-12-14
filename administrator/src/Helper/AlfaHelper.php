@@ -125,7 +125,7 @@ class AlfaHelper
      *
      * @return list<object> The same rows in tree order
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function treeOrder(array $rows): array
     {
@@ -186,7 +186,7 @@ class AlfaHelper
      *
      * @return string The id with every filter appended, in key order
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function listStoreId(string $id, array $state): string
     {
@@ -231,7 +231,7 @@ class AlfaHelper
      *
      * @return array<int, object> The same rows, in the same order, each with depth (0 for a root) and path (names from the root, joined by " / ")
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stampTreeRows(array $items, string $table, string $nameField = 'name', ?string $langTable = null, ?string $langPrimary = null): array
     {
@@ -724,7 +724,7 @@ class AlfaHelper
      *
      * @return string|null The folder; null when there is no such plugin.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function pluginFolder(string $group, string $element): ?string
     {
@@ -773,7 +773,7 @@ class AlfaHelper
      *
      * @param mixed $stated The state's filter.date_zone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function boundsZone(mixed $stated): ?DateTimeZone
     {
@@ -1108,7 +1108,7 @@ class AlfaHelper
      * @param string $section A section or any entity or screen name {@see self::PERMISSION_SECTIONS} knows.
      * @param \Joomla\CMS\User\User|null $user The user, or null for the current identity.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function mayReleaseLocks(string $section, ?\Joomla\CMS\User\User $user = null): bool
     {
@@ -1125,7 +1125,7 @@ class AlfaHelper
      * @param int $holder The user holding the lock (the record's checked_out), 0 for none.
      * @param \Joomla\CMS\User\User|null $user The user, or null for the current identity.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function canCheckin(string $section, int $holder, ?\Joomla\CMS\User\User $user = null): bool
     {
@@ -1143,7 +1143,7 @@ class AlfaHelper
      * @param string $section A section or any entity or screen name {@see self::PERMISSION_SECTIONS} knows.
      * @param string $action view | create | edit | edit.state | delete, or a section's own.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function permissionName(string $section, string $action): string
     {
@@ -1160,7 +1160,7 @@ class AlfaHelper
      * @param string $permission The permission.
      * @param \Joomla\CMS\User\User|null $user The user, or null for the current identity.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function holds(string $permission, ?\Joomla\CMS\User\User $user = null): bool
     {
@@ -1491,7 +1491,7 @@ class AlfaHelper
      *
      * @return string The address, routed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function modalReturn(string $view, int $id, string $fromTask): string
     {
@@ -1506,7 +1506,7 @@ class AlfaHelper
      * the request or the configuration names. A record form is itself reached only through its edit task, so a form
      * page gives its edit task's address (index.php?option=com_alfa&task=<view>.edit&id=<id>).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function returnPage(): string
     {
@@ -1531,7 +1531,7 @@ class AlfaHelper
      * @param string $url The link, before routing.
      * @param string $return The return address, base64 encoded; '' for this page's ({@see self::returnPage()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function withReturn(string $url, string $return = ''): string
     {
@@ -1548,7 +1548,7 @@ class AlfaHelper
      *
      * @param Input $input The request.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function returnAddress(Input $input): string
     {

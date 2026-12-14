@@ -162,7 +162,7 @@ class PriceSettings
      *
      * @param array $settings The visibility settings (get()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function netSaving(array $settings): bool
     {

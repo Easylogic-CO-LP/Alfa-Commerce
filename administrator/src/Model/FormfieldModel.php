@@ -52,7 +52,7 @@ class FormfieldModel extends AlfaAdminModel
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
      * @var bool
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $checks_out = true;
 
@@ -68,7 +68,7 @@ class FormfieldModel extends AlfaAdminModel
      * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
      *
      * @var list<int>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected array $listStates = [1, 0, 2, -2];
 
@@ -107,7 +107,7 @@ class FormfieldModel extends AlfaAdminModel
      * back. Run when the transaction's commit fails after the change.
      *
      * @var callable|null
-     * @since 2.3.0
+     * @since 3.0.0
      */
     protected $pendingUserInfoUndo = null;
 
@@ -135,7 +135,7 @@ class FormfieldModel extends AlfaAdminModel
      * Value carrying "No group" through the batch: the dialog posts it as '0', which core's AdminModel::batch() reads
      * as no command at all (it dispatches on `!empty($commands[$identifier])`) and refuses the batch as empty.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const BATCH_GROUP_NONE = 'none';
 
@@ -149,7 +149,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return array{0: array, 1: list<Refusal>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function judgeBatch(array $commands, array $pks): array
     {
@@ -213,7 +213,7 @@ class FormfieldModel extends AlfaAdminModel
     /**
      * The longest column name MySQL and MariaDB accept: a field name is its #__alfa_user_info column.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const COLUMN_NAME_MAX = 64;
 
@@ -222,7 +222,7 @@ class FormfieldModel extends AlfaAdminModel
      * registration form, the checkout's delivery details and its invoice details.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const VISIBILITY_SECTIONS = ['registration', 'shipping', 'billing'];
 
@@ -743,7 +743,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return array{0: callable|null, 1: callable|null} The change and its undo; nulls when the column stays as it is.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function takeColumnChange(): array
     {
@@ -763,7 +763,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return bool False.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseSave(string $code, string $sentence): bool
     {
@@ -949,7 +949,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return bool False.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function refuseDelete(array &$pks, string $sentence): bool
     {
@@ -1061,7 +1061,7 @@ class FormfieldModel extends AlfaAdminModel
      * @param string $section registration | shipping | billing.
      * @param int $level The level stored ({@see self::setVisibility()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function visibilitySentence(int $id, string $section, int $level): string
     {
@@ -1126,7 +1126,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return list<string> The places; empty when nothing names it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function usesOfName(string $name): array
     {
@@ -1179,7 +1179,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return string The column name; '' when nothing of the name is left.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function columnName(string $name): string
     {
@@ -1339,7 +1339,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return string The definition, after the column's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function columnDefinition(object $column, \Joomla\Database\DatabaseInterface $db): string
     {
@@ -1365,7 +1365,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @throws RuntimeException The database's failure; the column stays.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function dropUserInfoField(string $fieldName): void
     {
@@ -1400,7 +1400,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return array<int, string> Field id => its name, for the fields found.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function fieldNamesById(array $pks): array
     {
@@ -1427,7 +1427,7 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return list<string> Those of them to keep.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function columnsOfPlacedOrders(array $columns): array
     {

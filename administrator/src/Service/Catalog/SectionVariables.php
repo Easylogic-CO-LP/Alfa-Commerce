@@ -26,7 +26,7 @@ use Joomla\Database\DatabaseInterface;
  * (Clothes) and Knit gauge (Clothes > Knitwear), not Seat height (Furniture). A section of no category offers every
  * field.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SectionVariables
 {
@@ -35,7 +35,7 @@ final class SectionVariables
      * aloneSource()): a field, a product's detail, the payment or the shipping methods.
      *
      * @var list<string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const NAMING = [TextTokens::FIELD, TextTokens::PRODUCT, TextTokens::PAYMENT, TextTokens::SHIPPING];
 
@@ -43,7 +43,7 @@ final class SectionVariables
      * The details of a product a section offers, in the panel's order, by the language key of their names.
      *
      * @var array<string, string>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const DETAILS = [
         'weight' => 'COM_ALFA_PAGESECTION_VARIABLE_WEIGHT',
@@ -62,7 +62,7 @@ final class SectionVariables
      * The names read in this request, for the sections listed without a title: fields by id, methods by variable and id.
      *
      * @var array<string, array<int, string>>
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $names = [];
 
@@ -76,7 +76,7 @@ final class SectionVariables
      *
      * @return list<array{id: int, name: string, informational: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fields(DatabaseInterface $db, array $categories, bool $withSubcategories): array
     {
@@ -127,7 +127,7 @@ final class SectionVariables
      *
      * @return list<array{id: int, name: string, show_on_product: bool}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function methods(DatabaseInterface $db, string $variable): array
     {
@@ -150,7 +150,7 @@ final class SectionVariables
      * @param DatabaseInterface $db The database.
      * @param string $body The section's body in the shop's default language.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function untitled(DatabaseInterface $db, string $body): string
     {
@@ -174,7 +174,7 @@ final class SectionVariables
      *
      * @param string $body The body.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function namesItself(string $body): bool
     {
@@ -193,7 +193,7 @@ final class SectionVariables
      *
      * @return string The pattern, without delimiters.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function aloneSource(): string
     {
@@ -208,7 +208,7 @@ final class SectionVariables
      * @param DatabaseInterface $db The database.
      * @param int $fieldId The field.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function fieldName(DatabaseInterface $db, int $fieldId): string
     {
@@ -224,7 +224,7 @@ final class SectionVariables
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      * @param int $id The method, 0 for all.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function methodName(DatabaseInterface $db, string $variable, int $id): string
     {

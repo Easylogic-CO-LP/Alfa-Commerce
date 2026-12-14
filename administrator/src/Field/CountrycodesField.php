@@ -18,7 +18,7 @@ use Joomla\CMS\Form\Field\ListField;
  * The shop's countries by their ISO 3166-1 two-letter code, named in the language of the page and ordered by name:
  * the value is the code (GR), never a place's id. A place inside a country carries no country code and is not listed.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class CountrycodesField extends ListField
 {
@@ -27,7 +27,7 @@ class CountrycodesField extends ListField
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Countrycodes';
 
@@ -36,7 +36,7 @@ class CountrycodesField extends ListField
      *
      * @return array<int, object|array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {

@@ -46,7 +46,7 @@ use Throwable;
  * /ids or /phrase, 409 while Clear everything or another Clear Data is at work; an unexpected failure 500, its details
  * in the maintenance log.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ExtensionsController extends ApiController
 {
@@ -56,7 +56,7 @@ class ExtensionsController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'extensions';
 
@@ -65,7 +65,7 @@ class ExtensionsController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -80,7 +80,7 @@ class ExtensionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayList()
     {
@@ -106,7 +106,7 @@ class ExtensionsController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function published(array $entry, array $verdicts, bool $row): array
     {
@@ -152,7 +152,7 @@ class ExtensionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function clear()
     {
@@ -164,7 +164,7 @@ class ExtensionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function remove()
     {
@@ -176,7 +176,7 @@ class ExtensionsController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removeData()
     {
@@ -192,7 +192,7 @@ class ExtensionsController extends ApiController
      * @throws RefusedException When the screen does not list the extension (404).
      * @throws Save When a clear is at work (409), or on an unexpected failure (500), logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function retryLoad()
     {
@@ -231,7 +231,7 @@ class ExtensionsController extends ApiController
      * @throws NotAllowed When the user may not (403).
      * @throws Save When a clear is at work (409), or on an unexpected failure (500), logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function carry(string $task, bool $phrase, callable $call)
     {
@@ -288,7 +288,7 @@ class ExtensionsController extends ApiController
      * @param string $task The task.
      * @param Throwable $error What was thrown.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function unexpected(string $task, Throwable $error): Save
     {

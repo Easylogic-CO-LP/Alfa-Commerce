@@ -141,28 +141,28 @@ final class CatalogAccessPolicy
      * The Option that says whether the products of categories that do not open are hidden: absent (a shop that never
      * saved its Options) or any value but {@see self::CATEGORY_RULE_SHOWN} means hidden.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORY_RULE_OPTION = 'unpublished_category_products';
 
     /**
      * Hidden: a product shows only when at least one of its categories opens to the visitor.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORY_RULE_HIDDEN = 'hidden';
 
     /**
      * Shown: a product shows by its own state, whatever its categories' states.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORY_RULE_SHOWN = 'shown';
 
     /**
      * The categories' states asked of a product: published, under published ones, as a visitor sees the catalogue.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORIES_PUBLISHED = 'published';
 
@@ -170,14 +170,14 @@ final class CatalogAccessPolicy
      * Any state: whoever may edit products previews a product whose categories are not published, as he previews a
      * draft. Who may see the categories is still asked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORIES_ANY_STATE = 'any';
 
     /**
      * Not asked: a cart line names a product that left the catalogue, whatever made it leave.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CATEGORIES_NOT_ASKED = 'none';
 
@@ -185,28 +185,28 @@ final class CatalogAccessPolicy
      * A product, whose audience is its own list on each dimension, else its main category's
      * ({@see self::audiences()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RECORD_ITEM = 'item';
 
     /**
      * A category, whose audience is its own lists only: categories do not inherit from their parents.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RECORD_CATEGORY = 'category';
 
     /**
      * The administrator lists' filter Who sees it: the records whose audience is everyone.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const AUDIENCE_EVERYONE = 'everyone';
 
     /**
      * The administrator lists' filter Who sees it: the records only some customers or user groups see.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const AUDIENCE_RESTRICTED = 'restricted';
 
@@ -217,7 +217,7 @@ final class CatalogAccessPolicy
      *
      * @var array<string, array<string, array{0: string, 1: string, 2: string}>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const LISTS = [
         self::RECORD_ITEM => [
@@ -340,7 +340,7 @@ final class CatalogAccessPolicy
      *
      * @return array{users: string, groups: string}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function itemDimensions(string $alias): array
     {
@@ -389,7 +389,7 @@ final class CatalogAccessPolicy
      *         from is own, category or none; category is the default category, 0 for none. Null for a product that
      *         does not exist.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function itemAudience(int $itemId): ?array
     {
@@ -445,7 +445,7 @@ final class CatalogAccessPolicy
      *         By record; from is own, category or none, ids ascending; category is the main category a list comes
      *         from, 0 when none does. Every record asked has an entry.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function audiences(DatabaseInterface $db, string $record, array $ids): array
     {
@@ -528,7 +528,7 @@ final class CatalogAccessPolicy
      *
      * @return string|null The condition; null when the value asks nothing.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function audienceCondition(DatabaseInterface $db, string $record, string $alias, string $value): ?string
     {
@@ -572,7 +572,7 @@ final class CatalogAccessPolicy
      * Whether the Options hide the products none of whose categories opens: Hidden, the default, unless they say
      * Shown. Read on every question, so a change of the Options holds at once.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoriesHideProducts(): bool
     {
@@ -590,7 +590,7 @@ final class CatalogAccessPolicy
      * @param array{open: array<int, true>, closed: array<int, true>} $reach Which categories open
      *                                                                         ({@see CategoryAncestry::reach()}).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function categoryCondition(DatabaseInterface $db, string $key, array $reach): ?string
     {
@@ -613,7 +613,7 @@ final class CatalogAccessPolicy
      *
      * @param DatabaseInterface $db The database.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function hiddenByUnpublishedCategories(DatabaseInterface $db): int
     {

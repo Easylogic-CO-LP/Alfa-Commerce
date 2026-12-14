@@ -31,7 +31,7 @@ class HtmlView extends BaseHtmlView
 {
     /**
      * @var string The page's class on the wrapper.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected string $pageClass = 'userinfo';
 
@@ -47,7 +47,7 @@ class HtmlView extends BaseHtmlView
     /**
      * The page's options: the menu item's, then the component's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public ?Registry $params = null;
 

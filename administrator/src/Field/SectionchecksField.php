@@ -31,7 +31,7 @@ use Joomla\Database\DatabaseInterface;
  *
  * editor_field names the form's editor of the section's text, a MultilingualEditor (one text per language).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class SectionchecksField extends FormField
 {
@@ -39,7 +39,7 @@ class SectionchecksField extends FormField
      * The field type.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Sectionchecks';
 
@@ -51,7 +51,7 @@ class SectionchecksField extends FormField
      *
      * @return array{warnings: list<array{text: string, link: string, list: string}>, template: list<string>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function checksData(string $placement, array $texts): array
     {
@@ -69,7 +69,7 @@ class SectionchecksField extends FormField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getInput()
     {
@@ -89,7 +89,7 @@ class SectionchecksField extends FormField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getLabel()
     {

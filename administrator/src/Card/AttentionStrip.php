@@ -27,7 +27,7 @@ use Throwable;
  * data was taken and its Check again. What the strip reads is bounded: one status a stored result, however many tiles
  * read it. A tile that fails is left out and logged, never the strip.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class AttentionStrip
 {
@@ -35,14 +35,14 @@ final class AttentionStrip
      * The most lines of detail a tile shows, a display limit: the largest, then "and N more" leading to the tile's link,
      * so every tile keeps one shape.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const LINES = 3;
 
     /**
      * The address the strip's actions return to: the Dashboard.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PAGE = 'index.php?option=com_alfa&view=dashboard';
 
@@ -51,7 +51,7 @@ final class AttentionStrip
      *
      * @var array<string, true>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static array $logged = [];
 
@@ -64,7 +64,7 @@ final class AttentionStrip
      *
      * @return array{rows?: list<array>}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function rows(array $tiles): array
     {
@@ -114,7 +114,7 @@ final class AttentionStrip
      *
      * @return array<class-string<StoredResult>, StoredResult>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function sources(array $tiles): array
     {
@@ -133,7 +133,7 @@ final class AttentionStrip
      * @param list<AttentionTile> $tiles The tiles declared.
      * @param string $key owner:id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function find(array $tiles, string $key): ?AttentionTile
     {
@@ -153,7 +153,7 @@ final class AttentionStrip
      *
      * @param array $status The result's status (StoredResult::status()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function when(array $status): string
     {
@@ -174,7 +174,7 @@ final class AttentionStrip
      *
      * @param array $status The result's status (StoredResult::status()).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function runWords(array $status): string
     {
@@ -195,7 +195,7 @@ final class AttentionStrip
      *
      * @return list<AttentionTile>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function visible(array $tiles): array
     {
@@ -225,7 +225,7 @@ final class AttentionStrip
      *
      * @return list<array{text: string, url: string}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function firstLines(array $lines, string $page): array
     {
@@ -245,7 +245,7 @@ final class AttentionStrip
      * @param AttentionTile $tile The tile.
      * @param Throwable $e What failed.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function failed(AttentionTile $tile, Throwable $e): void
     {

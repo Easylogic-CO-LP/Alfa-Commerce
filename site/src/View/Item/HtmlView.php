@@ -108,7 +108,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $priceSettings = [];
 
@@ -313,7 +313,7 @@ class HtmlView extends BaseHtmlView
      *                      the Options form's default.
      * @param string $categoryKey The key in the category's Layouts, where it differs from the product's.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function chosen(string $key, string $param, string $categoryKey = ''): string
     {
@@ -341,7 +341,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array<int, string> The cards by product id, in their order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function relatedCards(int $itemId): array
     {
@@ -365,7 +365,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array<int, object>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function methodImages(string $kind, array $methods): array
     {
@@ -466,7 +466,7 @@ class HtmlView extends BaseHtmlView
      *
      * @return array<int, array<string, mixed>> Each as {@see CategoryHelper::getCategoryPath()} gives it, from the top.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function breadcrumbCategories(object $item, int $asked): array
     {

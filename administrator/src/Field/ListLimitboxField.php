@@ -44,7 +44,7 @@ class ListLimitboxField extends LimitboxField
      * dropdown offers, so it reads them here rather than keeping a copy.
      *
      * @return int[] The stock sizes, ascending, without "All"
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function stockLimits(): array
     {

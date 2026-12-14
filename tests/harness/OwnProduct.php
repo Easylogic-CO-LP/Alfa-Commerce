@@ -119,7 +119,7 @@ final class OwnProduct
      *
      * @return int The product's id.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function make(DatabaseInterface $db, string $tag, ?float $stock = null, array $columns = [], string $price = '10.00'): int
     {
@@ -323,7 +323,7 @@ final class OwnProduct
      *
      * @return string|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function refusal(): ?string
     {
@@ -373,7 +373,7 @@ final class OwnProduct
      *
      * @return int[]
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function made(string $table): array
     {
@@ -387,7 +387,7 @@ final class OwnProduct
     /**
      * Read every inventory table and the catalogue's stock columns, before the first product or location is made.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function start(): ShopChanges
     {
@@ -455,7 +455,7 @@ final class OwnProduct
      *
      * @return bool True when it is queued.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function queuesOwnEnd(): bool
     {

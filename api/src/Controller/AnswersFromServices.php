@@ -30,7 +30,7 @@ use Tobscure\JsonApi\Resource;
  * take as meta.warnings (code not_a_field), the ids the route names, a 202 naming the task it queued, and a page's text
  * as plain words.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 trait AnswersFromServices
 {
@@ -42,7 +42,7 @@ trait AnswersFromServices
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function answer(array $data, int $status = 200, array $warnings = [])
     {
@@ -77,7 +77,7 @@ trait AnswersFromServices
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function refuse(array $refusals)
     {
@@ -112,7 +112,7 @@ trait AnswersFromServices
      *
      * @throws Save When the body is not a JSON object (422).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function bodyObject(string $example): array
     {
@@ -134,7 +134,7 @@ trait AnswersFromServices
      *
      * @return list<array<string, string>>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function unknownKeys(array $body, array $keys, string $what, string $pointer = ''): array
     {
@@ -156,7 +156,7 @@ trait AnswersFromServices
      *
      * @return array{0: array<string, string>, 1: list<Refusal>, 2: list<array<string, string>>} The fields, the refusals, the warnings.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function translationFields(mixed $translations, array $texts, string $pointer = '/translations'): array
     {
@@ -201,7 +201,7 @@ trait AnswersFromServices
      * @param int $status 202 or 201.
      * @param int $retryAfter Seconds before asking the task again; 0 sends none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function acceptedFor(int $job, int $status = 202, int $retryAfter = 0): void
     {
@@ -222,7 +222,7 @@ trait AnswersFromServices
      *
      * @param string $route The record's route: v1/alfa/items/12, v1/alfa/items/12/options/40.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function createdAt(string $route): void
     {
@@ -237,7 +237,7 @@ trait AnswersFromServices
      *
      * @param string $route The route: v1/alfa/items/12, v1/alfa/tasks/40.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function routeAddress(string $route): string
     {
@@ -250,7 +250,7 @@ trait AnswersFromServices
     /**
      * The route the request was made to, as the API's router read it: v1/alfa/items/12/copy.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function requestRoute(): string
     {
@@ -262,7 +262,7 @@ trait AnswersFromServices
      *
      * @param string $text The text.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected static function plain(string $text): string
     {
@@ -272,7 +272,7 @@ trait AnswersFromServices
     /**
      * One of the ids the route names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function routeId(string $name): int
     {
@@ -282,7 +282,7 @@ trait AnswersFromServices
     /**
      * One of the words the route names, as a tile's key in v1/alfa/dashboard/tiles/:tile/recheck; '' when it names none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function routeText(string $name): string
     {
@@ -293,7 +293,7 @@ trait AnswersFromServices
      * Where the route's variables are: Joomla's API application hands a POST's route variables over with its posted data,
      * any other request's with the query.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function routeInput(): Input
     {

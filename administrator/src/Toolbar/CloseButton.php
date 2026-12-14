@@ -26,7 +26,7 @@ use Joomla\CMS\Toolbar\Toolbar;
  * A window that runs an action rather than editing a record (issue a document, void one, replace or correct an
  * invoice) keeps Joomla's own Close: it has no record of its own to be new or not.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CloseButton
 {
@@ -37,7 +37,7 @@ final class CloseButton
      *
      * @return string The language key.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function label(bool $isNew): string
     {
@@ -53,7 +53,7 @@ final class CloseButton
      *
      * @return StandardButton The button, for a form of its own and the like.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function add(Toolbar $toolbar, string $task, bool $isNew): StandardButton
     {

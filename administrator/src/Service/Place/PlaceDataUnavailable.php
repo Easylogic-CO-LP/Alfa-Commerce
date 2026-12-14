@@ -20,42 +20,42 @@ use Throwable;
  * says why in plain words for the log; the kind is what a screen says, in the reader's language
  * (COM_ALFA_PLACES_DATA_<KIND>).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class PlaceDataUnavailable extends RuntimeException
 {
     /**
      * cdn.alfacommerce.gr could not be reached: no answer, or an answer of its own failure (5xx).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const UNREACHABLE = 'unreachable';
 
     /**
      * cdn.alfacommerce.gr answered that the file is not there (4xx, 404 for a file not uploaded).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const MISSING = 'missing';
 
     /**
      * What was downloaded is not the file the list names.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const WRONG_FILE = 'wrong_file';
 
     /**
      * A file of the list this installation carries is missing or not what its manifest says.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const PACKAGE = 'package';
 
     /**
      * The list has no such file.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NOT_LISTED = 'not_listed';
 
@@ -64,7 +64,7 @@ final class PlaceDataUnavailable extends RuntimeException
      * @param string $kind One of the kinds above.
      * @param Throwable|null $previous What failed underneath.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(string $message, public readonly string $kind = self::UNREACHABLE, ?Throwable $previous = null)
     {
@@ -76,7 +76,7 @@ final class PlaceDataUnavailable extends RuntimeException
      *
      * @param string $kind A kind.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function textKey(string $kind): string
     {
@@ -89,7 +89,7 @@ final class PlaceDataUnavailable extends RuntimeException
      *
      * @param string $kind A kind other than NOT_LISTED.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function regionsTextKey(string $kind): string
     {

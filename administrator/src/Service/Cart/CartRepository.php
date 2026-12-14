@@ -310,7 +310,7 @@ class CartRepository
      *
      * @throws CartPersistenceException When the database refuses the statement.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function lineCounts(int $cartId): array
     {
@@ -673,7 +673,7 @@ class CartRepository
      *
      * @throws CartPersistenceException When the database refuses a statement.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function removeSelectionsForItemValues(int $itemId, array $valueIds): int
     {
@@ -902,7 +902,7 @@ class CartRepository
      *
      * @throws CartPersistenceException When the database refuses the statement.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function countExpiredCarts(string $emptyBefore, string $linesBefore): int
     {
@@ -924,7 +924,7 @@ class CartRepository
      * @param string $emptyBefore Empty carts untouched since this are expired.
      * @param string $linesBefore Carts with lines untouched since this are expired.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function expiredWhere(string $emptyBefore, string $linesBefore): string
     {

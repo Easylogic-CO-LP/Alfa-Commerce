@@ -19,14 +19,14 @@ use RuntimeException;
  * order is begun; this is the same refusal for one that reaches the freeze all the same. The message names the line's
  * product and combination for the log; the shopper reads the unavailable line's sentence.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class UnpricedLineException extends RuntimeException
 {
     /**
      * @param object $cartLine The cart line (CartItem wrapper): id_item, combination_id and its product as ->data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(public readonly object $cartLine)
     {

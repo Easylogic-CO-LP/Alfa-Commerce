@@ -28,7 +28,7 @@ use Joomla\CMS\Uri\Uri;
  *
  *   SiteAddress::root();   // https://shop.example/ in every application
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class SiteAddress
 {
@@ -38,7 +38,7 @@ final class SiteAddress
      * On the command line: the Website URL of the Global Configuration, else the --live-site option; with neither,
      * Joomla's own answer (its placeholder address, which says the site address is not known).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function root(): string
     {

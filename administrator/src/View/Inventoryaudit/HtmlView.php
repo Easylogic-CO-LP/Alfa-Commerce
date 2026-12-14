@@ -93,7 +93,7 @@ class HtmlView extends BaseHtmlView
      *
      * @var array
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $status = [];
 
@@ -103,14 +103,14 @@ class HtmlView extends BaseHtmlView
      *
      * @var array<string, array{rows: list<array>, total: int, start: int, limit: int}>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public array $pages = [];
 
     /**
      * The section whose pages are walked, '' for none.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public string $section = '';
 

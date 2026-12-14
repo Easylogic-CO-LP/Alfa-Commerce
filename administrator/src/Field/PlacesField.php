@@ -37,7 +37,7 @@ use Joomla\CMS\Session\Session;
  * A shop that holds every region of many countries publishes the ones it sells to, so either list stays the size of
  * what the shop offers.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class PlacesField extends ListField
 {
@@ -46,7 +46,7 @@ class PlacesField extends ListField
      *
      * @var string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $type = 'Places';
 
@@ -55,7 +55,7 @@ class PlacesField extends ListField
      *
      * @return array<int, object|array>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getOptions()
     {
@@ -114,7 +114,7 @@ class PlacesField extends ListField
      *
      * @return string
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected function getInput()
     {
@@ -132,7 +132,7 @@ class PlacesField extends ListField
     /**
      * The id of the place the form edits; 0 for a new one.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function currentId(): int
     {

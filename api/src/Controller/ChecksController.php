@@ -31,7 +31,7 @@ use Throwable;
  * Recheck reconciliation, the carts list's Purge and the setup checklist's Check again. Each ask queues its job, or joins the one that waits or runs, due
  * now (TaskStaff::askNow()), and answers 202 with the task (Location names it, GET v1/alfa/tasks/{id} follows it).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class ChecksController extends ApiController
 {
@@ -41,7 +41,7 @@ class ChecksController extends ApiController
      * The answer of an ask is the task it queued or joined.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'tasks';
 
@@ -49,7 +49,7 @@ class ChecksController extends ApiController
      * The view the answers use.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $default_view = 'tasks';
 
@@ -59,7 +59,7 @@ class ChecksController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -77,7 +77,7 @@ class ChecksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function reconciliation()
     {
@@ -90,7 +90,7 @@ class ChecksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function purgeCarts()
     {
@@ -103,7 +103,7 @@ class ChecksController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setupChecklist()
     {
@@ -121,7 +121,7 @@ class ChecksController extends ApiController
      *
      * @throws Save When the job could not be queued (500).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function askNow(callable $enqueue, string $label)
     {

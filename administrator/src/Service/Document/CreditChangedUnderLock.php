@@ -23,7 +23,7 @@ use RuntimeException;
  *
  * @internal Thrown and caught inside OrderDocumentIssue::issue() only.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CreditChangedUnderLock extends RuntimeException
 {
@@ -31,7 +31,7 @@ final class CreditChangedUnderLock extends RuntimeException
      * @param array $draft The credit note's draft at the size the lock found, header included.
      * @param DocumentRefusedException $refusal What the issue answers when it gives up.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(
         public readonly array $draft,

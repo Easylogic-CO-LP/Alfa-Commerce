@@ -35,7 +35,7 @@ use Throwable;
  * default. A POST with the form token each; the checks are the shop's, and each tile still answers to its own
  * permission (a tile the viewer may not see is neither shown nor run).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class DashboardController extends BaseController
 {
@@ -44,7 +44,7 @@ class DashboardController extends BaseController
     /**
      * The most runs one follow asks after: a work bound of the follow, above the checks a Dashboard reads.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FOLLOW_JOBS = 20;
 
@@ -53,7 +53,7 @@ class DashboardController extends BaseController
      * a run of its kind already waiting or running, and go back: the tiles show their checks running and the top line
      * counts them, the page following them as they end.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function updateAll(): void
     {
@@ -72,7 +72,7 @@ class DashboardController extends BaseController
      * already waiting or running (one waiting for a start ahead is so started now), and go back to the page it was
      * pressed on, where the tile shows its check running.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recheck(): void
     {
@@ -99,7 +99,7 @@ class DashboardController extends BaseController
      * data, for the page to put in place. The runs themselves are worked by the runner (the staff kick of the open
      * page, the schedule), never here. JSON: {ended} or {ended, line, surfaces, charts}.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function follow(): void
     {
@@ -139,7 +139,7 @@ class DashboardController extends BaseController
     /**
      * Whether the request is a POST with the form token; else the message says so.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function posted(): bool
     {
@@ -155,7 +155,7 @@ class DashboardController extends BaseController
     /**
      * The page to go back to: the one the request names, when it is internal, else the Dashboard.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function back(): string
     {
@@ -169,7 +169,7 @@ class DashboardController extends BaseController
      *
      * @param array $data The answer.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function respond(array $data): void
     {

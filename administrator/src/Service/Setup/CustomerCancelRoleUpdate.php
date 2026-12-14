@@ -30,14 +30,14 @@ use RuntimeException;
  *
  * The installer asks it on an update (script.php postflight).
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CustomerCancelRoleUpdate
 {
     /**
      * The Options key that named the status.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const OPTION = 'customer_cancel_status';
 
@@ -52,7 +52,7 @@ final class CustomerCancelRoleUpdate
      *
      * @throws RuntimeException When the role or the Options cannot be written.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function fromOptions(?DatabaseInterface $db = null): ?array
     {
@@ -91,7 +91,7 @@ final class CustomerCancelRoleUpdate
      *
      * @return int 0 when none holds it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function holder(DatabaseInterface $db): int
     {

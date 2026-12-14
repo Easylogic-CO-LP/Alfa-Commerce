@@ -53,25 +53,25 @@ class SearchInputLayoutEvent extends LayoutEvent
 {
     /**
      * @var string The layout that renders the input ('' = the stock input).
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $layout = '';
 
     /**
      * @var array The layout's display data, merged over the view and the context.
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $layoutData = [];
 
     /**
      * @var string The plugin group owning the layout ('' = a layout of the component).
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $layoutPluginType = '';
 
     /**
      * @var string The plugin element owning the layout ('' = a layout of the component).
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $layoutPluginName = '';
 
@@ -80,7 +80,7 @@ class SearchInputLayoutEvent extends LayoutEvent
      *
      * @param string $layout The layout name (without .php).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setLayout(string $layout): void
     {
@@ -90,7 +90,7 @@ class SearchInputLayoutEvent extends LayoutEvent
     /**
      * The layout that renders the input ('' when no engine claimed it).
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getLayout(): string
     {
@@ -102,7 +102,7 @@ class SearchInputLayoutEvent extends LayoutEvent
      *
      * @param array $data The display data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setLayoutData(array $data): void
     {
@@ -112,7 +112,7 @@ class SearchInputLayoutEvent extends LayoutEvent
     /**
      * The display data of the input's layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getLayoutData(): array
     {
@@ -124,7 +124,7 @@ class SearchInputLayoutEvent extends LayoutEvent
      *
      * @param string $type The plugin group.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setLayoutPluginType(string $type): void
     {
@@ -134,7 +134,7 @@ class SearchInputLayoutEvent extends LayoutEvent
     /**
      * The plugin group that owns the input's layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getLayoutPluginType(): string
     {
@@ -146,7 +146,7 @@ class SearchInputLayoutEvent extends LayoutEvent
      *
      * @param string $name The plugin element.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function setLayoutPluginName(string $name): void
     {
@@ -156,7 +156,7 @@ class SearchInputLayoutEvent extends LayoutEvent
     /**
      * The plugin element that owns the input's layout.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getLayoutPluginName(): string
     {

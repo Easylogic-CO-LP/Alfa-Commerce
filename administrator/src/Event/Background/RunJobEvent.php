@@ -30,49 +30,49 @@ use Joomla\CMS\Event\AbstractEvent;
  *
  * @api HOOK: core calls onAlfaRunJob() on the one plugin for each step of its job.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class RunJobEvent extends AbstractEvent
 {
     /**
      * The event's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'onAlfaRunJob';
 
     /**
      * The longest bookmark, encoded: 4 KiB.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const CHECKPOINT_MAX = 4096;
 
     /**
      * The longest result, encoded: 16 KiB.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const RESULT_MAX = 16384;
 
     /**
      * The units in all as reported, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?int $total = null;
 
     /**
      * The units this step walked.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private int $walked = 0;
 
     /**
      * How the step ended: next, finished, both, or '' for neither.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private string $ending = '';
 
@@ -81,14 +81,14 @@ final class RunJobEvent extends AbstractEvent
      *
      * @var array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private array $checkpoint = [];
 
     /**
      * The result finished() gave, as JSON.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private ?string $result = null;
 
@@ -98,7 +98,7 @@ final class RunJobEvent extends AbstractEvent
      *
      * @internal Made by core's runner only.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly JobRun $run, private readonly int $units)
     {
@@ -108,7 +108,7 @@ final class RunJobEvent extends AbstractEvent
     /**
      * The job's id, as find() and Background know it.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getId(): int
     {
@@ -119,7 +119,7 @@ final class RunJobEvent extends AbstractEvent
      * The job's declared name. getName() stays the event's name, as on every Joomla event: the dispatcher calls the
      * plugin's method of that name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getWorkName(): string
     {
@@ -129,7 +129,7 @@ final class RunJobEvent extends AbstractEvent
     /**
      * What the job covers, as given to scope(); '' for a job with no scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getScope(): string
     {
@@ -143,7 +143,7 @@ final class RunJobEvent extends AbstractEvent
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getData(): array
     {
@@ -157,7 +157,7 @@ final class RunJobEvent extends AbstractEvent
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getCheckpoint(): array
     {
@@ -167,7 +167,7 @@ final class RunJobEvent extends AbstractEvent
     /**
      * Walk at most this many units now: the runner sizes the steps from the time they take.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getUnits(): int
     {
@@ -177,7 +177,7 @@ final class RunJobEvent extends AbstractEvent
     /**
      * Finish the step before this moment, a wait for a lock included.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function getDeadline(): DateTimeImmutable
     {
@@ -191,7 +191,7 @@ final class RunJobEvent extends AbstractEvent
      *
      * @param int $units The units in all.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function total(int $units): static
     {
@@ -205,7 +205,7 @@ final class RunJobEvent extends AbstractEvent
      *
      * @param int $units The units.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function walked(int $units): static
     {
@@ -221,7 +221,7 @@ final class RunJobEvent extends AbstractEvent
      *
      * @throws WorkFailure When the bookmark cannot be encoded or is larger: the job fails, its code is wrong.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function next(array $checkpoint): void
     {
@@ -243,7 +243,7 @@ final class RunJobEvent extends AbstractEvent
      *
      * @throws WorkFailure When the result cannot be encoded or is larger: the job fails, its code is wrong.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function finished(array $result = []): void
     {
@@ -264,7 +264,7 @@ final class RunJobEvent extends AbstractEvent
      *
      * @internal
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function outcome(): array
     {

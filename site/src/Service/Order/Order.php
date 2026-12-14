@@ -52,7 +52,7 @@ final class Order
     /** @var Payment[]|null @since 2.0.0 */
     private ?array $payments = null;
 
-    /** @var OrderDiscount[]|null @since 2.3.0 */
+    /** @var OrderDiscount[]|null @since 3.0.0 */
     private ?array $discounts = null;
 
     /**
@@ -297,7 +297,7 @@ final class Order
      *
      * @throws OrderCurrencyException When the order names no currency.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function discounts(): array
     {
@@ -473,7 +473,7 @@ final class Order
      * states none.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function shipmentTaxMode(): ?string
     {
@@ -494,7 +494,7 @@ final class Order
      *
      * @return array<int, array{rate: string, name: string, items_net: string, net: string, tax: string}>|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function shipmentTaxParts(): ?array
     {

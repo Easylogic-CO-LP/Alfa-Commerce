@@ -132,7 +132,7 @@ final class FixtureIds
      *
      * @return list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function of(string $table): array
     {

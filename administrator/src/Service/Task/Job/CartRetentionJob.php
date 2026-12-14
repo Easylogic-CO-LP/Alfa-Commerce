@@ -35,28 +35,28 @@ use Joomla\CMS\Factory;
  * transaction of its own inside the step's, so a step the fence rolls back deletes nothing. What the run did (carts
  * deleted, left in use, examined) is its result. Light, maintenance: it runs after the shop's correctness work.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class CartRetentionJob implements JobHandler
 {
     /**
      * The handler's name, and its one scope.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'cart.retention';
 
     /**
      * The carts a first step considers: a bite, from which the runner sizes the next by the time it took.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private const FIRST_BATCH = 50;
 
     /**
      * Owe the retention: the job, or the one already waiting or running.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueue(): Enqueued
     {
@@ -116,7 +116,7 @@ final class CartRetentionJob implements JobHandler
      *
      * @return array{purged: int, skipped: int, examined: int, windows: array}|null
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reportOf(array $row): ?array
     {

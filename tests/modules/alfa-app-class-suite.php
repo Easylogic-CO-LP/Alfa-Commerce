@@ -42,7 +42,7 @@
  * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
- * @since      2.3.0
+ * @since      3.0.0
  */
 
 PHP_SAPI === 'cli' or exit;

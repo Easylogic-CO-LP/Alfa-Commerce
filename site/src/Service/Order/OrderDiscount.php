@@ -30,28 +30,28 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
  *
  * READ-ONLY. Made by Order::discounts().
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class OrderDiscount
 {
     /**
      * A discount on products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KIND_PRODUCT = 'product';
 
     /**
      * A discount on the order.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KIND_ORDER = 'order';
 
     /**
      * A reduction of the carriage (a free or cheaper shipping rule): the order's totals take it off the shipping.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const KIND_SHIPPING = 'shipping';
 
@@ -59,31 +59,31 @@ final class OrderDiscount
      * @param object $row The `#__alfa_order_cart_rule` record.
      * @param Currency $currency The order's currency.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function __construct(private readonly object $row, private readonly Currency $currency)
     {
     }
 
-    /** @return int The frozen discount's own id. @since 2.3.0 */
+    /** @return int The frozen discount's own id. @since 3.0.0 */
     public function id(): int
     {
         return (int) ($this->row->id_order_cart_rule ?? 0);
     }
 
-    /** @return int The cart rule it was frozen from (the rule may have been edited or deleted since). @since 2.3.0 */
+    /** @return int The cart rule it was frozen from (the rule may have been edited or deleted since). @since 3.0.0 */
     public function cartRuleId(): int
     {
         return (int) ($this->row->id_cart_rule ?? 0);
     }
 
-    /** @return string The rule's name as it applied. @since 2.3.0 */
+    /** @return string The rule's name as it applied. @since 3.0.0 */
     public function name(): string
     {
         return (string) ($this->row->name ?? '');
     }
 
-    /** @return string|null The code the customer entered, as the rule knows it; null for an automatic rule. @since 2.3.0 */
+    /** @return string|null The code the customer entered, as the rule knows it; null for an automatic rule. @since 3.0.0 */
     public function code(): ?string
     {
         $code = $this->row->code ?? null;
@@ -91,13 +91,13 @@ final class OrderDiscount
         return $code === null || $code === '' ? null : (string) $code;
     }
 
-    /** @return string KIND_PRODUCT, KIND_ORDER or KIND_SHIPPING. @since 2.3.0 */
+    /** @return string KIND_PRODUCT, KIND_ORDER or KIND_SHIPPING. @since 3.0.0 */
     public function kind(): string
     {
         return (string) ($this->row->discount_class ?? self::KIND_ORDER);
     }
 
-    /** @return bool Whether the rule granted free shipping. @since 2.3.0 */
+    /** @return bool Whether the rule granted free shipping. @since 3.0.0 */
     public function freeShipping(): bool
     {
         return (int) ($this->row->free_shipping ?? 0) === 1;
@@ -110,7 +110,7 @@ final class OrderDiscount
      * read it, so the lines a gateway builds add up to the order's total.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function amount(): Money
     {
@@ -119,13 +119,13 @@ final class OrderDiscount
         return $incl->isPositive() ? $incl : $this->amountExcl();
     }
 
-    /** @return Money What came off, tax excluded. @since 2.3.0 */
+    /** @return Money What came off, tax excluded. @since 3.0.0 */
     public function amountExcl(): Money
     {
         return $this->money($this->row->value_tax_excl ?? '0');
     }
 
-    /** @return Money The discount's own tax: amount() less amountExcl(). @since 2.3.0 */
+    /** @return Money The discount's own tax: amount() less amountExcl(). @since 3.0.0 */
     public function tax(): Money
     {
         return $this->amount()->subtract($this->amountExcl());
@@ -137,7 +137,7 @@ final class OrderDiscount
      * @param mixed $value The column's value.
      *
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private function money(mixed $value): Money
     {

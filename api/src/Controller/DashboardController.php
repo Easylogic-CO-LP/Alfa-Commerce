@@ -41,7 +41,7 @@ use RuntimeException;
  * The Dashboard opens for every administrator user, and so do these; each tile and the figures answer to their own
  * permissions, as on the page.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 class DashboardController extends ApiController
 {
@@ -52,7 +52,7 @@ class DashboardController extends ApiController
      * The content type of the item.
      *
      * @var string
-     * @since  2.3.0
+     * @since  3.0.0
      */
     protected $contentType = 'dashboard';
 
@@ -61,7 +61,7 @@ class DashboardController extends ApiController
      *
      * @param string $task The task.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function taskAccess(string $task): ?ApiTaskAccess
     {
@@ -78,7 +78,7 @@ class DashboardController extends ApiController
      *
      * @return static
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function displayItem($id = null)
     {
@@ -92,7 +92,7 @@ class DashboardController extends ApiController
      *
      * @throws Save When no check could be asked for (500), each logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function update()
     {
@@ -117,7 +117,7 @@ class DashboardController extends ApiController
      * @throws RefusedException When the viewer sees no such tile (404).
      * @throws Save When its check could not be queued (500), logged.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public function recheck()
     {
@@ -144,7 +144,7 @@ class DashboardController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function dashboard(): array
     {
@@ -181,7 +181,7 @@ class DashboardController extends ApiController
      *
      * @return array<string, mixed>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function check(string $key, string $label, array $status): array
     {

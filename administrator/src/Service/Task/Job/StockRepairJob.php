@@ -41,14 +41,14 @@ use RuntimeException;
  * steps and the ones the section lists when they are reached are repaired, so no total is carried in the request and
  * no list is too long. One job per selection or section: the same one asked again joins the job that waits or runs.
  *
- * @since  2.3.0
+ * @since  3.0.0
  */
 final class StockRepairJob implements JobHandler
 {
     /**
      * The handler's name.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const NAME = 'stock.repair';
 
@@ -56,7 +56,7 @@ final class StockRepairJob implements JobHandler
      * The most listed products the inventory audit repairs in the request itself; more than that, and a whole
      * section, runs as this job.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const INLINE_MAX = 50;
 
@@ -66,7 +66,7 @@ final class StockRepairJob implements JobHandler
      *
      * @var list<string>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public const SECTIONS = [
         InventoryIntegrityReader::CATEGORY_LEDGER_MISSING,
@@ -84,7 +84,7 @@ final class StockRepairJob implements JobHandler
      * @param list<int> $itemIds The products, in the order they are repaired.
      * @param int $userId The operator the repairs are recorded under.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueue(array $itemIds, int $userId): Enqueued
     {
@@ -106,7 +106,7 @@ final class StockRepairJob implements JobHandler
      *
      * @throws InvalidArgumentException When the section is not one a repair fixes.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function enqueueSection(string $section, int $userId): Enqueued
     {
@@ -126,7 +126,7 @@ final class StockRepairJob implements JobHandler
      *
      * @param list<int> $itemIds The products.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function scope(array $itemIds): string
     {
@@ -140,7 +140,7 @@ final class StockRepairJob implements JobHandler
      *
      * @param array<string, mixed> $payload The job's data.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function section(array $payload): string
     {
@@ -227,7 +227,7 @@ final class StockRepairJob implements JobHandler
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function productsAfter(int $after, int $limit): array
     {
@@ -253,7 +253,7 @@ final class StockRepairJob implements JobHandler
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function listedBy(string $section, array $itemIds): array
     {
@@ -283,7 +283,7 @@ final class StockRepairJob implements JobHandler
      * @return array{total: int, checked: int, repaired: int, corrected: int, released: int, refused: array{item: int, gone: bool, reason: string}|null}|null
      *                                  Null before its first step.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     public static function reportOf(array $row): ?array
     {
@@ -305,7 +305,7 @@ final class StockRepairJob implements JobHandler
      *
      * @return list<int>
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function items(JobRun $run): array
     {
@@ -318,7 +318,7 @@ final class StockRepairJob implements JobHandler
      * @param array<string, mixed> $checkpoint The counts so far, the products in all among them.
      * @param array{item: int, gone: bool, reason: string}|null $refused The product the run stopped at, or null.
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function result(array $checkpoint, ?array $refused): string
     {
@@ -332,7 +332,7 @@ final class StockRepairJob implements JobHandler
      *
      * @return array{total: int, checked: int, repaired: int, corrected: int, released: int, refused: array{item: int, gone: bool, reason: string}|null}
      *
-     * @since  2.3.0
+     * @since  3.0.0
      */
     private static function shape(array $report): array
     {
