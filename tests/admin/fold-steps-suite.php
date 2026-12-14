@@ -27,6 +27,11 @@
  *         in one alfa-section-text container and no columns of its own; one rule of section-variables.css lays them
  *         side by side from Bootstrap's xl width (the panel a third) in that container and in a subform row holding
  *         the panel, and under it below xl. Measured in headless Chrome too: beside at 1400px, under at 1100px
+ *   [FS5] ★ the filters module's section composer: a group's row (its number box, the field's own classes) and a row
+ *         of no group, with Atum's stylesheet and the composer's, in the composer's width: each shows its name (a width
+ *         of its own), holds its eye and does not overflow; the number box is 5rem wide, its rule naming the
+ *         form-control class too, so Atum's width: 100% never takes the row (build 100: the box took the row's whole
+ *         width, the name shrank to nothing and the eye left the row)
  *
  * Folds that do not animate are left out of FS2 and named here: the setup dashboard's card (data-state, shown or
  * hidden at once) and the variants' filters (hidden at once) have no steps to jump between. Every other fold is
@@ -37,8 +42,8 @@
  *
  * Reads files only, then writes one page and a browser profile in a folder of the system's temporary folder, which it
  * removes. The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, FS1, FS3 and the
- * files' half of FS4 run, and the suite's last line says "skipped: environment" with FS2 and the browser half of FS4,
- * exit 2 (skipped, never passed), unless a check failed (exit 1).
+ * files' halves of FS4 and FS5 run, and the suite's last line says "skipped: environment" with FS2 and the browser
+ * halves of FS4 and FS5, exit 2 (skipped, never passed), unless a check failed (exit 1).
  *
  *   php tests/admin/fold-steps-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/fold-steps-suite.php
@@ -482,6 +487,48 @@ if ($chrome === '') {
         . '</script></body></html>';
     $check('[FS4] ★ at 1400px the panel is beside the editor, on the screen and in a row', json_decode($inChrome($placed, 'placed', 1400), true), ['beside', 'beside']);
     $check('[FS4] ★ at 1100px it is under the editor, on the screen and in a row', json_decode($inChrome($placed, 'placed', 1100), true), ['under', 'under']);
+}
+
+// FS5: the filters module's section composer, its rows drawn with the field's own classes and measured.
+echo "FS5 the filters module's section composer: every row shows its name and its eye\n";
+$composerField = (string) @file_get_contents(($installed ? $docroot : $component) . '/modules/mod_alfa_filters/src/Field/FilterSectionsField.php');
+$composerSheet = $moduleMedia('mod_alfa_filters') . '/css/sections-admin.css';
+$composerCss = (string) preg_replace('~/\*.*?\*/~s', '', (string) @file_get_contents($composerSheet));
+$boxClass = preg_match('~<input type="number" class="([^"]+)"~', $composerField, $found) === 1 ? $found[1] : '';
+$check('[FS5] ★ the number box of a group\'s row is a form-control sized by a rule naming that class too, so Atum\'s width: 100% never wins; the name keeps a width of its own', [
+    $boxClass,
+    $ruleOf($composerCss, ':where(.afx-sections) .afx-section > .afx-section-length.form-control'),
+    str_contains($ruleOf($composerCss, ':where(.afx-sections) .afx-section-name'), 'min-width: 6rem;'),
+], ['form-control form-control-sm afx-section-length', 'flex: 0 0 5rem; width: 5rem; min-width: 5rem; max-width: 5rem;', true]);
+
+if ($chrome === '') {
+    $unmeasured[] = '[FS5] in the browser';
+} else {
+    // A group's row (its number box) and a row of no group, as the field draws them, in the composer's own width.
+    $composerRow = static fn (string $key, string $name, string $kind, bool $box): string => '<li class="afx-section" data-key="' . $key . '" draggable="true">'
+        . '<span class="afx-section-grip icon-ellipsis-v" aria-hidden="true"></span><span class="afx-section-name">' . $name . '</span>'
+        . '<span class="afx-section-kind">' . $kind . '</span>'
+        . ($box ? '<input type="number" class="' . htmlspecialchars($boxClass, ENT_QUOTES) . '" data-afx-length min="0" step="1" value="" placeholder="5">' : '')
+        . '<button type="button" class="afx-section-eye" aria-pressed="true"><span class="icon-eye" aria-hidden="true"></span><span class="visually-hidden">Show</span></button></li>';
+    // Both orders of the two stylesheets: a page of the administrator may print the composer's before Atum's.
+    $sheet = static fn (string $file): string => '<link rel="stylesheet" href="file://' . htmlspecialchars((string) realpath($file), ENT_QUOTES) . '">';
+    $composer = static fn (bool $composerFirst, string $scheme = 'light'): string => '<!DOCTYPE html><html data-color-scheme="' . $scheme . '"><head><meta charset="utf-8">'
+        . ($composerFirst ? $sheet($composerSheet) . $sheet($atum) : $sheet($atum) . $sheet($composerSheet)) . '</head><body>'
+        . '<div class="afx-sections" data-afx-sections><ul class="afx-sections-list">'
+        . $composerRow('field:7', 'Colour of the frame', 'Field', true) . $composerRow('categories', 'Categories', 'Built in', true)
+        . $composerRow('availability', 'Availability', 'Built in', false)
+        . '</ul></div><pre id="composer"></pre><script>'
+        . "document.getElementById('composer').textContent = JSON.stringify([...document.querySelectorAll('.afx-section')].map((row) => {"
+        . " const box = row.getBoundingClientRect(), name = row.querySelector('.afx-section-name').getBoundingClientRect(), eye = row.querySelector('.afx-section-eye').getBoundingClientRect();"
+        . ' const length = row.querySelector(\'.afx-section-length\');'
+        . " return [row.dataset.key, name.width > 0, eye.left >= box.left && eye.right <= box.right + .5, row.scrollWidth <= row.clientWidth, length ? Math.round(length.getBoundingClientRect().width) : null]; }));"
+        . '</script></body></html>';
+    $rows = [['field:7', true, true, true, 80], ['categories', true, true, true, 80], ['availability', true, true, true, null]];
+    $check('[FS5] ★ each row shows its name, holds its eye and does not overflow; a group\'s number box is 80px (5rem), whatever Atum gives a form-control, the composer\'s stylesheet printed before Atum\'s and after it, in Atum\'s light and dark', [
+        'before' => json_decode($inChrome($composer(true), 'composer', 1400), true),
+        'after' => json_decode($inChrome($composer(false), 'composer', 1400), true),
+        'before, dark' => json_decode($inChrome($composer(true, 'dark'), 'composer', 1400), true),
+    ], ['before' => $rows, 'after' => $rows, 'before, dark' => $rows]);
 }
 
 echo "\nFolds without a jump: {$pass} passed, {$fail} failed\n";
