@@ -192,11 +192,11 @@ final class PriceUnits
     public static function plain(PriceResult $price, string $figure): string
     {
         $currency = $price->getCurrency();
+        // A currency may have no thousands separator, and one without decimals no decimal separator: nothing to change.
+        $marks = [$currency->getThousandSeparator() => '', $currency->getDecimalSeparator() => '.'];
+        unset($marks['']);
 
-        return strtr(self::page(price: $price, figures: [$figure], includeSymbol: false)[$figure], [
-            $currency->getThousandSeparator() => '',
-            $currency->getDecimalSeparator() => '.',
-        ]);
+        return strtr(self::page(price: $price, figures: [$figure], includeSymbol: false)[$figure], $marks);
     }
 
     /**

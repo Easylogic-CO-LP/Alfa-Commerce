@@ -25,6 +25,7 @@
  *   [PH6]  ★ a product out of stock and one on backorder say so, as their pages do, and keep their price.
  *   [PH7]  ★ a discount: the price after it; the price before it beside it only where the page prints one.
  *   [PH8]  ★ a price of zero is no offer.
+ *   [PH19] ★ a currency with no thousands separator: the price of the page, and no warning.
  *   [PH9]  ★ a second language: the names and the texts of that language.
  *   [PH10] ★ a name that closes the script and the tag: the page holds the one script and the tags it should, and they
  *          read back as the name was typed.
@@ -338,6 +339,22 @@ try {
         'product:price:amount' => '1234.50',
         'product:price:currency' => 'EUR',
     ]);
+
+    // [PH19] The currency writes 1234,50: the two separators the data takes out and turns are one.
+    $separator = new ReflectionProperty(Currency::class, 'thousandSeparator');
+    $written = $separator->getValue(Currency::getDefault());
+    $separator->setValue(Currency::getDefault(), '');
+    $warned = [];
+    set_error_handler(static function (int $level, string $message) use (&$warned): bool {
+        $warned[] = $message;
+
+        return true;
+    }, E_WARNING | E_NOTICE);
+    $plain = $says($item($simple)[0]);
+    restore_error_handler();
+    $separator->setValue(Currency::getDefault(), $written);
+    $check('[PH19] ★ a currency with no thousands separator: the same price in the data and in the tags, and no warning',
+        [$plain['data']['Product']['offers']['price'] ?? null, $plain['tags']['product:price:amount'] ?? null, $warned], ['1234.50', '1234.50', []]);
 
     // [PH2] Variants: small in stock at the product's price, large at its own price and with its own name, SKU and
     // picture, medium out of stock, an unpublished one.
