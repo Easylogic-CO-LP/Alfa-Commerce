@@ -93,51 +93,57 @@ foreach ([
     file_put_contents($dir . '/' . $name, $html);
 }
 
-$socket = stream_socket_server('tcp://127.0.0.1:0', $errorCode, $errorText);
+/** The pages served on a free local port, until the suite ends: that port. */
+$serve = static function () use ($dir): int {
+    $socket = stream_socket_server('tcp://127.0.0.1:0', $errorCode, $errorText);
 
-if ($socket === false) {
-    fwrite(STDERR, "No free local port: {$errorText}\n");
-    exit(2);
-}
-
-$port = (int) substr((string) strrchr((string) stream_socket_get_name($socket, false), ':'), 1);
-fclose($socket);
-$server = proc_open(
-    [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $dir],
-    [0 => ['pipe', 'r'], 1 => ['file', $dir . '/server.log', 'a'], 2 => ['file', $dir . '/server.log', 'a']],
-    $pipes,
-    $dir,
-);
-
-if (!\is_resource($server)) {
-    fwrite(STDERR, "The pages' server could not be started.\n");
-    exit(2);
-}
-
-ProcessEnd::last('the list windows suite\'s pages', static function () use ($server): void {
-    proc_terminate($server);
-    proc_close($server);
-});
-$listening = false;
-
-for ($try = 0; $try < 50 && !$listening; $try++) {
-    $probe = @fsockopen('127.0.0.1', $port, $errorCode, $errorText, 0.2);
-
-    if ($probe !== false) {
-        fclose($probe);
-        $listening = true;
-    } else {
-        usleep(100000);
+    if ($socket === false) {
+        fwrite(STDERR, "No free local port: {$errorText}\n");
+        exit(2);
     }
-}
 
-if (!$listening) {
-    fwrite(STDERR, "The pages' server did not listen on 127.0.0.1:{$port}.\n");
-    exit(2);
-}
+    $port = (int) substr((string) strrchr((string) stream_socket_get_name($socket, false), ':'), 1);
+    fclose($socket);
+    $server = proc_open(
+        [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $dir],
+        [0 => ['pipe', 'r'], 1 => ['file', $dir . '/server.log', 'a'], 2 => ['file', $dir . '/server.log', 'a']],
+        $pipes,
+        $dir,
+    );
 
-$base = 'http://127.0.0.1:' . $port . '/';
-$seen = HeadlessChrome::session('<p>list windows</p>', static function (HeadlessChromeTab $tab) use ($base): array {
+    if (!\is_resource($server)) {
+        fwrite(STDERR, "The pages' server could not be started.\n");
+        exit(2);
+    }
+
+    ProcessEnd::last('the list windows suite\'s pages', static function () use ($server): void {
+        proc_terminate($server);
+        proc_close($server);
+    });
+    $listening = false;
+
+    for ($try = 0; $try < 50 && !$listening; $try++) {
+        $probe = @fsockopen('127.0.0.1', $port, $errorCode, $errorText, 0.2);
+
+        if ($probe !== false) {
+            fclose($probe);
+            $listening = true;
+        } else {
+            usleep(100000);
+        }
+    }
+
+    if (!$listening) {
+        fwrite(STDERR, "The pages' server did not listen on 127.0.0.1:{$port}.\n");
+        exit(2);
+    }
+
+    return $port;
+};
+
+$chrome = HeadlessChrome::binary() !== '';
+$base = $chrome ? 'http://127.0.0.1:' . $serve() . '/' : '';
+$seen = !$chrome ? null : HeadlessChrome::session('<p>list windows</p>', static function (HeadlessChromeTab $tab) use ($base): array {
     $until = static function (string $condition) use ($tab): bool {
         for ($try = 0; $try < 100; $try++) {
             if ($tab->evaluate($condition) === true) {
@@ -181,8 +187,10 @@ $seen = HeadlessChrome::session('<p>list windows</p>', static function (Headless
     return $seen;
 });
 
-if ($seen === null) {
+if (!$chrome) {
     $unmeasured[] = '[IW1] to [IW5]';
+} elseif (!\is_array($seen)) {
+    $check('[IW1] to [IW5] Chrome opened the pages', false, true);
 } else {
     $check('[IW1] ★ back from Save the list shows the new cells and the window stays open',
         $seen['saved'], ['ready' => true, 'cells' => 'new price, new stock', 'closedOn' => null, 'stayed' => true]);
