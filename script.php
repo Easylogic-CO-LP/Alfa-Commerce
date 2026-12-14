@@ -141,6 +141,15 @@ class com_alfaInstallerScript extends InstallerScript
     public const SCHEMA_VERSION = '3.0.0';
 
     /**
+     * The schema version the test builds of 3.0.0 wrote before the release was named so. No release carries it, so data
+     * kept at it is reconnected only by the build that left it ({@see self::keptDataRefusal()}).
+     *
+     * @var string
+     * @since 3.0.0
+     */
+    private const TEST_BUILD_SCHEMA = '2.3.0';
+
+    /**
      * Whether this run completes an install that never finished: preflight ran
      * its install SQL on Joomla's update route, and postflight does what an
      * install does ({@see self::postflightType()}).
@@ -2097,7 +2106,8 @@ class com_alfaInstallerScript extends InstallerScript
      * {@see self::SCHEMA_VERSION} means a database this install SQL does not
      * describe: it would create what is missing and leave every other table in
      * its old shape, so the release that matches it has to be installed instead
-     * and updated from there.
+     * and updated from there. {@see self::TEST_BUILD_SCHEMA} names no release: there the
+     * test build that left the tables is the one to install.
      *
      * @return  string|null  The refusal, in the site's language when it can be.
      * @since   2.0.0
@@ -2118,6 +2128,18 @@ class com_alfaInstallerScript extends InstallerScript
                     . ' Nothing was modified: no file was replaced and no database change was made.'
                     . ' Back up the database, delete those tables, then install %1$s again.',
                 values:   [$this->packageVersion, $kept['prefix']],
+            );
+        }
+
+        if ($kept['schema'] === self::TEST_BUILD_SCHEMA) {
+            return $this->installerText(
+                key:      'COM_ALFA_INSTALL_ERROR_KEPT_DATA_TEST_BUILD',
+                fallback: 'Alfa Commerce %1$s cannot reconnect the Alfa Commerce data kept in this site\'s database:'
+                    . ' a test build of 3.0.0 left its tables, at database schema %2$s, which no release has.'
+                    . ' Reinstalling does not convert a database.'
+                    . ' Nothing was modified: no file was replaced and no database change was made.'
+                    . ' Install that test build again to reconnect the data, then update it to %1$s.',
+                values:   [$this->packageVersion, $kept['schema']],
             );
         }
 
