@@ -11,7 +11,6 @@ namespace Alfa\Module\AlfaCart\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
-use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
@@ -33,10 +32,12 @@ defined('_JEXEC') or die;
 class AlfaCartHelper
 {
     /**
+     * AJAX endpoint: the drawer's lines and totals, read when the visitor opens it, or while it is open and another
+     * surface changed the cart (AlfaCartHelper::reading()). A look: nothing is changed.
+     *
      * @throws Exception
      * @since  1.0.0
      */
-
     public static function reloadAjax()
     {
         $app = Factory::getApplication();
@@ -53,7 +54,7 @@ class AlfaCartHelper
         $lang->load('mod_alfa_cart');
         $lang->load('com_alfa');
 
-        $snapshot = self::reading() ?? CartService::ambient()->summary(CartResolution::Current);
+        $snapshot = self::reading();
 
         $displayData = [
             'snapshot' => $snapshot,
@@ -63,10 +64,9 @@ class AlfaCartHelper
         $result = self::renderItems($displayData);
         $response_data = [
             'tmpl' => $result,
-            'total_quantity' => $snapshot->quantity,
-            'total_items' => $snapshot->itemCount,
+            'total_quantity' => $snapshot->quantity ?? 0,
+            'total_items' => $snapshot->itemCount ?? 0,
             'priceSettings' => $priceSettings,
-            // 'isEmpty' => $isEmpty
         ];
 
         // Send the response as JSON
@@ -76,6 +76,45 @@ class AlfaCartHelper
 
         $app->close();
     }
+    /**
+     * AJAX endpoint: how much the cart holds, for a drawer that is closed when another surface changes the cart: the
+     * drawer as the page draws it (counted from the cart's rows, AlfaCartHelper::counts(), its lines and totals read
+     * when it is opened) and the toggler's figures. Nothing is priced, no plugin is asked and nothing is changed.
+     *
+     * @throws Exception
+     * @since  2.3.0
+     */
+    public static function countAjax()
+    {
+        $app = Factory::getApplication();
+
+        if (!$params = self::instanceParams($app->getInput())) {
+            return;
+        }
+
+        self::refuseInCatalogueOnly();
+
+        $lang = $app->getLanguage();
+        $lang->load('mod_alfa_cart');
+        $lang->load('com_alfa');
+
+        $counts = self::counts();
+        $result = self::renderItems([
+            'snapshot' => null,
+            'counts' => $counts,
+            'priceSettings' => self::buildPriceSettings($params),
+        ]);
+
+        header('Content-Type: application/json');
+        echo new JsonResponse([
+            'tmpl' => $result,
+            'total_quantity' => $counts['quantity'],
+            'total_items' => $counts['lines'],
+        ], 'Module cart counted!', false);
+
+        $app->close();
+    }
+
     /**
      * AJAX endpoint: add the requested item/quantity to the cart, then return the re-rendered cart-items
      * layout plus totals as JSON. Closes the application after responding.
@@ -124,10 +163,11 @@ class AlfaCartHelper
         // line removed when it reaches 0, and ownership is scoped to this cart.
         // What comes back is the verdict and a reading of the cart the change
         // left behind, never the thing that made it.
-        $outcome = CartService::ambient()->setLineQuantity((int) $lineId, (int) $quantity);
+        $outcome = CartService::ambient()->setLineQuantity((int) $lineId, (int) $quantity, self::place());
         $errorOccurred = !$outcome->succeeded;
-        // The cart the change left, read as the cart page reads it, so the drawer's totals stay the cart page's.
-        $snapshot = self::reading() ?? $outcome->snapshot;
+        // The cart the change left, its money settled as the cart page settles it (none for a cart left empty), so the
+        // drawer's totals stay the cart page's.
+        $snapshot = $outcome->snapshot;
 
         // The drawer answers every change, a refused one included, with the
         // cart as it stands and what the cart said about the change inside it,
@@ -142,8 +182,8 @@ class AlfaCartHelper
 
         $response_data = [
             'tmpl' => $result,
-            'total_quantity' => $snapshot->quantity,
-            'total_items' => $snapshot->itemCount,
+            'total_quantity' => $snapshot->quantity ?? 0,
+            'total_items' => $snapshot->itemCount ?? 0,
         ];
 
         header('Content-Type: application/json');
@@ -175,13 +215,28 @@ class AlfaCartHelper
     }
 
     /**
-     * The cart as the cart page reads it, for the drawer: opened for checkout and, when it holds something, settled at
-     * the delivery place the checkout holds for this visitor (CheckoutAddress::place(), as the cart page's model asks
-     * it), with the chosen methods reconciled and their contributions counted (CheckoutCart::settle()). So the drawer's
-     * totals are the cart page's, figure for figure. An empty cart is read plainly, as the cart page settles none; a
-     * visitor who cannot have a cart yet is handed none, and nothing is read for them.
+     * How much the visitor's cart holds, counted from its rows (CartService::counts()): what the page draws the drawer
+     * from. No product is read, nothing is priced, no plugin is asked and no carrier quotes, so a page whose drawer
+     * stays closed costs one lookup and one count; a visitor who cannot have a cart yet costs nothing.
      *
-     * @return CartSnapshot|null The reading, or null for a visitor who cannot have a cart.
+     * @return array{lines: int, quantity: int}
+     *
+     * @since  2.3.0
+     */
+    public static function counts(): array
+    {
+        return CartService::ambient()->counts();
+    }
+
+    /**
+     * The drawer's reading, taken when the visitor opens it: the cart opened for checkout and its money settled as the
+     * cart page settles it, at the delivery place the checkout holds for this visitor (CheckoutCart::settleMoney()):
+     * the chosen methods reconciled and their contributions counted, so the drawer's totals are the cart page's, figure
+     * for figure. No method plugin is asked what to show, as the drawer shows no method; the lines' own surfaces,
+     * which the drawer draws, are read with the lines. An empty cart, or a visitor who cannot have one yet, has no
+     * reading: the empty drawer is drawn from nothing.
+     *
+     * @return CartSnapshot|null The reading, or null when there is nothing to read.
      *
      * @since  2.3.0
      */
@@ -195,11 +250,17 @@ class AlfaCartHelper
 
         $checkout = $service->openCheckout();
 
-        if ($checkout->isEmpty()) {
-            return $service->summary(CartResolution::Current);
-        }
+        return $checkout->isEmpty() ? null : $checkout->settleMoney(self::place());
+    }
 
-        return $checkout->settle(CheckoutAddress::place(userId: (int) Factory::getApplication()->getIdentity()?->id));
+    /**
+     * Where the checkout holds that this visitor's cart is going, as the cart page's model asks it.
+     *
+     * @since  2.3.0
+     */
+    private static function place(): ?int
+    {
+        return CheckoutAddress::place(userId: (int) Factory::getApplication()->getIdentity()?->id);
     }
 
     /**

@@ -303,7 +303,8 @@ html.mod-alfa-cart-no-scroll {
     filter: brightness(0.9);
 }
 
-:where(.mod-alfa-cart) .cart-empty {
+/* The empty drawer's sentence, and the one a drawer shows while its lines are read on opening. */
+:where(.mod-alfa-cart) :is(.cart-empty, .cart-loading) {
     justify-content: center;
     display: flex;
     align-items: center;

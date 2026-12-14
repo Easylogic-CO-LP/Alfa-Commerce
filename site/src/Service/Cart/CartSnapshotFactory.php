@@ -46,9 +46,8 @@ final class CartSnapshotFactory
     }
 
     /**
-     * A plain reading: the lines and the totals, and no offers (null). The mini-cart's: it shows no method, so no
-     * method list is read and no carrier is asked to quote for one; the chosen carrier is still asked for the
-     * shipping total.
+     * A plain reading: the lines and the totals, and no offers (null), for a surface that shows no method: no method
+     * plugin is asked what to show. The chosen carrier is still asked for the shipping total.
      *
      * @param HydratedCart $state The cart as loaded.
      * @param CartComputation $computation What is computed about it.

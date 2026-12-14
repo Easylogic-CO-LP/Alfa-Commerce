@@ -69,16 +69,18 @@ class Dispatcher extends AbstractModuleDispatcher
             $app->getLanguage()->load('com_alfa');
         }
 
-        // The module reads; it hands the layout a reading, not the cart: the cart page's own, settled at the
-        // delivery place the checkout holds, so the drawer's totals are the cart page's (AlfaCartHelper::reading()).
-        // A visitor who cannot have a cart yet (no account and no key of this browser) is handed none, and the
-        // layout draws the empty drawer: nothing is read for them, no query on any page.
-        $data['snapshot'] = AlfaCartHelper::reading();
+        // The page draws the drawer from how much the cart holds, counted from its rows (AlfaCartHelper::counts()):
+        // no product is read, nothing is priced, no plugin is asked and no carrier quotes, so a page whose drawer
+        // stays closed costs one lookup and one count. The lines and the totals are read when the visitor opens the
+        // drawer, by its own request (AlfaCartHelper::reading()), so the page holds no reading. A visitor who cannot
+        // have a cart yet (no account and no key of this browser) costs nothing, and the layout draws the empty drawer.
+        $data['counts'] = AlfaCartHelper::counts();
+        $data['snapshot'] = null;
 
         // A cart that holds products is this visitor's own, on a page every visitor shares: that page is never stored
         // in Joomla's page cache, whatever plugin is enabled. An empty cart shows nothing of the visitor, and
         // the page stays cacheable.
-        if ($data['snapshot'] !== null && !$data['snapshot']->isEmpty()) {
+        if ($data['counts']['lines'] > 0) {
             PageCache::excludeResponse();
         }
 
@@ -179,9 +181,7 @@ class Dispatcher extends AbstractModuleDispatcher
         $data['togglerCounterMode'] = (int) $togglerCounterValue === 1 ? 'items' : 'quantity';
 
         // The counter as the page loads: 0 for a visitor with no cart.
-        $data['togglerCounter'] = $data['snapshot'] === null ? 0 : ($data['togglerCounterMode'] === 'items'
-            ? $data['snapshot']->itemCount
-            : $data['snapshot']->quantity);
+        $data['togglerCounter'] = $data['togglerCounterMode'] === 'items' ? $data['counts']['lines'] : $data['counts']['quantity'];
 
         $data['priceSettings'] = AlfaCartHelper::buildPriceSettings($params);
 

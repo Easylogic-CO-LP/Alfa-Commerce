@@ -20,9 +20,12 @@ if (isset($displayData)) {
     extract($displayData);
 }
 
-// The reading of the visitor's cart is what this layout renders from. A visitor
-// who has no cart yet is handed none: the empty drawer, read from nothing.
+// The reading of the visitor's cart is what this layout renders from, once the visitor opened the drawer. The page
+// hands none, only how much the cart holds (counts, from its rows): a cart that holds lines is drawn waiting for its
+// reading, which the module's script asks for when the drawer is opened. A visitor who has no cart, or an empty one, is
+// drawn the empty drawer, read from nothing.
 $snapshot = ($snapshot ?? null);
+$counts = ($counts ?? null);
 
 $priceSettings = ($priceSettings ?? null);
 
@@ -31,11 +34,12 @@ $priceSettings = ($priceSettings ?? null);
 $shows = CartShows::options();
 
 $items = $snapshot === null ? [] : $snapshot->lines;
-$itemsCount = count($items);
+$itemsCount = $snapshot === null ? (int) ($counts['lines'] ?? 0) : count($items);
+$pending = $snapshot === null && $itemsCount > 0;
 
 ?>
 
-<div class="mod-alfa-cart-data-inner" data-cart-items="<?php echo $itemsCount; ?>">
+<div class="mod-alfa-cart-data-inner" data-cart-items="<?php echo $itemsCount; ?>"<?php echo $pending ? ' data-cart-pending aria-busy="true"' : ''; ?>>
     <div class="cart-header">
         <div class="cart-quantity">
 			<?php if ($itemsCount > 0): ?>
@@ -72,6 +76,8 @@ $itemsCount = count($items);
 				<?php endforeach; ?>
             </ul>
 
+		<?php elseif ($pending): ?>
+            <span class="cart-loading"><?php echo Text::_('MOD_ALFA_CART_LOADING'); ?></span>
 		<?php else: ?>
             <span class="cart-empty"><?php echo Text::_('MOD_ALFA_CART_EMPTY_MSG'); ?></span>
 		<?php endif; ?>

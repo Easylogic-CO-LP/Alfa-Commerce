@@ -195,27 +195,30 @@ final class CartService
      * clamps it against stock and the product's own rules, and removes the line
      * when it reaches zero.
      *
-     * The reading is the plain one: the mini-cart, which asks for this, shows
-     * lines and totals and no methods, so it carries no offers and no carrier
-     * is asked to quote for a list. The checkout asks
-     * {@see setLineQuantityAtCheckout()} instead.
+     * The reading is the settled money of the cart the change left ({@see CheckoutCart::settleMoney()}): the totals
+     * the cart page shows for it, figure for figure, and no offers, no method plugin asked what to show. A surface
+     * that shows lines and totals and no methods asks for this; the checkout asks
+     * {@see setLineQuantityAtCheckout()} instead. A cart the change left empty has no totals to show and is answered
+     * with no reading.
      *
      * @param int $lineId The line.
      * @param int $quantity What it should become.
+     * @param int|null $placeId Where the checkout says the cart is going.
      *
-     * @return CartMutationResult With a reading, because both callers re-render.
+     * @return CartMutationResult With the reading, or none for a cart left empty.
      *
      * @since  2.0.0
      */
-    public function setLineQuantity(int $lineId, int $quantity): CartMutationResult
+    public function setLineQuantity(int $lineId, int $quantity, ?int $placeId): CartMutationResult
     {
         $cart = $this->cart(CartResolution::Current);
         $done = $cart->lines->setQuantity($lineId, $quantity);
+        $checkout = new CheckoutCart($cart, $this->snapshots);
 
         return new CartMutationResult(
             succeeded: $done,
             cartId: $cart->hydrator->current()->identity()->cartId,
-            snapshot: $this->snapshots->plain($cart->hydrator->current(), $cart->computation),
+            snapshot: $checkout->isEmpty() ? null : $checkout->settleMoney($placeId),
         );
     }
 
@@ -454,6 +457,20 @@ final class CartService
     }
 
     /**
+     * How many lines and pieces this person's own cart holds, from its rows alone ({@see CartOpener::counts()}): no
+     * product is read, nothing is priced and no plugin is asked. For a surface that only says how much the cart holds
+     * until the visitor asks to see it.
+     *
+     * @return array{lines: int, quantity: int} Both 0 for a person with no cart.
+     *
+     * @since  2.3.0
+     */
+    public function counts(): array
+    {
+        return $this->opener->counts($this->subject);
+    }
+
+    /**
      * A reading of a cart, changing nothing about it.
      *
      * The mode is the caller's, because this is the one use case where callers
@@ -487,11 +504,12 @@ final class CartService
     }
 
     /**
-     * The mini-cart's reading: the lines and the totals, and no offers.
+     * A plain reading: the lines and the totals, and no offers.
      *
-     * The same cart as {@see read()}, found the same way and with the same writes, but plain: a drawer that shows no
-     * method reads no method list, so no carrier is asked to quote for one on every page it renders on. The
-     * chosen carrier is still asked for the shipping total.
+     * The same cart as {@see read()}, found the same way and with the same writes, but plain: no method list is read,
+     * so no carrier is asked to quote for one. The chosen carrier is still asked for the shipping total, and the chosen
+     * methods are not reconciled, so the totals can differ from the cart page's; a surface that shows the cart page's
+     * money settles it ({@see CheckoutCart::settleMoney()}), and one that only counts reads {@see counts()}.
      *
      * @api ANSWERS: the lines and totals of the cart under the mode given, without offers; CURRENT creates no cart for
      *      a visitor without one (resolving may adopt a guest cart and re-clamp a quantity, as every cart page does);

@@ -14,21 +14,29 @@
  *         shows while its price is not hidden; the choice has its words.
  *   [CM2] ★ the one rule (PriceSettings::merge()): an own 0 or 1 goes over the display inherited, an empty or missing
  *         value takes it, other keys are ignored; the module's settings are that rule over PriceSettings::get(), in
- *         the module's one place, and both AJAX answers draw with the settings of the instance that asked (module_id,
+ *         the module's one place, and every AJAX answer draws with the settings of the instance that asked (module_id,
  *         sent by the module's script from its root).
  *   [CM3] ★ on a site, in this process's copies of the groups' displays and of the modules (sealed): a guest sees the
  *         guest group's display in the module, a signed-in customer of Registered sees Registered's; an instance's
  *         own Show or Hide goes over them for that setting alone, and empty choices follow the group; two instances on
  *         one page, each read by its id as its AJAX answer reads it, keep their own; T1 nothing of the shop's changed.
- *   [CM4] ★ the drawer's totals are the cart page's: the drawer reads the cart as the cart page does (opened for
- *         checkout, settled at the delivery place the checkout holds for this visitor, CheckoutAddress::place() of
- *         the visitor's account, as the cart page's model asks it), on the page and in both AJAX answers; its totals
- *         are the cart's own summary rows (CartSummary::rows() of that reading) with the place note where the cart page
- *         prints it, and no coded rule's remove button. Drawn from one reading made in memory (a discount, tax,
- *         chosen shipping, a method's fee and a rule; shipping still to choose; free shipping), the drawer's rows
- *         and the cart page's summary hold the same rows, labels, struck figures and amounts.
+ *   [CM4] ★ the drawer's totals are the cart page's: the drawer reads the cart's money as the cart page settles it
+ *         (opened for checkout, the delivery place the checkout holds for this visitor bound, CheckoutAddress::place()
+ *         of the visitor's account as the cart page's model asks it, and the chosen methods reconciled: settleMoney(),
+ *         which starts as settle() does and takes the same totals), when the drawer is opened and after a quantity
+ *         change in it, and the page itself reads no money; its totals are the cart's own summary rows
+ *         (CartSummary::rows() of that reading) with the place note where the cart page prints it, and no coded rule's
+ *         remove button. Drawn from one reading made in memory (a discount, tax, chosen shipping, a method's fee and a
+ *         rule; shipping still to choose; free shipping), the drawer's rows and the cart page's summary hold the same
+ *         rows, labels, struck figures and amounts.
+ *   [CM5] ★ the drawer runs no display event of a method (the owner's decision 1d: a plugin's display events run only
+ *         where its surfaces are shown): its reading settles the money and asks no method plugin what to show
+ *         (onCartView) or to declare its assets, as the cart page's settle() does; the module asks for no other
+ *         reading; the display events its reading does run are its lines' own surfaces, which the drawer draws.
+ *         tests/modules/cart-module-open-suite.php proves that a page whose drawer stays closed reads nothing but the
+ *         cart's rows, and that the drawer is read when it is opened.
  *
- *   php tests/modules/cart-module-suite.php joomla=<docroot>     (from the repository: CM1, CM2 and CM4; CM3 SKIPs)
+ *   php tests/modules/cart-module-suite.php joomla=<docroot>   (from the repository: CM1, CM2, CM4, CM5; CM3 SKIPs)
  *   cd <docroot> && php administrator/components/com_alfa/tests/modules/cart-module-suite.php
  *
  * @package    Alfa Commerce
@@ -161,13 +169,13 @@ $check('[CM2] ★ the module\'s settings are that rule over the visitor\'s displ
     substr_count($helper, 'PriceSettings::merge(own: $params->toArray(), base: PriceSettings::get())'),
     substr_count($helper, 'PriceSettings::make('),
 ], [1, 0]);
-$check('[CM2] ★ both AJAX answers draw with the asking instance\'s settings: the script sends its root\'s id with each request', [
+$check('[CM2] ★ every AJAX answer (the reading, the count and the quantity change) draws with the asking instance\'s settings: the script sends its root\'s id with each request', [
     substr_count($helper, 'self::instanceParams('),
     substr_count($helper, "ModuleHelper::getModule('mod_alfa_cart')"),
     substr_count($script, "&module_id=' + moduleId"),
     str_contains($script, "const moduleId = encodeURIComponent(cartOuter.dataset.moduleId || '0');"),
     str_contains($root, 'data-module-id="<?php echo (int) $module->id; ?>"'),
-], [2, 1, 2, true, true]);
+], [3, 1, 2, true, true]);
 
 // ── CM4 ─────────────────────────────────────────────────────────────────────
 echo "CM4 the drawer's totals are the cart page's\n";
@@ -176,17 +184,27 @@ $model = (string) file_get_contents($sources['site'] . '/src/Model/CartModel.php
 $dispatcher = (string) file_get_contents($sources['module'] . '/src/Dispatcher/Dispatcher.php');
 $totalsLayout = (string) file_get_contents($sources['module'] . '/tmpl/default_totals.php');
 $itemsLayout = (string) file_get_contents($sources['module'] . '/tmpl/default_items.php');
-$check('[CM4] ★ the drawer reads the cart as the cart page does: opened for checkout and settled at the place the checkout holds for the visitor\'s account', [
+$checkout = (string) file_get_contents($sources['site'] . '/src/Service/Cart/CheckoutCart.php');
+$service = (string) file_get_contents($sources['site'] . '/src/Service/Cart/CartService.php');
+$factory = (string) file_get_contents($sources['site'] . '/src/Service/Cart/CartSnapshotFactory.php');
+$check('[CM4] ★ the drawer reads the cart\'s money as the cart page settles it: opened for checkout, the same place bound and the chosen methods reconciled, at the place the checkout holds for the visitor\'s account', [
     str_contains($view, "CartService::ambient()->openCheckout()") && str_contains($view, '$reading->settle($model->getDeliveryPlaceId())'),
     str_contains($model, 'return CheckoutAddress::place(userId: $this->currentUserId());') && str_contains($model, 'return (int) Factory::getApplication()->getIdentity()?->id;'),
-    str_contains($helper, '$checkout = $service->openCheckout();'),
-    str_contains($helper, 'return $checkout->settle(CheckoutAddress::place(userId: (int) Factory::getApplication()->getIdentity()?->id));'),
-], [true, true, true, true]);
-$check('[CM4] ★ on the page and in both AJAX answers', [
-    str_contains($dispatcher, "\$data['snapshot'] = AlfaCartHelper::reading();"),
-    substr_count($helper, 'self::reading()'),
-    substr_count($dispatcher . $helper, '->summary(CartResolution::Current)'),
-], [true, 2, 2]);
+    str_contains($helper, '$checkout = $service->openCheckout();') && str_contains($helper, 'return $checkout->isEmpty() ? null : $checkout->settleMoney(self::place());'),
+    str_contains($helper, 'return CheckoutAddress::place(userId: (int) Factory::getApplication()->getIdentity()?->id);'),
+    // settle() and settleMoney() start alike (the place bound, the methods reconciled), and both readings take the one
+    // set of totals: from() and plain() are the same reading, with offers or without.
+    substr_count($checkout, '$this->bind(placeId: $placeId);'),
+    str_contains($checkout, '$this->cart->computation->bindDeliveryPlace($placeId);') && str_contains($checkout, '$this->cart->reconciliation->reconcile();'),
+    [substr_count($factory, 'return $this->reading($state, $computation, true, $paymentViews, $shipmentViews);'), substr_count($factory, 'return $this->reading($state, $computation, false);')],
+], [true, true, true, true, 2, true, [1, 1]]);
+$check('[CM4] ★ when the drawer is opened and after a quantity change in it; the page itself reads no money', [
+    substr_count($helper, '$snapshot = self::reading();'),
+    str_contains($helper, 'setLineQuantity((int) $lineId, (int) $quantity, self::place());') && str_contains($helper, '$snapshot = $outcome->snapshot;'),
+    str_contains($service, 'snapshot: $checkout->isEmpty() ? null : $checkout->settleMoney($placeId),'),
+    str_contains($dispatcher, "\$data['counts'] = AlfaCartHelper::counts();") && str_contains($dispatcher, "\$data['snapshot'] = null;"),
+    substr_count($dispatcher . $helper, '->summary('),
+], [1, true, true, true, 0]);
 $check('[CM4] ★ its totals are the cart\'s own summary rows of that reading, with the place note, and no remove button', [
     str_contains($itemsLayout, "require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_totals');"),
     str_contains($totalsLayout, 'CartSummary::rows(') && str_contains($totalsLayout, 'totals: $snapshot->totals,') && str_contains($totalsLayout, 'shippingAwaitsChoice: $snapshot->shippingAwaitsChoice(),'),
@@ -274,6 +292,40 @@ $check('[CM4] ★ drawn from one reading, the drawer\'s totals and the cart page
     array_map(static fn (array $one): array => [$one[0] === $one[1], \count($one[0])], $drawn),
     ['chosen' => [true, 7], 'to choose' => [true, 7], 'free' => [true, 7]]);
 echo '  note the rows drawn (chosen shipping): ', json_encode($drawn['chosen'][0], JSON_UNESCAPED_UNICODE), "\n";
+
+// ── CM5 ─────────────────────────────────────────────────────────────────────
+echo "CM5 the drawer runs no display event of a method\n";
+$body = static function (string $class, string $method): string {
+    $reflection = new \ReflectionMethod($class, $method);
+    $lines = file((string) $reflection->getFileName()) ?: [];
+
+    return implode('', \array_slice($lines, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1));
+};
+$money = $body(\Alfa\Component\Alfa\Site\Service\Cart\CheckoutCart::class, 'settleMoney');
+$settled = $body(\Alfa\Component\Alfa\Site\Service\Cart\CheckoutCart::class, 'settle');
+$module = '';
+
+foreach (array_merge([$sources['module'] . '/src/Helper/AlfaCartHelper.php', $sources['module'] . '/src/Dispatcher/Dispatcher.php'], glob($sources['module'] . '/tmpl/*.php') ?: []) as $file) {
+    $module .= (string) file_get_contents($file);
+}
+
+$check('[CM5] ★ the drawer\'s reading settles the money only: the place bound and the methods reconciled, then the plain reading; the methods\' plugins are not asked what to show (onCartView) and declare nothing (assets), as the cart page\'s settle() asks them', [
+    str_contains($money, '$this->bind(placeId: $placeId);') && str_contains($money, 'return $this->snapshots->plain($this->cart->hydrator->current(), $this->cart->computation);'),
+    preg_match('/plugins|methodViews|declareAssets|->from\(/', $money),
+    [substr_count($settled, "methodViews('payment'"), substr_count($settled, "methodViews('shipment'")],
+], [true, 0, [1, 1]]);
+$check('[CM5] ★ the module asks for no other reading: no settle(), checkout(), read() or summary(), no method assets declared, no method views', array_map(
+    static fn (string $call): int => substr_count($module, $call),
+    ['->settle(' => '->settle(', '->checkout(' => '->checkout(', '->read(' => '->read(', '->summary(' => '->summary(', 'declareAssets' => 'declareAssets', 'methodViews' => 'methodViews'],
+), ['->settle(' => 0, '->checkout(' => 0, '->read(' => 0, '->summary(' => 0, 'declareAssets' => 0, 'methodViews' => 0]);
+$presenter = (string) file_get_contents($sources['site'] . '/src/Service/Cart/CartLinePresenter.php');
+$hydrator = (string) file_get_contents($sources['site'] . '/src/Service/Cart/CartHydrator.php');
+$line = (string) file_get_contents($sources['module'] . '/tmpl/default_line.php');
+$check('[CM5] ★ the display events a reading does run are its lines\' own surfaces (a field\'s onCartItemView, a feature\'s onCartItemDisplay), which the drawer draws on each line; its products are read with no display event (plugin.layouts off)', [
+    str_contains($presenter, "new CartItemViewEvent('onCartItemView'") && str_contains($presenter, "new CartItemDisplayEvent('onCartItemDisplay'"),
+    str_contains($line, '$surfaces = $cartItem->surfaces[CartSurface::Main->value] ?? [];') && str_contains($line, "Layout::render(\$surface['layout'], \$surface['layoutData'], \$surface['layoutPluginType'], \$surface['layoutPluginName'])"),
+    str_contains($hydrator, "\$itemsModel->setState(property: 'plugin.layouts', value: false);"),
+], [true, true, true]);
 
 // ── CM3 ─────────────────────────────────────────────────────────────────────
 if (!$installed) {
