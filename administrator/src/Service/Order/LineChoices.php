@@ -29,6 +29,13 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 final class LineChoices
 {
     /**
+     * The most characters a document prints of a line's choices: a row of a document does not go over a page.
+     *
+     * @since  2.3.0
+     */
+    private const SENTENCE_LENGTH = 1000;
+
+    /**
      * Every choice of a line, in the order the order keeps them.
      *
      * @param object $line The line, with its name and its fields attached.
@@ -69,6 +76,27 @@ final class LineChoices
             static fn (object $choice): string => $choice->label . ($choice->value !== '' ? ': ' . $choice->value : ''),
             array_filter(self::of(line: $line), static fn (object $choice): bool => !$choice->in_name),
         ));
+    }
+
+    /**
+     * The choices printed under a line's name as one text, for a document's line: "Engraving: Ada, Box: Wooden".
+     *
+     * @param object $line The line, with its name and its fields attached.
+     *
+     * @return string|null Plain text on one line, cut with three dots after SENTENCE_LENGTH characters; null for a line
+     *                     with no choice to print.
+     *
+     * @since  2.3.0
+     */
+    public static function sentence(object $line): ?string
+    {
+        $text = trim((string) preg_replace('/\s+/u', ' ', implode(', ', self::printed(line: $line))));
+
+        if ($text === '') {
+            return null;
+        }
+
+        return mb_strlen($text) > self::SENTENCE_LENGTH ? rtrim(mb_substr($text, 0, self::SENTENCE_LENGTH - 3)) . '...' : $text;
     }
 
     /**

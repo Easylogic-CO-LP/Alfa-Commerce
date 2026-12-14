@@ -21,6 +21,9 @@
  *   [LC7] ★ hostile text is escaped in the e-mail, and a brace a customer typed is never read as one of its {tokens}.
  *   [LC8] ★ the REST API answers the line's choices as data: field, value, words, what each added to the price, and
  *         whether the name says it.
+ *   [LC9] ★ a document issued now prints them under the product's name in its own language: an option, a typed text, a
+ *         hostile one, a long one at its words, one unbroken word over the lines, a text of pages cut; a credit note
+ *         copies the invoice's lines as they are; a document issued before prints byte for byte as it did.
  *
  * The plugin of the two fields is the run's own. The run is on tables of its own (harness IsolatedRun): SQLite in
  * memory in the repository, the site's MySQL under a prefix of its own on an installed copy; the component's tables
@@ -97,13 +100,17 @@ require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\CalculateItemPriceEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\PrepareForCartEvent;
+use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\ItemFieldsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentDraft;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
+use Alfa\Component\Alfa\Administrator\Service\Order\LineChoices;
 use Alfa\Component\Alfa\Api\Model\OrderModel as ApiOrderModel;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\CartLineConfiguration;
@@ -223,6 +230,16 @@ ExtensionHelper::$extensions[PluginInterface::class]['linetext:alfa-item-fields'
 $insert('alfa_currencies', ['id' => 1, 'name' => 'Euro', 'code' => 'EUR', 'number' => 978, 'symbol' => 'EUR', 'decimal_place' => 2, 'decimal_separator' => ',', 'thousand_separator' => '.', 'format_pattern' => '{number} {symbol}', 'state' => 1]);
 $insert('alfa_items_prices', ['id' => 1, 'value' => '10.00000000', 'item_id' => 7, 'state' => 1]);
 
+// The install SQL's own document types, where the run made the tables without their rows.
+if ((int) $db->setQuery('SELECT COUNT(*) FROM `#__alfa_document_types`')->loadResult() === 0) {
+    $insert('alfa_document_types', ['id' => 1, 'alias' => 'core.invoice', 'family' => 'sales', 'quantity_pool' => 'sales', 'shows_prices' => 1, 'movement_mode' => 'optional', 'stock_effect' => 'none', 'is_core' => 1]);
+    $insert('alfa_document_types', ['id' => 3, 'alias' => 'core.credit_invoice', 'family' => 'credit', 'quantity_pool' => 'credit', 'shows_prices' => 1, 'corrects' => 'core.invoice', 'stock_effect' => 'none', 'is_core' => 1]);
+}
+
+foreach (['core.invoice' => 'INV', 'core.credit_invoice' => 'CRE'] as $type => $code) {
+    $insert('alfa_document_series', ['doc_type' => $type, 'code' => $code, 'prefix' => $code, 'seller_name' => 'Shop', 'seller_vat_number' => '1', 'is_default' => 1, 'state' => 1]);
+}
+
 // The fields of the product and their values, by name in both languages.
 $names = [
     'alfa_item_fields' => ['id_item_field', [1 => ['Engraving', 'Χάραξη'], 2 => ['Card', 'Κάρτα'], 3 => ['Box', 'Κουτί'], 4 => ['Packing', 'Συσκευασία']]],
@@ -253,7 +270,7 @@ $currency = Currency::loadById(1);
 $freeze = static function (int $lineId, object $item, array $typed, array $options = []) use ($context, $currency): array {
     $request = ItemConfigurationHelper::preparePayloads(item: $item, request: ['selection' => [], 'optionValueIds' => $options, 'payloads' => $typed], fullPayloads: [], files: []);
     $variant = VariantHelper::resolve(item: $item, selection: [], optionValueIds: array_values($options), payloads: $request['payloads'], context: $context);
-    $breakdown = (new PriceCalculator())->breakdownVariant(7, 1, $variant, $context);
+    $breakdown = $variant === null ? null : (new PriceCalculator())->breakdownVariant(7, 1, $variant, $context);
     ItemFieldsSnapshot::freezeSelection(orderItemId: $lineId, orderId: 900, rows: ItemConfigurationHelper::buildRows(item: $item, request: $request), item: $item, breakdown: $breakdown, currency: $currency, replace: true);
 
     return $request;
@@ -493,6 +510,76 @@ try {
     ]);
 } catch (Throwable $e) {
     $stopped('LC8', $e);
+}
+
+// ── LC9 ─────────────────────────────────────────────────────────────────────
+echo "LC9 the documents\n";
+
+try {
+    // Issuing writes a notice in the administrator's language: Joomla's sources alone, with no language, cannot.
+    if (InstalledLanguage::tag(tag: 'en-GB') === null) {
+        throw new DomainException('this docroot holds no English of Joomla: run it on one that does');
+    }
+
+    $picks = array_fill_keys([504, 505, 506], ['selected' => 1, 'quantity' => 1]);
+    $issue = static fn (string $type, array $picks, int $corrects = 0): object => DocumentIssuer::issue(draft: [
+        'id_order' => 900, 'doc_type' => $type, 'language' => 'el-GR', 'id_corrects' => $corrects ?: null,
+        'lines' => DocumentDraft::lines(orderId: 900, docType: $type, picks: $picks, chargePicks: [], correctsId: $corrects, language: 'el-GR'),
+    ]);
+    $rowsOf = static fn (int $documentId): array => $db->setQuery('SELECT * FROM `#__alfa_document_items` WHERE `id_document` = ' . $documentId . ' ORDER BY `sort_order`, `id`')->loadObjectList() ?: [];
+    $printed = static fn (int $documentId): string => (new FileLayout('documents.partials.lines', $admin . '/layouts'))->render([
+        'document' => $db->setQuery('SELECT * FROM `#__alfa_documents` WHERE `id` = ' . $documentId)->loadObject(), 'lines' => $rowsOf($documentId), 'showPrices' => true,
+    ]);
+    $texts = static fn (int $documentId): array => array_map(static fn (object $row): array => [$row->name, $row->description], $rowsOf($documentId));
+    $freeze(504, $ring, [1 => 'Ada', 2 => $hostile . "\nand\tmore", 4 => 'x'], [3 => 31]);
+    $invoice = (int) $issue('core.invoice', $picks)->id;
+    $want = [
+        ['Δαχτυλίδι', 'Κουτί: Ξύλινο, Χάραξη: Γράμματα: Ada, Κάρτα: ' . $hostile . ' and more, Συσκευασία'],
+        ['Μπλούζα Large', 'Χρώμα: Κόκκινο, Μέγεθος: L, Κουτί: Κόκκινο'],
+        ['Shirt', 'Χρώμα: Κόκκινο, Μέγεθος: L, Κουτί: Κόκκινο'],
+    ];
+    $check('[LC9] ★ an invoice in Greek issued by staff reading English: under each name what the customer chose, in the document\'s language', $texts($invoice), $want);
+    $html = $printed($invoice);
+    $check('[LC9] ★ printed under the name, hostile text escaped', [$raw($html), str_contains($html, htmlspecialchars($hostile, ENT_COMPAT, 'UTF-8')), substr_count($html, '<div class="line-desc">')], [false, true, 3]);
+
+    // The order line is written again after the invoice: the credit note gives back what the invoice says.
+    $freeze(504, $ring, [1 => 'Eve', 2 => 'Other', 4 => 'x'], []);
+    $credit = (int) $issue('core.credit_invoice', $picks, $invoice)->id;
+    $check('[LC9] ★ a credit note copies the invoice\'s lines as they are, whatever the order line says since', $texts($credit), $want);
+    $check('[LC9] ★ and the invoice prints as it was issued', $printed($invoice) === $html, true);
+
+    // A document from before the choices were printed: its lines say nothing, an extension's own text stays its own.
+    $db->setQuery('UPDATE `#__alfa_document_items` SET `description` = NULL WHERE `id_document` = ' . $invoice)->execute();
+    $db->setQuery("UPDATE `#__alfa_document_items` SET `description` = 'Two years'' warranty' WHERE `id_document` = {$invoice} AND `id_order_item` = 506")->execute();
+    $old = $printed($invoice);
+    $freeze(504, $ring, [1 => 'Zoe', 2 => 'Again', 4 => 'x'], [3 => 31]);
+    preg_match_all('~<div class="line-desc"[^>]*>.*?</div>~', $printed($invoice), $descriptions);
+    $check('[LC9] ★ a document issued before prints byte for byte as it did: no choice added, its own text as it was', [$printed($invoice) === $old, $descriptions[0]], [true, ['<div class="line-desc">Two years\' warranty</div>']]);
+
+    // A long text wraps at its words; one without a space is broken, so that the amounts stay on the page.
+    $alone = $product([$said[1]]);
+    $sentence = static function (string $typedText) use ($freeze, $alone): ?string {
+        $freeze(504, $alone, [2 => $typedText]);
+        $read = (object) ['id' => 504, 'name' => 'Ring'];
+        OrderHelper::attachOrderItemFields([$read]);
+
+        return LineChoices::sentence(line: $read);
+    };
+    $style = static fn (string $description): string => preg_match('~<div class="line-desc"([^>]*)>~', (new FileLayout('documents.partials.lines', $admin . '/layouts'))->render([
+        'document' => (object) ['language' => 'en-GB', 'currency_scale' => 2, 'id_currency' => 1], 'showPrices' => false,
+        'lines' => [(object) ['name' => 'Ring', 'sku' => '', 'description' => $description, 'quantity' => 1, 'unit' => '']],
+    ]), $found) === 1 ? $found[1] : 'not printed';
+    $words = $sentence(str_repeat('with all my love ', 30));
+    $one = $sentence(str_repeat('A', 300));
+    $huge = $sentence(str_repeat('with all my love ', 400));
+    $check('[LC9] ★ a long text whole, at its words; one word of 300 letters whole and broken over the lines; a text of pages cut with three dots', [
+        $words === 'Card: ' . trim(str_repeat('with all my love ', 30)), $style((string) $words), $one === 'Card: ' . str_repeat('A', 300), $style((string) $one), mb_strlen((string) $huge) <= 1000, str_ends_with((string) $huge, '...'),
+    ], [true, '', true, ' style="overflow-wrap: anywhere;"', true, true]);
+    $check('[LC9] a line with no choice has no text under its name', LineChoices::sentence(line: (object) ['name' => 'Ring', 'fields' => []]), null);
+} catch (DomainException $e) {
+    echo "  skip  [LC9] {$e->getMessage()}\n";
+} catch (Throwable $e) {
+    $stopped('LC9', $e);
 }
 
 echo str_repeat('-', 70) . "\n{$pass} passed, {$fail} failed\n";

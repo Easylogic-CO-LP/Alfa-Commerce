@@ -12,7 +12,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
+use Alfa\Component\Alfa\Administrator\Service\Order\LineChoices;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLineMoney;
@@ -557,6 +558,10 @@ final class OrderItemLines
         );
 
         $lines = [];
+        // The lines' names and what the customer chose on each, in the document's language, as the order froze them.
+        $rows = array_map(static fn (object $balance): object => $balance->row, $balances);
+        OrderHelper::attachOrderItemFields($rows);
+        $read = OrderHelper::linesIn(items: $rows, language: $language);
 
         foreach ($picks as $lineId => $pick) {
             $quantity = (float) ($pick['quantity'] ?? 0);
@@ -572,9 +577,9 @@ final class OrderItemLines
             $lines[] = self::draftLine(
                 orderItemId:      (int) $row->id,
                 sku:              (string) ($row->sku ?? ''),
-                name:             MultilingualHelper::resolveLangMap($row->name ?? '', $language),
+                name:             $read[(int) $lineId]->name,
                 unit:             '',
-                description:      null,
+                description:      LineChoices::sentence(line: $read[(int) $lineId]),
                 quantity:         $quantity,
                 unitExcl:         ExactAmount::ofNumber($row->unit_price_tax_excl ?? 0),
                 unitIncl:         ExactAmount::ofNumber($row->unit_price_tax_incl ?? 0),
