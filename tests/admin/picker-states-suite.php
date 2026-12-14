@@ -38,6 +38,12 @@
  * kept apart of tests/harness/IsolatedRun.php. The products and every record they pick are the run's own; nothing is
  * written to a shop.
  *
+ * The product form, the forms that name the language tables (SyncHelper), the pickers' layouts and their scripts and
+ * styles are the component's files, which Joomla reads from the docroot. Run from this repository, the docroot's
+ * administrator/components/com_alfa and media/com_alfa must be this copy's (links to its administrator and media
+ * folders): another install's files would test this copy's code against them. A docroot that is not this copy's is
+ * refused before anything runs.
+ *
  *   php tests/admin/picker-states-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/picker-states-suite.php
  *
@@ -67,6 +73,12 @@ $siteLanguage = $installed ? $docroot . '/language/en-GB/com_alfa.ini' : $compon
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
+    exit(2);
+}
+
+if (!$installed && (realpath($docroot . '/administrator/components/com_alfa') !== realpath($component . '/administrator')
+    || realpath($docroot . '/media/com_alfa') !== realpath($component . '/media'))) {
+    fwrite(STDERR, "The docroot's administrator/components/com_alfa and media/com_alfa are not this copy's: Joomla would read their forms, layouts, scripts and styles, not these. Link them to this copy's administrator and media folders, or run the installed copy.\n");
     exit(2);
 }
 
