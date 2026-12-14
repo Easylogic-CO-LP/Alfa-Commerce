@@ -641,7 +641,8 @@ namespace {
     echo "SA8 the endpoint whole, with the site's captcha\n";
     $request = static function (array $case) use ($docroot): mixed {
         $said = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg('joomla=' . $docroot) . ' part=request ' . escapeshellarg('case=' . base64_encode((string) json_encode($case))) . ' 2>&1');
-        [$answer, $kept] = array_map(static fn (string $line): mixed => json_decode($line, true), explode("\n", trim($said), 2) + [1 => '']);
+        // Its last two lines: the runner's start of a process may say something first (harness SuiteStart).
+        [$answer, $kept] = array_map(static fn (string $line): mixed => json_decode($line, true), \array_slice(['', ...explode("\n", trim($said))], -2));
 
         return \is_array($answer) && \is_array($kept) ? [$kept['drawn'], $answer['success'] ?? null, $answer['message'] ?? null, $kept['rows']] : $said;
     };
