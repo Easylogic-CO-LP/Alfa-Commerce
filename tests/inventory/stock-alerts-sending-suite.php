@@ -337,8 +337,8 @@ $check('[SN4] ★ one message handed over for the request, to one recipient, its
     $handed,
     \count(MailOff::refused()),
     // Its subject in the request's language: the component's words, which Joomla reads from the site's language folder,
-    // so on a site; in memory the folder has none and the subject is empty.
-    (bool) preg_match($run->onSite ? "/: 'Available again: Coat 7' to 1 recipients/" : "/: '' to 1 recipients/", (string) (MailOff::refused()[0] ?? '')),
+    // so on a site; in memory the docroot's folder holds whatever copy it holds, or none, and only the recipients count.
+    (bool) preg_match($run->onSite ? "/: 'Available again: Coat 7' to 1 recipients/" : "/' to 1 recipients/", (string) (MailOff::refused()[0] ?? '')),
     \in_array($first, $waiting(), true),
 ], [
     ['ended' => TaskFailure::RETRY, 'history' => [['alert:' . $first, TaskRun::FAILED]]],
