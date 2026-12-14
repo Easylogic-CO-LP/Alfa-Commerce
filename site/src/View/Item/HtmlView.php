@@ -435,7 +435,7 @@ class HtmlView extends BaseHtmlView
     private function declareGalleryAssets(): void
     {
         $counts = [\count(MediaHelper::getMediaData(origin: 'item', itemIDs: (int) $this->item->id))];
-        $combinationIds = array_map('intval', array_keys((array) ($this->item->combinations ?? [])));
+        $combinationIds = array_values(array_map(static fn (object $combination): int => (int) $combination->id, (array) ($this->item->combinations ?? [])));
 
         if ($combinationIds !== []) {
             foreach (MediaHelper::getMediaData(origin: 'combination', itemIDs: $combinationIds) as $media) {

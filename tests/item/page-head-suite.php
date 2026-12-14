@@ -33,6 +33,8 @@
  *   [PH14] the buy form's reload and a page without a head get nothing.
  *   [PH15] ★ twelve variants are told with the queries two are: none is read by itself.
  *   [PH16] a barcode is a GTIN only with the right length and check digit, and never a shop's own number or a coupon's.
+ *   [PH17] ★ the variants' galleries are read once, by their own ids, for the page and for its data: a page that opens on
+ *          a variant with no picture of its own loads the slider another variant's two pictures need.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *          writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean.
  *
@@ -570,7 +572,7 @@ try {
     }
 
     echo '  note [PH15] queries the data adds to a page: ', json_encode(array_map(static fn (array $one): int => $one[0], $read)), " by how many variants\n";
-    $check('[PH15] ★ twelve variants, each with its price, cost the queries two do, at most four', [$read[2][0] === $read[12][0], $read[12][0] <= 4, $read[2][1], $read[12][1]], [true, true, 2, 12]);
+    $check('[PH15] ★ twelve variants, each with its price, cost the queries two do, at most three', [$read[2][0] === $read[12][0], $read[12][0] <= 3, $read[2][1], $read[12][1]], [true, true, 2, 12]);
     $options->set('structured_data', 0);
     $options->set('share_tags', 0);
     [, $view] = $item($simple);
@@ -578,6 +580,31 @@ try {
     $counted = $db->getCount();
     ProductData::of(item: $shown, settings: PriceSettings::get(), address: 'https://shop.test/p');
     $check('[PH15] ★ a product without variants costs none', $db->getCount() - $counted, 0);
+
+    // [PH17] The slider for a variant the page does not display.
+    $wool = $product('PH wool', 10.0);
+    $plain = $fx->combination($wool, ['ordering' => 1]);
+    $pictured = $fx->combination($wool, ['ordering' => 2]);
+    $fx->linkValues($plain, [$size['values']['S']]);
+    $fx->linkValues($pictured, [$size['values']['L']]);
+
+    foreach (['no-image.webp', 'url.webp'] as $ordering => $file) {
+        OwnRows::insert($db, 'alfa_media', ['item_id' => $pictured, 'origin' => 'combination', 'type' => 'image', 'path' => 'media/com_alfa/images/placeholders/' . $file, 'thumbnail' => $picture, 'ordering' => $ordering]);
+    }
+
+    $wa = $app->getDocument()->getWebAssetManager();
+    $slider = [];
+
+    foreach ([$simple, $wool] as $id) {
+        $wa->isAssetActive('style', 'com_alfa.keen-slider') && $wa->disableStyle('com_alfa.keen-slider');
+        $wa->isAssetActive('script', 'com_alfa.keen-slider') && $wa->disableScript('com_alfa.keen-slider');
+
+        [, $view] = $item($id);
+        $shown = (new ReflectionProperty($view, 'item'))->getValue($view);
+        $slider[] = [(int) ($shown->variant->activeCombination->id ?? 0), $wa->isAssetActive('style', 'com_alfa.keen-slider'), $wa->isAssetActive('script', 'com_alfa.keen-slider')];
+    }
+
+    $check('[PH17] ★ the slider is loaded for the two pictures of a variant the page does not display, and not for a product of one picture', $slider, [[0, false, false], [$plain, true, true]]);
 
     // [PH16] Barcodes.
     $check('[PH16] a barcode is a GTIN by its length and its check digit, spaces and hyphens aside', array_map(Gtin::property(...), [
