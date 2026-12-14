@@ -82,7 +82,7 @@ const BUILDS = [
         // After the address step: a shop made by one of these has the address columns. The demo is not such a shop.
         'b1e539482785f74e22f8b49a4896fd6937efa83d' => 'build 56 (4 Dec)',
         '05419303300c64ed58d33347a154410c3ca1c17f' => 'build 101 (14 Dec)',
-        'ae3a5c8568299a0a100ae1c2a914927f472bc060' => 'build 102 (14 Dec)',
+        'acdd5374edb476519ccbe19989c25fc478cf5074' => 'build 102 (14 Dec)',
     ],
     '3.0.0' => [
         '1cf723bce498a594595a92fb9d2e73adffa4e577' => 'the commit that named it, before its first build',
