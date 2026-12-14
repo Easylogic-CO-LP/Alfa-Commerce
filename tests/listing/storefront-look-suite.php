@@ -38,6 +38,11 @@
  *         shop's own dark button: hovered by the mouse and focused, the words keep their colour, read on the button
  *         at a contrast of at least 4.5 to 1 and are not underlined; the footer's padding is the rows' on every side,
  *         and the button starts where a row's content does.
+ *   [SL6] ★ the other links drawn as buttons keep their look in every state too: Choose options (.item-cart-btn)
+ *         names its words' colour and no underline for hover, focus, visited and active; the actions (.action, Back
+ *         to orders, View cart, Edit) no underline, their colours held by their two classes. Measured in headless
+ *         Chrome under the same template's link colours, light and dark: hovered and focused, each keeps the colour of
+ *         its words at rest and is not underlined.
  * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, the rest of each arm
  * still runs, and the suite's last line says "skipped: environment" with the checks not measured, exit 2 (skipped,
  * never passed), unless a check failed (exit 1). Nothing is written but the measured pages, in the system temp
@@ -699,6 +704,76 @@ JS;
     $want = ['hovered' => [true, true, true, 'none'], 'focused' => [true, true, true, 'none'], 'footer' => [true, true]];
     $check('[SL5] ★ measured under a template\'s link colours: hovered and focused, the button keeps its words\' colour, readable on it (4.5 to 1) and not underlined; the footer\'s padding is the rows\' on every side and the button starts where a row\'s content does; light, dark, and light with the shop\'s own dark button', $states, [
         'light' => $want, 'dark' => $want, 'light, the shop\'s own dark button' => $want,
+    ]);
+}
+
+// SL6
+echo "SL6 the other links drawn as buttons keep their look in every state\n";
+$generalSheet = $flat($shopMedia . '/css/site/general.css');
+$itemSheet = $flat($shopMedia . '/css/site/item.css');
+$check('[SL6] ★ Choose options names its words\' colour and no underline for hover, focus, visited and active; the actions no underline, one class and one state inside :where()', [
+    $rule($itemSheet, ':where(.alfa-app) .item-cart-btn:is(:hover, :focus, :visited, :active)'),
+    $rule($itemSheet, ':where(.alfa-app) .item-cart-btn:hover'),
+    $rule($generalSheet, ':where(.alfa-app) .action:is(:hover, :focus, :visited, :active)'),
+    $rule($generalSheet, ':where(.alfa-app) .action.primary:hover'),
+], [
+    'color: var(--alfa-action-primary-color); text-decoration: none;',
+    'background-color: var(--alfa-action-primary-bg-hover);',
+    'text-decoration: none;',
+    'background-color: var(--alfa-action-primary-bg-hover); color: var(--alfa-action-primary-color);',
+]);
+
+if ($browser === '') {
+    $noBrowser('[SL6]');
+} else {
+    // A template's links, as SL5's: its own colours light and dark, an underline on hover and focus.
+    $links = '<style>:root { --tpl-link-color: rgb(37, 99, 235); --tpl-link-hover-color: rgb(30, 58, 138); }'
+        . ' :root[data-theme="dark"] { --tpl-link-color: rgb(147, 197, 253); --tpl-link-hover-color: rgb(191, 219, 254); }'
+        . ' a, a:visited { color: var(--tpl-link-color); } a:hover, a:focus { color: var(--tpl-link-hover-color); text-decoration: underline; }</style>';
+    $look = <<<'JS'
+((selector) => {
+    const style = getComputedStyle(document.querySelector(selector));
+    return JSON.stringify([style.color, style.textDecorationLine]);
+})
+JS;
+    $buttons = ['options' => '.item-cart-btn', 'primary' => '.action.primary', 'secondary' => '.action.secondary'];
+    $kept = [];
+
+    foreach (['light', 'dark'] as $theme) {
+        $html = $page(
+            $sheetLink($shopMedia . '/css/site/tokens.min.css') . $links . $sheetLink($shopMedia . '/css/site/general.min.css') . $sheetLink($shopMedia . '/css/site/item.min.css'),
+            '<div class="alfa-app" style="padding: 40px; display: flex; gap: 24px;">'
+            . '<a class="item-cart-btn" href="#options">Choose options</a>'
+            . '<a class="action primary" href="#cart">View cart</a>'
+            . '<a class="action secondary small" href="#edit">Edit</a></div>',
+            "document.documentElement.setAttribute('data-theme', '{$theme}');",
+        );
+        $kept[$theme] = HeadlessChrome::session($html, static function (HeadlessChromeTab $tab) use ($look, $buttons): array {
+            $states = [];
+
+            foreach ($buttons as $name => $selector) {
+                $read = static fn (): array => json_decode((string) $tab->evaluate('(' . $look . ')(' . json_encode($selector) . ')'), true);
+                $tab->call('Input.dispatchMouseEvent', ['type' => 'mouseMoved', 'x' => 1, 'y' => 1]);
+                $tab->evaluate('document.activeElement && document.activeElement.blur(); true');
+                $rest = $read();
+                $box = json_decode((string) $tab->evaluate('JSON.stringify(document.querySelector(' . json_encode($selector) . ').getBoundingClientRect())'), true);
+                $tab->call('Input.dispatchMouseEvent', ['type' => 'mouseMoved', 'x' => $box['x'] + $box['width'] / 2, 'y' => $box['y'] + $box['height'] / 2]);
+                $tab->wait(50);
+                $hovered = $read();
+                $tab->call('Input.dispatchMouseEvent', ['type' => 'mouseMoved', 'x' => 1, 'y' => 1]);
+                $tab->evaluate('document.querySelector(' . json_encode($selector) . ').focus(); true');
+                $tab->wait(50);
+                $focused = $read();
+                $states[$name] = [$hovered[0] === $rest[0], $hovered[1], $focused[0] === $rest[0], $focused[1]];
+            }
+
+            return $states;
+        }, $theme) ?? 'not measured';
+    }
+
+    $same = ['options' => [true, 'none', true, 'none'], 'primary' => [true, 'none', true, 'none'], 'secondary' => [true, 'none', true, 'none']];
+    $check('[SL6] ★ measured under a template\'s link colours: hovered and focused, Choose options and the actions keep their words\' colour and are not underlined; light and dark', $kept, [
+        'light' => $same, 'dark' => $same,
     ]);
 }
 
