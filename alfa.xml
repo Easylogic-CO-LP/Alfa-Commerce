@@ -144,6 +144,9 @@
         <!-- The shop's answers to Joomla's privacy requests: export, removal, and what is kept. -->
         <plugin group="privacy" plugin="alfa"/>
 
+        <!-- What staff do in the shop, in Joomla's User Actions Log. -->
+        <plugin group="actionlog" plugin="alfa"/>
+
     </plugins>
 
     <modules>

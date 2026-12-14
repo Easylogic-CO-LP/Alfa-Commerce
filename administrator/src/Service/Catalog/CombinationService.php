@@ -400,6 +400,9 @@ final class CombinationService
         $change = ProjectionManager::markChange(itemId: $this->itemId);
         $combinationId = $this->combinationId;
         $warnings = [];
+        // Whether the save changes the variant's price rows: their state before it and after it.
+        $pricesOf = fn (int $id): string => $id > 0 ? (PricesState::ofUnits([$this->itemId => [$id => true]])[$this->itemId . ':' . $id] ?? '') : '';
+        $pricesBefore = $this->prices === null ? '' : $pricesOf($combinationId);
 
         try {
             $db->transactionStart(true);
@@ -445,6 +448,11 @@ final class CombinationService
                     archived: [],
                     removed: [],
                     origin: $this->origin,
+                    prices: match (true) {
+                        $this->prices === null => false,
+                        $this->combinationId === 0 => $this->prices !== [],
+                        default => $pricesOf($combinationId) !== $pricesBefore,
+                    },
                 );
                 TransactionState::commitLevel(db: $db);
             } catch (Throwable $e) {
@@ -689,12 +697,13 @@ final class CombinationService
      * @param list<int> $changed
      * @param list<int> $archived
      * @param list<int> $removed
+     * @param bool $prices Whether the write changed the price rows of the combination it saved.
      *
      * @since  2.3.0
      */
-    private static function announce(DatabaseDriver $db, int $itemId, array $created, array $changed, array $archived, array $removed, string $origin): void
+    private static function announce(DatabaseDriver $db, int $itemId, array $created, array $changed, array $archived, array $removed, string $origin, bool $prices = false): void
     {
-        PostCommit::defer(db: $db, label: 'the combinations of #' . $itemId, work: static function () use ($itemId, $created, $changed, $archived, $removed, $origin): void {
+        PostCommit::defer(db: $db, label: 'the combinations of #' . $itemId, work: static function () use ($itemId, $created, $changed, $archived, $removed, $origin, $prices): void {
             // The dashboard's cards count combinations (low stock, the catalogue's units): their cache goes with the write.
             CardRegistry::invalidateFor(entity: 'combination');
 
@@ -703,6 +712,7 @@ final class CombinationService
                 $plugins->importGroup('alfa');
                 $plugins->dispatchIsolated(new CombinationsChangedEvent(CombinationsChangedEvent::NAME, [
                     'itemId' => $itemId, 'created' => $created, 'changed' => $changed, 'archived' => $archived, 'removed' => $removed, 'origin' => $origin,
+                    'prices' => $prices,
                 ]));
             } catch (Throwable $e) {
                 Log::add('onAlfaCombinationsChanged listeners failed for item ' . $itemId . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa.catalog');

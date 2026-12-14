@@ -66,6 +66,7 @@ Alfa-Commerce/
 │   ├── alfa-item-fields/
 │   │   └── choice/             # Item field type plugin
 │   ├── webservices/alfa/       # API route registration
+│   ├── actionlog/alfa/         # Staff's acts in Joomla's User Actions Log
 │   ├── privacy/alfa/           # Joomla privacy requests: export, removal, capabilities
 │   ├── console/alfa/           # Console commands (alfa:tasks:run, alfa:tasks:prune, alfa:inventory:audit)
 │   └── system/alfasync/        # Post-install integrity & per-language schema sync

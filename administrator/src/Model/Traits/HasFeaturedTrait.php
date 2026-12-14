@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Model\Traits;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
+use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\ParameterType;
 use Throwable;
@@ -90,6 +91,7 @@ trait HasFeaturedTrait
                 // The storefront's lists read the flag (a featured-only list, its filters' counts): their stored
                 // figures are current no more once this commits.
                 CatalogueRevision::changedFor(entity: $this->alfaEntity, db: $db);
+                RecordChange::tell(entity: $this->alfaEntity, ids: $changing, db: $db);
             }
 
             TransactionState::commitLevel(db: $db);

@@ -478,7 +478,7 @@ $folders = $installed
         [$component, $docroot . '/components/com_alfa', $docroot . '/api/components/com_alfa'],
         array_map(static fn (string $plugin): string => $docroot . '/plugins/' . $plugin, [
             'alfa-form-fields/choice', 'alfa-form-fields/country', 'alfa-form-fields/tel', 'alfa-form-fields/text', 'alfa-form-fields/textarea',
-            'alfa-item-fields/choice', 'alfa-payments/standard', 'alfa-shipments/standard', 'console/alfa', 'privacy/alfa', 'system/alfasync', 'webservices/alfa',
+            'alfa-item-fields/choice', 'alfa-payments/standard', 'alfa-shipments/standard', 'console/alfa', 'actionlog/alfa', 'privacy/alfa', 'system/alfasync', 'webservices/alfa',
         ]),
     )
     : [$component . '/administrator', $component . '/site', $component . '/api', $component . '/plugins'];

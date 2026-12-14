@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemViewEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\Surfaces;
+use Alfa\Component\Alfa\Administrator\Event\Orders\OrderActivityEvent;
 use Alfa\Component\Alfa\Administrator\Event\Payments\AdminOrderDeleteEvent as PaymentBeforeDeleteEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\AdminOrderDeleteEvent as ShipmentBeforeDeleteEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
@@ -7143,12 +7144,48 @@ class OrderModel extends AlfaAdminModel
             $log->created = Factory::getDate('now', 'UTC')->toSql();
 
             $db->insertObject('#__alfa_order_activity_log', $log, 'id');
+            self::tellActivity(orderId: $orderId, event: $event, actorId: (int) $log->id_employee, context: $context ?? []);
 
             return (int) $log->id;
         } catch (Throwable $e) {
             $failure = $e;
 
             return null;
+        }
+    }
+
+    /**
+     * Tell the listeners of onAlfaOrderActivity an entry of the timeline, once the write it belongs to has committed
+     * ({@see OrderActivityEvent}). The entry stands whatever a listener does: a failure is logged.
+     *
+     * @param int $orderId Order PK.
+     * @param string $event Dot-notation event.
+     * @param int $actorId The acting user, 0 for the system.
+     * @param array $context The entry's structured data.
+     *
+     * @since  2.3.0
+     */
+    private static function tellActivity(int $orderId, string $event, int $actorId, array $context): void
+    {
+        try {
+            $plugins = AlfaPluginHelper::get();
+            $plugins->importGroup('alfa');
+
+            if (!$plugins->hasListeners(OrderActivityEvent::NAME)) {
+                return;
+            }
+
+            PostCommit::defer(
+                db: TransactionState::driver(db: Factory::getContainer()->get('DatabaseDriver')),
+                label: OrderActivityEvent::NAME . ' of order #' . $orderId,
+                work: static function () use ($plugins, $orderId, $event, $actorId, $context): void {
+                    $plugins->dispatchIsolated(new OrderActivityEvent(OrderActivityEvent::NAME, [
+                        'orderId' => $orderId, 'activity' => $event, 'actorId' => $actorId, 'facts' => $context,
+                    ]));
+                },
+            );
+        } catch (Throwable $e) {
+            Log::add(OrderActivityEvent::NAME . ' of order #' . $orderId . ' was not told: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
         }
     }
 

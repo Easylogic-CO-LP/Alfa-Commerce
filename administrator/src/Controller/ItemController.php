@@ -404,13 +404,13 @@ class ItemController extends FormController
                     ProjectionManager::rebuildChanged(change: $change);
                 }
 
-                $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $display]);
+                $this->sendInlineSaved(entity: 'item', id: $id, display: $display);
 
                 return;
             }
 
             if ($field === 'sku' && $this->countCombinations(itemId: $id) > 0) {
-                $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $this->saveInlineVariantSkus(itemId: $id, payload: $payload)]);
+                $this->sendInlineSaved(entity: 'item', id: $id, display: $this->saveInlineVariantSkus(itemId: $id, payload: $payload));
 
                 return;
             }
@@ -468,7 +468,7 @@ class ItemController extends FormController
                     ProjectionManager::rebuildChanged(change: $change);
                 }
 
-                $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $value]);
+                $this->sendInlineSaved(entity: 'item', id: $id, display: $value);
 
                 return;
             }

@@ -150,7 +150,7 @@ class ManufacturerController extends FormController
             // signal must be emitted here too, after the aux rows were written.
             EntityChangeNotifier::changed(entity: 'manufacturer', ids: [$id]);
 
-            $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED') . ($done ? '' : ' ' . Text::_('COM_ALFA_CATALOGUE_SYNC_FOLLOWS')), ['display' => $display]);
+            $this->sendInlineSaved(entity: 'manufacturer', id: $id, display: $display, note: $done ? '' : Text::_('COM_ALFA_CATALOGUE_SYNC_FOLLOWS'));
         } catch (Throwable $e) {
             $this->sendInlineJson(false, ErrorText::of($e));
         }

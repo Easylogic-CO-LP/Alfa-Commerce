@@ -487,7 +487,7 @@ namespace {
     // == [DC13] events to one plugin, the transaction driver, the sync plugin ================================
     $targeted = [];
     $bundledSources = [$adminSrc, $siteSrc];
-    foreach (['plugins/alfa-form-fields', 'plugins/alfa-item-fields', 'plugins/alfa-payments', 'plugins/alfa-shipments', 'plugins/system/alfasync', 'plugins/webservices/alfa', 'plugins/console/alfa', 'plugins/privacy/alfa'] as $relative) {
+    foreach (['plugins/alfa-form-fields', 'plugins/alfa-item-fields', 'plugins/alfa-payments', 'plugins/alfa-shipments', 'plugins/system/alfasync', 'plugins/webservices/alfa', 'plugins/console/alfa', 'plugins/privacy/alfa', 'plugins/actionlog/alfa'] as $relative) {
         $bundledSources[] = $extensionRoot($relative);
     }
     foreach ($bundledSources as $folder) {

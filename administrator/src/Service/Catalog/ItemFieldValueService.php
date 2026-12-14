@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Joomla\CMS\Factory;
@@ -269,6 +270,10 @@ final class ItemFieldValueService
                 // The caches and the notice: the values written, whatever changed in them, once the outermost
                 // transaction commits (those removed are announced by cascade()).
                 self::announce(db: $db, valueIds: array_values(array_unique([...$created, ...$changed])), removed: false);
+
+                if ([...$created, ...$changed, ...$removed] !== []) {
+                    RecordChange::tell(entity: 'itemfield', ids: [$this->fieldId], db: $db);
+                }
 
                 TransactionState::commitLevel(db: $db);
             } catch (Throwable $e) {
