@@ -30,8 +30,9 @@
  *         holds more than SLOTS entries; with the shop's caching off nothing is stored; the key and the stamp are the
  *         items model's, every filter it applies is a facet state, and the catalogue revision moves at every change
  *         point of the catalogue, the Featured actions included.
- *   [FS8] the Discount option (the owner's decision 6 of 11 Dec): Use Global by default, Joomla's pattern, its first
- *         choice naming what the Options hold; Use Global follows the Options' Discount filter (Show where never saved)
+ *   [FS8] the Discount option (the owner's decision 6 of 11 Dec): Use Global by default, Joomla's pattern on the
+ *         component's one base for it (InheritsGlobalParam), its first choice naming what the Options hold, the
+ *         Options form's default where they were never saved; Use Global follows the Options' Discount filter (Show where never saved)
  *         and the module's own Show or Hide wins over it; hidden, neither counted nor drawn; shown, its section stands
  *         after On sale, the rules are read once with their counts when counts are shown, and stored with the rest;
  *         never in catalogue-only mode; the rules are ticked as filter[discount][] (several read as OR), reset with the
@@ -59,7 +60,9 @@
  *         once, and in no other.
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
- * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
+ * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case,
+ * the Options form's defaults are read from the component's config.xml, and Joomla's select option is an object of
+ * its value and text. The component's InheritsGlobalParam is its own, read from the repository or the site.
  *
  * It runs in the repository and on a site alike: in the repository the module's language file and media are in its
  * own folder; on a site the installer has put them in the site's language and media folders. module=<folder> runs it
@@ -123,6 +126,12 @@ namespace {
     $filtersManifest = simplexml_load_file(FILTERS_MODULE . '/' . FILTERS_NAME . '.xml');
     define('FILTERS_NS', trim((string) $filtersManifest->namespace) . '\\Site\\');
     define('FILTERS_PREFIX', preg_replace('/DESC$/', '', trim((string) $filtersManifest->description)));
+
+    // The component's administrator folder: in the repository, or where a site installs it. Its Options form and its
+    // one base for Use Global, which the module's field uses.
+    $componentAdmin = is_dir(\dirname(__DIR__, 2) . '/administrator/src') ? \dirname(__DIR__, 2) . '/administrator' : \dirname(__DIR__, 2);
+    define('COMPONENT_CONFIG', $componentAdmin . '/config.xml');
+    require_once $componentAdmin . '/src/Field/InheritsGlobalParam.php';
 
     spl_autoload_register(static function (string $class): void {
         if (str_starts_with($class, FILTERS_NS)) {
@@ -494,10 +503,15 @@ namespace {
     // [FS8] The Discount option.
     $natural = FILTERS_NS . 'Section\\FilterSections';
     $discountField = $field('show_discount');
-    is_same('[FS8] ★ Use Global by default, Joomla\'s pattern: the module\'s own Show or Hide after it, the Options\' Discount filter named, Show where they were never saved', $discountField === null ? null : [
-        (string) $discountField['type'], (string) $discountField['default'], (string) $discountField['shopoption'], (string) $discountField['shopdefault'], (string) $discountField['validate'],
+    is_same('[FS8] ★ Use Global by default, Joomla\'s pattern: the module\'s own Show or Hide after it, the Options\' Discount filter named, with no default of the field\'s own', $discountField === null ? null : [
+        (string) $discountField['type'], (string) $discountField['default'], (string) $discountField['globalparam'], isset($discountField['shopdefault']), (string) $discountField['validate'],
         array_map(static fn (\SimpleXMLElement $option): array => [(string) $option['value'], (string) $option], $discountField->xpath('option')),
-    ], ['ShopOption', '', 'discount_filter', '1', 'options', [['1', 'JSHOW'], ['0', 'JHIDE']]]);
+    ], ['ShopOption', '', 'discount_filter', false, 'options', [['1', 'JSHOW'], ['0', 'JHIDE']]]);
+    is_same('[FS8] ★ the field is the component\'s one base for Use Global (InheritsGlobalParam), whose fallback is the Options form\'s default', \in_array(
+        'Alfa\\Component\\Alfa\\Administrator\\Field\\InheritsGlobalParam',
+        class_uses(FILTERS_NS . 'Field\\ShopOptionField') ?: [],
+        true,
+    ), true);
     /** The choices the module's field offers while the Options hold the values given. */
     $choices = static function (array $alfa) use ($discountField): array {
         \Joomla\CMS\Component\ComponentHelper::$alfa = $alfa;
@@ -507,8 +521,8 @@ namespace {
 
         return array_map(static fn (object $option): array => [$option->value, $option->text], (new ReflectionMethod($class, 'getOptions'))->invoke($input));
     };
-    is_same('[FS8] ★ its first choice, Use Global, names what the Options hold: Show where they were never saved, Show, Hide', [$choices([]), $choices(['discount_filter' => 1])[0], $choices(['discount_filter' => 0])[0]], [
-        [['', 'JGLOBAL_USE_GLOBAL_VALUE(JSHOW)'], ['1', 'JSHOW'], ['0', 'JHIDE']], ['', 'JGLOBAL_USE_GLOBAL_VALUE(JSHOW)'], ['', 'JGLOBAL_USE_GLOBAL_VALUE(JHIDE)'],
+    is_same('[FS8] ★ its first choice, Use Global, names what the Options hold: the Options form\'s default, Show, where they were never saved, Show, Hide', [$choices([]), $choices(['discount_filter' => 1])[0], $choices(['discount_filter' => 0])[0]], [
+        [['', 'JGLOBAL_USE_GLOBAL (JSHOW)'], ['1', 'JSHOW'], ['0', 'JHIDE']], ['', 'JGLOBAL_USE_GLOBAL (JSHOW)'], ['', 'JGLOBAL_USE_GLOBAL (JHIDE)'],
     ]);
 
     /** Whether the Discount section is counted and drawn, for the module's settings and the shop's Options. */
@@ -938,6 +952,35 @@ namespace Alfa\Component\Alfa\Site\Model {
                     return $this;
                 }
             };
+        }
+    }
+}
+
+namespace Alfa\Component\Alfa\Administrator\Service\Setup {
+    /** The Options form's defaults, read from the component's config.xml as the real one reads them. */
+    final class ComponentOptions
+    {
+        public static function defaults(): array
+        {
+            $form = simplexml_load_file(\defined('COMPONENT_CONFIG') ? COMPONENT_CONFIG : '') ?: new \SimpleXMLElement('<config/>');
+            $defaults = [];
+
+            foreach ($form->xpath('//field[@name and @default]') ?: [] as $field) {
+                $defaults[(string) $field['name']] = (string) $field['default'];
+            }
+
+            return $defaults;
+        }
+    }
+}
+
+namespace Joomla\CMS\HTML {
+    /** Joomla's select option: an object of its value and its text. */
+    final class HTMLHelper
+    {
+        public static function _(string $key, mixed ...$arguments): mixed
+        {
+            return $key === 'select.option' ? (object) ['value' => $arguments[0] ?? '', 'text' => $arguments[1] ?? ''] : null;
         }
     }
 }
