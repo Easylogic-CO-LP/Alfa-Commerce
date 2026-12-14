@@ -28,6 +28,11 @@
  *         and new requests for one e-mail address in an hour, and waiting requests one address holds.
  *   [SA5] ★ the endpoint refuses in catalogue-only mode before anything is read (CartController::execute() on the
  *         notify task, answered as JSON with the catalogue-only sentence).
+ *   [SA7] ★ the e-mail (layout emails.stockalert.default): said in the request's language (the html element's lang),
+ *         its words through the language given, the product's name, the link to its page and the link that deletes the
+ *         request; the unsubscribe secret the same each time it is made for a request, another for another, kept as
+ *         its hash; a request marked sent no longer waits (no rise counts it), and the address may ask for the unit
+ *         anew.
  *   [SA6] ★ the window in headless Chrome, the shop's own script, layouts and styles: the button is reached with Tab
  *         and opened with Enter; the window opens on the e-mail with the product's name; the rest of the page cannot
  *         take the focus while it is open; Escape closes it and the focus returns to the button; a send without
@@ -473,6 +478,59 @@ namespace {
         return [$answer['success'] ?? null, $answer['message'] ?? null, \count($rows())];
     }), [false, 'COM_ALFA_CATALOGUE_ONLY_NOTICE', 0]);
     $shop(['stock_action' => 0, 'catalogue_only' => 0]);
+
+    // ── SA7 ─────────────────────────────────────────────────────────────────────
+    echo "SA7 the e-mail\n";
+    $mail = $try(static function () use ($path): array {
+        $displayData = [
+            'langTag' => 'el-GR',
+            'text' => static fn (string $key, string ...$values): string => $key . ($values === [] ? '' : ':' . implode('|', $values)),
+            'subject' => 'COM_ALFA_STOCK_ALERT_MAIL_SUBJECT:Coat',
+            'siteName' => 'Shop',
+            'productName' => 'Coat',
+            'productUrl' => 'https://shop.example/el/coat?sel%5B3%5D=12',
+            'unsubscribeUrl' => 'https://shop.example/index.php?option=com_alfa&task=stockalert.unsubscribe&token=abc&lang=el-GR',
+        ];
+        ob_start();
+        include $path('administrator/layouts/emails/stockalert/default.php');
+        $dom = new \DOMDocument();
+        @$dom->loadHTML('<?xml encoding="UTF-8">' . (string) ob_get_clean());
+        $xpath = new \DOMXPath($dom);
+
+        return [
+            'lang' => $xpath->evaluate('string(//html/@lang)'),
+            'title' => $xpath->evaluate('string(//title)'),
+            'name' => trim((string) $xpath->evaluate('string(//h1)')),
+            'links' => array_map(static fn (\DOMElement $a): array => [trim($a->textContent), $a->getAttribute('href')], iterator_to_array($xpath->query('//a'))),
+            'intro' => str_contains($dom->textContent, 'COM_ALFA_STOCK_ALERT_MAIL_INTRO') && str_contains($dom->textContent, 'COM_ALFA_STOCK_ALERT_MAIL_ONCE'),
+        ];
+    });
+    $check('[SA7] ★ the e-mail: in the request\'s language, the product\'s name, its page and the link that deletes the request, the words through the language given', $mail, [
+        'lang' => 'el-GR',
+        'title' => 'COM_ALFA_STOCK_ALERT_MAIL_SUBJECT:Coat',
+        'name' => 'Coat',
+        'links' => [
+            ['COM_ALFA_STOCK_ALERT_MAIL_LINK', 'https://shop.example/el/coat?sel%5B3%5D=12'],
+            ['COM_ALFA_STOCK_ALERT_MAIL_FORGET', 'https://shop.example/index.php?option=com_alfa&task=stockalert.unsubscribe&token=abc&lang=el-GR'],
+        ],
+        'intro' => true,
+    ]);
+    $check('[SA7] ★ the unsubscribe secret: the same for a request each time, another for another, never the hash kept', [
+        StockAlerts::unsubscribeSecret(id: 5, secret: 's') === StockAlerts::unsubscribeSecret(id: 5, secret: 's'),
+        StockAlerts::unsubscribeSecret(id: 5, secret: 's') === StockAlerts::unsubscribeSecret(id: 6, secret: 's'),
+        StockAlerts::tokenOf(StockAlerts::unsubscribeSecret(id: 5, secret: 's')) === StockAlerts::unsubscribeSecret(id: 5, secret: 's'),
+        \strlen(StockAlerts::tokenOf('x')),
+    ], [true, false, false, 64]);
+    $check('[SA7] ★ marked sent: notified, no longer waiting, not counted for a rise; the same address may ask for the unit anew', $try(static function () use ($alerts, $ask, $lite): array {
+        $ask();
+        $id = (int) $lite->setQuery('SELECT id FROM x_alfa_stock_alerts')->loadResult();
+        $before = $alerts->waitingFor(itemId: 7, combinationId: 0);
+        $alerts->markSent(id: $id, now: '2026-12-14 15:00:00');
+        $row = $alerts->find(id: $id);
+
+        return [$before, $alerts->waitingFor(itemId: 7, combinationId: 0), $row?->waiting, $row?->notified, $alerts->waitingAfter(itemId: 7, combinationId: 0, afterId: 0, limit: 10), $ask(), $alerts->waitingFor(itemId: 7, combinationId: 0)];
+    }), [1, 0, null, '2026-12-14 15:00:00', [], StockAlerts::ASKED, 1]);
+    $lite->setQuery('DELETE FROM x_alfa_stock_alerts')->execute();
 
     // ── SA6 ─────────────────────────────────────────────────────────────────────
     echo "SA6 the window in headless Chrome\n";

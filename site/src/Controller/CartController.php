@@ -188,7 +188,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             // anything else is written down too.
             if ($e->getCode() !== 404) {
                 AlfaLog::register();
-                Log::add('Price recalculation failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+                Log::add('Price recalculation failed: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
             }
 
             echo new JsonResponse(null, $failMessage, true);
@@ -284,7 +284,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             // after register(), because an unregistered category is dropped in
             // silence and the detail would be lost rather than redirected.
             AlfaLog::register();
-            Log::add('Cart add failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+            Log::add('Cart add failed: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
             $this->app->enqueueMessage($failMessage, 'error');
         }
 
@@ -409,7 +409,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
                 // A product that is gone or hidden (404) offers nothing; anything else is written down, by its id.
                 if ($e->getCode() !== 404) {
                     AlfaLog::register();
-                    Log::add('Back-in-stock request for product #' . $itemId . ' not judged: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+                    Log::add('Back-in-stock request for product #' . $itemId . ' not judged: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
                 }
             }
         }
@@ -429,7 +429,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             );
         } catch (Throwable $e) {
             AlfaLog::register();
-            Log::add('Back-in-stock request for product #' . $itemId . ' not kept: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+            Log::add('Back-in-stock request for product #' . $itemId . ' not kept: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
             $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_NOT_SENT'));
 
             return;

@@ -11,10 +11,17 @@ namespace Alfa\Component\Alfa\Administrator\Service\StockAlert;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockAlertsJob;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Mail\MailHelper;
+use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Exception\ExecutionFailureException;
 use Joomla\Database\ParameterType;
+use Throwable;
 
 /**
  * The shop's back-in-stock alerts (#__alfa_stock_alerts): a visitor's request to be told by e-mail when a product, or a
@@ -27,6 +34,10 @@ use Joomla\Database\ParameterType;
  * One address waits once for a unit: asking again answers as the first time and writes nothing, so the answer never
  * says whether an address had asked. No address is ever written to a log, by this class or its callers: a request is
  * named by its id.
+ *
+ * When a unit's available quantity rises, the stock's one writer owes its waiting requests their e-mail
+ * ({@see self::owe()}); the job stock.alerts writes one e-mail a request once the unit can be bought
+ * ({@see StockAlertsJob}), and the e-mail marks it sent: notified, and no longer waiting, so it is sent once.
  *
  * @since  2.3.0
  */
@@ -116,6 +127,14 @@ final class StockAlerts
      * @since  2.3.0
      */
     public const WHO_MEMBERS = 'members';
+
+    /**
+     * The log category of the requests and their e-mails, the stock's (com_alfa_inventory.php): lines name a request by
+     * its id, a product by its id.
+     *
+     * @since  2.3.0
+     */
+    public const LOG = 'com_alfa.inventory';
 
     /**
      * @param DatabaseInterface $db The shop's connection.
@@ -312,5 +331,220 @@ final class StockAlerts
             ->bind(':email', $email);
 
         return (int) $this->db->setQuery($query)->loadResult();
+    }
+
+    /**
+     * Owe a unit's waiting requests their e-mail, in the stock change's own transaction: called by the stock's one
+     * writer when the unit's available quantity rose. A unit nobody waits for costs one read of the table's key and
+     * writes nothing; otherwise the job stock.alerts of the unit is asked for (one waiting or running job a unit,
+     * {@see StockAlertsJob::owe()}), which checks that the unit can be bought when it runs.
+     *
+     * A request that cannot be read or the job that cannot be written never refuses the stock change: a failure that
+     * ended the change's transaction (a deadlock) is rethrown, as any write of the change would be; any other is
+     * logged, naming the product, and the change commits; the requests wait for the unit's next rise.
+     *
+     * @param DatabaseDriver $db The shop's connection, in the stock change's transaction.
+     * @param int $itemId The product.
+     * @param int $combinationId The variant, 0 for a product without variants.
+     *
+     * @since  2.3.0
+     */
+    public static function owe(DatabaseDriver $db, int $itemId, int $combinationId): void
+    {
+        try {
+            if ((new self($db))->waitingFor(itemId: $itemId, combinationId: $combinationId) > 0) {
+                StockAlertsJob::owe(itemId: $itemId, combinationId: $combinationId);
+            }
+        } catch (Throwable $e) {
+            if (TransactionState::endedBy(db: $db, failure: $e)) {
+                throw $e;
+            }
+
+            Log::add(
+                'Back-in-stock requests of product #' . $itemId . ($combinationId > 0 ? ' (combination ' . $combinationId . ')' : '')
+                . ' were not queued; they wait for the next rise of its stock: ' . $e::class . ': ' . ErrorText::of($e),
+                Log::ERROR,
+                self::LOG,
+            );
+        }
+    }
+
+    /**
+     * How many requests wait for a unit.
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The variant, 0 for none.
+     *
+     * @since  2.3.0
+     */
+    public function waitingFor(int $itemId, int $combinationId): int
+    {
+        $query = $this->db->getQuery(true)
+            ->select('COUNT(*)')
+            ->from($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('id_item') . ' = :item')
+            ->where($this->db->quoteName('id_combination') . ' = :combination')
+            ->where($this->db->quoteName('waiting') . ' = 1')
+            ->bind(':item', $itemId, ParameterType::INTEGER)
+            ->bind(':combination', $combinationId, ParameterType::INTEGER);
+
+        return (int) $this->db->setQuery($query)->loadResult();
+    }
+
+    /**
+     * The waiting requests of a unit after an id, oldest first: a bite of the job's walk.
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The variant, 0 for none.
+     * @param int $afterId The last id of the bite before, 0 at the start.
+     * @param int $limit How many.
+     *
+     * @return list<int> The requests' ids.
+     *
+     * @since  2.3.0
+     */
+    public function waitingAfter(int $itemId, int $combinationId, int $afterId, int $limit): array
+    {
+        $query = $this->db->getQuery(true)
+            ->select($this->db->quoteName('id'))
+            ->from($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('id_item') . ' = :item')
+            ->where($this->db->quoteName('id_combination') . ' = :combination')
+            ->where($this->db->quoteName('waiting') . ' = 1')
+            ->where($this->db->quoteName('id') . ' > :after')
+            ->order($this->db->quoteName('id'))
+            ->bind(':item', $itemId, ParameterType::INTEGER)
+            ->bind(':combination', $combinationId, ParameterType::INTEGER)
+            ->bind(':after', $afterId, ParameterType::INTEGER);
+
+        return array_map('intval', (array) $this->db->setQuery($query, 0, max(1, $limit))->loadColumn());
+    }
+
+    /**
+     * One request.
+     *
+     * @param int $id The request.
+     *
+     * @return object|null Its row; null when there is none (unsubscribed, or deleted).
+     *
+     * @since  2.3.0
+     */
+    public function find(int $id): ?object
+    {
+        $query = $this->db->getQuery(true)
+            ->select('*')
+            ->from($this->db->quoteName(self::TABLE))
+            ->where($this->db->quoteName('id') . ' = :id')
+            ->bind(':id', $id, ParameterType::INTEGER);
+
+        $row = $this->db->setQuery($query)->loadObject();
+
+        return \is_object($row) ? $row : null;
+    }
+
+    /**
+     * Whether a unit can be bought now: the product published and, for a variant, the variant published, and the
+     * shop's stock rule ({@see StockVisibilityPolicy::sellableExpression()} and
+     * {@see StockVisibilityPolicy::combinationSellableExpression()}, the rule the storefront hides and filters by).
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The variant, 0 for none.
+     *
+     * @since  2.3.0
+     */
+    public function sellable(int $itemId, int $combinationId): bool
+    {
+        $policy = new StockVisibilityPolicy();
+        $query = $this->db->getQuery(true)
+            ->select('1')
+            ->from($this->db->quoteName('#__alfa_items', 'a'))
+            ->where($this->db->quoteName('a.id') . ' = :item')
+            ->where($this->db->quoteName('a.state') . ' = 1')
+            ->bind(':item', $itemId, ParameterType::INTEGER);
+
+        if ($combinationId > 0) {
+            $query->join('INNER', $this->db->quoteName('#__alfa_item_combinations', 'c'), $this->db->quoteName('c.item_id') . ' = ' . $this->db->quoteName('a.id'))
+                ->where($this->db->quoteName('c.id') . ' = :combination')
+                ->where($this->db->quoteName('c.state') . ' = 1')
+                ->where($policy->combinationSellableExpression(combinationAlias: 'c', itemAlias: 'a'))
+                ->bind(':combination', $combinationId, ParameterType::INTEGER);
+        } else {
+            $query->where($policy->sellableExpression(alias: 'a'));
+        }
+
+        return (bool) $this->db->setQuery($query, 0, 1)->loadResult();
+    }
+
+    /**
+     * The secret of a request's unsubscribe link: the request's id keyed with the site's secret, the same each time it
+     * is made, so an e-mail sent again carries the same link. Only its hash is kept ({@see self::tokenOf()}).
+     *
+     * @param int $id The request.
+     * @param string $secret The site's secret (Global Configuration).
+     *
+     * @return string 64 hexadecimal characters.
+     *
+     * @since  2.3.0
+     */
+    public static function unsubscribeSecret(int $id, string $secret): string
+    {
+        return hash_hmac('sha256', 'com_alfa.stock_alert:' . $id, $secret);
+    }
+
+    /**
+     * What the table keeps of an unsubscribe secret: its SHA-256.
+     *
+     * @param string $secret The link's secret.
+     *
+     * @return string 64 hexadecimal characters.
+     *
+     * @since  2.3.0
+     */
+    public static function tokenOf(string $secret): string
+    {
+        return hash('sha256', $secret);
+    }
+
+    /**
+     * Keep the hash of a request's unsubscribe secret, before its e-mail is sent: the link works as soon as it arrives.
+     *
+     * @param int $id The request.
+     * @param string $secret The link's secret ({@see self::unsubscribeSecret()}).
+     *
+     * @since  2.3.0
+     */
+    public function keepToken(int $id, string $secret): void
+    {
+        $token = self::tokenOf($secret);
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('token') . ' = :token')
+            ->where($this->db->quoteName('id') . ' = :id')
+            ->bind(':token', $token)
+            ->bind(':id', $id, ParameterType::INTEGER);
+
+        $this->db->setQuery($query)->execute();
+    }
+
+    /**
+     * Mark a request sent: notified at the moment, no longer waiting, so no later rise of the unit's stock sends it
+     * again, and the address may ask for the unit anew.
+     *
+     * @param int $id The request.
+     * @param string $now The moment, UTC (Y-m-d H:i:s).
+     *
+     * @since  2.3.0
+     */
+    public function markSent(int $id, string $now): void
+    {
+        $query = $this->db->getQuery(true)
+            ->update($this->db->quoteName(self::TABLE))
+            ->set($this->db->quoteName('notified') . ' = :now')
+            ->set($this->db->quoteName('waiting') . ' = NULL')
+            ->where($this->db->quoteName('id') . ' = :id')
+            ->bind(':now', $now)
+            ->bind(':id', $id, ParameterType::INTEGER);
+
+        $this->db->setQuery($query)->execute();
     }
 }
