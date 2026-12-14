@@ -69,7 +69,7 @@ $pending = $snapshot === null && $itemsCount > 0;
 
 		<?php if (!empty($items)): ?>
             <ul class="cart-list">
-				<?php // Each line as default_line.php draws it, its picture read once for every line. ?>
+				<?php // Each line as default_line.php draws it, its picture read once for every line.?>
 				<?php $pictures = AlfaCartHelper::pictures(lines: $items); ?>
 				<?php foreach ($items as $cartItem): ?>
 					<?php require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_line'); ?>
@@ -87,7 +87,7 @@ $pending = $snapshot === null && $itemsCount > 0;
 	<?php if (!empty($items)): ?>
         <div class="cart-footer">
 
-            <?php // The totals: the cart page's rows and amounts, from the same reading (default_totals.php). ?>
+            <?php // The totals: the cart page's rows and amounts, from the same reading (default_totals.php).?>
             <?php require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_totals'); ?>
 
             <!-- Checkout Button -->

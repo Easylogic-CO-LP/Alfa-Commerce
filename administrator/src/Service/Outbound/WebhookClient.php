@@ -49,7 +49,7 @@ final class WebhookClient
      * @param array<string, string> $headers The headers by name.
      *
      * @return array{status: int, body: string, error: string, retryAfter: int|null, location: string} status 0 when no
-     *                answer came; location, what a redirect names (its first 2048 bytes), '' when none.
+     *                                                                                                 answer came; location, what a redirect names (its first 2048 bytes), '' when none.
      *
      * @throws RuntimeException When PHP has no curl.
      *

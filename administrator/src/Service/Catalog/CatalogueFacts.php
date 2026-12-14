@@ -73,13 +73,13 @@ final class CatalogueFacts
      * @var array<string, list<string>>
      */
     public const DISCOUNT_SCOPES = [
-        '#__alfa_discount_categories'          => ['category_id'],
-        '#__alfa_discount_manufacturers'       => ['manufacturer_id'],
-        '#__alfa_discount_places'              => ['place_id'],
-        '#__alfa_discount_usergroups'          => ['usergroup_id'],
-        '#__alfa_discount_users'               => ['user_id'],
-        '#__alfa_discount_items'               => ['item_id', 'combination_id'],
-        '#__alfa_discount_excluded_items'      => ['item_id', 'combination_id'],
+        '#__alfa_discount_categories' => ['category_id'],
+        '#__alfa_discount_manufacturers' => ['manufacturer_id'],
+        '#__alfa_discount_places' => ['place_id'],
+        '#__alfa_discount_usergroups' => ['usergroup_id'],
+        '#__alfa_discount_users' => ['user_id'],
+        '#__alfa_discount_items' => ['item_id', 'combination_id'],
+        '#__alfa_discount_excluded_items' => ['item_id', 'combination_id'],
         '#__alfa_discount_excluded_categories' => ['category_id'],
     ];
 

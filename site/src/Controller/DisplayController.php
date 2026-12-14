@@ -12,7 +12,6 @@ namespace Alfa\Component\Alfa\Site\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
-use Joomla\CMS\Factory;
 
 /**
  * Display Component Controller

@@ -13,6 +13,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AudienceTags;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\Database\QueryInterface;
@@ -84,7 +85,7 @@ class CategoriesModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws \Exception
+     * @throws Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')

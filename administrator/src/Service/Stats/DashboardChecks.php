@@ -94,7 +94,7 @@ final class DashboardChecks
      * asked for is logged and counted; the others run.
      *
      * @return array{queued: int, joined: int, failed: int, jobs: list<int>, message: string} How many checks were
-     *         asked for (joined among them) and how many could not be, the runs, and what the Dashboard says after it.
+     *                                                                                        asked for (joined among them) and how many could not be, the runs, and what the Dashboard says after it.
      *
      * @since  3.0.0
      */
@@ -133,8 +133,8 @@ final class DashboardChecks
      * @param string $tile The tile's key, as core.com_alfa:prices.
      *
      * @return array{job: int, joined: bool, result: StoredResult, message: string}|null The run, whether it was a run
-     *         already under way, the result checked and what the Dashboard says after it; null when the viewer sees no
-     *         such tile.
+     *                                                                                   already under way, the result checked and what the Dashboard says after it; null when the viewer sees no
+     *                                                                                   such tile.
      *
      * @throws RuntimeException When the check could not be queued (logged; the sentence says so).
      *

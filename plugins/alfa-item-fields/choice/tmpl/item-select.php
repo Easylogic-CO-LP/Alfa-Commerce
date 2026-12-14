@@ -37,7 +37,7 @@ $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <?php echo $esc($field->display_name); ?>
         <select name="<?php echo $esc($inputName); ?>"
                 class="variant-field-control" data-item-reload="<?php echo $esc($reloadScope); ?>">
-        <?php // Nothing chosen is an empty value: a visibility rule reads the field as not set, as the server does. ?>
+        <?php // Nothing chosen is an empty value: a visibility rule reads the field as not set, as the server does.?>
         <option value=""><?php echo $esc(Text::_('PLG_ALFA_ITEM_FIELDS_CHOICE_CHOOSE')); ?></option>
         <?php foreach ($values as $value) :
             $vid = (int) $value->id;

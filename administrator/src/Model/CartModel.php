@@ -558,14 +558,12 @@ class CartModel extends ItemModel
         return $context;
     }
 
-
     /**
      * The id of the customer profile row that belongs to a Joomla user, 0 when the
      * account has none yet (a guest's account, or one that never reached the shop).
      *
      * @param int $userId The Joomla user id
      *
-     * @return int
      *
      * @since  3.0.0
      */

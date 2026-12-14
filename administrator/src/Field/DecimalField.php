@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Form\Field\NumberField;
+use SimpleXMLElement;
 
 /**
  * A number with decimals: an amount of money, a measure, a rate.
@@ -57,13 +58,13 @@ class DecimalField extends NumberField
     /**
      * Joomla's setup, the step kept as the form wrote it.
      *
-     * @param \SimpleXMLElement $element The field's element.
+     * @param SimpleXMLElement $element The field's element.
      * @param mixed $value The value.
      * @param string|null $group The group.
      *
      * @since  3.0.0
      */
-    public function setup(\SimpleXMLElement $element, $value, $group = null)
+    public function setup(SimpleXMLElement $element, $value, $group = null)
     {
         $return = parent::setup($element, $value, $group);
 

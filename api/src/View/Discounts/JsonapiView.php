@@ -23,7 +23,6 @@ use Alfa\Component\Alfa\Api\View\PublishesStoredFigures;
  */
 class JsonApiView extends ApiItemView
 {
-
     use ListsRequestTasks;
     use ListsTranslations;
     use PublishesStoredFigures;

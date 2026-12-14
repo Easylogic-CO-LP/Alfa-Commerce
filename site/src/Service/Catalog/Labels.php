@@ -88,7 +88,6 @@ final class Labels
     /**
      * The New label's look; read once, whatever the days.
      *
-     * @var Label|null
      * @since  3.0.0
      */
     private static ?Label $new = null;
@@ -555,8 +554,8 @@ final class Labels
      *
      * @param Label $label The label.
      * @param array{corner?: string|null, list_slot?: string|null, item_slot?: string|null} $choice The product's choice;
-     *                                                                                             NULL or '' for the
-     *                                                                                             label's own.
+     *                                                                                              NULL or '' for the
+     *                                                                                              label's own.
      *
      * @since  3.0.0
      */

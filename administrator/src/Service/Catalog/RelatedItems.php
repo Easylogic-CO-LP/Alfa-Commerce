@@ -22,7 +22,6 @@ use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
-use Joomla\Database\ParameterType;
 
 /**
  * A product's related products: the products its page shows after it, in the order staff set on its Related tab, each

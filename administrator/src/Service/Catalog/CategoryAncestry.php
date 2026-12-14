@@ -192,7 +192,7 @@ final class CategoryAncestry
      * @param int[] $categoryIds The categories.
      *
      * @return array<int, array{name: string, path: list<array{id: int, name: string}>}> By category id, in the order
-     *                                                                                    asked, each once.
+     *                                                                                   asked, each once.
      *
      * @since  3.0.0
      */

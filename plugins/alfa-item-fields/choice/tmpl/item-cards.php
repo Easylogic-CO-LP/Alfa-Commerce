@@ -28,7 +28,6 @@ use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
 
-
 extract($displayData);
 
 $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
@@ -81,7 +80,7 @@ $mediaStyleOf = static function (object $value): string {
                    title="<?php echo $esc($value->display_name); ?>">
                 <input type="radio" name="<?php echo $esc($inputName); ?>"
                        value="<?php echo $vid; ?>" class="variant-card-input" data-item-reload="<?php echo $esc($reloadScope); ?>"
-                    <?php // Out of stock is said, not only drawn struck through. ?>
+                    <?php // Out of stock is said, not only drawn struck through.?>
                     <?php echo $isAvailable && !$isInStock ? 'aria-label="' . $esc(Text::sprintf('PLG_ALFA_ITEM_FIELDS_CHOICE_OUT_OF_STOCK_OF', $value->display_name)) . '"' : ''; ?>
                     <?php echo $selected === $vid ? 'checked' : ''; ?>
                     <?php echo $isAvailable ? '' : 'disabled'; ?>>
@@ -89,7 +88,7 @@ $mediaStyleOf = static function (object $value): string {
                     <?php if ($safeImage !== '') : ?>
                         <?php // The swatch image has no description of its own: the value's name says what it shows. The
                               // name follows in the card, so the image is kept out of the accessibility tree and the
-                              // choice is announced once. ?>
+                              // choice is announced once.?>
                         <img src="<?php echo $esc($safeImage); ?>" alt="<?php echo $esc($value->display_name); ?>" aria-hidden="true" loading="lazy">
                     <?php endif; ?>
                 </span>

@@ -59,7 +59,6 @@ class DiscountItemsField extends SubformField
      * Whether a row may name one variant of its product (a discount's lists); false (the attribute variants="false")
      * names whole products only.
      *
-     * @var bool
      *
      * @since  3.0.0
      */

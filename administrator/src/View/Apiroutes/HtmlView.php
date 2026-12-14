@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiAddress;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiAddressListing;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\ListField;
@@ -26,7 +27,6 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Form\FormFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
-use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use Throwable;
 

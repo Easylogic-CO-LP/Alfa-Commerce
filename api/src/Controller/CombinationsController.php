@@ -34,6 +34,7 @@ use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Exception\ConnectionFailureException;
 use Joomla\Database\Exception\ExecutionFailureException;
+use RuntimeException;
 
 /**
  * A product's combinations over the REST API, through the one way a combination is written
@@ -183,7 +184,7 @@ class CombinationsController extends ApiController
             Log::add(sprintf('generate of item #%d over REST: the database refused it: %s: %s', $itemId, $e::class, ErrorText::of($e)), Log::ERROR, 'com_alfa.items');
 
             throw new Save(Text::_('COM_ALFA_COMBI_DATABASE_REFUSED'), 500, $e);
-        } catch (\RuntimeException $e) {
+        } catch (RuntimeException $e) {
             return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), status: Refusal::CONFLICT)]);
         }
 

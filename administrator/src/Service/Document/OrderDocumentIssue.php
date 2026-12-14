@@ -97,8 +97,8 @@ final class OrderDocumentIssue
      * @param int $actorId Who issues it.
      *
      * @return object{document: object, credit: CreditResult|null, toCredit: bool} The issued row; for a credit, the
-     *                calculation it was issued from and whether it goes to the customer's account, which payIn()
-     *                then pays it into.
+     *                                                                             calculation it was issued from and whether it goes to the customer's account, which payIn()
+     *                                                                             then pays it into.
      *
      * @throws DocumentRefusedException|RuntimeException When the document is refused; nothing is issued.
      *
@@ -369,7 +369,7 @@ final class OrderDocumentIssue
      * @param object $document The committed credit note.
      *
      * @return object{state: string, entry: object|null, reason: string} PAID_IN with the ledger's entry (its
-     *                balance_after), or ALREADY_PAID_IN, WAITS or REFUSED with the reason in plain words.
+     *                                                                   balance_after), or ALREADY_PAID_IN, WAITS or REFUSED with the reason in plain words.
      *
      * @since   3.0.0
      */

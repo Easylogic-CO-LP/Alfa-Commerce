@@ -22,11 +22,11 @@ use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
-use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 
 /**

@@ -27,7 +27,6 @@ use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
 
-
 extract($displayData);
 
 $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
@@ -81,7 +80,7 @@ $swatchOf = static function (object $value): array {
                    title="<?php echo $esc($value->display_name); ?>">
                 <input type="radio" name="<?php echo $esc($inputName); ?>"
                        value="<?php echo $vid; ?>" class="variant-swatch-input" data-item-reload="<?php echo $esc($reloadScope); ?>"
-                    <?php // Out of stock is said, not only drawn struck through. ?>
+                    <?php // Out of stock is said, not only drawn struck through.?>
                     <?php echo $isAvailable && !$isInStock ? 'aria-label="' . $esc(Text::sprintf('PLG_ALFA_ITEM_FIELDS_CHOICE_OUT_OF_STOCK_OF', $value->display_name)) . '"' : ''; ?>
                     <?php echo $selected === $vid ? 'checked' : ''; ?>
                     <?php echo $isAvailable ? '' : 'disabled'; ?>>

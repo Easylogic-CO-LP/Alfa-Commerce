@@ -156,7 +156,6 @@ class ToolactionController extends BaseController
      * one-time key ({@see ToolRegistry::refusalOf()}): 403 with the registry's
      * sentence, in JSON (JsonRefusalTrait).
      *
-     * @return void
      *
      * @since  2.0.0
      */

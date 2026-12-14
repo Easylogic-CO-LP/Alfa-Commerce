@@ -33,7 +33,6 @@ class StockalertsController extends BaseController
      * Delete the requests chosen in the list, one or many, by somebody allowed to
      * ({@see StockalertsModel::mayDelete()}), on a POST with the form's token.
      *
-     * @return void
      *
      * @throws NotAllowed When the user may not delete requests.
      *

@@ -32,7 +32,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseDriver;
-use LogicException;
 use RuntimeException;
 use Throwable;
 

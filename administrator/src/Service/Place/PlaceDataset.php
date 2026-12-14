@@ -16,6 +16,7 @@ use Closure;
 use Joomla\CMS\Http\HttpFactory;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Version;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -400,7 +401,7 @@ final class PlaceDataset
      * @param string $file Its path in the list, for the message.
      *
      * @throws PlaceDataUnavailable When the answer is not the file ({@see self::answerOf()}).
-     * @throws \RuntimeException When no answer came.
+     * @throws RuntimeException When no answer came.
      *
      * @since  3.0.0
      */

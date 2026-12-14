@@ -37,8 +37,8 @@ $link = (string) ($group['link'] ?? '');
 <?php elseif ($display['mode'] === 'slider') : ?>
     <?php
     $slider = $display['bands'];
-    include ModuleHelper::getLayoutPath('mod_alfa_catalog', (string) $params->get('layout', 'default') . '_slider');
-    ?>
+        include ModuleHelper::getLayoutPath('mod_alfa_catalog', (string) $params->get('layout', 'default') . '_slider');
+        ?>
 <?php else : ?>
     <div class="grid">
         <?php foreach ($records as $record) : ?>

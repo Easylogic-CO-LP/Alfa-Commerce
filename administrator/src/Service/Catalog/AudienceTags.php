@@ -37,12 +37,12 @@ final class AudienceTags
      * @param string $record {@see CatalogAccessPolicy::RECORD_ITEM} or {@see CatalogAccessPolicy::RECORD_CATEGORY}.
      * @param int[] $ids The page's records.
      * @param (callable(list<int>): array<int, string>)|null $categoryNames The categories' names by id, in the
-     *        language the list shows its names in; null reads them so.
+     *                                                                      language the list shows its names in; null reads them so.
      *
      * @return array<int, array{users: array{from: string, names: list<string>}, groups: array{from: string, names: list<string>}, category: string}>
-     *         By record, only the records some list holds on; from is own or category (none for a dimension nobody is
-     *         named on), the names in name order, a row without a name by its number (#41); category is the main
-     *         category's name when a list comes from it.
+     *                                                                                                                                                By record, only the records some list holds on; from is own or category (none for a dimension nobody is
+     *                                                                                                                                                named on), the names in name order, a row without a name by its number (#41); category is the main
+     *                                                                                                                                                category's name when a list comes from it.
      *
      * @since  3.0.0
      */

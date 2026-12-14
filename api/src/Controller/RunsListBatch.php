@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
+use Throwable;
 
 /**
  * A list's Batch over the REST API, the one batch of every resource whose list has one (ApiListActions): as a save
@@ -193,7 +194,7 @@ trait RunsListBatch
      */
     protected static function listRefusal(mixed $error, string $otherwise): string
     {
-        $sentence = self::plain(text: $error instanceof \Throwable ? $error->getMessage() : (string) $error);
+        $sentence = self::plain(text: $error instanceof Throwable ? $error->getMessage() : (string) $error);
 
         return $sentence !== '' ? $sentence : $otherwise;
     }

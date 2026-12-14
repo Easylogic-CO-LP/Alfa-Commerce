@@ -160,7 +160,7 @@ class PackageHelper
      * @param bool $changedOnly Whether to carry the changed files only.
      *
      * @return array{zip: string, filename: string, version: string} The archive on disk (the caller sends it and
-     *                                                                deletes it), its download name and the version.
+     *                                                               deletes it), its download name and the version.
      *
      * @throws RefusedException When there is nothing to export (409): unchanged, unverified or not_in_package.
      * @throws RuntimeException When the export failed (the tools log says why).

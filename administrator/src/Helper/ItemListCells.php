@@ -67,11 +67,11 @@ final class ItemListCells
         )->loadObject();
 
         return LayoutHelper::render(layoutFile: 'inventory.stock', displayData: [
-            'id'       => $itemId,
-            'name'     => ItemModel::nameForStaff(itemId: $itemId),
-            'stock'    => InventoryAvailabilityService::formatQuantity(value: (float) ($row->stock ?? 0)),
+            'id' => $itemId,
+            'name' => ItemModel::nameForStaff(itemId: $itemId),
+            'stock' => InventoryAvailabilityService::formatQuantity(value: (float) ($row->stock ?? 0)),
             'variants' => (int) ($row->combination_count ?? 0),
-            'url'      => $canEdit ? Route::_('index.php?option=com_alfa&view=item&layout=stock&id=' . $itemId, false) : '',
+            'url' => $canEdit ? Route::_('index.php?option=com_alfa&view=item&layout=stock&id=' . $itemId, false) : '',
         ], options: [
             'component' => 'com_alfa',
             'client' => 1,

@@ -208,7 +208,7 @@ final class DiscountUnits
      * @param int[] $itemIds The products.
      *
      * @return array<int, array<int, array{only: list<int>|null, except: list<int>}>> By rule, then by product; a pair
-     *                                                                               not given names no variant.
+     *                                                                                not given names no variant.
      *
      * @since  3.0.0
      */

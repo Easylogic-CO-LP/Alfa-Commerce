@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RulePeriod;
+use Exception;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -79,7 +80,7 @@ class DiscountsModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws \Exception
+     * @throws Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'a.ordering', $direction = 'ASC')

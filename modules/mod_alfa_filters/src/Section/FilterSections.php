@@ -156,8 +156,8 @@ final class FilterSections
      * @param mixed $raw The stored value.
      *
      * @return array{order: string[], hidden: string[], lengths: array<string, int>} lengths: a group's own number
-     *         of options before Show more, by its section key, 0 for all of them; a group without one takes the
-     *         module's number.
+     *                                                                               of options before Show more, by its section key, 0 for all of them; a group without one takes the
+     *                                                                               module's number.
      *
      * @since  2.0.0
      */

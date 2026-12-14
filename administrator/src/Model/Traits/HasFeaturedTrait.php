@@ -112,7 +112,6 @@ trait HasFeaturedTrait
      *
      * @param int[] $ids The records whose flag changed.
      *
-     * @return void
      *
      * @since  3.0.0
      */

@@ -35,9 +35,9 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryTrackingException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitRetirementException;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolver;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
@@ -382,7 +382,7 @@ class ItemFieldsAdminHelper
      * window, where the choice skips the product and follows the shop too.
      *
      * @param array<object{value: string, text: string}> $options The stock action's choices, their words translated or
-     *                                                             their language keys.
+     *                                                            their language keys.
      *
      * @return string|null The words, or null when no choice is the shop's setting.
      *
@@ -2611,7 +2611,7 @@ class ItemFieldsAdminHelper
      * @param int[] $combinationIds The combinations to delete.
      *
      * @return array{product: string[], variants: array<int, string>} What holds every deletion back, and one text for
-     *                                                                   each combination held back, by id.
+     *                                                                each combination held back, by id.
      *
      * @since  3.0.0
      */
@@ -3479,10 +3479,10 @@ class ItemFieldsAdminHelper
      * @param array<int|string, mixed> $figures location id => figure, as posted.
      *
      * @return array{figures: int, variants: int, locations: int, untracked: list<string>, notApplied: list<string>}
-     *         How many figures were typed, how many variants had one set, at how many locations (both counting only
-     *         the variants set), the variants passed over as keeping no stock (their names), and the sentences of the
-     *         variants the writer did not apply (markup, each naming its variant, escaped: the one the save warns
-     *         with on the product form).
+     *                                                                                                               How many figures were typed, how many variants had one set, at how many locations (both counting only
+     *                                                                                                               the variants set), the variants passed over as keeping no stock (their names), and the sentences of the
+     *                                                                                                               variants the writer did not apply (markup, each naming its variant, escaped: the one the save warns
+     *                                                                                                               with on the product form).
      *
      * @throws RuntimeException When a figure is not a number or names no enabled location, or a target is refused
      *                          (the refusals, each naming its variant, as markup); nothing is written.
@@ -3651,7 +3651,7 @@ class ItemFieldsAdminHelper
      * @param array $payload The posted boxes, by combination id.
      *
      * @return array<int, array{sku: string, sku_baseline: ?string}> By combination id; sku_baseline null when the box
-     *                                                                posted none.
+     *                                                               posted none.
      *
      * @since  3.0.0
      */

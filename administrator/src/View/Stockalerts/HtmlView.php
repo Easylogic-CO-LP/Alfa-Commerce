@@ -47,7 +47,6 @@ class HtmlView extends BaseHtmlView
     /**
      * May the user delete requests.
      *
-     * @var bool
      * @since  3.0.0
      */
     public bool $canDelete = false;
@@ -55,7 +54,6 @@ class HtmlView extends BaseHtmlView
     /**
      * May the user open a customer's record: a registered customer's name is a link then.
      *
-     * @var bool
      * @since  3.0.0
      */
     public bool $canEditCustomers = false;

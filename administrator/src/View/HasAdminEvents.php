@@ -20,7 +20,6 @@ use Alfa\Component\Alfa\Administrator\Event\Admin\AdminToolbarEvent;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminAware;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Joomla\CMS\Document\HtmlDocument;
-use Throwable;
 
 /**
  * The presentation half of com_alfa's admin extension contract: the toolbar, row and bulk actions,

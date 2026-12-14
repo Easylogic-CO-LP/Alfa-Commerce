@@ -39,12 +39,11 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
-use Closure;
 use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
-use JsonException;
+use RuntimeException;
 use Throwable;
 
 trait LedgerSupport
@@ -423,7 +422,7 @@ trait LedgerSupport
      *
      * @return string Method name, or empty string if not found
      *
-     * @throws \RuntimeException When the name cannot be read ({@see MultilingualHelper::getTranslatedValue()}).
+     * @throws RuntimeException When the name cannot be read ({@see MultilingualHelper::getTranslatedValue()}).
      *
      * @since  1.0.0
      */

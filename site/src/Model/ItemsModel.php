@@ -29,9 +29,9 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
@@ -66,6 +66,7 @@ use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
 use Alfa\Component\Alfa\Site\Service\ShowOn\RuleEvaluator;
 use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
 use Closure;
+use InvalidArgumentException;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -1381,12 +1382,12 @@ class ItemsModel extends UrlListModel
      * This model's state is set for the read: call it on a model kept for it.
      *
      * @param array<int, array<string, mixed>> $listOptions Category id => its listing options, decoded (list_options);
-     *                                                       [0 => options] for the whole shop.
+     *                                                      [0 => options] for the whole shop.
      * @param int $count How many products of each category at most.
      *
      * @return array<int, list<int>> Category id => its product ids in its order; a category with none is absent.
      *
-     * @throws \InvalidArgumentException When the whole shop (0) is asked with categories.
+     * @throws InvalidArgumentException When the whole shop (0) is asked with categories.
      *
      * @since  3.0.0
      */
@@ -1396,7 +1397,7 @@ class ItemsModel extends UrlListModel
         $whole = \in_array(0, $categoryIds, true);
 
         if ($whole && \count($categoryIds) > 1) {
-            throw new \InvalidArgumentException('The whole shop (category 0) is read alone.');
+            throw new InvalidArgumentException('The whole shop (category 0) is read alone.');
         }
 
         if ($categoryIds === [] || $count <= 0) {
@@ -1535,7 +1536,6 @@ class ItemsModel extends UrlListModel
      * (CatalogAccessPolicy). The categories a list's row advertises, and those through which a label's categories
      * reach a product on the storefront, as the product's card and page read them.
      *
-     * @return \Joomla\Database\QueryInterface
      *
      * @since  3.0.0
      */

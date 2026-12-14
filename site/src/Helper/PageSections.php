@@ -11,9 +11,9 @@ namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextToken;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Closure;
 use Joomla\CMS\Language\Text;
+use WeakMap;
 
 defined('_JEXEC') or die;
 
@@ -178,20 +179,20 @@ final class PageSections
     /**
      * The kinds of methods whose whole block the page drew, by product ({@see self::drawsBlock()}).
      *
-     * @var \WeakMap<object, array<string, true>>|null
+     * @var WeakMap<object, array<string, true>>|null
      *
      * @since  3.0.0
      */
-    private static ?\WeakMap $drawnBlocks = null;
+    private static ?WeakMap $drawnBlocks = null;
 
     /**
      * The products whose page's buy box blocks are settled ({@see self::settle()}).
      *
-     * @var \WeakMap<object, true>|null
+     * @var WeakMap<object, true>|null
      *
      * @since  3.0.0
      */
-    private static ?\WeakMap $settled = null;
+    private static ?WeakMap $settled = null;
 
     /**
      * The random word of this request in the marks of the methods blocks ({@see self::blockMark()}).
@@ -274,7 +275,7 @@ final class PageSections
      */
     public static function drawsBlock(object $item, string $variable): bool
     {
-        self::$drawnBlocks ??= new \WeakMap();
+        self::$drawnBlocks ??= new WeakMap();
         $drawn = self::$drawnBlocks[$item] ?? [];
 
         if (isset($drawn[$variable])) {
@@ -388,7 +389,7 @@ final class PageSections
             }
         }
 
-        self::$settled ??= new \WeakMap();
+        self::$settled ??= new WeakMap();
         self::$settled[$item] = true;
 
         return (string) preg_replace_callback(

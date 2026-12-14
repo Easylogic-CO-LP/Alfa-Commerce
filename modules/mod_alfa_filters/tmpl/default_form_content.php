@@ -181,7 +181,7 @@ foreach ($sectionOrder as $sectionKey) {
                                 value="<?= $stockValue ?>"
                                 <?= \in_array($stockValue, $stockActive, true) ? 'checked' : '' ?>
                             >
-                            <?php // The count inside the label, so a screen reader reads it with the name. ?>
+                            <?php // The count inside the label, so a screen reader reads it with the name.?>
                             <label class="af-label" for="<?= $inputId ?>"><?= Text::_($stockLabel) ?><?php if (isset($stockCounts[$stockValue])): ?> <span class="af-count">(<?= (int) $stockCounts[$stockValue] ?>)</span><?php endif; ?></label>
                         </div>
                     </li>
@@ -197,7 +197,7 @@ foreach ($sectionOrder as $sectionKey) {
         <?php break; ?>
 
     <?php case 'new': ?>
-        <?php // New arrivals: the shop's days decide (NewProducts); the same two-way radio as On sale. ?>
+        <?php // New arrivals: the shop's days decide (NewProducts); the same two-way radio as On sale.?>
         <div class="af-onsale af-new">
             <span><?= Text::_('MOD_ALFAFILTERS_FILTER_NEW_LABEL') ?></span>
             <?= $form_fields['new']; ?>
@@ -245,7 +245,7 @@ foreach ($sectionOrder as $sectionKey) {
       // view (it stays at the foot while the panel scrolls). It ends the form whatever order the
       // sections are in, and every refresh redraws it with the products the ticks leave. Applied
       // live, the results are already in place behind the panel, so the button closes it;
-      // applied on submit, the button is the submit. Clear all clears every filter. ?>
+      // applied on submit, the button is the submit. Clear all clears every filter.?>
 <div class="af-foot" data-af-applies="<?= $dynamic_filtering ? 'live' : 'submit' ?>">
     <button type="button" class="af-reset-all"><?= Text::_('MOD_ALFAFILTERS_FILTER_RESET_ALL_BTN') ?></button>
     <?php if ($dynamic_filtering): ?>

@@ -474,8 +474,8 @@ final class ToolRegistry
      * @param string $ownerHint Untrusted `group/name` from the caller.
      *
      * @return array{processed: int, next: int, total: int, done: bool, message: string, refresh: bool} The units this
-     *         step processed, where the next starts, the total, whether the action is finished, what it said, and
-     *         whether the page showing it should reload.
+     *                                                                                                  step processed, where the next starts, the total, whether the action is finished, what it said, and
+     *                                                                                                  whether the page showing it should reload.
      *
      * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
      *

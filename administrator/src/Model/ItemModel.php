@@ -34,10 +34,10 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteResult;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
@@ -102,6 +102,7 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\ParameterType;
 use RuntimeException;
+use SimpleXMLElement;
 use stdClass;
 use Throwable;
 
@@ -889,7 +890,6 @@ class ItemModel extends AlfaAdminModel
         return true;
     }
 
-
     /**
      * The refusal of a save that would newly choose records their picker does not offer (RecordPickerPolicy): one
      * archived, in the trash or gone that the product does not hold; null when the save may go on.
@@ -1196,7 +1196,7 @@ class ItemModel extends AlfaAdminModel
 
         $inherit = $xml->xpath('//field[@name="stock_action"]/option[@value="' . StockVisibilityPolicy::ACTION_INHERIT . '"]');
         $global = ItemFieldsAdminHelper::stockActionGlobalText(options: array_map(
-            static fn (\SimpleXMLElement $option): object => (object) ['value' => (string) $option['value'], 'text' => (string) $option],
+            static fn (SimpleXMLElement $option): object => (object) ['value' => (string) $option['value'], 'text' => (string) $option],
             $xml->xpath('//field[@name="stock_action"]/option') ?: [],
         ));
 
@@ -2847,7 +2847,6 @@ class ItemModel extends AlfaAdminModel
      *
      * @param int[] $ids The products whose flag changed.
      *
-     * @return void
      *
      * @since  3.0.0
      */
@@ -4251,7 +4250,7 @@ class ItemModel extends AlfaAdminModel
      *                    dates as stored, UTC text.
      * @param array{net: string, final: string}|null $lowest The product's lowest price (PriceFloor::lowestOf()), for a
      *                                                       variant's rows, each judged on its own base; null
-     *                            judges no decrease by an amount.
+     *                                                       judges no decrease by an amount.
      *
      * @return string[] One refusal per figure, sale or period refused.
      *

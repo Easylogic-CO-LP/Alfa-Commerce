@@ -753,8 +753,8 @@ final class WordIndex
      * @param bool $published Only published products (the storefront); else every product (the admin's list).
      *
      * @return array{since: ?int, live: int[], partial: bool} The build a product must be written in to be read through
-     *                                                       the index (null when the index has none in the language),
-     *                                                       the products read live, and whether more are waiting.
+     *                                                        the index (null when the index has none in the language),
+     *                                                        the products read live, and whether more are waiting.
      *
      * @since  3.0.0
      */

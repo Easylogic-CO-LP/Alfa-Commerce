@@ -831,8 +831,8 @@ final class Runner
      * @param string $scopeKey The scope.
      *
      * @return array{id: int, state: string, done: int, total: int, error: string, finished_at: string|null, result: array|null}|null
-     *         Null when the scope never had a job. finished_at is UTC; result is the report the job wrote with its finish,
-     *         decoded, null when it wrote none.
+     *                                                                                                                                Null when the scope never had a job. finished_at is UTC; result is the report the job wrote with its finish,
+     *                                                                                                                                decoded, null when it wrote none.
      *
      * @since  2.2.0
      */

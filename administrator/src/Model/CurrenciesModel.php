@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Exception;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -64,7 +65,7 @@ class CurrenciesModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws \Exception
+     * @throws Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')

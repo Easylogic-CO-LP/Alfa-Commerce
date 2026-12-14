@@ -1528,5 +1528,4 @@ final class DashboardStatsService
             $query->whereNotIn($this->db()->quoteName($alias . '.id_order_status'), $ids);
         }
     }
-
 }

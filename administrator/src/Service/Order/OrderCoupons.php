@@ -146,8 +146,8 @@ final class OrderCoupons
      * @param int $replaces The coupon it replaces (#__alfa_order_cart_rule id), or 0 to add it.
      *
      * @return object{outcome: string, rule: ?AppliedCartRule, ruleId: int, replaced: ?string} The rule, its order row and
-     *                                                                                    the code it replaced, when it
-     *                                                                                    was added.
+     *                                                                                         the code it replaced, when it
+     *                                                                                         was added.
      *
      * @throws Throwable What stopped the write; nothing on the order moved.
      *

@@ -9,6 +9,8 @@
 
 namespace Alfa\Component\Alfa\Administrator\Service\Projection;
 
+use Throwable;
+
 defined('_JEXEC') or die;
 
 /**
@@ -73,7 +75,7 @@ interface ProjectionInterface
      *
      * @param int[] $itemIds The item primary keys.
      *
-     * @throws \Throwable Whatever the rebuild met.
+     * @throws Throwable Whatever the rebuild met.
      *
      * @since  2.2.0
      */

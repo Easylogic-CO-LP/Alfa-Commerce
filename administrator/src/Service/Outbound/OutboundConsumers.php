@@ -234,8 +234,8 @@ final class OutboundConsumers
      * @param int $id The consumer.
      *
      * @return array{back: int, overtaken: int, more: bool} The changes put back, the ones discarded as overtaken (a newer
-     *                                                change of the unit waits, or a later change of the order was
-     *                                                delivered), and whether changes given up remain after the batch.
+     *                                                      change of the unit waits, or a later change of the order was
+     *                                                      delivered), and whether changes given up remain after the batch.
      *
      * @throws DomainException When there is no such consumer.
      *

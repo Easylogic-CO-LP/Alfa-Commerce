@@ -87,8 +87,8 @@ final class PaymentCheckupHelper
      * @param bool $check True when the operator pressed "Check connection".
      *
      * @return array{steps: array<int, array{title: string, status: string, help: string, detail: string}>, notice: string, offered: bool, checked: string, webhook: string, return: string, active: bool|null}
-     *         The steps, the notice, whether the plugin offers Check connection and when it last checked, the
-     *         addresses the provider must know, and whether this card's credential set is the one new payments use.
+     *                                                                                                                                                                                                          The steps, the notice, whether the plugin offers Check connection and when it last checked, the
+     *                                                                                                                                                                                                          addresses the provider must know, and whether this card's credential set is the one new payments use.
      *
      * @since  3.0.0
      */

@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Joomla\Database\DatabaseInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -101,7 +102,7 @@ final class AddressFieldsUpdate
      * @return array{added: list<string>, failed: array<string, string>} The roles added, in the form's order; per role
      *                                                                   that could not be added, why.
      *
-     * @throws \RuntimeException When the fields or the columns the shop has cannot be read: nothing is added then.
+     * @throws RuntimeException When the fields or the columns the shop has cannot be read: nothing is added then.
      *
      * @since  3.0.0
      */
@@ -203,7 +204,7 @@ final class AddressFieldsUpdate
             try {
                 $db->setQuery('ALTER TABLE ' . $db->quoteName('#__alfa_user_info') . ' DROP COLUMN ' . $db->quoteName($role))->execute();
             } catch (Throwable $drop) {
-                throw new \RuntimeException(ErrorText::of($e) . ' The empty column ' . $role . ' it was given stays: ' . ErrorText::of($drop), 0, $e);
+                throw new RuntimeException(ErrorText::of($e) . ' The empty column ' . $role . ' it was given stays: ' . ErrorText::of($drop), 0, $e);
             }
 
             throw $e;

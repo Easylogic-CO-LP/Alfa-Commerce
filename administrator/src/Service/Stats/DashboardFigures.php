@@ -86,7 +86,7 @@ final class DashboardFigures
      * a subtraction the caller has to remember.
      *
      * @return array{amount: float, currency: int, others: int} The takings in the shop's currency, that currency, and how
-     *                                                         many other currencies also took money today.
+     *                                                          many other currencies also took money today.
      *
      * @since  3.0.0
      */

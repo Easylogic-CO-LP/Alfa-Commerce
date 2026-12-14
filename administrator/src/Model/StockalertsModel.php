@@ -76,7 +76,7 @@ class StockalertsModel extends AlfaListModel
     /**
      * Populate the list's state: the newest request first.
      *
-     * @param string $ordering  Default ordering column.
+     * @param string $ordering Default ordering column.
      * @param string $direction Default direction.
      *
      * @since  3.0.0

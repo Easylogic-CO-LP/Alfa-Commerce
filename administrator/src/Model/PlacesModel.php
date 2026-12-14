@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
+use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
@@ -74,7 +75,7 @@ class PlacesModel extends AlfaListModel
      *
      * @return void
      *
-     * @throws \Exception
+     * @throws Exception
      * @since  1.0.0
      */
     protected function populateState($ordering = 'tree', $direction = 'ASC')

@@ -25,7 +25,7 @@ $onAdd = $params->get('on_add', 'refresh') === 'open' ? 'open' : 'refresh';
 <?php // The toggler is a button, so the keyboard reaches it and Enter or Space opens the drawer; the
       // script keeps aria-expanded in step with the drawer. Its name says what its counter shows, and the
       // script writes it again from data-label-counted when the counter changes; its picture is hidden
-      // from screen readers, as the name says it all. ?>
+      // from screen readers, as the name says it all.?>
 <?php $countedLabel = Text::_($togglerCounterMode === 'items' ? 'MOD_ALFA_CART_TOGGLER_ITEMS' : 'MOD_ALFA_CART_TOGGLER_QUANTITY'); ?>
 <div class="alfa-app mod-alfa-cart mod-alfa-cart-<?php echo (int) $module->id; ?> <?php echo $animation?>" data-mod-cart-outer data-module-id="<?php echo (int) $module->id; ?>" data-on-add="<?php echo $onAdd; ?>">
     <button type="button" class="cart-toggler" aria-label="<?php echo htmlspecialchars(sprintf($countedLabel, (int) $togglerCounter), ENT_QUOTES, 'UTF-8'); ?>" data-label-counted="<?php echo htmlspecialchars($countedLabel, ENT_QUOTES, 'UTF-8'); ?>" aria-haspopup="dialog" aria-expanded="false" aria-controls="mod-alfa-cart-drawer-<?php echo (int) $module->id; ?>" data-counter="<?php echo $togglerCounter; ?>" data-counter-mode="<?php echo $togglerCounterMode; ?>">
@@ -42,7 +42,7 @@ $onAdd = $params->get('on_add', 'refresh') === 'open' ? 'open' : 'refresh';
 
     <?php // A dialog the script opens as a modal: the browser draws it in its top layer,
           // placed against the screen, so a page header that slides away with a transform
-          // cannot carry the drawer off the screen with it. ?>
+          // cannot carry the drawer off the screen with it.?>
     <dialog class="mod-alfa-cart-data" id="mod-alfa-cart-drawer-<?php echo (int) $module->id; ?>" aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_CART_TOGGLER'), ENT_QUOTES, 'UTF-8'); ?>">
         <?php require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_items'); ?>
     </dialog>

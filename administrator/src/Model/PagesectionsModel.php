@@ -35,7 +35,6 @@ class PagesectionsModel extends AlfaListModel
     /**
      * The page's rows with their categories, once read.
      *
-     * @var array|null
      * @since  3.0.0
      */
     private ?array $enriched = null;

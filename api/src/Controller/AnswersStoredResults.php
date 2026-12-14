@@ -88,8 +88,8 @@ trait AnswersStoredResults
      *
      * @param list<string> $sections The check's sections.
      * @param callable(string, int, int): array{rows: list<array>, total: int, start: int} $page The page model's read:
-     *                                                                                         the section, the start
-     *                                                                                         and the limit.
+     *                                                                                           the section, the start
+     *                                                                                           and the limit.
      *
      * @return static
      *

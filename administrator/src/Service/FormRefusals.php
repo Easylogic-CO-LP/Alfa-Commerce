@@ -16,6 +16,8 @@ namespace Alfa\Component\Alfa\Administrator\Service;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
+use SimpleXMLElement;
+use Throwable;
 
 /**
  * The fields of a form a write's data does not pass, each a refusal at its JSON pointer: the one place a refusal by a
@@ -55,7 +57,7 @@ final class FormRefusals
         $refusals = [];
 
         // Every field of the form, its subforms' own fields aside, as Form::validate() reads them.
-        foreach ($xml instanceof \SimpleXMLElement ? ($xml->xpath('//field[not(ancestor::field/form/*)]') ?: []) : [] as $element) {
+        foreach ($xml instanceof SimpleXMLElement ? ($xml->xpath('//field[not(ancestor::field/form/*)]') ?: []) : [] as $element) {
             $name = (string) $element['name'];
             $group = implode('.', array_map('strval', $element->xpath('ancestor::fields[@name]/@name') ?: []));
             $key = $group !== '' ? $group . '.' . $name : $name;
@@ -82,7 +84,7 @@ final class FormRefusals
 
             $valid = $field->validate($input->get($key), $group, $input);
 
-            if ($valid instanceof \Throwable) {
+            if ($valid instanceof Throwable) {
                 $refusals[] = new Refusal(code: self::CODE, sentence: $valid->getMessage(), pointer: $pointer);
             }
         }
@@ -94,11 +96,11 @@ final class FormRefusals
      * A field's name as Joomla's Form::validate() says it: its label, translated unless the field says not to, else its
      * name.
      *
-     * @param \SimpleXMLElement $element The field's element.
+     * @param SimpleXMLElement $element The field's element.
      *
      * @since  3.0.0
      */
-    private static function label(\SimpleXMLElement $element): string
+    private static function label(SimpleXMLElement $element): string
     {
         $label = (string) $element['label'];
 

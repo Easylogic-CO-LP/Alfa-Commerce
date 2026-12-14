@@ -658,7 +658,6 @@ class FieldsHelper
      *
      * @param string $message The reason, in English.
      *
-     * @return void
      *
      * @since  3.0.0
      */

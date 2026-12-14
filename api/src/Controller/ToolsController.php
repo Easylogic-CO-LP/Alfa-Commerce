@@ -143,7 +143,7 @@ class ToolsController extends ApiController
      *
      * @param list<string> $keys The body's keys beyond action, owner, once and data.
      * @param callable(string, string, array<string, mixed>, array<string, mixed>): array<string, mixed> $call The run:
-     *        given the action, the owner hint, the data and the body, what it answers.
+     *                                                                                                         given the action, the owner hint, the data and the body, what it answers.
      *
      * @return static
      *

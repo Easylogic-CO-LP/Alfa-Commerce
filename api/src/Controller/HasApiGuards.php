@@ -38,6 +38,7 @@ use Joomla\Event\EventInterface;
 use Joomla\Event\Priority;
 use Joomla\String\StringHelper;
 use RuntimeException;
+use SimpleXMLElement;
 use Tobscure\JsonApi\Exception\InvalidParameterException;
 
 /**
@@ -1348,7 +1349,7 @@ trait HasApiGuards
             return $data;
         }
 
-        $set = static fn (\SimpleXMLElement $field, string $attribute): bool => \in_array((string) $field[$attribute], ['true', $attribute, '1'], true);
+        $set = static fn (SimpleXMLElement $field, string $attribute): bool => \in_array((string) $field[$attribute], ['true', $attribute, '1'], true);
 
         foreach (array_keys($table->getFields()) as $column) {
             // A column's name goes into the path only as a plain word (letters, digits, underscores).
@@ -1359,7 +1360,7 @@ trait HasApiGuards
             $field = $form->getXml()->xpath('//field[@name="' . $column . '" and not(ancestor::fields[@name]) and not(ancestor::field)]')[0] ?? null;
 
             if (
-                !$field instanceof \SimpleXMLElement
+                !$field instanceof SimpleXMLElement
                 || !isset($field['default'])
                 || (string) $field['type'] === 'hidden'
                 || (string) $field['filter'] === 'unset'

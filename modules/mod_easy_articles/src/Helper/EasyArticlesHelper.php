@@ -558,7 +558,6 @@ final class EasyArticlesHelper
      *
      * @param CMSApplicationInterface|null $app The application the caller holds (a dispatcher's), or null for Joomla's.
      *
-     * @return CMSWebApplicationInterface
      *
      * @throws LogicException When it is not a web application (a command-line run).
      *

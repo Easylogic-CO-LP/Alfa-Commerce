@@ -60,7 +60,6 @@ class HtmlView extends BaseHtmlView
      * Where the check stands (PriceAuditStore::status()): its state, the last complete summary, the job running, the
      * failure of the last run, the moment the result went out of date, the next scheduled run.
      *
-     * @var array
      *
      * @since  3.0.0
      */

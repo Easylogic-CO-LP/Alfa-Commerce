@@ -303,7 +303,7 @@ final class TextTokens
      * @param callable(TextToken): string $draw The markup of one token.
      * @param (callable(TextToken): bool)|null $isBlock Whether a token draws a block; none does when null.
      * @param (callable(string, string, string): (TextToken|string))|null $read The reader of a code, by its name as
-     *        typed, what it says after its name and the whole code; {@see self::parse()} when null.
+     *                                                                          typed, what it says after its name and the whole code; {@see self::parse()} when null.
      *
      * @since  3.0.0
      */

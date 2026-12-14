@@ -164,7 +164,6 @@ class ItemdownloadsController extends BaseController
      * The files belong to the item being edited, so uploading, replacing and removing one
      * are all edits of that item (alfa.items.edit), never a delete of the item itself.
      *
-     * @return void
      *
      * @since  2.0.0
      */

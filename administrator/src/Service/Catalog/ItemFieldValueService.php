@@ -357,7 +357,7 @@ final class ItemFieldValueService
      * @param bool $searched Whether the field is searchable and published.
      *
      * @return array{rows: bool, words: bool} Whether the products that carry the value are owed their rows, and their
-     *         words.
+     *                                        words.
      *
      * @since  3.0.0
      */

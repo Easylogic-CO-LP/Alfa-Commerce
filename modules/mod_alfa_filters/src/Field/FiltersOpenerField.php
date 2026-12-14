@@ -34,7 +34,6 @@ class FiltersOpenerField extends FormField
     /**
      * The snippet, selected whole by one click.
      *
-     * @return string
      *
      * @since  3.0.0
      */

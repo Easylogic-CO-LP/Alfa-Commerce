@@ -210,10 +210,10 @@ final class ProductMethods
     public static function line(object $item): array
     {
         return [
-            'categories'    => array_map('intval', array_keys((array) ($item->categories ?? []))),
+            'categories' => array_map('intval', array_keys((array) ($item->categories ?? []))),
             'manufacturers' => array_map('intval', array_keys((array) ($item->manufacturers ?? []))),
-            'shipments'     => ItemMethods::allowed($item->{MethodKind::Shipment->scopeProperty()} ?? null, null),
-            'payments'      => ItemMethods::allowed($item->{MethodKind::Payment->scopeProperty()} ?? null, null),
+            'shipments' => ItemMethods::allowed($item->{MethodKind::Shipment->scopeProperty()} ?? null, null),
+            'payments' => ItemMethods::allowed($item->{MethodKind::Payment->scopeProperty()} ?? null, null),
         ];
     }
 

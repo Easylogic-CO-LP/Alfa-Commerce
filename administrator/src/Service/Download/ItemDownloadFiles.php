@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Download;
 
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -50,7 +51,7 @@ final class ItemDownloadFiles
      *
      * @return object The row written, its id with it.
      *
-     * @throws \RuntimeException When the store refuses the file; nothing is written.
+     * @throws RuntimeException When the store refuses the file; nothing is written.
      *
      * @since  3.0.0
      */
@@ -111,7 +112,7 @@ final class ItemDownloadFiles
      *
      * @return object The columns written, the row's id with them.
      *
-     * @throws \RuntimeException When the store refuses the file; nothing is written.
+     * @throws RuntimeException When the store refuses the file; nothing is written.
      *
      * @since  3.0.0
      */
