@@ -37,9 +37,9 @@
  * never the shop's rows, not even for a moment. The work is sealed (ProcessSeam::seal()): a statement that would reach a
  * table no copy holds is refused before it runs, and untouched() names it. SU3 to SU11 run inside one transaction over
  * the copies alone, so a notification written there waits in the connection's notice journal, which SU8 reads; its
- * rollback takes nothing back from the shop. A census of the rows the run reaches is taken before and after on a
- * second connection: the checklist's kept rows and marks, its list of ignored steps, its jobs and its notification,
- * counted by their names, since the runner writes the rest of those tables meanwhile (harness BackgroundTables); and
+ * rollback takes nothing back from the shop. The shop keeps its own checklist meanwhile, so in its queue, its bells
+ * and its facts, read on a second connection, the run's jobs, notification, kept rows, marks and list of ignored steps
+ * are told from the shop's by what names them (harness RunnerRows): none is there. And
  * untouched() reads every real row of the tables held. An arm that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/setup-checklist-suite.php
@@ -67,6 +67,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RunnerRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
@@ -125,28 +126,13 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
 };
 
-// A second connection: the census reads what is committed, never the run's own rows.
+// A second connection: it reads the shop's tables as committed, never the run's copies.
 $oracle = BackgroundTables::second();
-// The rows the run reaches, by their names: the tables hold the runner's other work too.
-$reached = [
-    'the checklist\'s kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'setup\\_checklist.%'",
-    'its ignored steps' => 'SELECT COUNT(*) FROM `#__alfa_meta` WHERE name = ' . $oracle->quote(SetupHelper::IGNORED_META),
-    'its jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(SetupChecklistJob::NAME),
-    'its notification' => 'SELECT COUNT(*) FROM `#__alfa_notifications` WHERE dedup_key = ' . $oracle->quote(SetupHelper::NOTIFICATION_KEY),
-];
-$census = static function () use ($oracle, $reached): array {
-    $counts = [];
-
-    foreach ($reached as $what => $sql) {
-        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
-    }
-
-    return $counts;
-};
-$before = $census();
 // The runner's tables, this process's own from here: what the arms write never reaches the shop's.
 ProcessSeam::engage($db);
 ProcessSeam::seal();
+// The queue, the bells and the facts, which the shop writes too: the run's rows told from the shop's (RunnerRows).
+$runner = RunnerRows::open(shop: $oracle, copies: $db);
 
 // A Super User, the run's own (OwnShop), never a person of the shop: made after the seal, in this process's copies.
 $superId = OwnShop::superUser($db, 'setup-checklist');
@@ -209,8 +195,10 @@ try {
 }
 
 // The notification standing in the copy of the bells, as a kept checklist with a required step missing raises it, so
-// SU8 proves its clear on every site.
-NotificationHelper::push(dedupKey: SetupHelper::NOTIFICATION_KEY, title: NotificationText::of('COM_ALFA_NOTIFY_SETUP_TITLE', 1), options: ['group' => NotificationHelper::GROUP_SETUP, 'severity' => 'warning']);
+// SU8 proves its clear on every site. Its count is a number of the run's range, its Super User's, which names it the
+// run's.
+NotificationHelper::push(dedupKey: SetupHelper::NOTIFICATION_KEY, title: NotificationText::of('COM_ALFA_NOTIFY_SETUP_TITLE', $superId), options: ['group' => NotificationHelper::GROUP_SETUP, 'severity' => 'warning']);
+$runner->note();
 
 $db->transactionStart();
 
@@ -302,6 +290,7 @@ try {
 
         $check('SU6 the run\'s own step is kept, can be ignored and is not done', [$candidate !== null, !empty($candidate['ignorable']), ($candidate['state'] ?? null) !== SetupCheck::STATE_PASS, !empty($candidate['ignored'])], [true, true, true, false]);
         $ignored = SetupHelper::ignore(owner: 'alfa.suite', checkId: 'suite.ignorable');
+        $runner->note();
         $after = SetupHelper::status();
         $flag = null;
 
@@ -467,7 +456,8 @@ try {
 }
 
 echo "census\n";
-$check('every row the run reaches is as it was (second connection)', $census(), $before);
+$check('the run\'s rows are found where they are, in its copies of these tables, by the read of the shop\'s below', $runner->found(), ['alfa_meta', 'alfa_notifications', 'alfa_tasks']);
+$check('★ no row of the run\'s is in the shop\'s queue, its bells or its facts, which the shop writes too', $runner->left(arm: 'census'), []);
 $check('no shop row was changed and nothing was written outside this process\'s copies: the runner\'s tables were the copies alone', ProcessSeam::untouched(), []);
 
 echo "\nsetup checklist: {$pass} passed, {$fail} failed\n";

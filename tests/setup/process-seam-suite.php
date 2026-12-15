@@ -36,8 +36,9 @@
  *         nothing more than every copy holds (the runner's tables, Joomla's extensions and what the alignment writes
  *         from them, Joomla's first-use registries)
  *   [PS5] ★ every membership taken away in the copy of the user group map, then the alignment every save runs: the
- *         shop's group sets and price contexts as they were (census connection), and no shop row changed; the alignment
- *         never runs over the copy unless every table it writes is held
+ *         shop's group sets and price contexts are all still there (census connection; one the shop prepares meanwhile
+ *         is printed, not counted), and no shop row changed; the alignment never runs over the copy unless every table
+ *         it writes is held
  *
  * The shop's foreign keys hold in the copies, which the server gives none: the seam carries ON DELETE CASCADE. Build 79:
  * a rewrite of a product's index rows deleted the rows and left the rules beside them, which the shop's key takes with
@@ -1586,6 +1587,19 @@ if (!$installed) {
 
     try {
         $before = $shopSets();
+        // The alignment would drop the shop's own: none of those it held may be gone. One more is the shop's, which
+        // prepares them on its own meanwhile (BackgroundTables), and is printed.
+        $gone = static function () use ($shopSets, $before): array {
+            $now = $shopSets();
+            $added = array_map(array_diff(...), $now, $before);
+            BackgroundTables::say(judged: [], arm: 'PS5', others: array_map(
+                static fn (string $what, int $id): string => $what . ' ' . $id . ' made while the arm ran: the shop prepares it on its own, not counted',
+                [...array_fill(0, \count($added[0]), 'group set'), ...array_fill(0, \count($added[1]), 'price context')],
+                [...$added[0], ...$added[1]],
+            ));
+
+            return array_map(array_values(...), array_map(array_diff(...), $before, $now));
+        };
         ProcessSeam::engage($db, 'user_usergroup_map');
         $unheld = array_values(array_filter($derivation['writes'], static fn (string $table): bool => !ProcessSeam::holds($table)));
 
@@ -1600,7 +1614,7 @@ if (!$installed) {
             (new PriceIndexSyncService())->alignContexts();
             echo "  note [PS5] memberships taken away in the copy: {$taken}; group sets in the copy {$setsBefore} before the alignment and "
                 . $copySets() . ' after; in the shop ' . \count($before[0]) . "\n";
-            $check('[PS5] ★ every membership taken away in the copy, then the alignment every save runs: the shop\'s group sets and price contexts as they were, read on the census connection', [$taken > 0, $shopSets()], [true, $before]);
+            $check('[PS5] ★ every membership taken away in the copy, then the alignment every save runs: none of the shop\'s group sets and price contexts is gone, read on the census connection', [$taken > 0, $gone()], [true, [[], []]]);
             $check('[PS5] no shop row changed (ProcessSeam::untouched())', ProcessSeam::untouched(), []);
         }
     } catch (\Throwable $e) {
