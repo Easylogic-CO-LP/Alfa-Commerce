@@ -17,7 +17,9 @@
  *         once, and read back it is the address the model gave.
  *   [LA4] ★ the list answered as JSON: the links of its pages are the addresses themselves.
  *   [LA3] ★ the code: every address a site model or an Alfa module keeps is made plain, and every template prints a
- *         record's address escaped.
+ *         record's address escaped. The modules read are the Alfa modules the package ships, by its manifest
+ *         (alfa.xml), each named in the output: a module an earlier release left on the site is not the package's, and
+ *         Easy Articles, which lists Joomla's articles, is not an Alfa module.
  *   [T1]  no row of the shop's changed.
  *
  * Fixtures: a manufacturer, a category and a published product of both, in this process's copies of their tables
@@ -214,10 +216,17 @@ $check('[LA4] ★ the pages of the list as JSON: each link is the address itself
 echo "\nthe code\n";
 $kept = [];
 $raw = [];
-$folders = [JPATH_SITE . '/components/com_alfa/src/Model', JPATH_SITE . '/components/com_alfa/tmpl', JPATH_SITE . '/components/com_alfa/layouts', ...(glob(JPATH_SITE . '/modules/mod_alfa_*', GLOB_ONLYDIR) ?: [])];
+$manifest = simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/alfa.xml');
+$shipped = array_map(static fn (SimpleXMLElement $module): string => (string) $module['module'], $manifest instanceof SimpleXMLElement ? $manifest->xpath('/extension/modules/module') ?: [] : []);
+$modules = array_values(array_filter($shipped, static fn (string $module): bool => str_starts_with($module, 'mod_alfa_')));
+$folders = ['components/com_alfa/src/Model', 'components/com_alfa/tmpl', 'components/com_alfa/layouts', ...array_map(static fn (string $module): string => 'modules/' . $module, $modules)];
+$absent = array_values(array_filter($folders, static fn (string $folder): bool => !is_dir(JPATH_SITE . '/' . $folder)));
+echo '  read: ', implode(', ', array_diff($folders, $absent)), "\n";
+echo '  of the modules the package ships, not read: ', implode(', ', array_diff($shipped, $modules)) ?: 'none', "\n";
+$check('[LA3] the package\'s manifest names its Alfa modules, and every folder to read is on the site', [$modules !== [], $absent], [true, []]);
 
-foreach ($folders as $folder) {
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+foreach (array_diff($folders, $absent) as $folder) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(JPATH_SITE . '/' . $folder, FilesystemIterator::SKIP_DOTS)) as $file) {
         if ($file->getExtension() !== 'php') {
             continue;
         }
