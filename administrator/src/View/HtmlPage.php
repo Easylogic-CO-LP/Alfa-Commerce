@@ -57,7 +57,9 @@ trait HtmlPage
      */
     protected function drawScreen(callable $draw): void
     {
-        $this->getDocument()->getWebAssetManager()->useStyle('com_alfa.admin');
+        $assets = $this->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.admin');
 
         echo '<div id="alfa-app" class="alfa-app" data-view="' . htmlspecialchars(strtolower($this->getName())) . '">';
 
