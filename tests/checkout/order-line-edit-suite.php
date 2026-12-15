@@ -97,6 +97,9 @@
  * (harness/BackgroundTables.php), and no statement of the run may name one
  * (IsolatedRun::refused(), [T1]).
  *
+ * Every entry the run's orders are given is read as the order's History tab reads it: [HL], none is left in the
+ * words it was stored with (harness HistoryLines).
+ *
  * Run from the docroot:
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/order-line-edit-suite.php
@@ -127,6 +130,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatus
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HistoryLines.php';
 
 use Alfa\Component\Alfa\Administrator\Controller\OrderController;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -153,6 +157,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\Exception\ExecutionFailureException;
@@ -4958,16 +4963,21 @@ try {
         'custom_price_action' => 'set',
         'custom_unit_price_tax_incl' => '9.00',
     ]));
-    $check('[KL8b] ★ Set 9.00 saved from that redisplay writes the typed composition: it is still read as the operator\'s change, never as the frozen one',
+    // A composition is saved only for a field whose plugin takes one, and none of the plugins shipped with core does:
+    // where this field's is not installed, the save is refused by the field's name and nothing is written.
+    $writes = PluginHelper::isEnabled('alfa-item-fields', 'configurator3d');
+    $check('[KL8b] ★ Set 9.00 saved from that redisplay ' . ($writes
+        ? 'writes the typed composition: it is still read as the operator\'s change, never as the frozen one'
+        : 'is refused, the field\'s plugin not being installed here, and nothing is written'),
         [
-            'errors' => $kl8b['errors'],
+            'errors' => array_map(static fn (string $error): bool => str_contains($error, 'does not accept a custom composition'), $kl8b['errors']),
             'custom' => $state($k['KPL'])['custom_unit_price_tax_incl'],
             'model' => array_map(
                 static fn ($payload) => json_decode((string) $payload, true)['model'] ?? null,
                 array_column($snapshot($k['KPL']), 'payload'),
             ),
         ],
-        ['errors' => [], 'custom' => '9.00000000', 'model' => ['le-' . $run . '-typed']]);
+        $writes ? ['errors' => [], 'custom' => '9.00000000', 'model' => ['le-' . $run . '-typed']] : ['errors' => [true], 'custom' => null, 'model' => ['le-' . $run]]);
 
     // [KL9] what is kept is printed as text.
     $kl9 = $drive('saveOrderItem', $k['KT'], $orderK, $typed($k['KT'], [], [
@@ -6363,6 +6373,7 @@ try {
 $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix);
 $check('[T1] every table of the shop holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[HL] ★ every entry the run\'s orders were given reads on the History tab in the reader\'s language, none in its stored words (harness HistoryLines)', HistoryLines::unsaid(db: $db), []);
 $check('[T1] no statement of the run named a table outside its prefix: its products, orders, lines, series, status and accounts were the run\'s', IsolatedRun::refused(), []);
 
 echo "\norder line edit: {$pass} passed, {$fail} failed, {$skip} skipped\n";
