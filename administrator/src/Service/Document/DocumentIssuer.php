@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
@@ -956,9 +957,14 @@ final class DocumentIssuer
                             actorId:         $actorId,
                         );
                     } catch (Throwable $e) {
-                        throw new RuntimeException(
-                            "document #{$documentId} credited {$walletNet} to customer #{$walletUser}'s wallet and it cannot be "
-                            . 'taken back (' . $e->getMessage() . '); reclaim the credit manually, then void.',
+                        throw new DocumentRefusedException(
+                            message:  "document #{$documentId} credited {$walletNet} to customer #{$walletUser}'s wallet and it cannot be "
+                                . 'taken back (' . $e->getMessage() . ').',
+                            key:      'COM_ALFA_DOCUMENTS_VOID_REFUSED_CREDIT',
+                            values:   [(string) $document->number_formatted, $e instanceof CreditNoteRefusedException
+                                ? $e->reasonWithoutHint()
+                                : Text::_('COM_ALFA_CREDIT_ACCOUNT_WRITE_FAILED')],
+                            previous: $e,
                         );
                     }
 

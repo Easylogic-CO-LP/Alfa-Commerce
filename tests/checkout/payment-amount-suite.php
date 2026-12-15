@@ -1069,7 +1069,7 @@ if ($memberId > 0) {
         check('6c. A FOREIGN-CURRENCY ORDER IS REFUSED BY IDENTITY, AND THE LOG SAYS WHY', [
             $spentByCredit((int) $foreign->id),
             $applied['warned'],
-            str_contains($applied['log'], 'non-default currency'),
+            str_contains($applied['log'], 'but customer credit is kept in'),
         ], ['0.00000000', true, true]);
         check('    and the wallet still holds every unit of it', $eight(CustomerCreditLedger::balance($memberId)), '1.00000000');
 
@@ -1165,7 +1165,7 @@ if ($memberId > 0) {
             }
 
             check('6c. THE WRITER REFUSES AN OVERDRAW BY ONE MINOR UNIT (scale ' . (int) $row->decimal_place . ')', [
-                str_contains($overdraw, 'insufficient credit'),
+                str_contains($overdraw, 'CustomerCreditLedger: the customer\'s credit account holds '),
                 $walletRows(),
                 $eight(CustomerCreditLedger::balance($memberId)),
             ], [true, $rowsBefore, $eight($balance)]);
@@ -1248,7 +1248,7 @@ if ($memberId > 0) {
         // the customer's credit account, as every sentence staff read does.
         check('6c. A CREDIT NOTE FUNDS A WALLET EXACTLY ONCE', [
             $firstCredit,
-            str_contains($secondCredit, 'has already been paid into the customer\'s credit account'),
+            str_contains($secondCredit, 'is already paid into the customer\'s credit account'),
             (int) $db->setQuery(
                 "SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions`
                   WHERE source_type = 'credit_note' AND source_id = " . (int) $note->id,
@@ -1505,30 +1505,23 @@ if ($memberId > 0) {
         // "customer credit" and "the customer's credit account" in every
         // reason, never "wallet" or "gateway". W2: the ceiling's goodwill hint
         // is carried apart from its reason ($wordsCeilingAlone is the reason).
-        $wordsGuest   = 'a guest order has no credit account.';
-        $wordsGone    = "the customer's account (user #{$goneUserId}) no longer exists.";
-        $wordsForeign = 'the credit note is in a non-default currency (' . $foreignCode
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...(XXX); customer credit in a foreign currency...'.
-            . '); customer credit in a foreign currency is not supported yet.';
-        $wordsZero    = 'the credit note has no positive amount.';
-        // Added 2026-10-01 (unit P-W3; w22-wallet-valid-account B): the
-        // sentence of the option the owner chose, written out here.
-        // Re-authored (copy-clean 2026-10-12, owner ruling): '...is blocked; return the money another way...'.
-        $wordsBlocked = 'the customer account is blocked; return the money another way, or unblock the account first.';
+        //
+        // A reason has no full stop at its end: the sentence it is put into
+        // ends it, and a screen that shows it alone makes it a sentence.
+        $wordsGuest   = 'the order was placed without a customer account, so it has no credit account';
+        $wordsGone    = "the customer's account (user #{$goneUserId}) no longer exists";
+        $wordsForeign = 'the amount is in ' . $foreignCode . ', but customer credit is kept in EUR only';
+        $wordsZero    = 'the amount must be greater than zero';
+        $wordsBlocked = "the customer's account is blocked; return the money another way, or unblock the account first";
         $wordsCeilingAlone = sprintf(
-            // Re-authored (copy-clean 2026-10-12, owner ruling): the ceiling sentence reads '...(%s); money already refunded...' / '...(%s); a further...'.
-            '%s exceeds what this order can still give back (%s); '
-            . 'money already refunded via payments cannot also become customer credit.',
+            "%s is more than what this order can still give back (%s); money already refunded on its payments does not go to the credit account too",
             $eurMoney(50.0 + $cent),
             $eurMoney(50.0),
         );
-        $wordsCeiling = $wordsCeilingAlone . ' For goodwill unrelated to a refund, add manual credit from the customer profile.';
-        $wordsVoided = 'CustomerCreditLedger: credit note PAS-CN15-' . (int) $ceilingOrder->id
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...has been voided; its money cannot be paid...'.
-            . '-voided has been voided; its money cannot be paid into the customer\'s credit account.';
+        $wordsCeiling = $wordsCeilingAlone . ". For goodwill that is not a refund, add credit by hand on the customer's profile";
         $reasonVoided = 'credit note PAS-CN15-' . (int) $ceilingOrder->id
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...has been voided; its money cannot be paid...'.
-            . '-voided has been voided; its money cannot be paid into the customer\'s credit account.';
+            . "-voided was voided, so its money does not go into the customer's credit account";
+        $wordsVoided = 'CustomerCreditLedger: ' . $reasonVoided;
         $thrown = static fn (string $words): string => 'CustomerCreditLedger: ' . $words;
 
         // The contract's answer for the ceiling order; a throw is reported as
@@ -1823,11 +1816,9 @@ if ($memberId > 0) {
                 return $e->getMessage();
             }
         };
-        $wordsOrderGone = 'the credit note\'s order no longer exists.';
-        $wordsNoteGone  = 'the credit note no longer exists.';
-        $wordsCredited  = 'credit note PAS-CN-' . (int) $noteOrder->id
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...credit account; its money cannot be paid in twice.'.
-            . ' has already been paid into the customer\'s credit account; its money cannot be paid in twice.';
+        $wordsOrderGone = "order #{$absentId} no longer exists";
+        $wordsNoteGone  = 'the credit note no longer exists';
+        $wordsCredited  = 'credit note PAS-CN-' . (int) $noteOrder->id . " is already paid into the customer's credit account";
 
         check('6c.15 non-vacuous: no order and no document carries the absent id, the ceiling order exists', [
             (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$absentId}")->loadResult(),
@@ -1935,9 +1926,7 @@ if ($memberId > 0) {
         ], [0, true, true, true, 0, '10.00000000']);
 
         $wordsPaid = sprintf(
-            'credit note PAS-CN15-%d-paid in full has already been paid %s of %s through the customer\'s credit account'
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...refunds recorded against it; paying in %s more...'.
-            . ' and refunds recorded against it; paying in %s more would pay it twice.',
+            'credit note PAS-CN15-%d-paid in full has already given back %s of %s, to the credit account or as refunds; another %s would give it back twice',
             (int) $ceilingOrder->id,
             $eurMoney(10.0),
             $eurMoney(10.0),
@@ -2141,8 +2130,8 @@ if ($memberId > 0) {
         check('6c.15 applyCreditNote()\'S REFUSAL HANDS A SCREEN THE PLAIN REASON', $reasonGot, $reasonWant);
 
         // Added 2026-10-02 (unit WALLET-WORDS, W2). The ceiling's refusal ends
-        // with a hint ("For goodwill unrelated to a refund, add manual credit
-        // from the customer profile."). That is advice, true before a number is
+        // with a hint ("For goodwill that is not a refund, add credit by hand
+        // on the customer's profile"). That is advice, true before a number is
         // drawn; inside the warning of a note that is already numbered it stood
         // beside "Do not also credit the amount by hand." The refusal carries
         // it apart from its reason: reason() and the message state both, as the
@@ -2601,27 +2590,25 @@ if ($memberId > 0) {
             // the goodwill hint; the contract's answer, reason() and the
             // message state both ($wordsFull, $wordsHeld), reasonWithoutHint()
             // the reason alone ($wordsFullAlone, $wordsHeldAlone).
-            $wordsHint      = 'For goodwill unrelated to a refund, add manual credit from the customer profile.';
+            $wordsHint      = "For goodwill that is not a refund, add credit by hand on the customer's profile";
             $wordsFullAlone = static fn (float $wanted, float $left): string => sprintf(
-                // Re-authored (copy-clean 2026-10-12, owner ruling): the ceiling sentence reads '...(%s); money already refunded...' / '...(%s); a further...'.
-                '%s exceeds what this order can still give back (%s); '
-                . 'money already refunded via payments cannot also become customer credit.',
+                '%s is more than what this order can still give back (%s); '
+                . 'money already refunded on its payments does not go to the credit account too',
                 $eurMoney($wanted),
                 $eurMoney($left),
             );
             $wordsHeldAlone = static fn (float $wanted, float $left, float $held, string ...$numbers): string => sprintf(
-                // Re-authored (copy-clean 2026-10-12, owner ruling): the ceiling sentence reads '...(%s); money already refunded...' / '...(%s); a further...'.
-                '%s exceeds what this order can still give back (%s); '
-                . 'a further %s is held for credit notes issued to customer credit and not yet paid in (%s), '
-                . 'and is freed only if such a note is voided.',
+                '%s is more than what this order can still give back (%s); '
+                . 'another %s is kept for credit notes that still wait to be paid into the credit account (%s), '
+                . 'and is freed only if such a note is voided',
                 $eurMoney($wanted),
                 $eurMoney($left),
                 $eurMoney($held),
                 implode(', ', $numbers),
             );
-            $wordsFull = static fn (float $wanted, float $left): string => $wordsFullAlone($wanted, $left) . ' ' . $wordsHint;
+            $wordsFull = static fn (float $wanted, float $left): string => $wordsFullAlone($wanted, $left) . '. ' . $wordsHint;
             $wordsHeld = static fn (float $wanted, float $left, float $held, string ...$numbers): string
-                => $wordsHeldAlone($wanted, $left, $held, ...$numbers) . ' ' . $wordsHint;
+                => $wordsHeldAlone($wanted, $left, $held, ...$numbers) . '. ' . $wordsHint;
 
             $orderS = $waitingOrderIn('S');
             $orderF = $waitingOrderIn('F');
@@ -2938,8 +2925,7 @@ if ($memberId > 0) {
             // paid in whole or not at all, and 10.00 of A has gone back, so A
             // cannot take its credit whatever becomes of B. B can.
             $paidWords = static fn (string $number, float $paid, float $total): string => sprintf(
-                // Re-authored (copy-clean 2026-10-12, owner ruling): '...refunds recorded against it; paying in %s more...'.
-                'credit note %s has already been paid %s of %s through the customer\'s credit account and refunds recorded against it; paying in %s more would pay it twice.',
+                'credit note %s has already given back %s of %s, to the credit account or as refunds; another %s would give it back twice',
                 $number,
                 $eurMoney($paid),
                 $eurMoney($total),
@@ -3011,8 +2997,7 @@ if ($memberId > 0) {
             $entriesOf  = static fn (array $note): int => (int) $db->setQuery(
                 "SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions` WHERE source_type = 'credit_note' AND source_id = " . (int) $note['doc'],
             )->loadResult();
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...credit account; its money cannot be paid in twice.'.
-            $wordsTwice = 'credit note ' . $twiceA['number'] . ' has already been paid into the customer\'s credit account; its money cannot be paid in twice.';
+            $wordsTwice = 'credit note ' . $twiceA['number'] . " is already paid into the customer's credit account";
 
             check('6c.16 A NOTE ALREADY IN THE ACCOUNT IS TOLD SO WHEN ITS CREDIT IS TRIED AGAIN, WHILE ANOTHER NOTE WAITS AND WHEN THE ORDER HAS NOTHING LEFT', [
                 'two notes wait, the first is paid in'     => [$twiceA['refused'], $twiceB['refused'], $twiceFirst],
@@ -3186,8 +3171,7 @@ if ($memberId > 0) {
             // only holds nothing on its order.
             $voidedFifth = $voidNote($five[5]['doc'], 'one of five frozen notes is voided while two still wait');
             $fifthTry    = $payIn($five[5]['doc']);
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...has been voided; its money cannot be paid...'.
-            $wordsFifth  = 'credit note ' . $five[5]['number'] . ' has been voided; its money cannot be paid into the customer\'s credit account.';
+            $wordsFifth  = 'credit note ' . $five[5]['number'] . " was voided, so its money does not go into the customer's credit account";
 
             check('6c.16 WHAT A NOTE IS STILL OWED IS ONE FIGURE THE LEDGER ANSWERS: ITS TOTAL LESS WHAT WAS PAID IN LESS WHAT REFUNDS SETTLED, NOTHING ONCE VOIDED, WHATEVER IT WAS FROZEN WITH', [
                 'two notes while they wait'                   => $ownOwed,

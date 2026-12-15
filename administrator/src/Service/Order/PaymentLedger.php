@@ -2969,7 +2969,7 @@ final class PaymentLedger
         $failure = self::writeRow($data);
 
         if ($failure !== null) {
-            self::failWrite(detail: 'create(): ' . $failure['detail'], orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
+            self::failWrite(detail: 'create(): ' . $failure, orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
 
             return false;
         }
@@ -3359,7 +3359,7 @@ final class PaymentLedger
             $success = $failure === null;
 
             if (!$success) {
-                self::failWrite(detail: 'update(): ' . $failure['detail'], orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
+                self::failWrite(detail: 'update(): ' . $failure, orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
             }
 
             // INSIDE the transaction, before the commit: a wallet movement
@@ -3632,7 +3632,7 @@ final class PaymentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'the rejected callback of ' . $gateway . ' for attempt #' . $attempt . ' could not be recorded', failure: $e, context: 'rejectMovedAttempt()');
+            self::warnFailure(message: 'the rejected callback of ' . $gateway . ' for attempt #' . $attempt . ' could not be recorded', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'), context: 'rejectMovedAttempt()');
         }
     }
 
@@ -4949,7 +4949,10 @@ final class PaymentLedger
             && self::countFactsNaming(column: 'id_refunded_payment', rowId: $paymentId, type: self::TYPE_CHARGEBACK) === 0;
 
         if (!$unnamed()) {
-            self::warn("failCapture(): payment #{$paymentId} has a refund or a chargeback; staff settle order #{$orderId} by hand");
+            self::warn(
+                message: "failCapture(): payment #{$paymentId} has a refund or a chargeback; staff settle order #{$orderId} by hand",
+                shown: StaffWords::of('COM_ALFA_REFUSE_CAPTURE_FAILED_HISTORY', $paymentId),
+            );
             self::noteVerdict(kind: self::VERDICT_REFUSED, code: self::REFUSAL_HISTORY_LOCKED, orderId: $orderId);
 
             return self::WRITE_FAILED;
@@ -9273,7 +9276,10 @@ final class PaymentLedger
 
         // Raced: not covered under the lock, or no longer completed (flipped by the other writer).
         if ($verdict === self::WRITE_FAILED) {
-            self::warn(sprintf('flipIfCovered(): payment #%d is covered by its settled refunds but could not be marked refunded; it stays as it is', $paymentId));
+            self::warn(
+                message: sprintf('flipIfCovered(): payment #%d is covered by its settled refunds but could not be marked refunded; it stays as it is', $paymentId),
+                shown: StaffWords::of('COM_ALFA_PAYMENT_NOT_MARKED_REFUNDED', $paymentId),
+            );
 
             return false;
         }

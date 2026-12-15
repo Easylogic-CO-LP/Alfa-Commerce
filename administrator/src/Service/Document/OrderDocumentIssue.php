@@ -332,7 +332,7 @@ final class OrderDocumentIssue
         return match ($payIn->state) {
             self::PAID_IN => [Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_CREDITED', $money((float) $document->total_tax_incl), $money((float) $payIn->entry->balance_after)), 'success'],
             self::ALREADY_PAID_IN => [Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_ALREADY_PAID_IN', $text((string) $document->number_formatted)), 'notice'],
-            self::WAITS => [Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', $text(rtrim($payIn->reason, '.'))), 'warning'],
+            self::WAITS => [Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', $text($payIn->reason)), 'warning'],
             default => [Text::sprintf('COM_ALFA_CREDIT_WALLET_REFUSED', $text($payIn->reason)), 'warning'],
         };
     }
@@ -416,7 +416,7 @@ final class OrderDocumentIssue
             return (object) [
                 'state' => $waits === true ? self::WAITS : self::REFUSED,
                 'entry' => null,
-                'reason' => $e instanceof CreditNoteRefusedException ? $e->reason() : Text::_('COM_ALFA_CREDIT_ACCOUNT_WRITE_FAILED'),
+                'reason' => $e instanceof CreditNoteRefusedException ? $e->reasonWithoutHint() : Text::_('COM_ALFA_CREDIT_ACCOUNT_WRITE_FAILED'),
             ];
         }
     }

@@ -39,7 +39,6 @@ use Alfa\Component\Alfa\Administrator\Helper\QueuedMessages;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
-use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\CorrectionStrategies;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditExclusionList;
@@ -1544,12 +1543,7 @@ class OrderController extends FormController
             // An empty field is no amount, which the ledger refuses in its words.
             $typed = RequestScalar::string($this->input, 'credit_spend_amount');
 
-            try {
-                $amount = ExactMoney::of(value: $typed === '' ? '0' : $typed, currency: Currency::getDefault(), commaDecimal: true);
-            } catch (ExactMoneyRefusal $e) {
-                throw new RuntimeException($e->words(field: Text::_('COM_ALFA_ORDER_CREDIT_PAY_TITLE')), 0, $e);
-            }
-
+            $amount = ExactMoney::of(value: $typed === '' ? '0' : $typed, currency: Currency::getDefault(), commaDecimal: true);
             $result = CustomerCreditLedger::payOrder(orderId: $orderId, amount: $amount);
 
             $app->enqueueMessage(
@@ -1561,10 +1555,11 @@ class OrderController extends FormController
                 'success',
             );
         } catch (Throwable $e) {
-            // Escaped, as every sibling task escapes. The ledger's own refusal
-            // is shown in its plain reason; its message, which carries the
-            // ledger's name, is the log's.
-            $app->enqueueMessage(htmlspecialchars($e instanceof CreditNoteRefusedException ? $e->reason() : ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
+            // Escaped, as every sibling task escapes.
+            $app->enqueueMessage(htmlspecialchars(match (true) {
+                $e instanceof ExactMoneyRefusal => $e->words(field: Text::_('COM_ALFA_ORDER_CREDIT_PAY_TITLE')),
+                default => CustomerCreditLedger::notSpent(orderId: $orderId, failure: $e),
+            }, ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($redirect, false));

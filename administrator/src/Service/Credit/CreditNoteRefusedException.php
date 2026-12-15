@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Credit;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use RuntimeException;
 
 /**
@@ -32,9 +34,9 @@ use RuntimeException;
  *   a debit of more than the account holds.
  *
  * Three readers, three texts. The message is what the logs record: the
- * refusal under the ledger's class name. reason() is the same without the
- * name, the plain words a screen frames and escapes. reasonWithoutHint()
- * leaves out the hint some reasons end with.
+ * refusal in English, under the ledger's class name. reason() is the same in
+ * the reader's language, the plain words a screen frames and escapes.
+ * reasonWithoutHint() leaves out the hint some reasons end with.
  *
  * A reason states a fact. What to do next is said by the sentence it is shown
  * in, which knows whether a number has been drawn. A hint is advice the ledger
@@ -49,39 +51,40 @@ use RuntimeException;
  * RuntimeException: the caller shows its own plain sentence for a failed write
  * and logs the message, never shows it.
  *
- * One refusal can still arrive that way: an account deleted after its check,
- * while the credit waited for the order and document locks, is refused by the
- * write itself. A screen that offers the pay-in again shows the refusal in
- * plain words on that pay-in; a screen without one names only the failure, and
- * the log keeps the reason.
+ * An account deleted after its check, while the credit waited for the order
+ * and document locks, is refused by the write itself with the same refusal.
  *
  * @since  2.0.0
  */
 final class CreditNoteRefusedException extends RuntimeException
 {
     /**
-     * @param string $reason The refusal as one plain sentence for staff: the fact alone.
-     * @param string $hint What else staff can do, as one plain sentence, for a reason
-     *                     that has such advice; it holds only before a number is drawn.
+     * @param NotificationText|string $reason The refusal for staff, written to follow another sentence: the fact alone.
+     *                                        A string where another ledger gave it in words already.
+     * @param NotificationText|null $hint What else staff can do, for a reason that has such advice; it holds only before
+     *                                    a number is drawn.
      *
      * @since  2.0.0
      */
-    public function __construct(private readonly string $reason, private readonly string $hint = '')
+    public function __construct(private readonly NotificationText|string $reason, private readonly ?NotificationText $hint = null)
     {
-        parent::__construct(message: 'CustomerCreditLedger: ' . $this->reason());
+        $whole = $this->whole();
+
+        parent::__construct(message: 'CustomerCreditLedger: ' . ($whole instanceof NotificationText ? NotificationText::english(text: $whole) : $whole));
     }
 
     /**
-     * The refusal without the ledger's class name, for a screen to frame and
-     * escape: the reason, followed by its hint where it has one. What a
-     * refusal before a number is drawn shows.
+     * The refusal for a screen to frame and escape, in the reader's language
+     * and with no full stop at its end: the reason, followed by its hint where
+     * it has one. What a refusal before a number is drawn shows. A screen that
+     * shows it by itself makes it a sentence ({@see StaffWords::alone()}).
      *
      *
      * @since  2.0.0
      */
     public function reason(): string
     {
-        return $this->hint === '' ? $this->reason : $this->reason . ' ' . $this->hint;
+        return self::words(text: $this->whole());
     }
 
     /**
@@ -93,6 +96,30 @@ final class CreditNoteRefusedException extends RuntimeException
      */
     public function reasonWithoutHint(): string
     {
-        return $this->reason;
+        return self::words(text: $this->reason);
+    }
+
+    /**
+     * The reason and its hint as one text.
+     *
+     * @since  3.0.0
+     */
+    private function whole(): NotificationText|string
+    {
+        return $this->hint !== null && $this->reason instanceof NotificationText
+            ? StaffWords::together($this->reason->parameter(), $this->hint->parameter())
+            : $this->reason;
+    }
+
+    /**
+     * A text in the reader's language, with no full stop at its end.
+     *
+     * @param NotificationText|string $text The text.
+     *
+     * @since  3.0.0
+     */
+    private static function words(NotificationText|string $text): string
+    {
+        return rtrim($text instanceof NotificationText ? StaffWords::read(text: $text) : $text, '.');
     }
 }

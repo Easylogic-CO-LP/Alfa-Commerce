@@ -5354,6 +5354,28 @@ try {
                 'modal'       => [false, VoidAndReplace::REASON_WALLET_SPENT, $moneyO(12.4) . ' credited, ' . $moneyO(0.0) . " left in the customer's credit account", 1, 0],
                 'written'     => [DocumentHelper::STATUS_ISSUED, 0, $documentsO, $creditNextO, 1, 0.0],
             ]);
+
+        // The same note voided by itself: the issuer takes the credit back first, so it refuses.
+        $voidedO = 'voided';
+
+        try {
+            DocumentIssuer::void(documentId: (int) $noteO->id, reason: 'void replace suite: [CA-r1] (o) void alone');
+        } catch (\Throwable $e) {
+            $voidedO = \Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException::in($e)?->operatorText() ?? $e->getMessage();
+        }
+
+        $check('[CA-r1] (o) ★ and its Void alone is refused in a sentence of the language file that names the note and what the credit account holds; the note stays issued',
+            [$voidedO, $status((int) $noteO->id), CustomerCreditLedger::balance((int) $customerO->id)],
+            [
+                sprintf(
+                    "Nothing was voided. %s put money into the customer's credit account, and it cannot be taken back: the customer's credit account holds %s, which is less than %s.",
+                    (string) $noteO->number_formatted,
+                    $moneyO(0.0),
+                    $moneyO(12.4),
+                ),
+                DocumentHelper::STATUS_ISSUED,
+                0.0,
+            ]);
     } catch (\Throwable $e) {
         $fail++;
         echo '  FAIL [CA-r1] (o) raised ', $e::class, ': ', $e->getMessage(), "\n";
@@ -5704,11 +5726,9 @@ try {
         => \Alfa\Component\Alfa\Site\Service\Pricing\Money::of($amount, OrderItemLines::orderCurrency(orderId: $orderId))->format();
     /** The ceiling's sentence while the order keeps part of its money for notes that wait. */
     $heldW = static fn (int $orderId, float $wanted, float $left, float $held, string ...$numbers): string => sprintf(
-        // Re-authored (copy-clean 2026-10-12, owner ruling): the ceiling sentence reads '...(%s); ...'.
-        '%s exceeds what this order can still give back (%s); '
-        . 'a further %s is held for credit notes issued to customer credit and not yet paid in (%s), '
-        . 'and is freed only if such a note is voided. '
-        . 'For goodwill unrelated to a refund, add manual credit from the customer profile.',
+        '%s is more than what this order can still give back (%s); '
+        . 'another %s is kept for credit notes that still wait to be paid into the credit account (%s), '
+        . "and is freed only if such a note is voided. For goodwill that is not a refund, add credit by hand on the customer's profile",
         $moneyW($orderId, $wanted),
         $moneyW($orderId, $left),
         $moneyW($orderId, $held),
@@ -5802,10 +5822,9 @@ try {
      *
      * RE-AUTHORED 2026-10-02 (unit O2W fix pass; review O2W-R1): the sentence
      * goes on after the reason, so the frame ends the reason's sentence itself
-     * and the reason is handed without its own full stop, as the screen hands
-     * it. The key is still what is read.
+     * and a reason has no full stop of its own. The key is still what is read.
      */
-    $notPaidIn = static fn (string $reason): string => Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', htmlspecialchars(rtrim($reason, '.'), ENT_QUOTES, 'UTF-8'));
+    $notPaidIn = static fn (string $reason): string => Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', htmlspecialchars($reason, ENT_QUOTES, 'UTF-8'));
     /** How many failure lines the credit log took for one note since a mark. */
     $failedLinesW = static fn (int $mark, string $number): int => (int) preg_match_all(
         '/Credit note ' . preg_quote($number, '/') . ' \(order \d+\): wallet credit of \S+ FAILED/',
@@ -5919,10 +5938,9 @@ try {
         $state['documents'][] = FixtureIds::id('alfa_documents', $numberedW3);
     }
 
-    // Re-authored (copy-clean 2026-10-12, owner ruling): '...is blocked; return the money another way...'.
-    $blockedSentence = 'the customer account is blocked; return the money another way, or unblock the account first.';
+    $blockedSentence = "the customer's account is blocked; return the money another way, or unblock the account first";
     /** A wallet refusal as the order screen frames it at Issue, escaped once; the frame is written out here. */
-    $framedW = static fn (string $reason): string => htmlspecialchars('Customer credit cannot receive this note: ' . $reason, ENT_QUOTES, 'UTF-8');
+    $framedW = static fn (string $reason): string => htmlspecialchars('Customer credit cannot receive this note: ' . $reason . '.', ENT_QUOTES, 'UTF-8');
 
     $db->setQuery("UPDATE `{$p}users` SET block = 0 WHERE id = {$w3['user']}")->execute();
     $proposalW3b = VoidAndReplace::propose($w3['note'], $super);
@@ -6400,10 +6418,8 @@ try {
     // "wallet credit". The goodwill hint still ends it: the refusal is one
     // before the replacement is numbered.
     $ceilingW = static fn (int $orderId, float $wanted, float $left): string => sprintf(
-        // Re-authored (copy-clean 2026-10-12, owner ruling): the ceiling sentence reads '...(%s); ...'.
-        '%s exceeds what this order can still give back (%s); '
-        . 'money already refunded via payments cannot also become customer credit. '
-        . 'For goodwill unrelated to a refund, add manual credit from the customer profile.',
+        '%s is more than what this order can still give back (%s); money already refunded on its payments does not go to the credit account too. '
+        . "For goodwill that is not a refund, add credit by hand on the customer's profile",
         $moneyW($orderId, $wanted),
         $moneyW($orderId, $left),
     );
@@ -6598,8 +6614,7 @@ try {
     // in through that service's one pay-in, the one the REST API runs too.
     $issueServiceCode = \SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/OrderDocumentIssue.php');
     // Re-authored 2026-10-02 (unit WALLET-WORDS, W7): the account is named as every sentence staff read names it.
-    // Re-authored (copy-clean 2026-10-12, owner ruling): '...has been voided; its money cannot be paid...'.
-    $voidedSentence = sprintf('credit note %s has been voided; its money cannot be paid into the customer\'s credit account.', $w4['number']);
+    $voidedSentence = sprintf("credit note %s was voided, so its money does not go into the customer's credit account", $w4['number']);
 
     $check('[W13] ★ order.payInCreditNote is refused with a 403 for whoever may not issue the credit, before anything is read and before its key is spent; a note with no destination, a note of another order and a document that does not exist are refused in the task\'s own plain sentence, before the ledger is asked and before the key is spent; a request with no key runs nothing; a voided note is refused by the ledger in its own sentence, framed as a note customer credit cannot receive. Nothing is written by any of them, and the note is then paid in with the key they left unspent. In the task the token is checked first, then the permission, both before any read and outside any try, and the pay-in is the screen\'s one pay-in, with no copy of its own',
         [
@@ -6740,8 +6755,7 @@ try {
             'string'  => [$alreadyKeyText !== 'COM_ALFA_CREDIT_ACCOUNT_ALREADY_PAID_IN', preg_match('/CustomerCreditLedger|ActionRegistry|wallet|#\d|<|>/', $alreadyKeyText)],
         ],
         [
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...is blocked; return the money another way...'.
-            'waits'   => [$fourFacts('the customer account is blocked; return the money another way, or unblock the account first')],
+            'waits'   => [$fourFacts(htmlspecialchars($blockedSentence, ENT_QUOTES, 'UTF-8'))],
             'settled' => [[$alreadyPaidIn($numberW($r4))], [], []],
             'voided'  => [$framedW($voidedSentence)],
             'issued'  => false,
@@ -6941,6 +6955,8 @@ try {
         $noAmountW18['error'], $noAmountW18['other'], $failedW18['error'], $failedW18['other'],
     ));
     $plainW18 = static fn (string $sentence): array => ['', [], [htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8')], []];
+    $moneyW18 = static fn (float $amount): string
+        => \Alfa\Component\Alfa\Site\Service\Pricing\Money::of($amount, \Alfa\Component\Alfa\Site\Service\Pricing\Currency::getDefault())->format();
     $toldW18 = static fn (array $posted): array => [$posted['thrown'], $posted['success'], $posted['error'], $posted['other']];
 
     // The controls: an entry that can be recorded still is, each way.
@@ -6967,7 +6983,7 @@ try {
         ],
         [
             'non_vacuous'       => [true, [1, 310], true],
-            'above the balance' => $plainW18('insufficient credit: balance 3,10, requested 10,00.'),
+            'above the balance' => $plainW18(sprintf("The customer's credit account holds %s, which is less than %s.", $moneyW18(3.10), $moneyW18(10.0))),
             // Re-authored (copy-clean 2026-10-12, owner ruling): '...for every credit entry; nothing was recorded.'.
             'no reason'         => $plainW18('A reason is mandatory for every credit entry; nothing was recorded.'),
             // Re-authored (copy-clean 2026-10-12, owner ruling): '...greater than zero; nothing was recorded.'.
@@ -7414,7 +7430,8 @@ try {
                     'Refund #%d of order #%d was settled as the provider confirmed it, against the ledger\'s check: %s; reconcile manually.',
                     $p1,
                     $rdC['order'],
-                    rtrim($settleSentenceRD4, '.'),
+                    // The log keeps its own words: what was asked, the note and the order.
+                    sprintf('update(): refund names document %s of order #%d, which is voided', $rdC['number'], $rdC['order']),
                 ),
             ]],
             // RE-AUTHORED 2026-10-05 (unit REFUND-DOC-UPDATE fix pass, F5): the
@@ -7706,8 +7723,7 @@ try {
             // Staff read the note's own sentence; the create's detail is in the orders log.
             'second refund' => [false, '', [['error', $escRD($pastNoteRD($rdD['order'], 0.01, $rdD['number'], 0.00))]], 1],
             'pay-in'        => sprintf(
-                // Re-authored (copy-clean 2026-10-12, owner ruling): '...refunds recorded against it; paying in X more...'.
-                'credit note %s has already been paid %s of %s through the customer\'s credit account and refunds recorded against it; paying in %s more would pay it twice.',
+                'credit note %s has already given back %s of %s, to the credit account or as refunds; another %s would give it back twice',
                 $rdD['number'],
                 $moneyW($rdD['order'], 3.10),
                 $moneyW($rdD['order'], 3.10),

@@ -23,7 +23,6 @@ use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Rule\DecimalRule;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
-use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
@@ -816,10 +815,7 @@ class OrderopsController extends OrdersController
         // NULL with no default, so a method-less original fails the INSERT
         // AFTER the parent has been flipped, bouncing the order's status.
         if ((int) $payment->id_payment_method <= 0) {
-            throw new Save(
-                sprintf('Payment %d carries no payment method; set one before refunding', (int) $payment->id),
-                409,
-            );
+            throw new Save(StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_REFUND_NO_METHOD', (int) $payment->id)), 409);
         }
 
         $remainder = PaymentLedger::refundableRemainder((int) $payment->id);
@@ -1037,10 +1033,12 @@ class OrderopsController extends OrdersController
         }
 
         if (!$transition->save()) {
-            throw new Save(
-                sprintf('The transition from status %d to %d was refused', $fromStatusId, $toStatusId),
-                409,
-            );
+            throw new Save(StaffWords::of(
+                'COM_ALFA_ORDER_STATUS_NOT_MOVED',
+                $orderId,
+                (string) (OrderStatusHelper::getById($fromStatusId)->name ?? $fromStatusId),
+                (string) (OrderStatusHelper::getById($toStatusId)->name ?? $toStatusId),
+            ), 409);
         }
 
         return $this->displayItem($orderId);
@@ -1406,10 +1404,8 @@ class OrderopsController extends OrdersController
 
             try {
                 $result = CustomerCreditLedger::payOrder(orderId: $orderId, amount: $amount);
-            } catch (CreditNoteRefusedException $e) {
-                throw new Save($e->reason(), 409, $e);
             } catch (RuntimeException $e) {
-                throw new Save(ErrorText::of($e), 409, $e);
+                throw new Save(CustomerCreditLedger::notSpent(orderId: $orderId, failure: $e), 409, $e);
             }
 
             $this->displayItem($orderId);
@@ -2378,7 +2374,7 @@ class OrderopsController extends OrdersController
         if (!$event->isSuccess()) {
             $sentence = self::plain(text: $event->getMessage());
 
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $sentence !== '' ? $sentence : 'The plugin refused the action.')]);
+            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $sentence !== '' ? $sentence : StaffWords::of('COM_ALFA_ACTION_REFUSED_NO_REASON'))]);
         }
 
         return $this->answer(data: [

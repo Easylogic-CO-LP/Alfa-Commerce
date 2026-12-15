@@ -443,6 +443,20 @@ final class NotificationText implements JsonSerializable
     }
 
     /**
+     * The text in English, the language every key of core is shipped in: what a log line says of it.
+     *
+     * @param self $text The text.
+     *
+     * @since  3.0.0
+     */
+    public static function english(self $text): string
+    {
+        $english = self::language(tag: 'en-GB', domain: $text->domain);
+
+        return ($english === null ? null : $text->renderIn(language: $english, contentTag: 'en_gb')) ?? $text->key;
+    }
+
+    /**
      * The text as a parameter of another text of its domain (a nested key with its parameters): what a kept sentence
      * is when a notice or a longer sentence says it.
      *

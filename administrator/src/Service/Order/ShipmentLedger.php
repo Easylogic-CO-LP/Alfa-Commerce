@@ -61,6 +61,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
@@ -2803,7 +2804,7 @@ final class ShipmentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'updateIfStatus() failed', failure: $e);
+            self::warnFailure(message: 'updateIfStatus() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
 
             return self::WRITE_FAILED;
         }
@@ -3181,7 +3182,7 @@ final class ShipmentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'assignItems() failed', failure: $e);
+            self::warnFailure(message: 'assignItems() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_PARCEL_ITEMS', $shipmentId));
             return false;
         }
     }
@@ -3595,7 +3596,7 @@ final class ShipmentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'clearItemAssignments() failed', failure: $e);
+            self::warnFailure(message: 'clearItemAssignments() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_PARCEL_ITEMS', $shipmentId));
         }
     }
 
