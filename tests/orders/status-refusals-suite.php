@@ -18,7 +18,8 @@
  *        nothing is entered, and no reason stays from the refusal before it.
  *   [H1] ★ the order's history keeps the refusal as a text each reader reads in his own language: the status's name in
  *        the reader's language, whatever language the one who met it reads. An entry of an earlier version, which kept
- *        the reason as words, reads those words. The Details box shows words, never the stored keys.
+ *        the reason as words, reads those words. The Details box shows words, never the stored keys. The reading in
+ *        Greek needs Joomla's Greek pack; without it that one arm is a SKIP line.
  *   [H2] ★ a stock movement that was not made reads on the history with its reason and what brings the movement: still
  *        owed, refused for a line with no stock identity, refused by a stock plugin. An entry of an earlier version,
  *        which kept the reason as written, shows its stored summary.
@@ -30,8 +31,9 @@
  *
  * THE RUN. The suite and its REST requests run on tables of their own (harness IsolatedRun; ApiCallWorker adopts the
  * run): every table an order reaches under the run's prefix, the configuration with the shop's rows, the orders empty.
- * The statuses (OwnStatuses, quiet), the product (OwnProduct, tracking no stock), the order and the Super User are rows
- * of the run; the run's drop takes them. Mail is off (MailOff).
+ * Greek is a content language of the run whatever the shop's are: its row in the run's languages, its tables made by
+ * the component's Resync languages. The statuses (OwnStatuses, quiet), the product (OwnProduct, tracking no stock), the
+ * order and the Super User are rows of the run; the run's drop takes them. Mail is off (MailOff).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/status-refusals-suite.php
  *
@@ -64,6 +66,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
+use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
@@ -89,6 +92,14 @@ $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zsta
 $isolated->heldOrders();
 $isolated->siteTables();
 $sitePrefix = (string) IsolatedRun::site();
+
+// Greek, a published content language of the run, before anything reads the languages.
+$runDb = $container->get('DatabaseDriver');
+$runDb->setQuery(
+    'INSERT INTO #__languages (asset_id, lang_code, title, title_native, sef, image, description, metakey, metadesc, sitename, published, access, ordering)'
+    . " SELECT 0, 'el-GR', 'Greek', 'Ελληνικά', 'zs" . bin2hex(random_bytes(3)) . "', '', '', '', '', '', 1, 1, COALESCE(MAX(ordering), 0) + 1 FROM #__languages"
+    . ' ON DUPLICATE KEY UPDATE published = 1',
+)->execute();
 
 $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
@@ -131,6 +142,11 @@ $app->loadIdentity(new User($operator));
 $api = ApiCall::signedIn($isolated->db, (string) $app->get('secret'), $operator);
 $actor = (string) (new User($operator))->name;
 
+$synced = SyncHelper::syncLanguageSchema();
+$check('fixture: Greek is a content language of the run, with its table of the statuses\' names', [
+    $synced['errors'], \in_array('el_gr', MultilingualHelper::getLanguageTags(), true), MultilingualHelper::hasLanguageTable(tableName: '#__alfa_orders_statuses', langTag: 'el-GR'),
+], [[], true, true]);
+
 // The statuses: where the order starts; one that asks for a paid order, its Greek name its own; one not published; one
 // that asks for nothing.
 $run = 'SR' . strtoupper(bin2hex(random_bytes(3)));
@@ -140,14 +156,7 @@ $paid = OwnStatuses::make($db, $run . ' paid "first"', ['requires_paid' => 1]);
 $hidden = OwnStatuses::make($db, $run . ' hidden', ['state' => 0]);
 $free = OwnStatuses::make($db, $run . ' free');
 $missing = 2000000000;
-$greekTable = $p . 'alfa_orders_statuses_el_gr';
-$greek = \in_array($greekTable, $db->getTableList(), true) && Languages::packInstalled('el-GR') && \in_array('el-GR', MultilingualHelper::getLanguageTags(), true);
-
-if ($greek) {
-    $db->setQuery('UPDATE ' . $db->quoteName($greekTable) . ' SET name = ' . $db->quote($run . ' πληρωμένη') . ' WHERE id_orderstatus = ' . $paid)->execute();
-} else {
-    echo "  skip  the Greek reader of [H1]: the shop has no Greek pack or no Greek content language\n";
-}
+$db->setQuery("UPDATE `{$p}alfa_orders_statuses_el_gr` SET name = " . $db->quote($run . ' πληρωμένη') . ' WHERE id_orderstatus = ' . $paid)->execute();
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $model = static fn (): OrderModel => $factory->createModel('Order', 'Administrator', ['ignore_request' => true]);
@@ -257,7 +266,7 @@ try {
 
     foreach (MultilingualHelper::getLanguageTags() as $code) {
         $language = MultilingualHelper::normaliseTag($code);
-        $names[$language] = $greek && $language === 'el_gr' ? $run . ' πληρωμένη' : $run . ' paid "first"';
+        $names[$language] = $language === 'el_gr' ? $run . ' πληρωμένη' : $run . ' paid "first"';
     }
 
     $stored = (array) ($context['reason']['nt'] ?? []);
@@ -273,7 +282,8 @@ try {
         \in_array($reason, array_column($details, 1), true), str_contains((string) json_encode($details), 'COM_ALFA_REFUSE'),
     ], [true, false]);
 
-    if ($greek) {
+    // A Language of this process reads its pack where the process booted: the site's root.
+    if (Languages::packInstalled('el-GR', JPATH_BASE)) {
         $was = $app->getLanguage();
         $reader = new Language('el-GR', false);
         $reader->load('com_alfa', JPATH_ADMINISTRATOR);
@@ -288,6 +298,8 @@ try {
         }
 
         $check('[H1] ★ a Greek reader reads the status by its Greek name, though the one who met the refusal reads English', [str_contains($read, $run . ' πληρωμένη'), str_contains($read, 'paid "first"')], [true, false]);
+    } else {
+        echo "  SKIP [H1] the reading in Greek: Joomla's Greek pack is not installed here\n";
     }
 
     $earlier = (object) ['id' => 0, 'id_employee' => $operator, 'event' => 'order.transition_refused', 'summary' => 'Refused', 'created' => gmdate('Y-m-d H:i:s'), 'context' => (string) json_encode([
