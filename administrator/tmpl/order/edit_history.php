@@ -144,15 +144,7 @@ $actionColors = [
 
                             <!-- Summary -->
                             <div class="tl-summary mt-1">
-								<?php if ($isCreditCharges) : ?>
-									<?php echo Text::sprintf(
-										'COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_SUMMARY',
-										$this->escape((string) ($context['number'] ?? '')),
-										$this->escape((string) ($context['corrected'] ?? '')),
-									); ?>
-								<?php else : ?>
-									<?php echo $this->escape(OrderHistoryHelper::line($entry, $this->order)); ?>
-								<?php endif; ?>
+								<?php echo $this->escape(OrderHistoryHelper::line($entry, $this->order)); ?>
                             </div>
 
                             <!-- Actor + expand -->
@@ -177,9 +169,9 @@ $actionColors = [
 							<?php if ($hasContext) : ?>
                                 <div class="tl-ctx" id="ctx-<?php echo (int) $entry->id; ?>" style="display:none;">
 									<?php
-									// Diff events (edited) have {field: {from, to}} structure
-									// Snapshot events (added, deleted, created) have flat key-value
-									$isDiff = ($action === 'edited');
+									// The changes of an edit, {field: {from, to}}; any other entry keeps plain facts.
+									$changes = array_filter((array) $context, static fn (mixed $one): bool => \is_array($one) && (\array_key_exists('from', $one) || \array_key_exists('to', $one)));
+									$isDiff  = $action === 'edited' && $changes !== [];
 									?>
 									<?php if ($isDiff) : ?>
                                         <!-- Changes diff table -->
@@ -189,8 +181,7 @@ $actionColors = [
                                             <tr><th><?php echo Text::_('COM_ALFA_FIELD'); ?></th><th><?php echo Text::_('COM_ALFA_BEFORE'); ?></th><th><?php echo Text::_('COM_ALFA_AFTER'); ?></th></tr>
                                             </thead>
                                             <tbody>
-											<?php foreach ($context as $field => $diff) :
-												if (!is_array($diff)) continue;
+											<?php foreach ($changes as $field => $diff) :
 												$fromDisplay = $diff['from_name'] ?? $diff['from'] ?? '-';
 												$toDisplay   = $diff['to_name'] ?? $diff['to'] ?? '-';
 												if (is_array($fromDisplay)) $fromDisplay = json_encode($fromDisplay);

@@ -688,9 +688,10 @@ try {
         // listed.
         "SELECT * FROM `#__alfa_order_activity_log` WHERE `event` <> '" . PaymentLedger::EVENT_REFUND_UNBOOKED_REPORTED . "' ORDER BY `id`",
     )->loadObjectList() ?: []);
+    $stated = Money::of('20.00', $currency)->format();
     $check('[AL10] ★ each one line of the order\'s timeline: which refund, how and why', $history, [
-        ['payment.refund_report_reconciled', "Refund re_20 (20.00 EUR) reported by the payment provider, resolved as refund #{$booked}, already in the books: The same refund"],
-        ['payment.refund_report_dismissed', 'Refund re_21 (20.00 EUR) reported by the payment provider, resolved as a duplicate or invalid report: Sent twice'],
+        ['payment.refund_report_reconciled', "Refund re_20 ({$stated}) reported by the payment provider, resolved as refund #{$booked}, already in the books: The same refund"],
+        ['payment.refund_report_dismissed', "Refund re_21 ({$stated}) reported by the payment provider, resolved as a duplicate or invalid report: Sent twice"],
     ]);
 
     $parcelOf = static function (string $type) use ($db, $insert): int {

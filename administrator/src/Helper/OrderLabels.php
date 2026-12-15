@@ -99,6 +99,7 @@ final class OrderLabels
         'stock' => 'COM_ALFA_STOCK',
         'downloads' => 'COM_ALFA_ORDER_HISTORY_ENTITY_DOWNLOADS',
         'coupon' => 'COM_ALFA_ORDER_HISTORY_ENTITY_COUPON',
+        'dispute' => 'COM_ALFA_ORDER_HISTORY_FIELD_DISPUTE',
     ];
 
     /**
@@ -134,6 +135,8 @@ final class OrderLabels
         'refund_beyond_decision' => 'COM_ALFA_ORDER_HISTORY_ACTION_REFUND_BEYOND_DECISION',
         'refund_unbooked_reported' => 'COM_ALFA_ORDER_HISTORY_ACTION_REFUND_UNBOOKED_REPORTED',
         'refund_attempt_failed' => 'COM_ALFA_ORDER_HISTORY_ACTION_REFUND_ATTEMPT_FAILED',
+        'refund_report_reconciled' => 'COM_ALFA_ORDER_HISTORY_ACTION_REFUND_REPORT_RECONCILED',
+        'refund_report_dismissed' => 'COM_ALFA_ORDER_HISTORY_ACTION_REFUND_REPORT_DISMISSED',
         'tracking_updated' => 'COM_ALFA_ORDER_HISTORY_ACTION_TRACKING_UPDATED',
         'delivered' => 'COM_ALFA_STATUS_DELIVERED',
         'issued' => 'COM_ALFA_DOCUMENT_STATUS_ISSUED',
@@ -151,6 +154,7 @@ final class OrderLabels
         'email_held' => 'COM_ALFA_ORDER_HISTORY_ACTION_EMAIL_HELD',
         'email_failed' => 'COM_ALFA_ORDER_HISTORY_ACTION_EMAIL_FAILED',
         'email_resent' => 'COM_ALFA_ORDER_HISTORY_ACTION_EMAIL_RESENT',
+        'email_skipped' => 'COM_ALFA_ORDER_HISTORY_ACTION_EMAIL_SKIPPED',
         'hook_held' => 'COM_ALFA_ORDER_HISTORY_ACTION_HOOK_HELD',
         'hook_failed' => 'COM_ALFA_ORDER_HISTORY_ACTION_HOOK_FAILED',
         'hook_rerun' => 'COM_ALFA_ORDER_HISTORY_ACTION_HOOK_RERUN',
@@ -159,6 +163,19 @@ final class OrderLabels
         'automation_superseded' => 'COM_ALFA_ORDER_HISTORY_AUTOMATION_SUPERSEDED',
         // A provider's late update for an attempt staff moved to Standard, rejected.
         'callback_rejected' => 'COM_ALFA_ORDER_HISTORY_ACTION_CALLBACK_REJECTED',
+        // What happens to a dispute of a payment.
+        'recorded' => 'COM_ALFA_ORDER_HISTORY_ACTION_RECORDED',
+        'reported' => 'COM_ALFA_ORDER_HISTORY_ACTION_REPORTED',
+        'changed' => 'COM_ALFA_ORDER_HISTORY_ACTION_CHANGED',
+        'evidence_sent' => 'COM_ALFA_ORDER_HISTORY_ACTION_EVIDENCE_SENT',
+        'won' => 'COM_ALFA_DISPUTE_STATE_WON',
+        'lost' => 'COM_ALFA_DISPUTE_STATE_LOST',
+        'closed' => 'COM_ALFA_DISPUTE_STATE_CLOSED',
+        'reopened' => 'COM_ALFA_ORDER_HISTORY_ACTION_REOPENED',
+        'waits' => 'COM_ALFA_ORDER_HISTORY_ACTION_WAITS',
+        'joined' => 'COM_ALFA_ORDER_HISTORY_ACTION_JOINED',
+        'separate' => 'COM_ALFA_ORDER_HISTORY_ACTION_SEPARATE',
+        'noted' => 'COM_ALFA_ORDER_HISTORY_ACTION_NOTED',
     ];
 
     /**
