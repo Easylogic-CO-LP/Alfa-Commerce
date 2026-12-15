@@ -89,8 +89,11 @@ class PaymentReferenceVault
     /**
      * Load an ACTIVE reference row, payload decoded onto ->reference.
      *
-     * Returns null for missing, revoked or foreign-gateway rows; consumers
-     * treat null as "credential gone, fall back to manual payment".
+     * @api READ ONLY: an active reference by its id, or null when it is not active.
+     *
+     * Null for one revoked, one gone with its customer (the delete of an account, or a removal request, deletes the
+     * references), one of another gateway and one that could not be read: the same answer for each, so a consumer
+     * treats them alike, as a credential that is gone, and falls back to manual payment.
      *
      * @param int $id Vault row id.
      * @param string|null $gateway When given, the row must belong to this
