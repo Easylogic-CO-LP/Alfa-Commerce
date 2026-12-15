@@ -61,7 +61,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
                     <table class="table table-striped" id="cartruleList">
                         <thead>
                         <tr>
-                            <th class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></th>
+                            <td class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
                             <th class="w-1 text-center">
 								<?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
                             </th>

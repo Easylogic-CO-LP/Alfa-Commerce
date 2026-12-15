@@ -58,9 +58,9 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                 <table class="table table-striped" id="labelList">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
                         <th scope="col" class="w-1 text-center d-none d-md-table-cell">
                             <?php echo HTMLHelper::_('searchtools.sort', '', 'a.ordering', $listDirn, $listOrder, null, 'asc', 'JGRID_HEADING_ORDERING', 'icon-menu-2'); ?>
                         </th>

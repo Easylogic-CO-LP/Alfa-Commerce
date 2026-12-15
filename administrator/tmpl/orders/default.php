@@ -156,7 +156,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                     <!--  HEADER                                      -->
                     <thead>
                     <tr>
-                        <th style="width:1%"  class="text-center fold-keep"><?php echo HTMLHelper::_('grid.checkall'); ?></th>
+                        <td style="width:1%"  class="text-center fold-keep"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
                         <th style="width:4%"  class="text-center"><?php echo HTMLHelper::_('searchtools.sort', 'ID', 'a.id', $listDirn, $listOrder); ?></th>
                         <?php echo Columns::heads($columnsByAnchor, 'id'); ?>
                         <th><?php echo Text::_('COM_ALFA_CUSTOMER'); ?></th>

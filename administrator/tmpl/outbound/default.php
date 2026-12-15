@@ -72,7 +72,7 @@ $ended = [
                 <table class="table table-striped align-top fold" id="outboundList">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center fold-keep"><?php echo HTMLHelper::_('grid.checkall'); ?></th>
+                        <td class="w-1 text-center fold-keep"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
                         <th scope="col"><?php echo Text::_('COM_ALFA_OUTBOUND_COL_CONSUMER'); ?></th>
                         <th scope="col" class="d-none d-md-table-cell"><?php echo Text::_('COM_ALFA_TASKS_COL_SUBJECT'); ?></th>
                         <th scope="col"><?php echo Text::_('COM_ALFA_TASKS_COL_STATE'); ?></th>

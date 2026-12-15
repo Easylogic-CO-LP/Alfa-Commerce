@@ -65,9 +65,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                 <table class="table table-striped" id="taxList">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
 
                         <?php if (isset($this->items[0]->ordering)): ?>
                             <th scope="col" class="w-1 text-center d-none d-md-table-cell">
