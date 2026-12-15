@@ -58,7 +58,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
                     </div>
 				<?php else : ?>
                     <div class="table-responsive">
-                    <table class="table table-striped" id="cartruleList">
+                    <table class="table table-striped" id="cartruleList" data-name="com_alfa.cartrules">
                         <thead>
                         <tr>
                             <td class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></td>

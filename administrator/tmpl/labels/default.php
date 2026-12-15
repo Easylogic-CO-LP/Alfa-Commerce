@@ -55,7 +55,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="labelList">
+                <table class="table table-striped" id="labelList" data-name="com_alfa.labels">
                     <thead>
                     <tr>
                         <td class="w-1 text-center">

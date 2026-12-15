@@ -71,7 +71,7 @@ $reasonInput = fn (string $form, int $id): string => '<label class="form-label s
     </div>
 <?php else : ?>
 <div class="table-responsive">
-<table class="table table-striped align-top fold" id="tasksList">
+<table class="table table-striped align-top fold" id="tasksList" data-name="com_alfa.tasks">
     <thead>
     <tr>
         <td class="w-1 text-center fold-keep"><?php echo HTMLHelper::_('grid.checkall'); ?></td>

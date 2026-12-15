@@ -60,7 +60,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                 	</div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="userList">
+                <table class="table table-striped" id="userList" data-name="com_alfa.users">
                     <thead>
                         <tr>
                             <th scope="col">

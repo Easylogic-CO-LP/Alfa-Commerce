@@ -86,7 +86,7 @@
                     </div>
                 <?php endif; ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="itemList">
+                <table class="table table-striped" id="itemList" data-name="com_alfa.items">
                     <thead>
                     <tr>
                         <td class="w-1 text-center">

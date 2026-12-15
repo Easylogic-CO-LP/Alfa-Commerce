@@ -69,7 +69,7 @@ $ended = [
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped align-top fold" id="outboundList">
+                <table class="table table-striped align-top fold" id="outboundList" data-name="com_alfa.outbound">
                     <thead>
                     <tr>
                         <td class="w-1 text-center fold-keep"><?php echo HTMLHelper::_('grid.checkall'); ?></td>

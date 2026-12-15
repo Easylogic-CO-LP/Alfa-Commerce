@@ -59,7 +59,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="itemfieldList">
+                <table class="table table-striped" id="itemfieldList" data-name="com_alfa.itemfields">
                     <thead>
                     <tr>
                         <td class="w-1 text-center">

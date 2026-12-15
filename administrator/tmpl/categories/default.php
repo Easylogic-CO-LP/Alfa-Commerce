@@ -74,7 +74,7 @@
                 	</div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="categoryList">
+                <table class="table table-striped" id="categoryList" data-name="com_alfa.categories">
                     <thead>
                     <tr>
                         <td class="w-1 text-center">

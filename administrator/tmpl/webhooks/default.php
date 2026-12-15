@@ -47,7 +47,7 @@ $said = static fn (string $result): string => str_starts_with($result, 'COM_ALFA
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="webhooksList">
+                <table class="table table-striped" id="webhooksList" data-name="com_alfa.webhooks">
                     <thead>
                     <tr>
                         <td class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></td>

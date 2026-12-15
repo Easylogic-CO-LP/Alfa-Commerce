@@ -22,8 +22,9 @@ use Joomla\CMS\Router\Route;
 $wa = $this->getDocument()->getWebAssetManager();
 $wa->useStyle('com_alfa.admin')
     ->useScript('com_alfa.admin')
-    ->useScript('table.columns')
     ->useScript('multiselect');
+// The menu that hides columns is the list's own screen's: a product's alerts in a window show them all.
+$this->isModal || $wa->useScript('table.columns');
 
 $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn = $this->escape($this->state->get('list.direction'));
@@ -50,7 +51,7 @@ $choose = $this->canDelete && !$this->isModal;
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="stockalertsList">
+                <table class="table table-striped" id="stockalertsList" data-name="com_alfa.stockalerts">
                     <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_STOCKALERTS_TITLE'); ?></caption>
                     <thead>
                     <tr>

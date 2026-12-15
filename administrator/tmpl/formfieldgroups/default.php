@@ -58,7 +58,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                     </div>
                 <?php else: ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="formfieldgroupList">
+                <table class="table table-striped" id="formfieldgroupList" data-name="com_alfa.formfieldgroups">
                     <thead>
                         <tr>
                             <td class="w-1 text-center">

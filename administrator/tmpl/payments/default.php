@@ -56,7 +56,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 					</div>
 				<?php else : ?>
 				<div class="table-responsive">
-				<table class="table table-striped" id="paymentList">
+				<table class="table table-striped" id="paymentList" data-name="com_alfa.payments">
 					<thead>
 					<tr>
 						<td class="w-1 text-center">

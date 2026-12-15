@@ -59,7 +59,7 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="pagesectionList">
+                <table class="table table-striped" id="pagesectionList" data-name="com_alfa.pagesections">
                     <thead>
                     <tr>
                         <td class="w-1 text-center">

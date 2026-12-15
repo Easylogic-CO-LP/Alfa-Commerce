@@ -62,7 +62,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                 	</div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="taxList">
+                <table class="table table-striped" id="taxList" data-name="com_alfa.taxes">
                     <thead>
                     <tr>
                         <td class="w-1 text-center">

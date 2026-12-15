@@ -78,7 +78,7 @@ $periodClass = static fn (object $item): string => match (RulePeriod::status(pub
 					</div>
 				<?php else : ?>
 				<div class="table-responsive">
-				<table class="table table-striped" id="discountList">
+				<table class="table table-striped" id="discountList" data-name="com_alfa.discounts">
 					<thead>
 					<tr>
 						<td class="w-1 text-center">

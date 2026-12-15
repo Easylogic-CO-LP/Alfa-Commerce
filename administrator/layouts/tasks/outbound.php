@@ -52,7 +52,7 @@ $form = static function (string $task, int $id, string $label, string $class) us
             <p class="mb-0"><?php echo Text::_('COM_ALFA_OUTBOUND_NONE'); ?></p>
         <?php else : ?>
             <div class="table-responsive">
-            <table class="table table-sm align-top fold">
+            <table class="table table-sm align-top fold" data-name="com_alfa.outbound.consumers">
                 <thead>
                     <tr>
                         <th scope="col"><?php echo Text::_('COM_ALFA_OUTBOUND_COL_CONSUMER'); ?></th>

@@ -55,7 +55,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="documentTypesList">
+                <table class="table table-striped" id="documentTypesList" data-name="com_alfa.documenttypes">
                     <thead>
                     <tr>
                         <td class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
