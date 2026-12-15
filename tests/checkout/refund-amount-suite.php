@@ -492,8 +492,8 @@ $check('[L5] one minor unit over the remainder is REFUSED, not capped',
     [PaymentLedger::OUTCOME_NOT_REFUNDABLE, 0, 'completed']);
 $check('[L5] …by the remainder cap, not the order pool',
     [
-        str_contains($L['result']['reason'] ?? '', 'refundable remainder on payment #'),
-        str_contains($L['result']['reason'] ?? '', 'refundable; store credit'),
+        str_contains($L['result']['reason'] ?? '', "is more than payment #{$creditPaymentId} has left to refund"),
+        str_contains($L['result']['reason'] ?? '', 'is more than order #'),
     ],
     [true, false]);
 
@@ -511,7 +511,7 @@ $check('[L6] …and exactly that figure comes back to the wallet', $L['wallet'],
 
 $L = $isolated(static fn (): array => $ledger(Money::zero($other)));
 $check('[L7] a zero in a foreign currency is refused AS A ZERO',
-    [$L['outcome'], str_contains($L['reason'] ?? '', 'zero'), str_contains($L['reason'] ?? '', 'convert before refunding')],
+    [$L['outcome'], str_contains($L['reason'] ?? '', 'zero'), str_contains($L['reason'] ?? '', 'the amount is in ')],
     [PaymentLedger::OUTCOME_NOT_REFUNDABLE, true, false]);
 
 // The fixture order carries a STANDARD method, and the credit payment rides it

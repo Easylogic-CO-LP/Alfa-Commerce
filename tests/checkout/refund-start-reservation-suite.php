@@ -3828,7 +3828,7 @@ if ($worker !== null) {
         );
 
         // [RC8] (G16) two starts of 60.00 on a payment of 100.00, both past their checks before either is written: the
-        // second is refused under the lock and told why (the remainder), never "rejected by the ledger".
+        // second is refused under the lock and told why (the remainder), never that it could not be saved.
         $ord = $makeOrder('RC8', 100.0);
         $pay = $payStandard($ord, 'RC8', 100.0);
         [$held, $heldError, $a, $b] = $race($ord, ['op' => 'refund', 'payment' => $pay, 'amount' => '60.00'], ['op' => 'refund', 'payment' => $pay, 'amount' => '60.00']);
@@ -3837,7 +3837,7 @@ if ($worker !== null) {
         $check(
             '[RC8] (G16) two Standard starts of 60.00 on a payment of 100.00 decided together while a third connection holds the order: one is booked, the other answers NOT_REFUNDABLE with the remainder sentence (REST: 422), never FAILED',
             [$held, $heldError, $answers, $status($pay)],
-            ['held', '', [[PaymentLedger::OUTCOME_NOT_REFUNDABLE, sprintf('requested %s, refundable remainder on payment #%d is %s', $money('60.00')->format(), $pay, $money('40.00')->format())], [PaymentLedger::OUTCOME_OK, '']], 'completed'],
+            ['held', '', [[PaymentLedger::OUTCOME_NOT_REFUNDABLE, sprintf('a refund of %s is more than payment #%d has left to refund (%s)', $money('60.00')->format(), $pay, $money('40.00')->format())], [PaymentLedger::OUTCOME_OK, '']], 'completed'],
         );
 
         // [RC9] (R3-3) two deliveries with DIFFERENT figures and no provider id under a request with nothing under it,

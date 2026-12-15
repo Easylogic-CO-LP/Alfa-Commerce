@@ -201,7 +201,7 @@ class DisputeModel extends AdminModel
                     return new DisputeVerdict(
                         kind: DisputeVerdict::REFUSED,
                         code: DisputeVerdict::CODE_TRANSITION,
-                        message: sprintf('Dispute #%d is %s: only a won or lost case opens again.', (int) $dispute->id, (string) $dispute->state),
+                        message: DisputeLedger::notDecided(dispute: $dispute),
                         disputeId: (int) $dispute->id,
                         existing: true,
                     );

@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
@@ -238,13 +239,6 @@ final class DisputeLedger
         'fee_currency', 'fee_returned', 'provider_link', 'waits_for', 'note',
     ];
 
-    /**
-     * The facts a record that follows its provider takes from the provider only.
-     *
-     * @since 3.0.0
-     */
-    private const PROVIDER_FACTS = ['amount', 'reason', 'due', 'reference', 'fee', 'link'];
-
     // The door.
 
     /** @since 3.0.0 */
@@ -313,13 +307,23 @@ final class DisputeLedger
     private bool $notTheSameAsked = false;
 
     /**
-     * What the chain was given that cannot be read: [code, sentence], the first one wins.
+     * What the chain was given that cannot be read: [code, why], the first one wins.
      *
-     * @var array{0: string, 1: string}|null
+     * @var array{0: string, 1: NotificationText|string}|null
      *
      * @since 3.0.0
      */
     private ?array $malformed = null;
+
+    /**
+     * Why the last save was refused, as the notice of a provider's word keeps it: a text's key and values, so each
+     * reader has it in his own language, or plain English.
+     *
+     * @var array{k: string, a: list<mixed>}|string
+     *
+     * @since 3.0.0
+     */
+    private array|string $refusal = '';
 
     /**
      * The verdict of the last save, for the caller that needs the record's id after a refusal (the REST verbs).
@@ -460,7 +464,7 @@ final class DisputeLedger
     public function closed(string $why): static
     {
         if (!\in_array($why, [self::CLOSED_INQUIRY_ENDED, self::CLOSED_IN_ERROR], true)) {
-            $this->malform(code: DisputeVerdict::CODE_VALUE, sentence: sprintf('closed() takes DisputeLedger::CLOSED_INQUIRY_ENDED or CLOSED_IN_ERROR, not "%s"', $why));
+            $this->malform(code: DisputeVerdict::CODE_VALUE, why: sprintf('closed() takes DisputeLedger::CLOSED_INQUIRY_ENDED or CLOSED_IN_ERROR, not "%s"', $why));
         }
 
         $this->closedWhy = $why;
@@ -483,11 +487,11 @@ final class DisputeLedger
     public function amount(string $amount, string $currency): static
     {
         if (!self::isDecimal(value: $amount) || self::isZeroDecimal(value: $amount)) {
-            $this->malform(code: DisputeVerdict::CODE_AMOUNT, sentence: sprintf('the disputed amount "%s" is not a positive decimal', $amount));
+            $this->malform(code: DisputeVerdict::CODE_AMOUNT, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_AMOUNT', $amount));
         }
 
         if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
-            $this->malform(code: DisputeVerdict::CODE_NO_CURRENCY, sentence: sprintf('the currency "%s" is not an ISO 4217 code', $currency));
+            $this->malform(code: DisputeVerdict::CODE_NO_CURRENCY, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_CURRENCY', $currency));
         }
 
         $this->amountAsked = [$amount, $currency];
@@ -508,7 +512,7 @@ final class DisputeLedger
     public function amountInOrderCurrency(string $amount): static
     {
         if (!self::isDecimal(value: $amount) || self::isZeroDecimal(value: $amount)) {
-            $this->malform(code: DisputeVerdict::CODE_AMOUNT, sentence: sprintf('the amount in the order\'s currency "%s" is not a positive decimal', $amount));
+            $this->malform(code: DisputeVerdict::CODE_AMOUNT, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_AMOUNT', $amount));
         }
 
         $this->orderAmountAsked = $amount;
@@ -529,7 +533,7 @@ final class DisputeLedger
     public function reason(string $code, string $text = ''): static
     {
         if (!\in_array($code, self::REASONS, true)) {
-            $this->malform(code: DisputeVerdict::CODE_VALUE, sentence: sprintf('the reason "%s" is not one of DisputeLedger::REASONS', $code));
+            $this->malform(code: DisputeVerdict::CODE_VALUE, why: sprintf('the reason "%s" is not one of DisputeLedger::REASONS', $code));
         }
 
         $this->reasonAsked = [$code, mb_substr($text, 0, 255)];
@@ -567,7 +571,7 @@ final class DisputeLedger
      */
     public function fee(string $amount, string $currency): static
     {
-        $this->feeAsked = $this->feeValue(amount: $amount, currency: $currency, what: 'fee()');
+        $this->feeAsked = $this->feeValue(amount: $amount, currency: $currency, fact: 'COM_ALFA_DISPUTE_FACT_FEE_AMOUNT');
 
         return $this;
     }
@@ -584,7 +588,7 @@ final class DisputeLedger
      */
     public function feeReturned(string $amount, string $currency): static
     {
-        $this->feeReturnedAsked = $this->feeValue(amount: $amount, currency: $currency, what: 'feeReturned()');
+        $this->feeReturnedAsked = $this->feeValue(amount: $amount, currency: $currency, fact: 'COM_ALFA_DISPUTE_FACT_FEE_RETURNED');
 
         return $this;
     }
@@ -601,7 +605,7 @@ final class DisputeLedger
     public function providerLink(string $url): static
     {
         if (\strlen($url) > 2048 || preg_match('#^https://[^\s/$.?\#][^\s]*$#i', $url) !== 1) {
-            $this->malform(code: DisputeVerdict::CODE_VALUE, sentence: 'the provider link is not an https address of up to 2048 characters');
+            $this->malform(code: DisputeVerdict::CODE_VALUE, why: 'the provider link is not an https address of up to 2048 characters');
         }
 
         $this->linkAsked = $url;
@@ -831,6 +835,18 @@ final class DisputeLedger
     }
 
     /**
+     * Why a record that is not decided does not open again: only a won or a lost case does.
+     *
+     * @param object $dispute The record.
+     *
+     * @since 3.0.0
+     */
+    public static function notDecided(object $dispute): string
+    {
+        return StaffWords::of('COM_ALFA_REFUSE_DISPUTE_NOT_DECIDED', (int) $dispute->id, self::stateName(state: (string) $dispute->state));
+    }
+
+    /**
      * Whether a record needs staff now: an inquiry or an open chargeback with no evidence sent, or a record that waits
      * for a decision of staff. Its notice resurfaces while it does.
      *
@@ -874,7 +890,7 @@ final class DisputeLedger
                 if (!self::lockOrders($db, $orderId)) {
                     TransactionState::rollBackLevel($db);
 
-                    return new DisputeVerdict(kind: DisputeVerdict::LOCK_NOT_TAKEN, message: sprintf('Order #%d was held by another operation; nothing was written.', $orderId), disputeId: $this->disputeId);
+                    return new DisputeVerdict(kind: DisputeVerdict::LOCK_NOT_TAKEN, message: StaffWords::of('COM_ALFA_REFUSE_ORDER_BUSY', $orderId), disputeId: $this->disputeId);
                 }
 
                 $verdict = $this->decideAndWrite(db: $db, orderId: $orderId, paymentId: $paymentId);
@@ -905,7 +921,7 @@ final class DisputeLedger
 
             self::logFailure(orderId: $orderId, paymentId: $this->paymentId, disputeId: $this->disputeId, failure: $e);
 
-            return new DisputeVerdict(kind: DisputeVerdict::WRITE_FAILED, message: 'The dispute could not be written; nothing was written. The reason is in the payments log.', disputeId: $this->disputeId);
+            return new DisputeVerdict(kind: DisputeVerdict::WRITE_FAILED, message: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'), disputeId: $this->disputeId);
         }
     }
 
@@ -925,7 +941,7 @@ final class DisputeLedger
             $record = self::getRaw(id: $this->disputeId);
 
             if ($record === null) {
-                return self::refused(code: DisputeVerdict::CODE_MISSING, message: sprintf('Dispute #%d does not exist.', $this->disputeId));
+                return $this->refused(code: DisputeVerdict::CODE_MISSING, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_GONE', $this->disputeId));
             }
 
             $this->paymentId = (int) $record->id_payment;
@@ -941,7 +957,7 @@ final class DisputeLedger
         )->loadResult();
 
         if ($orderId <= 0 || (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_orders') . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId)->loadResult() === 0) {
-            return self::refused(code: DisputeVerdict::CODE_NOT_COLLECTED, message: sprintf('Payment #%d does not exist, or its order does not.', $this->paymentId));
+            return $this->refused(code: DisputeVerdict::CODE_NOT_COLLECTED, why: NotificationText::of('COM_ALFA_REFUSE_PAYMENT_GONE', $this->paymentId));
         }
 
         return [$orderId, $this->paymentId];
@@ -959,37 +975,37 @@ final class DisputeLedger
     private function decideAndWrite(DatabaseDriver $db, int $orderId, int $paymentId): DisputeVerdict
     {
         if ($this->malformed !== null) {
-            return self::refused(code: $this->malformed[0], message: ucfirst($this->malformed[1]) . '.');
+            return $this->refused(code: $this->malformed[0], why: $this->malformed[1]);
         }
 
         try {
             $currency = OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return self::refused(code: DisputeVerdict::CODE_NOT_COLLECTED, message: ErrorText::of($e));
+            return $this->refused(code: DisputeVerdict::CODE_NOT_COLLECTED, why: rtrim(ErrorText::of($e), '.'));
         }
 
         $payment = $db->setQuery('SELECT * FROM ' . $db->quoteName(self::PAYMENTS) . ' WHERE ' . $db->quoteName('id') . ' = ' . $paymentId)->loadObject();
 
         if ($payment === null || (int) $payment->id_order !== $orderId) {
-            return self::refused(code: DisputeVerdict::CODE_NOT_COLLECTED, message: sprintf('Payment #%d moved or vanished; nothing was written.', $paymentId));
+            return $this->refused(code: DisputeVerdict::CODE_NOT_COLLECTED, why: NotificationText::of('COM_ALFA_REFUSE_PAYMENT_CHANGED', $paymentId));
         }
 
         $staff = $this->writer->isStaff();
 
         // The gateway-only and staff-only calls.
         if (!$staff && ($this->closedWhy === self::CLOSED_IN_ERROR || $this->sameAsAsked > 0 || $this->notTheSameAsked || $this->referenceAsked !== null)) {
-            return self::refused(code: DisputeVerdict::CODE_STAFF_ONLY, message: 'Only staff close a record as recorded in error, answer the reconcile question or type a reference.');
+            return $this->refused(code: DisputeVerdict::CODE_STAFF_ONLY, why: 'only staff close a record as recorded in error, answer the reconcile question or type a reference');
         }
 
         if ($staff && $this->asOfAsked !== null) {
-            return self::refused(code: DisputeVerdict::CODE_VALUE, message: 'asOf() is the time of a provider\'s word; staff do not give one.');
+            return $this->refused(code: DisputeVerdict::CODE_VALUE, why: 'asOf() is the time of a provider\'s word; staff do not give one');
         }
 
         // The record, read after the lock with a locking read: a delivery committed meanwhile is seen.
         $record = $this->disputeId > 0 ? self::lockedRecord(db: $db, where: $db->quoteName('id') . ' = ' . $this->disputeId) : null;
 
         if ($this->disputeId > 0 && $record === null) {
-            return self::refused(code: DisputeVerdict::CODE_MISSING, message: sprintf('Dispute #%d does not exist.', $this->disputeId));
+            return $this->refused(code: DisputeVerdict::CODE_MISSING, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_GONE', $this->disputeId));
         }
 
         if ($record === null && $this->lookup !== '') {
@@ -1002,15 +1018,15 @@ final class DisputeLedger
         }
 
         if (!$staff && $record === null && $this->lookup === '') {
-            return self::refused(code: DisputeVerdict::CODE_NO_REFERENCE, message: sprintf('A provider\'s word for payment #%d names no dispute id.', $paymentId));
+            return $this->refused(code: DisputeVerdict::CODE_NO_REFERENCE, why: sprintf('a provider\'s word for payment #%d names no dispute id', $paymentId));
         }
 
         // Whose it is.
         $element = (string) ($record->payment_method_type ?? $payment->payment_method_type ?? '');
 
         if (!$staff && $element !== $this->writer->element) {
-            return self::refused(code: DisputeVerdict::CODE_NOT_OWN, message: sprintf(
-                'Payment #%d is not money of the %s plugin (%s): a gateway writes the disputes of its own payments only.',
+            return $this->refused(code: DisputeVerdict::CODE_NOT_OWN, why: sprintf(
+                'payment #%d is not money of the %s plugin (%s): a gateway writes the disputes of its own payments only',
                 $paymentId,
                 $this->writer->element,
                 $element !== '' ? $element : 'no plugin',
@@ -1022,7 +1038,7 @@ final class DisputeLedger
         }
 
         if ($record === null) {
-            $refusal = self::collectedRefusal(payment: $payment);
+            $refusal = $this->collectedRefusal(payment: $payment);
 
             if ($refusal !== null) {
                 return $refusal;
@@ -1109,7 +1125,7 @@ final class DisputeLedger
 
         // A closed case is final: only an exact repeat passes, as nothing new.
         if ($current === self::STATE_CLOSED && ($this->stateAsked !== self::STATE_CLOSED || $this->closedWhy !== (string) $before['closed_reason'])) {
-            return self::refused(code: DisputeVerdict::CODE_CLOSED, message: sprintf('Dispute #%d is closed; a later dispute is a new case.', (int) $before['id']), disputeId: (int) $before['id']);
+            return $this->refused(code: DisputeVerdict::CODE_CLOSED, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_CLOSED', (int) $before['id']), disputeId: (int) $before['id']);
         }
 
         // A provider's word takes over a record made by hand whose reference it carries.
@@ -1121,20 +1137,20 @@ final class DisputeLedger
         // Staff change a provider's facts no more (a new round's deadline excepted).
         $reopening = $current !== null && \in_array($current, [self::STATE_WON, self::STATE_LOST], true)
             && ($this->stateAsked === self::STATE_OPEN || ($this->stateAsked === null && $this->evidenceAsked));
-        $factsAsked = array_filter([
-            'amount' => $this->amountAsked !== null,
-            'reason' => $this->reasonAsked !== null,
-            'due' => $this->dueAsked && !$reopening,
-            'reference' => $this->referenceAsked !== null,
-            'fee' => $this->feeAsked !== null,
-            'link' => $this->linkAsked !== null,
-        ]);
+        $factsAsked = array_keys(array_filter([
+            'COM_ALFA_DISPUTE_FACT_AMOUNT' => $this->amountAsked !== null,
+            'COM_ALFA_DISPUTE_FACT_REASON_CODE' => $this->reasonAsked !== null,
+            'COM_ALFA_DISPUTE_FACT_EVIDENCE_DUE_BY' => $this->dueAsked && !$reopening,
+            'COM_ALFA_DISPUTE_FACT_REFERENCE' => $this->referenceAsked !== null,
+            'COM_ALFA_DISPUTE_FACT_FEE_AMOUNT' => $this->feeAsked !== null,
+            'COM_ALFA_DISPUTE_FACT_PROVIDER_LINK' => $this->linkAsked !== null,
+        ]));
 
-        if ($staff && !$byHand && array_intersect(array_keys($factsAsked), self::PROVIDER_FACTS) !== []) {
-            return self::refused(code: DisputeVerdict::CODE_FOLLOWS_PROVIDER, message: sprintf(
-                'Dispute #%d follows its provider: its %s is the provider\'s. Staff may mark evidence sent, add a note, close it with the outcome or type the amount in the order\'s currency.',
+        if ($staff && !$byHand && $factsAsked !== []) {
+            return $this->refused(code: DisputeVerdict::CODE_FOLLOWS_PROVIDER, why: NotificationText::of(
+                'COM_ALFA_REFUSE_DISPUTE_FOLLOWS_PROVIDER',
                 (int) $before['id'],
-                implode(', ', array_keys($factsAsked)),
+                NotificationText::join(items: array_map(static fn (string $fact): array => NotificationText::key($fact), $factsAsked), separator: ', '),
             ), disputeId: (int) $before['id']);
         }
 
@@ -1200,7 +1216,7 @@ final class DisputeLedger
 
         if ($this->dueAsked) {
             if ($this->dueAt !== null && $this->dueAt > gmdate('Y-m-d H:i:s', (int) strtotime('+365 days'))) {
-                return self::refused(code: DisputeVerdict::CODE_VALUE, message: sprintf('The deadline %s is more than a year ahead.', $this->dueAt), disputeId: (int) ($before['id'] ?? 0));
+                return $this->refused(code: DisputeVerdict::CODE_VALUE, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_DEADLINE', NotificationText::date($this->dueAt)), disputeId: (int) ($before['id'] ?? 0));
             }
 
             $after['evidence_due_by'] = $this->dueAt;
@@ -1212,7 +1228,7 @@ final class DisputeLedger
 
         if ($this->feeReturnedAsked !== null) {
             if ($after['fee_currency'] !== null && $after['fee_currency'] !== $this->feeReturnedAsked[1]) {
-                return self::refused(code: DisputeVerdict::CODE_VALUE, message: sprintf('The fee returned is in %s, the fee in %s.', $this->feeReturnedAsked[1], (string) $after['fee_currency']), disputeId: (int) ($before['id'] ?? 0));
+                return $this->refused(code: DisputeVerdict::CODE_VALUE, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_FEE_CURRENCY', $this->feeReturnedAsked[1], (string) $after['fee_currency']), disputeId: (int) ($before['id'] ?? 0));
             }
 
             $after['fee_returned'] = $this->feeReturnedAsked[0];
@@ -1227,7 +1243,7 @@ final class DisputeLedger
             $after['reference'] = $this->referenceAsked !== '' ? $this->referenceAsked : null;
 
             if ($after['reference'] !== null && self::referenceTaken(db: $db, paymentId: (int) $payment->id, reference: (string) $after['reference'], except: (int) ($before['id'] ?? 0))) {
-                return self::refused(code: DisputeVerdict::CODE_VALUE, message: sprintf('Another dispute of payment #%d carries that reference.', (int) $payment->id), disputeId: (int) ($before['id'] ?? 0));
+                return $this->refused(code: DisputeVerdict::CODE_VALUE, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_REFERENCE_TAKEN', (int) $payment->id), disputeId: (int) ($before['id'] ?? 0));
             }
         }
 
@@ -1239,7 +1255,7 @@ final class DisputeLedger
         // A new record needs its amount; a new provider record of a payment with a record made by hand waits.
         if ($before === null) {
             if ($after['stated_amount'] === null) {
-                return self::refused(code: DisputeVerdict::CODE_AMOUNT, message: sprintf('A new dispute of payment #%d states its amount: amount().', (int) $payment->id));
+                return $this->refused(code: DisputeVerdict::CODE_AMOUNT, why: sprintf('a new dispute of payment #%d states its amount: amount()', (int) $payment->id));
             }
 
             if (!$staff) {
@@ -1321,12 +1337,13 @@ final class DisputeLedger
     {
         $asked = $this->stateAsked;
         $id = (int) ($before['id'] ?? 0);
-        $refuse = static fn (string $to): DisputeVerdict => self::refused(code: DisputeVerdict::CODE_TRANSITION, message: sprintf(
-            'Dispute%s cannot move from %s to %s.',
-            $id > 0 ? ' #' . $id : '',
-            $current ?? 'no record',
-            $to,
-        ), disputeId: $id);
+        $refuse = fn (string $to): DisputeVerdict => $this->refused(
+            code: DisputeVerdict::CODE_TRANSITION,
+            why: $current === null
+                ? NotificationText::of('COM_ALFA_REFUSE_DISPUTE_FIRST_STATE', self::stateName(state: $to))
+                : NotificationText::of('COM_ALFA_REFUSE_DISPUTE_MOVE', $id, self::stateName(state: $current), self::stateName(state: $to)),
+            disputeId: $id,
+        );
 
         // Evidence sent with no state named: an open chargeback goes under review, an inquiry stays one, a decided case
         // starts a new round under review.
@@ -1341,7 +1358,7 @@ final class DisputeLedger
 
         if ($current === null) {
             if ($asked === null) {
-                return self::refused(code: DisputeVerdict::CODE_TRANSITION, message: 'A new dispute names its state: inquiry(), open() and, from a provider, evidenceSent(), won() or lost().');
+                return $this->refused(code: DisputeVerdict::CODE_TRANSITION, why: 'a new dispute names its state: inquiry(), open() and, from a provider, evidenceSent(), won() or lost()');
             }
 
             // Staff record by hand an inquiry or a chargeback; a provider's first word may come late, in a later state.
@@ -1356,11 +1373,15 @@ final class DisputeLedger
 
         if ($asked === self::STATE_CLOSED) {
             if ($this->closedWhy === self::CLOSED_INQUIRY_ENDED) {
-                return $current === self::STATE_INQUIRY ? self::STATE_CLOSED : $refuse('closed (an inquiry that ended)');
+                return $current === self::STATE_INQUIRY ? self::STATE_CLOSED : $this->refused(
+                    code: DisputeVerdict::CODE_TRANSITION,
+                    why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_NOT_INQUIRY', $id, self::stateName(state: $current)),
+                    disputeId: $id,
+                );
             }
 
             if (!$byHand) {
-                return self::refused(code: DisputeVerdict::CODE_STAFF_ONLY, message: sprintf('Dispute #%d follows its provider: only a record made by hand is closed as recorded in error.', $id), disputeId: $id);
+                return $this->refused(code: DisputeVerdict::CODE_STAFF_ONLY, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_NOT_BY_HAND', $id), disputeId: $id);
             }
 
             return self::STATE_CLOSED;
@@ -1398,7 +1419,7 @@ final class DisputeLedger
             $after['stated_currency'] = $code;
 
             if ($code === $currency->getCode()) {
-                $exact = self::exact(amount: $amount, currency: $currency, id: $id);
+                $exact = $this->exact(amount: $amount, currency: $currency, id: $id);
 
                 if ($exact instanceof DisputeVerdict) {
                     return $exact;
@@ -1414,10 +1435,10 @@ final class DisputeLedger
 
         if ($this->orderAmountAsked !== null) {
             if ($after['stated_currency'] === null || (string) $after['stated_currency'] === $currency->getCode()) {
-                return self::refused(code: DisputeVerdict::CODE_AMOUNT, message: sprintf('Dispute #%d is stated in the order\'s currency: its amount is that figure; amountInOrderCurrency() is for a dispute stated in another currency.', $id), disputeId: $id);
+                return $this->refused(code: DisputeVerdict::CODE_AMOUNT, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_AMOUNT_KNOWN', $id), disputeId: $id);
             }
 
-            $exact = self::exact(amount: $this->orderAmountAsked, currency: $currency, id: $id);
+            $exact = $this->exact(amount: $this->orderAmountAsked, currency: $currency, id: $id);
 
             if ($exact instanceof DisputeVerdict) {
                 return $exact;
@@ -1427,8 +1448,8 @@ final class DisputeLedger
         }
 
         if ($after['amount'] !== null && Money::of((string) $after['amount'], $currency)->greaterThan($paymentAmount)) {
-            return self::refused(code: DisputeVerdict::CODE_AMOUNT, message: sprintf(
-                'The disputed amount %s is more than payment #%d (%s).',
+            return $this->refused(code: DisputeVerdict::CODE_AMOUNT, why: NotificationText::of(
+                'COM_ALFA_REFUSE_DISPUTE_PAST_PAYMENT',
                 Money::of((string) $after['amount'], $currency)->format(),
                 (int) $payment->id,
                 $paymentAmount->format(),
@@ -1488,7 +1509,7 @@ final class DisputeLedger
         $id = (int) ($record->id ?? 0);
 
         if ($record === null || (string) $record->waits_for !== self::WAITS_SAME_PAYMENT) {
-            return self::refused(code: DisputeVerdict::CODE_TRANSITION, message: sprintf('Dispute #%d does not wait for the reconcile answer.', $id), disputeId: $id);
+            return $this->refused(code: DisputeVerdict::CODE_TRANSITION, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_NOT_WAITING', $id), disputeId: $id);
         }
 
         $before = (array) $record;
@@ -1514,7 +1535,7 @@ final class DisputeLedger
         $isCandidate = $hand !== null && \in_array((int) $hand->id, array_map(static fn (object $one): int => (int) $one->id, self::candidatesOf(db: $db, record: $record, records: null)), true);
 
         if (!$isCandidate) {
-            return self::refused(code: DisputeVerdict::CODE_TRANSITION, message: sprintf('Dispute #%d is not a record made by hand of the same payment that waits to be joined.', $this->sameAsAsked), disputeId: $id);
+            return $this->refused(code: DisputeVerdict::CODE_TRANSITION, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_NOT_SAME', $this->sameAsAsked), disputeId: $id);
         }
 
         // The provider's record closes as merged and gives up its reference first, so the record made by hand can take
@@ -1614,7 +1635,7 @@ final class DisputeLedger
                 'reason' => $why,
                 'processed_at' => $at,
             ]);
-            $refusal = self::bookingRefusal(result: $result, id: $id);
+            $refusal = $this->bookingRefusal(result: $result, record: $record);
 
             if ($refusal !== null) {
                 return $refusal;
@@ -1649,7 +1670,7 @@ final class DisputeLedger
                     'reason' => $why,
                     'processed_at' => $at,
                 ]);
-                $refusal = self::bookingRefusal(result: $result, id: $id);
+                $refusal = $this->bookingRefusal(result: $result, record: $record);
 
                 if ($refusal !== null) {
                     return $refusal;
@@ -1659,7 +1680,7 @@ final class DisputeLedger
             }
 
             if ($left->isPositive()) {
-                return self::refused(code: DisputeVerdict::CODE_BOOKS_OUT_OF_STEP, message: sprintf('Dispute #%d: its chargeback rows hold less than the decision gives back (%s left); staff look.', $id, $left->format()), disputeId: $id);
+                return $this->refused(code: DisputeVerdict::CODE_BOOKS_OUT_OF_STEP, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_BOOKS_SHORT', $id, $left->format()), disputeId: $id);
             }
         }
 
@@ -1669,24 +1690,31 @@ final class DisputeLedger
     }
 
     /**
-     * The verdict a payments ledger answer leaves the save with: null to go on, else the refusal or the failure.
+     * The verdict a payments ledger answer leaves the save with: null to go on, else the refusal or the failure. The
+     * save holds the order's lock since before the booking, so a booking that failed is a write that failed, never an
+     * order held by someone else.
      *
      * @param array{outcome: string, reason: string} $result The verb's answer.
-     * @param int $id The record.
+     * @param array<string, mixed> $record The record.
      *
      * @since 3.0.0
      */
-    private static function bookingRefusal(array $result, int $id): ?DisputeVerdict
+    private function bookingRefusal(array $result, array $record): ?DisputeVerdict
     {
+        $id = (int) $record['id'];
+        $outcome = (string) ($result['outcome'] ?? '');
         $reason = (string) ($result['reason'] ?? '');
 
-        return match ((string) ($result['outcome'] ?? '')) {
-            PaymentLedger::OUTCOME_RECORDED => null,
-            PaymentLedger::OUTCOME_REFUSED => self::refused(code: DisputeVerdict::CODE_BOOKS_REFUSED, message: sprintf('Dispute #%d: the payments ledger refused the booking: %s', $id, $reason), disputeId: $id),
-            PaymentLedger::OUTCOME_DUPLICATE, PaymentLedger::OUTCOME_NOTHING_LEFT => self::refused(code: DisputeVerdict::CODE_BOOKS_OUT_OF_STEP, message: sprintf('Dispute #%d: its booking counter and its money rows disagree (%s); staff look.', $id, $reason), disputeId: $id),
-            default => str_contains($reason, 'held by another writer')
-                ? new DisputeVerdict(kind: DisputeVerdict::LOCK_NOT_TAKEN, message: sprintf('Dispute #%d: the order was held by another operation; nothing was written.', $id), disputeId: $id)
-                : new DisputeVerdict(kind: DisputeVerdict::WRITE_FAILED, message: sprintf('Dispute #%d: the booking could not be written; nothing was written.', $id), disputeId: $id),
+        if ($outcome === PaymentLedger::OUTCOME_RECORDED) {
+            return null;
+        }
+
+        self::logFailure(orderId: (int) $record['id_order'], paymentId: (int) $record['id_payment'], disputeId: $id, failure: $outcome . ': ' . $reason);
+
+        return match ($outcome) {
+            PaymentLedger::OUTCOME_REFUSED => $this->refused(code: DisputeVerdict::CODE_BOOKS_REFUSED, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_NOT_BOOKED', $id, $reason), disputeId: $id),
+            PaymentLedger::OUTCOME_DUPLICATE, PaymentLedger::OUTCOME_NOTHING_LEFT => $this->refused(code: DisputeVerdict::CODE_BOOKS_OUT_OF_STEP, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_BOOKS_DIFFER', $id), disputeId: $id),
+            default => new DisputeVerdict(kind: DisputeVerdict::WRITE_FAILED, message: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'), disputeId: $id),
         };
     }
 
@@ -1995,7 +2023,7 @@ final class DisputeLedger
                 options:  [
                     'severity' => 'danger',
                     'group' => NotificationHelper::GROUP_PAYMENTS,
-                    'message' => NotificationText::of('COM_ALFA_NOTIFY_DISPUTE_REFUSED_MSG', $this->writer->element, $this->lookup !== '' ? $this->lookup : '-', $paymentId, $orderId, $verdict->message),
+                    'message' => NotificationText::of('COM_ALFA_NOTIFY_DISPUTE_REFUSED_MSG', $this->writer->element, $this->lookup !== '' ? $this->lookup : '-', $paymentId, $orderId, $this->refusal),
                     'url' => $orderId > 0 ? 'index.php?option=com_alfa&task=order.edit&id=' . $orderId : 'index.php?option=com_alfa&view=orders',
                     'view' => ['action' => 'alfa.orders.view', 'asset' => 'com_alfa'],
                     'link' => ['action' => 'alfa.orders.edit', 'asset' => 'com_alfa'],
@@ -2004,7 +2032,7 @@ final class DisputeLedger
         } catch (Throwable $e) {
             self::logFailure(orderId: $orderId, paymentId: $paymentId, disputeId: $verdict->disputeId, failure: $e);
 
-            return new DisputeVerdict(kind: DisputeVerdict::WRITE_FAILED, message: 'A refused provider word could not be kept for staff; nothing was written. The reason is in the payments log.', disputeId: $verdict->disputeId);
+            return new DisputeVerdict(kind: DisputeVerdict::WRITE_FAILED, message: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'), disputeId: $verdict->disputeId);
         }
 
         return $verdict;
@@ -2022,7 +2050,7 @@ final class DisputeLedger
     private function state(string $state): static
     {
         if ($this->stateAsked !== null && $this->stateAsked !== $state) {
-            $this->malform(code: DisputeVerdict::CODE_TRANSITION, sentence: sprintf('one word names one state; it named %s and %s', $this->stateAsked, $state));
+            $this->malform(code: DisputeVerdict::CODE_TRANSITION, why: sprintf('one word names one state; it named %s and %s', $this->stateAsked, $state));
         }
 
         $this->stateAsked = $state;
@@ -2034,13 +2062,14 @@ final class DisputeLedger
      * Keep the first malformed value the chain was given.
      *
      * @param string $code The refusal code.
-     * @param string $sentence What is wrong.
+     * @param NotificationText|string $why What is wrong: a text where staff may have typed the value, plain English where
+     *                                     only a plugin's call gives it.
      *
      * @since 3.0.0
      */
-    private function malform(string $code, string $sentence): void
+    private function malform(string $code, NotificationText|string $why): void
     {
-        $this->malformed ??= [$code, $sentence];
+        $this->malformed ??= [$code, $why];
     }
 
     /**
@@ -2059,7 +2088,7 @@ final class DisputeLedger
         $valid = $parsed !== false && $parsed->format('Y-m-d H:i:s') === substr($value, 0, 19);
 
         if (!$valid) {
-            $this->malform(code: DisputeVerdict::CODE_VALUE, sentence: sprintf('%s takes a UTC time as Y-m-d H:i:s, not "%s"', $what, $value));
+            $this->malform(code: DisputeVerdict::CODE_VALUE, why: sprintf('%s takes a UTC time as Y-m-d H:i:s, not "%s"', $what, $value));
         }
 
         return $value;
@@ -2070,16 +2099,16 @@ final class DisputeLedger
      *
      * @param string $amount The figure.
      * @param string $currency Its ISO 4217 code.
-     * @param string $what The call, for the refusal.
+     * @param string $fact The key that names it, for the refusal.
      *
      * @return array{0: string, 1: string}
      *
      * @since 3.0.0
      */
-    private function feeValue(string $amount, string $currency, string $what): array
+    private function feeValue(string $amount, string $currency, string $fact): array
     {
         if (!self::isDecimal(value: $amount) || preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
-            $this->malform(code: DisputeVerdict::CODE_VALUE, sentence: sprintf('%s takes a decimal text and an ISO 4217 code, not "%s %s"', $what, $amount, $currency));
+            $this->malform(code: DisputeVerdict::CODE_VALUE, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_FEE', NotificationText::key($fact), trim($amount . ' ' . $currency)));
         }
 
         return [$amount, $currency];
@@ -2118,18 +2147,16 @@ final class DisputeLedger
      *
      * @since 3.0.0
      */
-    private static function exact(string $amount, Currency $currency, int $id): Money|DisputeVerdict
+    private function exact(string $amount, Currency $currency, int $id): Money|DisputeVerdict
     {
         try {
             return ExactMoney::of(value: $amount, currency: $currency);
-        } catch (ExactMoneyRefusal $e) {
-            return self::refused(code: DisputeVerdict::CODE_AMOUNT, message: sprintf(
-                'The amount %s cannot be taken in %s at %d decimals: %s',
-                $amount,
-                $currency->getCode(),
-                $currency->getDecimalPlaces(),
-                $e->words(field: 'amount'),
-            ), disputeId: $id);
+        } catch (ExactMoneyRefusal) {
+            return $this->refused(
+                code: DisputeVerdict::CODE_AMOUNT,
+                why: NotificationText::of('COM_ALFA_CREDIT_REFUND_AMOUNT_SCALE', $amount, $currency->getCode(), $currency->getDecimalPlaces()),
+                disputeId: $id,
+            );
         }
     }
 
@@ -2141,17 +2168,24 @@ final class DisputeLedger
      *
      * @since 3.0.0
      */
-    private static function collectedRefusal(object $payment): ?DisputeVerdict
+    private function collectedRefusal(object $payment): ?DisputeVerdict
     {
         $id = (int) $payment->id;
+        $status = (string) $payment->transaction_status;
 
-        if ((string) $payment->payment_type !== PaymentLedger::TYPE_PAYMENT
-            || !\in_array((string) $payment->transaction_status, [PaymentLedger::STATUS_COMPLETED, PaymentLedger::STATUS_REFUNDED], true)) {
-            return self::refused(code: DisputeVerdict::CODE_NOT_COLLECTED, message: sprintf('Row #%d is a %s %s: only a completed or refunded payment can be disputed.', $id, (string) $payment->transaction_status, (string) $payment->payment_type));
+        if ((string) $payment->payment_type !== PaymentLedger::TYPE_PAYMENT) {
+            return $this->refused(code: DisputeVerdict::CODE_NOT_COLLECTED, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_NOT_PAYMENT', $id));
+        }
+
+        if (!\in_array($status, [PaymentLedger::STATUS_COMPLETED, PaymentLedger::STATUS_REFUNDED], true)) {
+            return $this->refused(
+                code: DisputeVerdict::CODE_NOT_COLLECTED,
+                why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_NOT_COLLECTED', $id, OrderEvidence::statusText(status: $status)->parameter()),
+            );
         }
 
         if (\in_array((string) $payment->payment_method_type, PaymentLedger::NON_GATEWAY_TYPES, true) || (int) ($payment->id_credit_transaction ?? 0) > 0) {
-            return self::refused(code: DisputeVerdict::CODE_WALLET, message: sprintf('Payment #%d was paid from the customer\'s wallet; no bank can dispute it.', $id));
+            return $this->refused(code: DisputeVerdict::CODE_WALLET, why: NotificationText::of('COM_ALFA_REFUSE_DISPUTE_CREDIT', $id));
         }
 
         return null;
@@ -2357,17 +2391,40 @@ final class DisputeLedger
     }
 
     /**
-     * A refusal.
+     * A refusal, its reason kept for the notice of a provider's word.
      *
      * @param string $code The code.
-     * @param string $message The sentence.
+     * @param NotificationText|string $why The reason, written to follow another sentence ({@see StaffWords}): a text where
+     *                                     staff can meet it, plain English where only a plugin's own call does.
      * @param int $disputeId The record, 0 when none.
      *
      * @since 3.0.0
      */
-    private static function refused(string $code, string $message, int $disputeId = 0): DisputeVerdict
+    private function refused(string $code, NotificationText|string $why, int $disputeId = 0): DisputeVerdict
     {
-        return new DisputeVerdict(kind: DisputeVerdict::REFUSED, code: $code, message: $message, disputeId: $disputeId, existing: $disputeId > 0);
+        $this->refusal = $why instanceof NotificationText ? $why->parameter() : $why;
+
+        return new DisputeVerdict(
+            kind: DisputeVerdict::REFUSED,
+            code: $code,
+            message: $why instanceof NotificationText ? StaffWords::read(text: $why) : $why,
+            disputeId: $disputeId,
+            existing: $disputeId > 0,
+        );
+    }
+
+    /**
+     * A state's name as a value of another text.
+     *
+     * @param string $state The state.
+     *
+     * @return array{k: string, a: list<mixed>}
+     *
+     * @since 3.0.0
+     */
+    private static function stateName(string $state): array
+    {
+        return NotificationText::key('COM_ALFA_DISPUTE_STATE_' . strtoupper($state));
     }
 
     /**
@@ -2426,16 +2483,16 @@ final class DisputeLedger
      * @param int $orderId The order, 0 when not known.
      * @param int $paymentId The payment.
      * @param int $disputeId The record, 0 when none.
-     * @param Throwable $failure What failed.
+     * @param Throwable|string $failure What failed: the failure, or what the payments ledger answered.
      *
      * @since 3.0.0
      */
-    private static function logFailure(int $orderId, int $paymentId, int $disputeId, Throwable $failure): void
+    private static function logFailure(int $orderId, int $paymentId, int $disputeId, Throwable|string $failure): void
     {
         try {
             AlfaLog::register();
             Log::add(
-                sprintf('Dispute save failed (dispute #%d, payment #%d, order #%d): %s', $disputeId, $paymentId, $orderId, ErrorText::of($failure)),
+                sprintf('Dispute save failed (dispute #%d, payment #%d, order #%d): %s', $disputeId, $paymentId, $orderId, \is_string($failure) ? $failure : ErrorText::of($failure)),
                 Log::ERROR,
                 'com_alfa.payments',
             );

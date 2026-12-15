@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Rule\DecimalRule;
@@ -384,7 +385,7 @@ class OrderopsController extends OrdersController
         $model = $this->orderModel();
 
         if (!$model->deleteOrderItem($lineId, $orderId)) {
-            throw new Save($this->modelError($model, 'The line could not be removed'), 409);
+            throw new Save($this->modelError($model, Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')), 409);
         }
 
         return $this->displayItem($orderId);
@@ -778,7 +779,7 @@ class OrderopsController extends OrdersController
         $told = \count($this->app->getMessageQueue());
 
         if (!$model->$method($rowId, $orderId)) {
-            throw new Save($this->modelError($model, PaymentLedger::queuedRefusal(app: $this->app, told: $told) ?: 'The order could not be updated'), 409);
+            throw new Save($this->modelError($model, PaymentLedger::queuedRefusal(app: $this->app, told: $told) ?: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')), 409);
         }
     }
 
@@ -1163,7 +1164,7 @@ class OrderopsController extends OrdersController
             }
 
             if ($reopen && !$decided) {
-                $this->refuseField(field: 'reopen', sentence: sprintf('dispute #%d is %s: only a won or lost case opens again', (int) $dispute->id, (string) $dispute->state));
+                $this->refuseField(field: 'reopen', sentence: DisputeLedger::notDecided(dispute: $dispute));
             }
 
             return $this->disputeAct(orderId: $orderId, act: 'evidence', payment: $this->requireDisputedPayment(dispute: $dispute), dispute: $dispute, values: [
@@ -1203,7 +1204,7 @@ class OrderopsController extends OrdersController
                 }
 
                 if (DisputeLedger::followsProvider(record: $dispute)) {
-                    $this->answerCodedRefusal(code: DisputeVerdict::CODE_FOLLOWS_PROVIDER, sentence: sprintf('Dispute #%d follows its provider: a loss books the provider\'s amount.', (int) $dispute->id));
+                    $this->answerCodedRefusal(code: DisputeVerdict::CODE_FOLLOWS_PROVIDER, sentence: StaffWords::of('COM_ALFA_REFUSE_DISPUTE_PROVIDER_AMOUNT', (int) $dispute->id));
 
                     return $this;
                 }
@@ -1768,7 +1769,7 @@ class OrderopsController extends OrdersController
         if (\in_array($verdict->kind, [DisputeVerdict::LOCK_NOT_TAKEN, DisputeVerdict::WRITE_FAILED], true)) {
             $this->app->setHeader('Retry-After', '5', true);
 
-            throw new Save($verdict->message, 503);
+            throw new Save(StaffWords::alone($verdict->message), 503);
         }
 
         $this->answerCodedRefusal(code: $verdict->code, sentence: $verdict->message);
@@ -1781,14 +1782,14 @@ class OrderopsController extends OrdersController
      * meta.code, which a client branches on, never on the sentence.
      *
      * @param string $code The code.
-     * @param string $sentence The sentence.
+     * @param string $sentence The sentence, or a reason written to follow another sentence.
      *
      * @since  3.0.0
      */
     private function answerCodedRefusal(string $code, string $sentence): void
     {
         $document = ApiDocument::of($this->app->getDocument());
-        $document->setErrors([['title' => $sentence, 'code' => 409]]);
+        $document->setErrors([['title' => StaffWords::alone($sentence), 'code' => 409]]);
         $document->addMeta('code', $code);
         $this->app->setHeader('status', '409', true);
     }
@@ -2087,30 +2088,21 @@ class OrderopsController extends OrdersController
      */
     private function assertRefundOutcome(array $result): void
     {
-        $outcome = (string) ($result['outcome'] ?? PaymentLedger::OUTCOME_FAILED);
-        $reason = (string) ($result['reason'] ?? '');
+        $outcome = (string) $result['outcome'];
 
-        switch ($outcome) {
-            case PaymentLedger::OUTCOME_OK:
-            case PaymentLedger::OUTCOME_ALREADY_REFUNDED:
-                return;
-
-            case PaymentLedger::OUTCOME_RACED:
-                throw new Save($reason ?: 'The payment was changed by another writer', 409);
-                // The refund block: the provider has reported refunds on this order
-                // that the books do not hold. They are recorded first.
-            case PaymentLedger::OUTCOME_BLOCKED:
-                throw new Save($reason, 409);
-            case PaymentLedger::OUTCOME_NOT_REFUNDABLE:
-            case PaymentLedger::OUTCOME_NOTHING_LEFT:
-                throw new Save($reason ?: 'That payment cannot be refunded', 422);
-                // The gateway moved the money and the ledger refused the record.
-                // 5xx on purpose: a retry would refund a second time at the bank.
-            case PaymentLedger::OUTCOME_UNRECONCILED:
-                throw new Save($reason ?: 'Refund is unreconciled; reconcile manually', 500);
-            default:
-                throw new Save($reason ?: 'The refund was refused', 409);
+        if (\in_array($outcome, [PaymentLedger::OUTCOME_OK, PaymentLedger::OUTCOME_ALREADY_REFUNDED], true)) {
+            return;
         }
+
+        throw new Save(StaffWords::alone((string) $result['reason']), match ($outcome) {
+            PaymentLedger::OUTCOME_NOT_REFUNDABLE, PaymentLedger::OUTCOME_NOTHING_LEFT => 422,
+            // The gateway moved the money and the ledger refused the record.
+            // 5xx on purpose: a retry would refund a second time at the bank.
+            PaymentLedger::OUTCOME_UNRECONCILED => 500,
+            // Changed by another writer, held by the refund block (the refunds the
+            // provider reported are recorded first), or refused by the ledger.
+            default => 409,
+        });
     }
 
     /**
@@ -2134,7 +2126,7 @@ class OrderopsController extends OrdersController
         $told = \count($this->app->getMessageQueue());
 
         if (!$model->$method($data, ...$arguments)) {
-            throw new Save($this->modelError($model, PaymentLedger::queuedRefusal(app: $this->app, told: $told) ?: 'The order could not be updated'), 409);
+            throw new Save($this->modelError($model, PaymentLedger::queuedRefusal(app: $this->app, told: $told) ?: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')), 409);
         }
     }
 

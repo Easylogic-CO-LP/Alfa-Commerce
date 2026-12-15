@@ -150,7 +150,8 @@ final class DisputeVerdict
     /**
      * @param string $kind One of the kinds above.
      * @param string $code '' unless refused; otherwise one of the codes above.
-     * @param string $message A sentence for a log or for staff, never parsed.
+     * @param string $message For a log or for staff, never parsed. Why a save was refused is written to follow another
+     *                        sentence, with a small first letter and no full stop.
      * @param int $disputeId The record written, found or addressed; 0 when none.
      * @param bool $existing True when the record was found, not made.
      * @param bool $waitsForStaff True when the record waits for a decision of staff before it books money.

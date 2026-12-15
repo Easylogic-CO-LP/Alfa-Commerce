@@ -99,6 +99,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -113,6 +114,8 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Log\Log;
+use Joomla\CMS\Log\LogEntry;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
@@ -655,15 +658,28 @@ $bad = [
     $entry('rpt-' . $run . '-S', 're_s', $money(1.0), '1.00', $code, 't', 'refunded'),
 ];
 $reported($A, ...$bad);
+$malformed = Text::sprintf('COM_ALFA_REFUND_REPORTS_MALFORMED', 'p251bstub');
+/** Whether the payments log says what is wrong with the reports of the stub payment. */
+$paymentsLog = [];
+Log::addLogger(
+    ['logger' => 'callback', 'callback' => static function (LogEntry $entry) use (&$paymentsLog): void {
+        $paymentsLog[] = (string) $entry->message;
+    }],
+    Log::ERROR,
+    ['com_alfa.payments'],
+);
+$loggedFaults = static function (string $faults) use (&$paymentsLog, $stubId): bool {
+    return \in_array(sprintf('Payment #%d: the p251bstub payment plugin reported provider refunds that cannot be read: %s', $stubId, $faults), $paymentsLog, true);
+};
 $problems = 'report ?: no reportId, no amount, no providerAmount, no providerCurrency, no reportedOn, no status; report ?: no reportId; report rpt-' . $run . '-E: id is neither null nor a provider refund id; report rpt-' . $run . '-C: amount is in ' . ($code === 'EUR' ? 'USD' : 'EUR') . ', not in the order\'s ' . $code . '; report rpt-' . $run . '-P: no providerAmount, no providerCurrency, no status; report rpt-' . $run . '-S: status is neither \'settled\' nor \'pending\'';
 $check(
-    '[RR2] a malformed entry holds the block, said with what is wrong in each (a status missing or neither settled nor pending included); the well-formed one beside it is still listed and can still be recorded',
-    [$refusalOf($orderMixed), $reportActions($stubId)],
-    [sprintf($agreed, $stubId, $listOf([$A])) . '; ' . Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $problems), [$recordId . ':' . $A['reportId'], $reconcileId . ':' . $A['reportId'], $dismissId . ':' . $A['reportId']]],
+    '[RR2] a malformed entry holds the block, said in a fixed sentence that names the plugin, and what is wrong in each is in the payments log (a status missing or neither settled nor pending included); the well-formed one beside it is still listed and can still be recorded',
+    [$refusalOf($orderMixed), $loggedFaults($problems), $reportActions($stubId)],
+    [sprintf($agreed, $stubId, $listOf([$A])) . '; ' . Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $malformed), true, [$recordId . ':' . $A['reportId'], $reconcileId . ':' . $A['reportId'], $dismissId . ':' . $A['reportId']]],
 );
 $check(
-    '[RR2] the notice shows what is wrong, and recording the good one leaves the block on the malformed ones',
-    [str_contains($notice($orderMixed), $esc(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_UNREAD', $stubId, $problems))), $isolated(static fn (): bool => $record($stubId, $A['reportId'])['outcome'] === PaymentLedger::OUTCOME_OK && $refusalOf($orderMixed) === Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $problems))],
+    '[RR2] the notice says so too, and recording the good one leaves the block on the malformed ones',
+    [str_contains($notice($orderMixed), $esc(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_UNREAD', $stubId, $malformed))), $isolated(static fn (): bool => $record($stubId, $A['reportId'])['outcome'] === PaymentLedger::OUTCOME_OK && $refusalOf($orderMixed) === Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $malformed))],
     [true, true],
 );
 
@@ -842,7 +858,7 @@ $check(
 );
 $check(
     '[RR5] the reasons: the reason is required; the amount checks; the canonical verb\'s own refusal',
-    [$R[0][0]['message'], $R[1][0]['message'], str_contains($R[4][0]['message'], 'refundable remainder')],
+    [$R[0][0]['message'], $R[1][0]['message'], str_contains($R[4][0]['message'], "more than payment #{$stubId} has left to refund")],
     [Text::sprintf('COM_ALFA_REPORT_RESOLVE_FAILED', Text::_('COM_ALFA_REPORT_REASON_MISSING')), Text::sprintf('COM_ALFA_REPORT_RESOLVE_FAILED', Text::_('COM_ALFA_LEDGER_AMOUNT_MISSING')), true],
 );
 $reported($A);
@@ -1106,7 +1122,7 @@ $R = $isolated(static function () use ($typed, $settle, $orderMixed, $methodId, 
 $check(
     '[RR11] a failed refund row brought back: refused by the form and by the REST settle verb (409, the block\'s reason) while the block holds; the REST settle is allowed once nothing is reported',
     $R,
-    [false, [Save::class, 409, $refusal], true, ''],
+    [false, [Save::class, 409, StaffWords::alone($refusal)], true, ''],
 );
 
 // A refund row that records or reconciles a report is history.
@@ -1221,20 +1237,20 @@ $L5 = $entry('rpt-' . $run . '-L5', 're_rr' . $run . '_L5', $money(1.0), str_rep
 $faults = 'report rpt-' . $run . '-L1: providerAmount is longer than 64 characters; report rpt-' . $run . '-L2: providerCurrency is longer than 16 characters; report rpt-' . $run . '-L3: reportedOn is longer than 64 characters; report rpt-' . $run . '-L4?: reportId is not valid UTF-8, id is not valid UTF-8, providerAmount is not valid UTF-8';
 $reported($A, $L1, $L2, $L3, $L4, $L5);
 $check(
-    '[RR13] a fact the outcome table cannot store (longer than its column, not valid UTF-8) makes the entry malformed: it holds the block, said with what is wrong; the entries at the limits are listed',
-    $refusalOf($orderMixed),
-    sprintf($agreed, $stubId, $listOf([$A, $L5])) . '; ' . Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $faults),
+    '[RR13] a fact the outcome table cannot store (longer than its column, not valid UTF-8) makes the entry malformed: it holds the block, and what is wrong is in the payments log, the bad bytes replaced; the entries at the limits are listed',
+    [$refusalOf($orderMixed), $loggedFaults($faults)],
+    [sprintf($agreed, $stubId, $listOf([$A, $L5])) . '; ' . Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $malformed), true],
 );
 $check(
-    '[RR13] only the storable reports are offered; the notice prints the faults, the bad bytes replaced',
-    [$reportActions($stubId), str_contains($notice($orderMixed), $esc(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_UNREAD', $stubId, $faults)))],
+    '[RR13] only the storable reports are offered; the notice says the others cannot be read',
+    [$reportActions($stubId), str_contains($notice($orderMixed), $esc(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_UNREAD', $stubId, $malformed)))],
     [[$recordId . ':' . $A['reportId'], $reconcileId . ':' . $A['reportId'], $dismissId . ':' . $A['reportId'], $recordId . ':' . $L5['reportId'], $reconcileId . ':' . $L5['reportId'], $dismissId . ':' . $L5['reportId']], true],
 );
 $R = $isolated(static fn (): array => [$attempt(static fn () => $record($stubId, $L1['reportId'])), $untouched()]);
 $check(
-    '[RR13] recording a report with an over-long figure is refused with what is wrong, never a database error; nothing written',
+    '[RR13] recording a report with an over-long figure is refused because it cannot be read, never with a database error; nothing written',
     [\is_array($R[0]) ? [$R[0]['outcome'], $R[0]['reason']] : $R[0], $R[1]],
-    [[PaymentLedger::OUTCOME_REFUSED, Text::sprintf('COM_ALFA_RECORD_REFUND_UNREAD', $stubId, $faults)], $clean],
+    [[PaymentLedger::OUTCOME_REFUSED, Text::sprintf('COM_ALFA_RECORD_REFUND_UNREAD', $stubId, $malformed)], $clean],
 );
 $R = $isolated(static fn (): array => [$attempt(static fn () => $record($stubId, $L5['reportId'])['outcome']), array_map(static fn (array $o): array => [mb_strlen($o['provider_amount']), mb_strlen($o['provider_currency']), mb_strlen($o['reported_on'])], $outcomes($stubId))]);
 $check('[RR13] a report whose figures are exactly at the limits is recorded, its figures kept whole', $R, [PaymentLedger::OUTCOME_OK, [[64, 16, 64]]]);
@@ -1332,21 +1348,22 @@ $reported($Rq);
 // nothing, holds the block as unread, and no booking or resolution is offered or taken for it.
 $fault = 'report ' . $Rq['reportId'] . ': a refund request is not a provider report: the core holds it as a reservation (reserveRefund()), so a gateway lists provider reports only';
 $check(
-    '[RR16] (p262) a request entry (reportId request: and the idempotency key, pending, an exact amount) is malformed: it holds the block as unread, no booking and no resolution is offered; the notice names what is wrong and shows no reservation',
+    '[RR16] (p262) a request entry (reportId request: and the idempotency key, pending, an exact amount) is malformed: it holds the block as unread, no booking and no resolution is offered; the notice says the reports cannot be read and shows no reservation, and the payments log says what is wrong',
     [
         $refusalOf($orderMixed),
+        $loggedFaults($fault),
         $reportActions($stubId),
-        str_contains($notice($orderMixed), $esc(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_UNREAD', $stubId, $fault))),
+        str_contains($notice($orderMixed), $esc(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_UNREAD', $stubId, $malformed))),
         str_contains($notice($orderMixed), $esc(Text::sprintf('COM_ALFA_REFUND_RESERVATIONS_ITEM', $stubId, $refOf($Rq), $Rq['amount']->format(), $Rq['reportedOn']))),
     ],
-    [Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $fault), [], true, false],
+    [Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $malformed), true, [], true, false],
 );
 $R = $isolated(static fn (): array => [
     $attempt(static fn () => $record($stubId, $Rq['reportId'])),
     $attempt(static fn () => $recordTyped($stubId, $Rq['reportId'], $money(3.0), 'typed for a request')),
     $untouched(),
 ]);
-$gatewayOnly = Text::sprintf('COM_ALFA_RECORD_REFUND_UNREAD', $stubId, $fault);
+$gatewayOnly = Text::sprintf('COM_ALFA_RECORD_REFUND_UNREAD', $stubId, $malformed);
 $check(
     '[RR16] (p262) Record this refund and its typed amount find no report to book (the answer is unread); nothing is written',
     [\is_array($R[0]) ? [$R[0]['outcome'], $R[0]['reason']] : $R[0], \is_array($R[1]) ? [$R[1]['outcome'], $R[1]['reason']] : $R[1], $R[2]],

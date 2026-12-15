@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Joomla\CMS\Factory;
@@ -334,12 +336,24 @@ final class OrderEvidence
      */
     public static function statusName(string $status): string
     {
+        return StaffWords::read(self::statusText(status: $status));
+    }
+
+    /**
+     * A status as {@see self::statusName()} says it, as a text a notice or another text keeps.
+     *
+     * @param string $status The stored status.
+     *
+     * @since  3.0.0
+     */
+    public static function statusText(string $status): NotificationText
+    {
         $known = [PaymentLedger::STATUS_AUTHORIZED, ...self::PAYMENT_WITHOUT_MONEY, ...self::MONEY_MOVED, ...self::PARCEL_IN_THE_SHOP, ...self::PARCEL_LEFT];
 
         return match (true) {
-            \in_array($status, $known, true) => Text::_('COM_ALFA_STATUS_' . strtoupper($status)),
-            $status === '' => Text::_('COM_ALFA_ORDER_KEPT_STATUS_NONE'),
-            default => Text::sprintf('COM_ALFA_ORDER_KEPT_STATUS_UNKNOWN', $status),
+            \in_array($status, $known, true) => NotificationText::of('COM_ALFA_STATUS_' . strtoupper($status)),
+            $status === '' => NotificationText::of('COM_ALFA_ORDER_KEPT_STATUS_NONE'),
+            default => NotificationText::of('COM_ALFA_ORDER_KEPT_STATUS_UNKNOWN', $status),
         };
     }
 

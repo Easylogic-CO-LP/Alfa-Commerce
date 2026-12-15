@@ -91,6 +91,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCal
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
@@ -669,12 +670,13 @@ $check(
     [$refusalOf($order1), $poolOf($order1)],
     [sprintf($agreed, $pay1, $listOf([$P0])), 5000],
 );
+$malformed = Text::sprintf('COM_ALFA_REFUND_REPORTS_MALFORMED', 'p251estub');
 $Pc = $entry('refund:re_rs' . $run . '_Pc', 're_rs' . $run . '_Pc', Money::of('20.00', Currency::loadByCode($foreignCode)), '20.00', $foreignCode, '2026-10-14 10:22');
 $reported([$pay1 => [$Pc]]);
 $check(
-    '[RS4] a pending amount in another currency is malformed: it reserves nothing and holds the block, said with what is wrong',
+    '[RS4] a pending amount in another currency is malformed: it reserves nothing and holds the block, whose reason names the payment plugin',
     $refusalOf($order1),
-    Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $pay1, 'report ' . $Pc['reportId'] . ': amount is in ' . $foreignCode . ', not in the order\'s ' . $code),
+    Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $pay1, $malformed),
 );
 
 // [RS5] a settled report the books do not hold yet blocks.
@@ -1007,14 +1009,13 @@ echo "\n[RS10] a 'request:' entry is no longer a report: it is malformed and hol
 $Rq = $entry('request:idem-rs' . $run, null, $money('15.00'), '15.00', $code, '2026-10-14 11:00');
 $reported([$pay1 => [$Rq]]);
 $html = $notice($order1);
-$fault = 'report ' . $Rq['reportId'] . ': a refund request is not a provider report: the core holds it as a reservation (reserveRefund()), so a gateway lists provider reports only';
 $check(
-    '[RS10] (p262) a request entry, even with an exact amount, is malformed: it reserves nothing and holds the whole-order block, named as unread with what is wrong; no booking and no resolution is offered for it; the notice names it',
+    '[RS10] (p262) a request entry, even with an exact amount, is malformed: it reserves nothing and holds the whole-order block, named as unread; no booking and no resolution is offered for it; the notice names it',
     [
         $poolOf($order1), $refusalOf($order1), $reportActions($pay1),
-        str_contains($html, $esc(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_UNREAD', $pay1, $fault))),
+        str_contains($html, $esc(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_UNREAD', $pay1, $malformed))),
     ],
-    [7000, Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $pay1, $fault), [], true],
+    [7000, Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $pay1, $malformed), [], true],
 );
 $R = $isolated(static fn (): array => [
     $attempt(static fn () => PaymentLedger::dismissReportedRefund($pay1, $Rq['reportId'], 'never sent')),
@@ -1022,7 +1023,7 @@ $R = $isolated(static fn (): array => [
     $outcomes($pay1),
     $poolOf($order1),
 ]);
-$unreadOf = Text::sprintf('COM_ALFA_RECORD_REFUND_UNREAD', $pay1, $fault);
+$unreadOf = Text::sprintf('COM_ALFA_RECORD_REFUND_UNREAD', $pay1, $malformed);
 $check(
     '[RS10] (p262) the core\'s two resolutions find no report to resolve: the gateway\'s answer is unread; nothing kept',
     [\is_array($R[0]) ? [$R[0]['outcome'], $R[0]['reason']] : $R[0], \is_array($R[1]) ? [$R[1]['outcome'], $R[1]['reason']] : $R[1], $R[2], $R[3]],
@@ -1163,7 +1164,7 @@ $R = $isolated(static function () use ($failedRefund, $settle, $order1, $status)
 $check(
     '[RS12] the REST settle verb does not bring back a failed refund of 60.00 while only 50.00 is left: 409 naming the reservation; the row stays failed',
     $R,
-    [true, ['class' => \Joomla\CMS\MVC\Controller\Exception\Save::class, 'code' => 409, 'message' => $overReserved($money('60.00'), $order1, $money('50.00'), $money('20.00'), [$itemOf($pay1, $P1)])], 'failed'],
+    [true, ['class' => \Joomla\CMS\MVC\Controller\Exception\Save::class, 'code' => 409, 'message' => StaffWords::alone($overReserved($money('60.00'), $order1, $money('50.00'), $money('20.00'), [$itemOf($pay1, $P1)]))], 'failed'],
 );
 $R = $isolated(static function () use ($failedRefund, $settle, $order1, $status): array {
     $row = $failedRefund('50.00');

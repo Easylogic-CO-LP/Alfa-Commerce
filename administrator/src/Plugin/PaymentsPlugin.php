@@ -1349,8 +1349,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      * reads them ({@see PaymentLedger::unbookedProviderRefundsOfPayment()}): from the reports this plugin gives in
      * unbookedProviderRefunds(), those already booked under their provider id and those whose outcome the core keeps
      * are left out; 'reserved' lists the pending ones whose exact amount reserves the refundable pool, 'refunds' the
-     * ones that hold the refund block, and 'unread' says what the core could not read of the answer (a malformed
-     * entry, an answer that threw), or is null.
+     * ones that hold the refund block, and 'unread' says, for staff, that the core could not read the answer (a
+     * malformed entry, an answer that threw), or is null; what was wrong with it is in the payments log.
      *
      * Not this plugin's own report: that is unbookedProviderRefunds(), which the core asks to build this answer, so
      * this is never called from it. A call from it is refused with a LogicException; the core then reads the payment as

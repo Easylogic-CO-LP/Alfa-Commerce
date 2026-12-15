@@ -811,16 +811,15 @@ $u6  = $unlinked6(5.0, 'U');
 $refW = 'rv_RC6W_' . $run;
 $d6c = $whileAnotherBooks($order6, ["UPDATE `{$p}alfa_order_payments` SET id_order = {$order6b} WHERE id = {$u6}"], static fn () => $attempt(static fn () => PaymentLedger::recordReversal($u6, null, ['transaction_id' => $refW])));
 $check('[RC6] (c) a refund moved to another order while the verb waited is answered failed, and nothing is written',
-    [$u6 > 0, $d6c['waited'] >= 2.0, $outcome($d6c['result']), str_contains((string) ($d6c['result']['reason'] ?? ''), 'moved or vanished'), $rowsCarrying($refW)],
-    [true, true, 'failed', true, 0]);
+    [$u6 > 0, $d6c['waited'] >= 2.0, $outcome($d6c['result']), (string) ($d6c['result']['reason'] ?? ''), $rowsCarrying($refW)],
+    [true, true, 'failed', "refund #{$u6} was changed by someone else in the meantime; open the order again to see it", 0]);
 
 $u62  = $unlinked6(5.0, 'U2');
 $refW2 = 'rv_RC6W2_' . $run;
 $d6d = $whileAnotherBooks($order6, ["UPDATE `{$p}alfa_order_payments` SET payment_type = 'payment' WHERE id = {$u62}"], static fn () => $attempt(static fn () => PaymentLedger::recordReversal($u62, null, ['transaction_id' => $refW2])));
 $check('[RC6] (d) ★ a refund retyped to a payment while the verb waited is refused for what it now is, not "already reversed in full"',
     [$d6d['waited'] >= 2.0, $outcome($d6d['result']), (string) ($d6d['result']['reason'] ?? ''), $rowsCarrying($refW2)],
-    // Re-authored (copy-clean 2026-10-12, owner ruling): the refusal reads '...is a payment; only a refund...'.
-    [true, 'refused', "row #{$u62} is a payment; only a refund or a chargeback can be reversed", 0]);
+    [true, 'refused', "#{$u62} is not recorded as a refund, so it cannot be recorded as failed", 0]);
 
 $p6e  = $pay($order6, 10.0, $methodPlain);
 $refW3 = 'cb_RC6W3_' . $run;
@@ -829,8 +828,7 @@ $dispute6e = $disputeOf($p6e);
 $d6e = $whileAnotherBooks($order6, ["UPDATE `{$p}alfa_order_payments` SET payment_type = 'refund' WHERE id = {$p6e}"], static fn () => $attempt(static fn () => PaymentLedger::recordChargeback($p6e, $money(1.0), ['transaction_id' => $refW3, 'dispute' => $dispute6e])));
 $check('[RC6] (e) ★ a payment retyped to a refund while the chargeback waited is refused for what it now is, not failed',
     [$p6e > 0 && $dispute6e > 0, $d6e['waited'] >= 2.0, $outcome($d6e['result']), (string) ($d6e['result']['reason'] ?? ''), $rowsCarrying($refW3)],
-    // Re-authored (copy-clean 2026-10-12, owner ruling): the refusal reads '...is a refund; only a payment...'.
-    [true, true, 'refused', "row #{$p6e} is a refund; only a payment can be charged back", 0]);
+    [true, true, 'refused', "#{$p6e} is not recorded as a payment, so it cannot be disputed", 0]);
 
 // ═══ [RC7] reversal refusals ════════════════════════════════════════════════
 $order7   = $newOrder('O7', $methodPlain, $statusQB, 200.0);
@@ -1482,13 +1480,7 @@ $app->loadIdentity(new User(0));
 
 $amountSaid21    = $failed(Text::sprintf('COM_ALFA_LEDGER_AMOUNT_INVALID', "1'5"));
 $referenceSaid21 = $failed(Text::_('COM_ALFA_LEDGER_REFERENCE_MISSING'));
-$duplicateSaid21 = $failed(sprintf(
-    // The duplicate reads '...as row #N: a repeat of the same event...'.
-    'reversal %s is already recorded against row #%d as row #%d: a repeat of the same event, nothing written',
-    $typedRef21,
-    $u21b,
-    $rvRow21,
-));
+$duplicateSaid21 = $failed("the reference {$typedRef21} is already recorded for refund #{$u21b}, as reversal #{$rvRow21}");
 $typedBack = static fn (array $page): array => [$valueOf($page['html'], 'amount'), $valueOf($page['html'], 'reference'), $valueOf($page['html'], 'reason')];
 
 $check('[RC21] (e) ★ a refused Record form comes back as the form with the refusal above it, escaped once, and keeps what was typed: a bad amount, a blank reference, a reference already recorded',
@@ -1597,8 +1589,7 @@ $check('[RC24] ★ REST never adds a reversal or a chargeback as a payment, and 
     [
         [$restAdd1['code'], $restAdd1['save'] ?? null, str_contains($restAdd1['message'], "recorded from the provider's report, never added as a payment")],
         [$restAdd2['code'], $restAdd2['save'] ?? null, str_contains($restAdd2['message'], "recorded from the provider's report, never added as a payment")],
-        // Re-authored (copy-clean 2026-10-12, owner ruling): the 409 reads '...recorded from the provider; it has no status to settle'.
-        [$restSettle['code'], str_contains($restSettle['message'], 'recorded from the provider; it has no status to settle')],
+        [$restSettle['code'], str_contains($restSettle['message'], 'records what the payment provider reported, so its status cannot be changed.')],
     ],
     [[409, true, true], [409, true, true], [409, true]]);
 // The entries carry the row's own time as 'added' and the refund's reason; 'created', a
