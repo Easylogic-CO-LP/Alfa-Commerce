@@ -345,16 +345,16 @@ foreach ($files($media . '/js', '.js') as $path => $script) {
 
 $check('[SW7] ★ nothing a script adds to the page\'s body is styled by a rule scoped to the wrapper', [$added > 3, $scoped], [true, []]);
 
-$chrome = HeadlessChrome::binary() !== '';
+$unmeasured = HeadlessChrome::binary() === '' ? ['[SW2] to [SW6], [SW8]'] : [];
 
 if (!$installed) {
     echo "\n  {$pass} passed, {$fail} failed\n", "skipped: environment, the screens are made by an installed copy: not measured [SW2] to [SW6] and [SW8]\n";
     exit($fail > 0 ? 1 : 2);
 }
 
-if (!$chrome) {
+if ($unmeasured !== []) {
     echo "\n  {$pass} passed, {$fail} failed\n";
-    exit(HeadlessChrome::exitCode($fail, ['[SW2] to [SW6], [SW8]']));
+    exit(HeadlessChrome::exitCode($fail, $unmeasured));
 }
 
 \define('JPATH_BASE', $docroot . '/administrator');
@@ -382,10 +382,10 @@ $container->alias('session', 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
 // The run: the shop's configuration with its rows, people's and orders' tables empty, the administrator's menu and
-// modules as the site has them, and Joomla's other tables empty.
+// modules as the site has them, the header's tours and messages with them, and Joomla's other tables empty.
 $run = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zwidths', settings: []);
 $run->heldOrders();
-$run->shopTables(['menu', 'menu_types', 'modules', 'modules_menu']);
+$run->shopTables(['menu', 'menu_types', 'modules', 'modules_menu', 'guidedtours', 'guidedtour_steps', 'postinstall_messages']);
 $run->siteTables();
 $db = $run->db;
 $db->setQuery("UPDATE `#__extensions` SET enabled = 1 WHERE (folder = 'api-authentication' AND element = 'token') OR (folder IN ('user', 'webservices') AND element IN ('token', 'alfa'))")->execute();
@@ -433,18 +433,19 @@ foreach ($languages as $language) {
         $size = static fn (int $width) => $tab->call('Emulation.setDeviceMetricsOverride', ['width' => $width, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false]);
 
         foreach (array_filter($made, static fn (array $page): bool => $page['problem'] === '') as $name => $page) {
-            $size(WIDTHS[0]);
-            $tab->evaluate('window.before = true');
-            $tab->call('Page.navigate', ['url' => $page['address']]);
+            $one = [];
 
-            for ($try = 0; $try < 400 && $tab->evaluate('window.before !== true && document.readyState === "complete"') !== true; $try++) {
-                usleep(25000);
-            }
-
-            $one = ['app' => $tab->evaluate('document.querySelectorAll(".alfa-app, body.com_config").length > 0')];
-
+            // Opened anew at each width, as a person opens it: the template folds its menu when a window is made
+            // narrower, and lays its header out by what stands in it as the page opens.
             foreach (WIDTHS as $width) {
                 $size($width);
+                $tab->evaluate('window.before = true');
+                $tab->call('Page.navigate', ['url' => $page['address']]);
+
+                for ($try = 0; $try < 400 && $tab->evaluate('window.before !== true && document.readyState === "complete"') !== true; $try++) {
+                    usleep(25000);
+                }
+
                 $tab->wait(60);
                 $over = (array) $tab->evaluate(OVER);
 
@@ -459,6 +460,7 @@ foreach ($languages as $language) {
                 $one['cells'][$width] = (array) $tab->evaluate(CELLS);
             }
 
+            $one['app'] = $tab->evaluate('document.querySelectorAll(".alfa-app, body.com_config").length > 0');
             $one['text'] = $tab->evaluate('[' . json_encode(ScreenRows::WORDS) . ', ' . json_encode(ScreenRows::WORD) . '].map((name) => (document.querySelector(".alfa-app") || document.body).textContent.includes(name.slice(0, 40)))');
             // Joomla's calendar draws its months as a table in a picker of its own.
             $one['boxless'] = $tab->evaluate('[...document.querySelectorAll(".alfa-app table.table")].filter((table) => !table.closest(".table-responsive, .calendar-container")).map((table) => table.className)');
@@ -521,8 +523,15 @@ $check('[SW3] ★ no screen is wider than its window, at any of the widths, in a
 $check('[SW4] ★ a name of one very long word breaks in its cell, and the cell that names a record keeps its room', $cells, []);
 $check('[SW5] ★ as drawn, every table of the lists and the forms stands in the box that scrolls it', array_keys($drawn), []);
 $dead = array_keys(array_filter($rules, static fn (array $rule): bool => !$rule[0] && $rule[1]));
-$check('[SW6] ★ no rule scoped to the component\'s wrapper names what stands outside it', [\count($rules) > 100 || $only !== [], $dead], [true, []]);
+
+// A rule is judged by every screen: with a few of them opened, it may well name a part of another one.
+if ($only === []) {
+    $check('[SW6] ★ no rule scoped to the component\'s wrapper names what stands outside it', [\count($rules) > 100, $dead], [true, []]);
+} else {
+    echo "  not judged: [SW6], which reads every screen\n";
+}
+
 $check('[SW8] ★ the box cuts off no Columns menu and no tip, on lists of one to four rows', $cutOff, []);
 
 echo \in_array('el-GR', $languages, true) ? '' : "  not measured: the screens in Greek, Joomla's Greek pack is not installed here\n", "\n  {$pass} passed, {$fail} failed\n";
-exit($fail > 0 ? 1 : 0);
+exit(HeadlessChrome::exitCode($fail, $unmeasured));
