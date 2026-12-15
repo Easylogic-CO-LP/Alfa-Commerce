@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Inventory;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -251,7 +252,7 @@ final class InventoryReservedFloorException extends RuntimeException
     ): string {
         self::loadAdministratorStrings();
 
-        $sources = implode(separator: ', ', array: array_map(
+        $sources = StaffWords::few(array_map(
             callback: static fn (array $source): string => (string) $source['source_type'] === 'order'
                 ? Text::sprintf('COM_ALFA_INVENTORY_CLAIM_AHEAD_ORDER', (int) $source['source_id'])
                 : Text::sprintf('COM_ALFA_INVENTORY_CLAIM_AHEAD_SOURCE', (string) $source['source_type'], (int) $source['source_id']),

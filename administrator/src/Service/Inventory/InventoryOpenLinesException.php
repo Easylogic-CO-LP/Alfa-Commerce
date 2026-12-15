@@ -63,8 +63,9 @@ final class InventoryOpenLinesException extends RuntimeException
 
     /**
      * The refusal as the operator reads it, in the current language: the stock
-     * identity by its product's name (and its variant's label), and every order
-     * line that still relies on it with the quantity it has left to deduct.
+     * identity by its product's name (and its variant's label), how many order
+     * lines still rely on it, and the first few with the quantity each has left to
+     * deduct.
      *
      *
      * @since  2.0.0

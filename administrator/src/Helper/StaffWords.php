@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Throwable;
 
 /**
@@ -34,6 +35,9 @@ use Throwable;
  */
 final class StaffWords
 {
+    /** How many records {@see self::few()} names before it says how many more there are. */
+    public const FEW = 5;
+
     /**
      * The words of a language key, with its values in their places.
      *
@@ -92,6 +96,25 @@ final class StaffWords
         self::load();
 
         return NotificationText::readParameter(NotificationText::items($items));
+    }
+
+    /**
+     * Records that a refusal names, when there may be any number of them: the first five, then how many more ("#3, #4,
+     * #5, #6, #7 and 95 more"). The ones that say most are given first.
+     *
+     * @param array $records The records, in words or by number; escaped already where the sentence is markup.
+     * @param string $separator What stands between two of them.
+     *
+     * @since  3.0.0
+     */
+    public static function few(array $records, string $separator = ', '): string
+    {
+        self::load();
+
+        $more = \count($records) - self::FEW;
+
+        return implode($separator, \array_slice($records, 0, self::FEW))
+            . ($more > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_LINES_MORE', $more) : '');
     }
 
     /**

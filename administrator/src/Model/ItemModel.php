@@ -26,6 +26,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
@@ -536,7 +537,7 @@ class ItemModel extends AlfaAdminModel
         if ($losing !== []) {
             $names = self::recordNames(table: '#__alfa_items', langPk: 'id_item', ids: $losing);
             $named = array_map(static fn (int $id): string => ($names[$id] ?? '') !== '' ? $names[$id] . ' (' . $id . ')' : (string) $id, $losing);
-            $refusals[] = new Refusal(code: 'refused', sentence: Text::sprintf('COM_ALFA_BATCH_CATEGORY_MAIN_TAKEN', implode(', ', $named)), pointer: '/batch/category_main');
+            $refusals[] = new Refusal(code: 'refused', sentence: Text::sprintf('COM_ALFA_BATCH_CATEGORY_MAIN_TAKEN', StaffWords::few($named)), pointer: '/batch/category_main');
         }
 
         return [$given, $refusals];
@@ -2706,7 +2707,7 @@ class ItemModel extends AlfaAdminModel
 
             // Any state but the archive, asked for an archived product: refused whole.
             if ($value !== CombinationState::ARCHIVED) {
-                $refusal = Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', implode(', #', $crossing));
+                $refusal = Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', StaffWords::few($crossing, ', #'));
                 $this->setError(error: $refusal);
 
                 if ($queueRefusal) {

@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Pricing;
 
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
@@ -486,7 +487,7 @@ final class DiscountUnits
             $emptied = array_values(array_filter($ruleIds, static fn (int $id): bool => !isset($kept[$id])));
 
             if ($emptied !== []) {
-                throw new RuntimeException(Text::sprintf('COM_ALFA_DISCOUNT_UNIT_LAST_VARIANT', implode(', ', self::ruleNames(db: $db, ruleIds: $emptied))));
+                throw new RuntimeException(Text::sprintf('COM_ALFA_DISCOUNT_UNIT_LAST_VARIANT', StaffWords::few(self::ruleNames(db: $db, ruleIds: $emptied))));
             }
         }
 
