@@ -467,6 +467,8 @@ check('[AA6] its script reads no element by a fixed id and starts one search per
     str_contains($searchbar, "document.querySelectorAll('.alfasearch-wrapper').forEach("),
 ], [0, true]);
 
-echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+// The counts check() keeps.
+['pass' => $passed, 'fail' => $failed] = $GLOBALS;
+echo ($failed ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
 
-exit($fail ? 1 : 0);
+exit($failed ? 1 : 0);
