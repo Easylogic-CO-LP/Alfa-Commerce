@@ -31,8 +31,8 @@ final class HistoryLines
     public const STORED = '(the stored words)';
 
     /**
-     * The entries shown in their stored words, oldest first. A run whose orders have no entry at all proves nothing, and
-     * is answered as a failure.
+     * The entries shown in their stored words, oldest first. A run whose orders have no entry at all proves nothing,
+     * and is answered as a failure.
      *
      * @param DatabaseInterface $db The run's connection.
      * @param list<string> $kept Events read in their stored words on purpose.

@@ -6,12 +6,13 @@
  * Core stores an English summary, the record, and the facts. The History tab says the facts in the reader's language
  * (OrderHistoryHelper::line()); an entry it has no line for is shown as stored, in English, to every reader.
  *
- *   [E1] ★ every call of core and of the shipped plugins that writes an order activity, read from the code: the event of
- *        each is readable (a literal, a constant, or one carried from a literal of the same file).
+ *   [E1] ★ every call of core and of the shipped plugins that writes an order activity, read from the code: the event
+ *        of each is readable (a literal, a constant, or one carried from a literal of the same file).
  *   [E2] ★ every event found so has its line in this suite, and none is listed here that no code writes: a new event
  *        without a sentence turns this red. Each has a label for what happened and for what it happened to.
- *   [E3] ★ each event's line, from the facts its writer stores: an amount in the order's currency, a product by the name
- *        the order holds, a status, a method and a document by name or number, an edit by what changed from what to what.
+ *   [E3] ★ each event's line, from the facts its writer stores: an amount in the order's currency, a product by the
+ *        name the order holds, a status, a method and a document by name or number, an edit by what changed from what
+ *        to what.
  *   [E4] ★ each of those lines is made of the reader's language file: with every text of the file marked, the line
  *        starts with the mark, and no stored word is left.
  *   [E5] ★ every fact those entries keep has a label for the Details box.
@@ -22,14 +23,14 @@
  *        keeps its stored words (no name of the product at hand).
  *   [O2] a status the shop no longer has: the name a stock movement kept, else its number; an edit too large to keep
  *        whole, a document that is not there and facts of another shape: the stored words.
- *   [P1] ★ an event of a plugin keeps the words it was stored with, whatever facts it carries; a value it keeps as a text
- *        of its language file is read in the reader's language in the Details box.
- *   [D1] ★ what decides whether a payment or a shipment may be deleted is read from the same entries and did not change: a payment
- *        completed and then cancelled, and a shipment sent and then set back, hold their status before the edit where
- *        OrderEvidence reads it, and the line says the same change by name.
- *   [W1] ★ the entries the real writers gave this run's orders are all said: none is shown in its stored words. Those of
- *        a product added, a product edited and a coupon removed hold the price, the name and the free shipping their
- *        lines are said from.
+ *   [P1] ★ an event of a plugin keeps the words it was stored with, whatever facts it carries; a value it keeps as a
+ *        text of its language file is read in the reader's language in the Details box.
+ *   [D1] ★ what decides whether a payment or a shipment may be deleted is read from the same entries and did not
+ *        change: a payment completed and then cancelled, and a shipment sent and then set back, hold their status
+ *        before the edit where OrderEvidence reads it, and the line says the same change by name.
+ *   [W1] ★ the entries the real writers gave this run's orders are all said: none is shown in its stored words. Those
+ *        of a product added, a product edited and a coupon removed hold the price, the name and the free shipping
+ *        their lines are said from.
  *   [T1] every table of the shop's holds exactly the rows it held, read on a connection of the census's own under the
  *        shop's prefix, and no statement of the run named a table outside its prefix (IsolatedRun::refused()).
  *
@@ -274,7 +275,8 @@ try {
     $provider = ['provider_refund_id' => 're_1'] + $stated;
     $waits = ' No other refund starts on this order until report %s is recorded, reconciled to an existing refund, or resolved as a duplicate or invalid report.';
 
-    /** @var array<string, list<array{0: array<string, mixed>, 1: string, 2?: int}>> Per event: the stored facts, the line, what the entry is about. */
+    // Per event: the stored facts, the line, and the number of what the entry is about.
+    /** @var array<string, list<array{0: array<string, mixed>, 1: string, 2?: int}>> $events */
     $events = [
         'order.created' => [
             [['source' => 'frontend', 'initial_status' => $open, 'actor_name' => 'System', 'taken_over' => false], "Order created in the status {$run} open"],
