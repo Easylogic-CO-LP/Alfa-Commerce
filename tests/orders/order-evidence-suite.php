@@ -29,14 +29,20 @@
  *         payment and a parcel not sent still are.
  *   [OE6] ★ a status changed by hand does not undo it: a provider's payment and one from the customer's credit that
  *         came in and were set cancelled, and a parcel that was shipped and was set back to pending, stay, and so does
- *         their order.
- *   [OE7] a manual payment is judged by its present status: typed as completed by mistake and set cancelled, it is
- *         deleted, and so is its order.
+ *         their order. So do a provider's payment moved to a manual method after it was cancelled, and a manual refund
+ *         that was completed and set failed.
+ *   [OE7] ★ a manual payment is held by the order's history as a provider's is, whichever way it became completed: at
+ *         its first save in the payment window, by a later save there, by the Standard method's Mark as paid, by the
+ *         settle over REST, or added over REST as completed. Set cancelled afterwards, in the window or over REST, the
+ *         payment stays and the order is not deleted.
  *   [OE8] ★ staff do not move a payment or a parcel to another order.
  *   [OE9] ★ each refusal of a payment's, a refund's or a parcel's delete is a sentence of the language file: what
  *         stands in the way, and what to do where there is something to do. A parcel of a status core does not write is
  *         not said to have left, and one cancelled already is not told to be cancelled. A refund not completed is
  *         deleted once it is set failed, and a parcel of an unknown status once it is set cancelled.
+ *   [OE10] ★ a payment row and its order are judged by one rule: for each kind of row, by hand and of a provider, and
+ *         each status, one core does not know and none too, the row is deleted exactly when it does not keep its order.
+ *         What staff read about a row with no status, an unknown one or no type.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * Fixtures: the kit's customer, its product with stock of the run's own, its Standard method and carrier, a method of a
@@ -61,6 +67,7 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -152,7 +159,7 @@ $ask = static function (string $path) use ($api): array {
     return [(int) $answer['status'], (string) ($answer['json']['errors'][0]['title'] ?? '')];
 };
 
-$rule = 'An order with a document, a payment that came in or that the payment provider holds, a refund (unless it failed or was cancelled), a chargeback, a dispute or a shipment that left the shop is kept on record.';
+$rule = 'An order with a document, a payment that was completed or is authorized, a refund that was completed or is still open, a chargeback, a dispute or a shipment that left the shop is kept on record, also when a status was changed later.';
 $kept = static fn (int $order, string $records): string => 'This order cannot be deleted. Order #' . $order . ' has ' . $records . '. ' . $rule . ' Cancel the order instead.';
 
 /** The stock of the kit's product: on hand, reserved and for sale. */
@@ -183,7 +190,7 @@ $cases = [
         ]);
         PaymentLedger::update($payment, ['id_order' => $o, 'transaction_status' => 'pending']);
 
-        return 'refund #' . $refund . ' (Pending)';
+        return 'payment #' . $payment . ' (it was completed; now Pending), refund #' . $refund . ' (Pending)';
     },
     'a payment from the customer\'s credit' => static function (int $o) use ($db, $p): string {
         $spent = CustomerCreditLedger::spendOnOrder(order: $db->setQuery("SELECT * FROM `{$p}alfa_orders` WHERE id = {$o}")->loadObject(), amount: '30.00');
@@ -356,13 +363,34 @@ $edited = [
         $payment = $pay($o, 'completed', $provider);
         PaymentLedger::update($payment, ['id_order' => $o, 'transaction_status' => 'cancelled'], staff: true);
 
-        return [$row('payments', $o, $payment), 'payment #' . $payment . ' (it came in; now Cancelled)'];
+        return [$row('payments', $o, $payment), 'payment #' . $payment . ' (it was completed; now Cancelled)'];
     },
     'a payment from the customer\'s credit set cancelled' => static function (int $o) use ($row, $db, $p): array {
         $payment = (int) CustomerCreditLedger::spendOnOrder(order: $db->setQuery("SELECT * FROM `{$p}alfa_orders` WHERE id = {$o}")->loadObject(), amount: '30.00')->payment_id;
         PaymentLedger::update($payment, ['id_order' => $o, 'transaction_status' => 'cancelled'], staff: true);
 
-        return [$row('payments', $o, $payment), 'payment #' . $payment . ' (it came in; now Cancelled)'];
+        return [$row('payments', $o, $payment), 'payment #' . $payment . ' (it was completed; now Cancelled)'];
+    },
+    'a provider\'s payment set cancelled, then moved to a manual method' => static function (int $o) use ($provider, $standard, $row, $model, $scalar, $p): array {
+        $payment = (int) PaymentLedger::create(['id_order' => $o, 'payment_type' => 'payment', 'transaction_status' => 'completed', 'amount' => 100.0, 'id_payment_method' => $provider]);
+        $saved = [];
+
+        foreach ([['transaction_status' => 'cancelled'], ['id_payment_method' => $standard]] as $change) {
+            $data = ['id' => $payment, 'id_order' => $o] + $change;
+            $saved[] = $model()->saveOrderPayment($data);
+        }
+
+        $moved = [$saved, $scalar("SELECT payment_method_type FROM `{$p}alfa_order_payments` WHERE id = {$payment}")] === [[true, true], 'standard'];
+
+        return [$moved ? $row('payments', $o, $payment) : ['not moved', $saved], 'payment #' . $payment . ' (it was completed; now Cancelled)'];
+    },
+    'a manual refund set failed, of a manual payment set cancelled' => static function (int $o) use ($pay, $row, $k): array {
+        $payment = $pay($o, 'completed');
+        $refund = (int) (PaymentLedger::refundPayment(paymentId: $payment, amount: $k->money('20.00'), options: ['reason' => 'part'])['refund_id'] ?? 0);
+        PaymentLedger::update($refund, ['id_order' => $o, 'transaction_status' => 'failed'], staff: true);
+        PaymentLedger::update($payment, ['id_order' => $o, 'transaction_status' => 'cancelled'], staff: true);
+
+        return [$row('payments', $o, $refund), 'payment #' . $payment . ' (it was completed; now Cancelled), refund #' . $refund . ' (it was completed; now Failed)'];
     },
     'a parcel shipped, set back to pending' => static function (int $o) use ($parcel, $row): array {
         $id = $parcel($o, 'shipped');
@@ -378,11 +406,48 @@ foreach ($edited as $what => $build) {
     $k->check('[OE6] ★ ' . $what . ': it stays on its order, and the order is not deleted', [$stands, $delete([$id]), $exists($id)], [[false, 409, 1], [false, $kept($id, $records)], true]);
 }
 
-// [OE7]
-$id = $order($taking);
-$payment = $pay($id, 'completed');
-PaymentLedger::update($payment, ['id_order' => $id, 'transaction_status' => 'cancelled'], staff: true);
-$k->check('[OE7] a manual payment typed as completed by mistake and set cancelled is deleted, and so is its order', [$model()->deleteOrderPayment($payment, $id), $delete([$id]), $exists($id)], [true, [true, ''], false]);
+// [OE7] Each way a manual payment becomes completed, then the correction: in the payment window or over REST.
+/** One save of the order screen's payment window; answers the payment's id. */
+$window = static function (int $order, array $fields) use ($model, $standard): int {
+    $data = ['id_order' => $order] + $fields + ['id_payment_method' => $standard, 'payment_type' => 'payment', 'amount' => '100.00'];
+
+    return $model()->saveOrderPayment($data) ? (int) $data['id'] : 0;
+};
+/** One POST of an order's payments over REST; answers its status. */
+$post = static fn (int $order, string $path, array $body): int => (int) $api->request('POST', "v1/alfa/orders/{$order}/payments{$path}", $body, raw: true)['status'];
+$newest = static fn (int $order): int => (int) $scalar("SELECT MAX(id) FROM `{$p}alfa_order_payments` WHERE id_order = {$order}");
+$ways = [
+    'typed as completed at its first save' => static fn (int $o): int => $window($o, ['transaction_status' => 'completed']),
+    'set completed in the payment window' => static fn (int $o): int => $window($o, ['id' => $window($o, ['transaction_status' => 'pending']), 'transaction_status' => 'completed']),
+    'marked as paid with its button' => static function (int $o) use ($window, $post): int {
+        $payment = $window($o, ['transaction_status' => 'pending']);
+
+        return $post($o, "/{$payment}/actions/mark_paid", ['once' => 'paid-' . $payment]) === 200 ? $payment : 0;
+    },
+    'settled over REST' => static function (int $o) use ($window, $post): int {
+        $payment = $window($o, ['transaction_status' => 'pending']);
+
+        return $post($o, "/{$payment}/settle", ['to_status' => 'completed']) === 200 ? $payment : 0;
+    },
+    'added over REST as completed' => static fn (int $o): int => $post($o, '', ['id_payment_method' => $standard, 'amount' => '100.00', 'transaction_status' => 'completed']) === 200 ? $newest($o) : 0,
+];
+$corrections = [
+    'in the payment window' => static fn (int $o, int $payment): bool => $window($o, ['id' => $payment, 'transaction_status' => 'cancelled']) === $payment,
+    'over REST' => static fn (int $o, int $payment): bool => $post($o, "/{$payment}/settle", ['to_status' => 'cancelled']) === 200,
+];
+$status = static fn (int $payment): string => (string) $scalar("SELECT transaction_status FROM `{$p}alfa_order_payments` WHERE id = {$payment}");
+
+foreach ($ways as $what => $complete) {
+    foreach ($corrections as $where => $correct) {
+        $id = $order($taking);
+        $payment = DisputeKit::attempt(static fn () => $complete($id));
+        $came = $status((int) $payment);
+        $corrected = [$correct($id, (int) $payment), $status((int) $payment)];
+        $k->check('[OE7] ★ a manual payment ' . $what . ', set cancelled ' . $where . ': it stays on its order, and the order is not deleted', [
+            $came, $corrected, $row('payments', $id, (int) $payment), $delete([$id]), $exists($id),
+        ], ['completed', [true, 'cancelled'], [false, 409, 1], [false, $kept($id, 'payment #' . $payment . ' (it was completed; now Cancelled)')], true]);
+    }
+}
 
 // [OE8]
 $own = $order($taking);
@@ -428,17 +493,17 @@ $expect = static function (string $what, string $of, int $row, string $sentence)
 
 // The order's 100.00 in parts: the ledger takes no payment beyond what is owed.
 $collected = $pay($id, 'completed', amount: 10.0);
-$expect('collected', 'payment', $collected, "Payment #{$collected} was not deleted: its money came in, so it stays on the order. If the money goes back to the customer, refund it. If it was recorded by mistake, set its status to Cancelled.");
+$expect('collected', 'payment', $collected, "Payment #{$collected} was not deleted: its money came in, so it stays on the order. If the money goes back to the customer, refund it. If it was recorded by mistake, set its status to Cancelled: the payment then stays on the order as cancelled, and the order can be cancelled but not deleted.");
 $given = $write('alfa_order_payments', $pay($id, 'completed', amount: 5.0), 'transaction_status', 'refunded');
 $expect('refunded', 'payment', $given, "Payment #{$given} was not deleted: its money came in and was refunded, so it stays on the order.");
 
 // Before the provider's payments: while its plugin is not installed no refund of the order starts.
 $payment = $pay($id, 'completed', amount: 20.0);
 $refund = $back($payment, '10.00');
-$expect('has a refund', 'payment', $payment, "Payment #{$payment} was not deleted: it has a refund (#{$refund}), so it stays on the order while the refund stands. If the refund did not go through, set its status to Failed or Cancelled first.");
+$expect('collected, with a refund', 'payment', $payment, "Payment #{$payment} was not deleted: its money came in, so it stays on the order. If the money goes back to the customer, refund it. If it was recorded by mistake, set its status to Cancelled: the payment then stays on the order as cancelled, and the order can be cancelled but not deleted.");
 $expect('refund settled', 'payment', $refund, "Refund #{$refund} was not deleted: its money went back to the customer, so it stays on the order. If the payment provider reports that it failed, use its action Record failed refund.");
 PaymentLedger::recordReversal(rowId: $refund, options: ['transaction_id' => 'ev_back_' . $k->run]);
-$expect('refund reversed', 'payment', $refund, "Refund #{$refund} was not deleted: the payment provider reported that it failed after it was completed, and both records stay on the order.");
+$expect('refund reversed', 'payment', $refund, "Refund #{$refund} was not deleted: the payment provider reported that it failed after it was completed. The refund and the record of its failure both stay on the order.");
 $reversal = (int) $scalar("SELECT id FROM `{$p}alfa_order_payments` WHERE id_reversed_payment = {$refund}");
 $expect('reversal', 'payment', $reversal, "Reversal #{$reversal} was not deleted: it records money that came back to the shop, so it stays on the order.");
 
@@ -446,11 +511,15 @@ $held = $pay($id, 'authorized', $provider, amount: 5.0);
 $expect('authorized', 'payment', $held, "Payment #{$held} was not deleted: the payment provider holds its money. Release the money with the payment's own actions; then the payment can be deleted.");
 $once = $pay($id, 'completed', $provider, amount: 5.0);
 PaymentLedger::update($once, ['id_order' => $id, 'transaction_status' => 'cancelled'], staff: true);
-$expect('once', 'payment', $once, "Payment #{$once} was not deleted: its money came in before its status was changed (now: Cancelled), so it stays on the order.");
+$expect('once', 'payment', $once, "Payment #{$once} was not deleted: it was completed before its status was changed (now: Cancelled), so it stays on the order.");
+$typedHeld = $pay($id, 'authorized', amount: 5.0);
+$expect('authorized by hand', 'payment', $typedHeld, "Payment #{$typedHeld} was not deleted: its status is Authorized, so its money is still expected. If it will not come in, set its status to Cancelled, then delete the payment.");
+PaymentLedger::update($typedHeld, ['id_order' => $id, 'transaction_status' => 'cancelled'], staff: true);
+$expect('authorized by hand, set cancelled', 'payment', $typedHeld, '');
 
 $typed = $pay($id, 'completed', $provider, 'refund', 5.0);
 PaymentLedger::update($typed, ['id_order' => $id, 'transaction_status' => 'failed']);
-$expect('refund once', 'payment', $typed, "Refund #{$typed} was not deleted: its money went back to the customer before its status was changed (now: Failed), so it stays on the order.");
+$expect('refund once', 'payment', $typed, "Refund #{$typed} was not deleted: it was completed before its status was changed (now: Failed), so it stays on the order.");
 
 $open = (int) PaymentLedger::create([
     'id_order' => $id, 'payment_type' => 'refund', 'transaction_status' => 'pending', 'amount' => 5.0, 'id_payment_method' => $standard, 'id_refunded_payment' => $collected,
@@ -458,6 +527,21 @@ $open = (int) PaymentLedger::create([
 $expect('refund open', 'payment', $open, "Refund #{$open} was not deleted: it is not completed yet, and its amount is kept for it. If it will not be completed, set its status to Failed or Cancelled; then it can be deleted.");
 PaymentLedger::update($open, ['id_order' => $id, 'transaction_status' => 'failed'], staff: true);
 $expect('refund open, set failed', 'payment', $open, '');
+$unlinked = $pay($id, 'pending', type: 'refund', amount: 5.0);
+$expect('refund open that names no payment', 'payment', $unlinked, "Refund #{$unlinked} was not deleted: it is not completed yet, and its amount is kept for it. If it will not be completed, set its status to Failed or Cancelled; then it can be deleted.");
+PaymentLedger::update($unlinked, ['id_order' => $id, 'transaction_status' => 'cancelled'], staff: true);
+$expect('refund open that names no payment, set cancelled', 'payment', $unlinked, '');
+
+// A payment whose history does not say that it was completed, as an order of an earlier version has it: the refund that
+// names it is all that keeps it.
+$named = $pay($id, 'completed', amount: 5.0);
+$naming = (int) PaymentLedger::create([
+    'id_order' => $id, 'payment_type' => 'refund', 'transaction_status' => 'pending', 'amount' => 5.0, 'id_payment_method' => $standard, 'id_refunded_payment' => $named,
+]);
+$write('alfa_order_payments', $named, 'transaction_status', 'pending');
+$expect('has a refund', 'payment', $named, "Payment #{$named} was not deleted: it has a refund (#{$naming}). If the refund did not go through, set its status to Failed or Cancelled, then delete the payment.");
+PaymentLedger::update($naming, ['id_order' => $id, 'transaction_status' => 'failed'], staff: true);
+$expect('has a refund, set failed', 'payment', $named, '');
 $reported = (int) PaymentLedger::create([
     'id_order' => $id, 'payment_type' => 'refund', 'transaction_status' => 'pending', 'amount' => 5.0, 'id_payment_method' => $standard, 'id_refunded_payment' => $collected,
 ]);
@@ -489,5 +573,61 @@ $app->getMessageQueue(true);
 $k->check('[OE9] ★ a payment that is not there any more: not deleted, and said so', [PaymentLedger::delete($strange + 900000, $id, writer: 'standard'), array_column($app->getMessageQueue(true), 'message')], [
     false, ['Payment #' . ($strange + 900000) . ' was not deleted: it no longer exists. Open the order again to see its payments.'],
 ]);
+
+// [OE10] The run's own table takes a status and a type its columns do not name.
+$db->setQuery("ALTER TABLE `{$p}alfa_order_payments` MODIFY transaction_status varchar(20) NOT NULL, MODIFY payment_type varchar(20) NOT NULL")->execute();
+$id = $order($taking);
+$statuses = [...PaymentLedger::allStatuses(), 'on_approval', ''];
+$going = [
+    'payment' => ['pending', 'failed', 'cancelled'],
+    'authorization' => ['pending', 'failed', 'cancelled'],
+    'refund' => ['failed', 'cancelled'],
+    '' => [],
+];
+$judged = [];
+$expected = [];
+
+foreach ($going as $type => $go) {
+    foreach (['by hand' => 'standard', 'of no method' => '', 'of a provider' => 'zprovider'] as $whose => $element) {
+        foreach ($statuses as $state) {
+            $what = trim(($type ?: 'no type') . ' ' . $whose . ': ' . ($state ?: 'no status'));
+            AccountColumns::plant($db, 'alfa_order_payments', [
+                'id_order' => $id, 'payment_type' => $type, 'transaction_status' => $state, 'amount' => '5.00', 'id_payment_method' => $standard,
+                'payment_method_type' => $element, 'id_currency' => (int) $k->currency->getId(),
+            ]);
+            $one = $newest($id);
+            $keeps = OrderEvidence::refusal(orderIds: [$id]) !== null;
+            $judged[$what] = ['keeps its order' => $keeps, 'stays itself' => $told('payment', $id, $one) !== ''];
+            $expected[$what] = ['keeps its order' => !\in_array($state, $go, true), 'stays itself' => !\in_array($state, $go, true)];
+            $db->setQuery("DELETE FROM `{$p}alfa_order_payments` WHERE id = {$one}")->execute();
+        }
+    }
+}
+
+$k->check('[OE10] ★ a payment row is deleted exactly when it does not keep its order, whatever its kind, its status and who took it', $judged, $expected);
+
+$asked = [];
+$kinds = [];
+// The money the refunds below return.
+$pay($id, 'completed', amount: 20.0);
+
+foreach ([
+    ['payment', '', 'Payment #%d was not deleted: it has no status, so it is not known whether its money came in. If it did not, set its status to Cancelled, then delete it.'],
+    ['payment', 'on_approval', 'Payment #%d was not deleted: Alfa Commerce does not know its status (on_approval), so it is not known whether its money came in. If it did not, set its status to Cancelled, then delete it.'],
+    ['refund', '', 'Refund #%d was not deleted: it has no status, so it is not known whether its money went back to the customer. If it did not, set its status to Cancelled, then delete it.'],
+    ['refund', 'on_approval', 'Refund #%d was not deleted: Alfa Commerce does not know its status (on_approval), so it is not known whether its money went back to the customer. If it did not, set its status to Cancelled, then delete it.'],
+] as [$type, $state, $sentence]) {
+    $one = $write('alfa_order_payments', $pay($id, 'pending', type: $type, amount: 5.0), 'transaction_status', $state);
+    $expect($type . ': ' . ($state ?: 'no status'), 'payment', $one, sprintf($sentence, $one));
+    PaymentLedger::update($one, ['id_order' => $id, 'transaction_status' => 'cancelled'], staff: true);
+    $expect($type . ': ' . ($state ?: 'no status') . ', set cancelled', 'payment', $one, '');
+}
+
+$one = $write('alfa_order_payments', $pay($id, 'pending', amount: 5.0), 'payment_type', '');
+$expect('no type', 'payment', $one, "Payment #{$one} was not deleted: it has no type, so it is not known whether it is a payment or a refund. Choose its type and save it, then delete it.");
+$typed = ['id' => $one, 'id_order' => $id, 'payment_type' => 'payment'];
+$k->check('[OE10] a payment with no type takes one in the payment window', $model()->saveOrderPayment($typed), true);
+$expect('no type, its type chosen', 'payment', $one, '');
+$k->check('[OE10] ★ what staff read about a row with no status, an unknown one or no type, and that it goes once that is corrected', $asked, $kinds);
 
 $k->finish();

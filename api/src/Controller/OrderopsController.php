@@ -690,9 +690,9 @@ class OrderopsController extends OrdersController
      *
      * DELETE v1/alfa/orders/:id/payments/:paymentId
      *
-     * Through the order model's deleteOrderPayment(), the screen's own delete: only a payment that moved no money goes
-     * (pending, failed or cancelled); a completed or refunded payment, one its provider holds, a refund that reserves
-     * its amount, a provider's report and a payment one of them names are refused with 409 and the ledger's sentence.
+     * Through the order model's deleteOrderPayment(), the screen's own delete: only a payment or refund that never
+     * moved money goes (pending, failed or cancelled, and never completed before); an authorized payment, an open
+     * refund, a provider's report and a payment one of them names are refused with 409 and the ledger's sentence.
      * The order's history records the removal, and the answer is the order as it now stands.
      *
      * @return static

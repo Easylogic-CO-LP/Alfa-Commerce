@@ -5857,7 +5857,7 @@ class OrderModel extends AlfaAdminModel
 
     /**
      * Delete the selected orders. An order that is evidence (a document, a
-     * payment that came in or that a provider holds, a refund, a dispute, a
+     * payment that was completed or is authorized, a refund, a dispute, a
      * parcel that left: {@see OrderEvidence}) is never deleted and holds back
      * the whole selection: answered before any plugin is asked, and decided
      * again under the order lock. Each order's payment and shipment plugins get

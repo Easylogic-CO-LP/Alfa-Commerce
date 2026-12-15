@@ -2925,8 +2925,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
     /**
      * Veto hook fired before an order is deleted in the admin.
      *
-     * Core refuses an order with a payment that came in or that the provider
-     * holds, a refund, a dispute, a document or a parcel that left before any
+     * Core refuses an order with a payment that was completed or is authorized,
+     * a refund, a dispute, a document or a parcel that left before any
      * plugin is asked (OrderEvidence). For the others the default allows the
      * deletion. Override to block it via $event->setResult(false), or to run
      * gateway-side cleanup before the order and its related rows are removed.

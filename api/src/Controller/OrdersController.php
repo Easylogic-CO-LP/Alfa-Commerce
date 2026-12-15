@@ -558,7 +558,7 @@ class OrdersController extends ApiController
     }
 
     /**
-     * Delete an order, unless it is evidence: a document, a payment that came in or that a provider holds, a
+     * Delete an order, unless it is evidence: a document, a payment that was completed or is authorized, a
      * refund, a dispute or a parcel that left keeps it for good ({@see OrderEvidence}), and the answer is 409 with the
      * sentence that names them and says to cancel instead.
      *

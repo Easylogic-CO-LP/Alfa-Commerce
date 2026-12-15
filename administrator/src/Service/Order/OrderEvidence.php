@@ -24,7 +24,7 @@ use Joomla\Database\DatabaseDriver;
  *
  *   a document         of any type, issued or voided: it holds its number in the series either way;
  *   a payment          that came in (completed, or refunded since; the customer's credit and manual payments too), or
- *                      whose money a provider holds (authorized);
+ *                      that is authorized;
  *   a refund           that moved money or may still move it: every one not failed or cancelled;
  *   a provider fact    a reversal or a chargeback, whatever its status;
  *   a dispute          decided or not;
@@ -33,13 +33,13 @@ use Joomla\Database\DatabaseDriver;
  * A payment, refund or parcel whose status is none of those the ledgers write counts too: what it did is not known.
  *
  * A status changed by hand does not undo what happened. The order's history keeps the status each change left, so a
- * parcel that left, and a payment of a provider or of the customer's credit that came in, count whatever status they
- * have now. A manual payment (one no plugin took, or the Standard method's) counts by its present status only: its
- * status is the word of the staff member who typed it, who corrects it the same way.
+ * parcel that left, and a payment or refund that was once completed, whoever recorded it, count whatever status they
+ * have now.
  *
  * Asked by the one delete of orders (OrderModel::delete(): the list, the edit screen, the REST API) before any plugin
  * is asked and again under the orders' lock, and by the REST API before it looks for the order in the trash. The
- * ledgers ask it for their own rows, so a record that makes an order evidence is not taken out of the order first.
+ * ledgers ask it for their own rows by the same rule, so a record that makes an order evidence is not taken out of the
+ * order first.
  * Read only.
  *
  * @since  3.0.0
@@ -125,7 +125,7 @@ final class OrderEvidence
 
         $left = self::statusesLeft(orderIds: $orderIds, locked: $locked);
 
-        foreach (self::rows('#__alfa_order_payments', ['payment_type', 'transaction_status', 'payment_method_type'], $orderIds, $locked) as $payment) {
+        foreach (self::rows('#__alfa_order_payments', ['payment_type', 'transaction_status'], $orderIds, $locked) as $payment) {
             $record = self::ofPayment(payment: $payment, left: $left['payment.edited'][(int) $payment->id] ?? []);
 
             if ($record !== null) {
@@ -162,7 +162,7 @@ final class OrderEvidence
     /**
      * What a payment row says in evidence, or null when it is none.
      *
-     * @param object $payment The row: id, payment_type, transaction_status, payment_method_type.
+     * @param object $payment The row: id, payment_type, transaction_status.
      * @param list<string> $left The statuses the row was changed from.
      *
      * @since  3.0.0
@@ -185,7 +185,7 @@ final class OrderEvidence
             return Text::sprintf($name, $id, self::statusName(status: $status));
         }
 
-        return self::moneyOnceMoved(payment: $payment, left: $left)
+        return array_intersect($left, self::MONEY_MOVED) !== []
             ? Text::sprintf($name . '_ONCE', $id, self::statusName(status: $status))
             : null;
     }
@@ -212,43 +212,27 @@ final class OrderEvidence
     }
 
     /**
-     * Whether a payment or refund of a provider, or of the customer's credit, moved money before its status was
-     * changed. A manual one is judged by its present status only.
+     * Whether a payment row stays on its order, for its own delete (PaymentLedger::delete()).
      *
-     * @param object $payment The row: payment_method_type.
-     * @param list<string> $left The statuses the row was changed from.
-     *
-     * @since  3.0.0
-     */
-    private static function moneyOnceMoved(object $payment, array $left): bool
-    {
-        return !PaymentLedger::isManual(element: (string) ($payment->payment_method_type ?? ''))
-            && array_intersect($left, self::MONEY_MOVED) !== [];
-    }
-
-    /**
-     * Whether a payment row stays on its order, for its own delete (PaymentLedger::delete(), which refuses a refund not
-     * settled and a provider fact before it asks): money that moved, money a provider holds, and a payment of a
-     * provider or of the customer's credit that came in before its status was changed.
-     *
-     * @param object $payment The row: id, id_order, payment_type, transaction_status, payment_method_type.
+     * @param object $payment The row: id, id_order, payment_type, transaction_status.
      *
      * @since  3.0.0
      */
     public static function paymentStays(object $payment): bool
     {
-        $status = (string) ($payment->transaction_status ?? '');
+        return self::ofPayment(payment: $payment, left: self::leftBy(event: 'payment.edited', row: $payment)) !== null;
+    }
 
-        if (\in_array($status, self::MONEY_MOVED, true)) {
-            return true;
-        }
-
-        if ($status === PaymentLedger::STATUS_AUTHORIZED) {
-            return (string) ($payment->payment_type ?? '') !== PaymentLedger::TYPE_REFUND
-                && !PaymentLedger::isManual(element: (string) ($payment->payment_method_type ?? ''));
-        }
-
-        return self::moneyOnceMoved(payment: $payment, left: self::leftBy(event: 'payment.edited', row: $payment));
+    /**
+     * Whether a payment or refund was once completed, as its order's history keeps it: what its status was changed from.
+     *
+     * @param object $payment The row: id, id_order.
+     *
+     * @since  3.0.0
+     */
+    public static function moneyOnceMoved(object $payment): bool
+    {
+        return array_intersect(self::leftBy(event: 'payment.edited', row: $payment), self::MONEY_MOVED) !== [];
     }
 
     /**

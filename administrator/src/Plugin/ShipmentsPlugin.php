@@ -1078,8 +1078,8 @@ abstract class ShipmentsPlugin extends Plugin
     /**
      * Veto hook fired before an order is deleted in the admin.
      *
-     * Core refuses an order with a parcel that left, a payment that came in or
-     * that the provider holds, a refund, a dispute or a document before any
+     * Core refuses an order with a parcel that left, a payment that was completed
+     * or is authorized, a refund, a dispute or a document before any
      * plugin is asked (OrderEvidence). For the others the default allows the
      * deletion. Override to block it via $event->setResult(false), or to run
      * carrier-side cleanup before the order and its related rows are removed.
