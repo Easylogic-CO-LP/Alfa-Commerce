@@ -15382,7 +15382,7 @@ final class PaymentLedger
      * no longer than their columns (providerAmount and reportedOn 64 characters,
      * providerCurrency 16). A fact that could not be written would make every
      * outcome of the report fail and keep the order blocked for good; as a fault it
-     * holds the block and says what is wrong.
+     * holds the block, and the payments log says what is wrong.
      *
      * @param mixed $entry The entry.
      * @param Currency $currency The order's currency.

@@ -750,7 +750,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *     failed or cancelled row holds none). The core leaves out, whatever the
      *     plugin lists, a report already booked under its provider id and one
      *     whose outcome it keeps (recorded, reconciled, duplicate or invalid);
-     *     a malformed entry holds the block, shown with what is wrong;
+     *     a malformed entry holds the block, and the payments log says what is
+     *     wrong with it;
      *   - read only from the plugin's own log and the books: it writes nothing,
      *     takes no lock and never calls the provider;
      *   - empty for a payment that is not this plugin's, or that does not exist.
