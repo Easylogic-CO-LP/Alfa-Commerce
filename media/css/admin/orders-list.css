@@ -31,7 +31,6 @@
     padding: 4px 10px;
     border-radius: 5px;
     font-size: 0.85em;
-    white-space: nowrap;
 }
 :where(.alfa-app) .pay-sts {
     display: inline-block;
@@ -104,14 +103,16 @@
 
 /* Detail panel - div-based grid (avoids table.columns script)     */
 :where(.alfa-app) tr.detail-row > td { padding: 0 !important; border-top: none !important; }
-:where(.alfa-app) .dp { background: var(--tertiary-bg, #f8f9fa); border-top: 2px solid var(--border-color, #dee2e6); padding: 12px 16px; }
+/* The panel is as wide as the list, and never makes the list wider. */
+:where(.alfa-app) .dp { contain: inline-size; overflow-wrap: break-word; background: var(--tertiary-bg, #f8f9fa); border-top: 2px solid var(--border-color, #dee2e6); padding: 12px 16px; }
 
 /* Section cards */
 :where(.alfa-app) .dp-section {
     background: var(--card-bg, #fff);
     border: 1px solid var(--border-color, #e0e0e0);
     border-radius: 6px;
-    overflow: hidden;
+    /* What has no room in a part scrolls in it. */
+    overflow: auto hidden;
     margin-bottom: 12px;
 }
 :where(.alfa-app) .dp-section:last-child { margin-bottom: 0; }
@@ -141,7 +142,7 @@
 :where(.alfa-app) .dp-grid-row:hover > div { background: var(--secondary-bg, #f8f9fa); }
 
 /* Product items grid */
-:where(.alfa-app) .dp-items { grid-template-columns: 1fr 90px 50px 100px 100px 100px; }
+:where(.alfa-app) .dp-items { grid-template-columns: minmax(10rem, 1fr) 90px minmax(50px, max-content) 100px 100px 100px; }
 
 :where(.alfa-app) .text-mono { font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; }
 :where(.alfa-app) .text-end { text-align: right; }
@@ -155,8 +156,8 @@
 :where(.alfa-app) .dp-note-block + .dp-note-block { border-top: 1px solid var(--border-color-translucent, #f0f0f0); }
 
 /* Responsive 2-column for shipments + payments */
-:where(.alfa-app) .dp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-@media (max-width: 1200px) { :where(.alfa-app) .dp-cols { grid-template-columns: 1fr; } }
+:where(.alfa-app) .dp-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1200px) { :where(.alfa-app) .dp-cols { grid-template-columns: minmax(0, 1fr); } }
 
 /* Plugin action buttons - rendered by JS from AJAX response       */
 :where(.alfa-app) .dp-actions {

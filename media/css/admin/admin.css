@@ -648,10 +648,42 @@
 
 /* A cell of such a table is as wide as its content asks, up to a width: a longer text takes more lines, and one long
    word (a code, an address, a name without a space) breaks at the cell's edge instead of widening the table. Words that
-   fit stay whole. The table hands the room it has left over to its columns, so a cell may be wider than this. */
-:where(.alfa-app .table-responsive > .table > tbody > tr) > :is(td, th) {
+   fit stay whole. A heading is on one line, as the template has it, but one that is a record's name and wraps as a cell
+   does (text-wrap). The table hands the room it has left over to its columns, so a cell may be wider than this. */
+:where(.alfa-app .table-responsive > .table > tbody > tr) > :is(td, th),
+:where(.alfa-app .table-responsive > .table > thead > tr) > .text-wrap {
     max-inline-size: min(20rem, 60vw);
     overflow-wrap: break-word;
+}
+
+/* The cell that names the record, marked as Joomla's own lists mark it, keeps room for a few words on a line however
+   many columns stand beside it. */
+:where(.alfa-app .table-responsive > .table > * > tr) > .has-context {
+    min-inline-size: 10rem;
+}
+
+/* A badge in a cell stays on one line, as wide as its words; one longer than its cell takes as many lines as it needs
+   instead of lying over the next column. */
+:where(.alfa-app .table-responsive > .table > tbody > tr) > :is(td, th) :is(.badge, .method-badge) {
+    width: max-content;
+    max-width: min(18rem, 52vw);
+    white-space: normal;
+}
+
+/* A tip opens under its icon, where the box would cut it near the list's end: in the last two rows it opens upwards, and
+   a list of three rows or fewer keeps room under it. */
+:where(.alfa-app .table-responsive > .table > tbody > tr:nth-last-child(-n + 2):nth-child(n + 3)) > :is(td, th) {
+    position: relative;
+}
+
+:where(.alfa-app .table-responsive > .table > tbody > tr:nth-last-child(-n + 2):nth-child(n + 3)) [role="tooltip"] {
+    inset-block-end: 100%;
+    inline-size: max-content;
+    max-inline-size: 20rem;
+}
+
+:where(.alfa-app) .table-responsive:has(> .table > tbody > tr:first-child:nth-last-child(-n + 3) [role="tooltip"]) {
+    padding-block-end: 5.5rem;
 }
 
 /* A raw stored value (a path, a key, a transaction id, a SKU): it wraps inside its cell at any character instead of
@@ -717,6 +749,11 @@
 :where(.alfa-app) .resetdefaults-page .changes {
     table-layout: fixed;
     width: 100%;
+}
+
+/* A heading longer than its column wraps in it. */
+:where(.alfa-app) .resetdefaults-page .changes th {
+    white-space: normal;
 }
 
 :where(.alfa-app) .resetdefaults-page .changes th:first-child {

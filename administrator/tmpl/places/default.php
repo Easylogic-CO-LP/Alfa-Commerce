@@ -137,7 +137,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 							</td>
 							
 							<?php // In the tree order a place sits under its parent, one step in a level; in any other, or found by a search or a filter, its trail says where it is. ?>
-							<td<?php echo $treeOrder && (int) $item->depth > 0 ? ' style="padding-inline-start: ' . (0.5 + 1.5 * min(8, (int) $item->depth)) . 'rem;"' : ''; ?> data-places-depth="<?php echo (int) $item->depth; ?>">
+							<td class="has-context"<?php echo $treeOrder && (int) $item->depth > 0 ? ' style="padding-inline-start: ' . (0.5 + 1.5 * min(8, (int) $item->depth)) . 'rem;"' : ''; ?> data-places-depth="<?php echo (int) $item->depth; ?>">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
 									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'places.', AlfaHelper::canCheckin(section: 'places', holder: (int) $item->checked_out, user: $user)); ?>
 								<?php endif; ?>

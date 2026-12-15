@@ -119,7 +119,7 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                                 <?php // With its dates: a published section that has ended or not begun shows Joomla's expired or pending icon. ?>
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'pagesections.', $canChange, 'cb', $item->publish_up, $item->publish_down); ?>
                             </td>
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
                                     <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'pagesections.', AlfaHelper::canCheckin(section: 'pagesections', holder: (int) $item->checked_out, user: $user)); ?>
                                 <?php endif; ?>

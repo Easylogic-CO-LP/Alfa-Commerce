@@ -82,7 +82,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                     0 => ['publish', 'COM_ALFA_LOCATION_STATE_DISABLED', 'COM_ALFA_LOCATIONS_TOGGLE_ENABLE', 'COM_ALFA_LOCATION_STATE_DISABLED', true, 'unpublish', 'unpublish'],
                                 ], $item->state, $i, 'locations.', $canChange); ?>
                             </td>
-                            <td>
+                            <td class="has-context">
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=location.edit&id=' . (int) $item->id); ?>">
                                         <strong><?php echo $this->escape($item->title); ?></strong>

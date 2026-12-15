@@ -74,7 +74,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 								<?php echo HTMLHelper::_('grid.id', $i, $item->id); ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
 								<?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=usergroup.edit&id='.(int) $item->id); ?>">
 										<?php echo $this->escape($item->core_title); ?>

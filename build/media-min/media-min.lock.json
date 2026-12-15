@@ -2,7 +2,7 @@
   "tools": {"css":"1","terser":"5.51.3"},
   "files": {
     "media/css/admin/action-page.css": ["5b97f89e4687c59ca49f8dc87cabf31e46e2b8ec7c4a5313b6ab7e1d87a9fee8", "127708b97f4f42aaf1546d2560661af6214c7a2da900fa5d9311e7930f9f10ff"],
-    "media/css/admin/admin.css": ["e33bd0b69e08a8db7dfcc92c9821f73ae14d72d92bde93f5665fa32b1fc18e69", "29c2c715a7275fce5289177f14b73068cc8902c1d44f3256042dd7ad44ea7930"],
+    "media/css/admin/admin.css": ["535b2a452da1f585a24bc72a30dbeb4af3fb05b00f003ebc3c30d2e991addcc5", "34156bf14a2b46ec4f382425ed252ad86bc083cce62ef437a06e44c477292bf1"],
     "media/css/admin/charts.css": ["64fda9142dc51676a1ad0ed616dc1436d6e7e6fbd441565fd75c9112f312f5ff", "b696cfbdfefd1d3efb37bbcf89a07ec8a85365d70facfc46da7a15d35454e3e8"],
     "media/css/admin/combinations.css": ["87f41a080d9722963d7f457384d5afc648b5518b397fe89326cf6b77bd41ecf2", "7daf348a427dba2ea136d168d37f1448487bc747d9a64166d74d15d6da3eddcf"],
     "media/css/admin/email-positions.css": ["f94aafbd156a75a26fb88fdb823e011b84587c34c1a67be5626cd21a87231df9", "83cf29d5b937d5f97078f7679e872338bcaf1f9679d8812b495f9859c93cfbfe"],
@@ -11,7 +11,7 @@
     "media/css/admin/mediazone.css": ["9d248efc59014b9139a699ea82493cb7384f0e1be327fa00d6bd20b1c07886be", "4f5b9774b6165fcb472b20a9b24c44467004e5b69dcfbf47950e8a15a4dcb82c"],
     "media/css/admin/multilingual-fields.css": ["60282da458c0e7ee4d023736aaf4d8939245040ae69c6a517519f52eeccd07a7", "aea7b52e088a9d60c920d57f94782437bfdd515e2c16f61c4b7e8de65fa32168"],
     "media/css/admin/notifications.css": ["59925d0d30650d8d854b70da6d6d5f723a6640264d3471af67252ce51e73b49f", "d298e348250f42d33746100742661e7b586ebbb137688410bd0315416dc0d828"],
-    "media/css/admin/orders-list.css": ["a9a44c55603dbbe7c4acc920e35bbb1735aa5dfcf657f9ddb356c1f7694fb8bd", "27c2934fe1fdfcfa086b8ba3f2d691adab517382c4c3ad789b05054c24516718"],
+    "media/css/admin/orders-list.css": ["56c6fc301dbca348b930644262e777b9f3190a7c3f4ced5134dd9a7cd059ae69", "c1bcfad83e26d95567aa1eaf190b441ac189102dc704c74a2a7890d1603ad4c1"],
     "media/css/admin/prices.css": ["eb6db6865b4febc53421592c299723a9d5733a8b3ad6d44a9039774cd38403e7", "3067d2f48827f3fa392bd7750ca50ca0b054600c53c0240bb310da45ae3c6b45"],
     "media/css/admin/related-products.css": ["6969ba8ec9dac3ece482fc3c168c5952a796cecba5e3bb629c7b0fa7042c169c", "9f26a352569e3d7df67be316e3fb06b29ff9d62cb8ed7d313c5f8b65570a5b43"],
     "media/css/admin/section-variables.css": ["151e1458e85f6c692cb735744de781664dd86ecd209ceff7faa9d06207789f35", "e8fbbbfd65aa66396705f7a6a7d3b0fbce231cf4411edbbc46a1f9b4a629567f"],

@@ -91,7 +91,7 @@ $item = $this->currentItem;
 
             <!-- Row 1: Identity + transaction status -->
             <div class="d-flex justify-content-between align-items-start mb-1">
-                <div>
+                <div class="flex-grow-1">
                     <!-- #ID + method name -->
                     <span class="text-muted" style="font-size:0.82em">#<?php echo (int) $op->id; ?></span>
                     <strong class="ms-1"><?php echo $this->escape($op->payment_method ?? '-'); ?></strong>
