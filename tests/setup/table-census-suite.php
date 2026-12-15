@@ -56,6 +56,12 @@
  *          counts, named with why in the arm's label. Counted by their count, as before: rows
  *          gone with rows added, a row added below the highest key, more rows than are read one by one, rows gone, and
  *          any move where the process's own writes reach the shop's tables (no copies held, no run)
+ *   [TC19] ★ a suite that runs one of the runner's own jobs writes the rows the shop writes by itself. What the shop
+ *          wrote meanwhile is printed as the environment and not counted (RunnerRows): a Dashboard figures job it
+ *          queued (build 107, the demo), a bell, a fact, and a check of its own that found, told and marked the same as
+ *          the run's. Planted in the shop's tables, each row the run wrote counts, a line each with why, whether
+ *          something on it names the run or only the copies held it; the same read finds them in the run's copies; with
+ *          no copies held it refuses
  *   [TC15] ★ the census holds one folder's names at a time, never the listing: a census of 20,000 files in 100
  *          folders, and a judge that names one of them, raise the process's peak memory by less than 1 MB; of 20,000
  *          files in one folder, by less than 6 MB, what that folder's names take sorted
@@ -97,6 +103,7 @@ require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 $component = \dirname(__DIR__, 2);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', is_dir($component . '/administrator/src') ? $component . '/administrator/src' : $component . '/src');
 require_once \dirname(__DIR__) . '/harness/OwnShop.php';
+require_once \dirname(__DIR__) . '/harness/RunnerRows.php';
 
 use Joomla\Database\Mysqli\MysqliDriver;
 
@@ -764,7 +771,118 @@ $check('[TC18] ★ counted by the count: rows gone with rows added, a row added 
     [['ab1_alfa_item_field_values' => [2, 1]], []],
     [['ab1_alfa_item_field_values' => [2, 3]], [], ': #__alfa_item_field_values from 2 to 3'],
 ]);
+
+// ── TC19 ────────────────────────────────────────────────────────────────────
+echo "TC19 the run's rows among the runner's\n";
+
+/** The queue, the bells and the facts in memory, answering the reads RunnerRows makes of them. */
+final class RunnerTables extends MysqliDriver
+{
+    /** @param array<string, list<array<string, int|string|null>>> $tables The rows, by table. */
+    public function __construct(public array $tables)
+    {
+        parent::__construct(['prefix' => 'ab1_']);
+    }
+
+    public function connect()
+    {
+    }
+
+    public function escape($text, $extra = false)
+    {
+        return addslashes((string) $text);
+    }
+
+    public function setQuery($query, $offset = 0, $limit = 0)
+    {
+        $this->sql = $query;
+
+        return $this;
+    }
+
+    public function loadAssocList($key = '', $column = null)
+    {
+        if (preg_match("/^SELECT `(\w+)`, MD5\(CONCAT_WS\(' ', (.+)\)\) AS `digest` FROM `#__(\w+)` ORDER BY `\\1`$/", (string) $this->sql, $m) !== 1) {
+            throw new \RuntimeException('not a read of the digests: ' . $this->sql);
+        }
+
+        $columns = array_flip(explode('`, `', trim($m[2], '`')));
+        $digests = array_map(static fn (array $row): string => md5(implode(' ', array_intersect_key($row, $columns))), $this->tables[$m[3]]);
+
+        return array_combine(array_column($this->tables[$m[3]], $m[1]), $digests);
+    }
+
+    public function loadAssoc()
+    {
+        if (preg_match("/^SELECT \* FROM `#__(\w+)` WHERE `(\w+)` = '([^']+)'$/", (string) $this->sql, $m) !== 1) {
+            throw new \RuntimeException('not a read of one row: ' . $this->sql);
+        }
+
+        return array_column($this->tables[$m[1]], null, $m[2])[$m[3]] ?? null;
+    }
+}
+
+$job = static fn (int $id, string $handler, int $by, string $at): array => ['id' => $id, 'type' => 'job', 'handler' => $handler, 'scope_key' => $handler, 'created_by' => $by, 'created_at' => '2000-01-01 13:28:' . $at];
+$bell = static fn (int $id, string $key, int $count, string $at): array => ['id' => $id, 'dedup_key' => $key, 'modified' => '2000-01-01 13:28:' . $at, 'message' => '', 'text_args' => '{"title":[' . $count . ']}'];
+$facts = static fn (array $values): array => array_map(static fn (string $name, string $value): array => ['name' => $name, 'value' => $value], array_keys($values), $values);
+$shopFacts = ['catalogue.revision' => '277', 'dashboard.result' => '{"run":"a1"}', 'stock.result' => '{"run":"a2"}'];
+$shopTables = new RunnerTables(['alfa_tasks' => [$job(2296, 'catalogue.index', 0, '00.000001')], 'alfa_notifications' => [$bell(40, 'prices', 3, '00.000002')], 'alfa_meta' => $facts($shopFacts)]);
+// The run's copies: the queue and the bells empty, the facts whole, every id of its range.
+$copies = new RunnerTables(['alfa_tasks' => [], 'alfa_notifications' => [], 'alfa_meta' => $facts($shopFacts)]);
+$runner = RunnerRows::open(shop: $shopTables, copies: $copies);
+$runner->note();
+$foundBefore = $runner->found();
+// The run's Super User, 1900010007, asks for the figures; a job and a bell of the run's that name nothing of it; a bell
+// that counts a number of its range; and a check, its findings, what was told of them and a catalogue's change.
+$runFacts = ['catalogue.revision' => '278', 'dashboard.result' => '{"run":"b1"}', 'notice.stock' => '["unbalanced"]', 'stock.result' => '{"run":"b2"}', 'stock.rows.unbalanced.0' => '[{"id":7}]', 'stock.stale' => '2000-01-01 13:28:48'];
+$runJobs = [$job(1_900_015_000, 'dashboard.figures', 1_900_010_007, '45.000001'), $job(1_900_015_001, 'stock.audit', 0, '45.000002')];
+$runBells = [$bell(1_900_015_000, 'orders', 1_900_010_007, '45.000003'), $bell(1_900_015_001, 'stock', 1, '45.000004')];
+$copies->tables = ['alfa_tasks' => $runJobs, 'alfa_notifications' => $runBells, 'alfa_meta' => $facts($runFacts)];
+$runner->note();
+// Meanwhile the shop: the owner signs in and the Dashboard owes its figures, which a tick keeps; its own check of the
+// stock finds the same, tells the same and marks the same second; it counts the same change of the catalogue.
+$shopTables->tables['alfa_tasks'][] = $job(2297, 'dashboard.figures', 0, '48.000001');
+$shopTables->tables['alfa_notifications'][] = $bell(41, 'stock', 1, '48.000002');
+$shopTables->tables['alfa_meta'] = $facts(['dashboard.result' => '{"run":"c1"}', 'stock.result' => '{"run":"c2"}'] + $runFacts);
+ob_start();
+$leftByShop = $runner->left(arm: 'T1');
+$saidShop = (string) ob_get_clean();
+$shopLine = static fn (string $what): string => '  ENV   [T1] #__' . $what . ', made while the run ran, nothing on it names the run: not counted, not removed' . "\n";
+$check('[TC19] ★ what the shop\'s own work wrote meanwhile is not counted, each new row an ENV line; one of its facts that is only not as it was is not printed', [$leftByShop, $saidShop], [
+    [],
+    $shopLine('alfa_tasks row 2297: job dashboard.figures, scope_key dashboard.figures, created_by 0') . $shopLine('alfa_notifications row 41: dedup_key stock')
+        . $shopLine('alfa_meta notice.stock') . $shopLine('alfa_meta stock.rows.unbalanced.0') . $shopLine('alfa_meta stock.stale'),
+]);
+$check('[TC19] ★ the run\'s rows are found in its copies once it wrote them there, none before', [$foundBefore, $runner->found()], [[], ['alfa_meta', 'alfa_notifications', 'alfa_tasks']]);
+// Planted: what the run wrote in its copies stands in the shop's tables too, under the shop's ids.
+$shopTables->tables = [
+    'alfa_tasks' => [['id' => 2298] + $runJobs[0], ['id' => 2299] + $runJobs[1]],
+    'alfa_notifications' => [['id' => 42] + $runBells[0], ['id' => 43] + $runBells[1]],
+    'alfa_meta' => $facts($runFacts),
+];
+ob_start();
+$leftByRun = $runner->left(arm: 'T1');
+ob_end_clean();
+$check('[TC19] ★ each row of the run\'s planted in the shop\'s tables counts, a line each with why; a moment or a count alone names no one', $leftByRun, [
+    '#__alfa_tasks row 2298: job dashboard.figures, scope_key dashboard.figures, created_by 1900010007 (created_by names 1900010007, of this run\'s id range)',
+    '#__alfa_tasks row 2299: job stock.audit, scope_key stock.audit, created_by 0 (the row the run\'s copies held)',
+    '#__alfa_notifications row 42: dedup_key orders (text_args names 1900010007, of this run\'s id range)',
+    '#__alfa_notifications row 43: dedup_key stock (the row the run\'s copies held)',
+    '#__alfa_meta dashboard.result (the row the run\'s copies held)',
+    '#__alfa_meta notice.stock (the row the run\'s copies held)',
+    '#__alfa_meta stock.result (the row the run\'s copies held)',
+    '#__alfa_meta stock.rows.unbalanced.0 (the row the run\'s copies held)',
+]);
 $seamBase->setValue(null, 0);
+
+try {
+    RunnerRows::open(shop: $shopTables, copies: $copies);
+    $opened = 'opened';
+} catch (\LogicException) {
+    $opened = 'refused';
+}
+
+$check('[TC19] with no copies held it refuses: the run\'s rows would be the shop\'s', $opened, 'refused');
 
 // ── TC15 ────────────────────────────────────────────────────────────────────
 echo "TC15 the census's memory\n";
