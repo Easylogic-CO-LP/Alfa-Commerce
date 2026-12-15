@@ -801,6 +801,7 @@ abstract class AlfaAdminModel extends AdminModel
      */
     public function validate($form, $data, $group = null)
     {
+        $this->keepStoredAuthor(form: $form, data: (array) $data);
         $validate = fn (): array|bool => parent::validate($form, $data, $group);
         $validated = $this->alfaLaidBack !== null ? StoredValues::read(form: $form, work: $validate) : $validate();
 
@@ -844,6 +845,30 @@ abstract class AlfaAdminModel extends AdminModel
         }
 
         return false;
+    }
+
+    /**
+     * The author a record already holds (Created by) is not judged again when it is saved: an account deleted since is
+     * no reason to refuse the change somebody makes to the rest of the record, whose author stays the number it has.
+     * Another author is judged as the form does, an account that exists.
+     *
+     * @param mixed $form The form to validate against.
+     * @param array $data The data to validate.
+     *
+     * @since  3.0.0
+     */
+    private function keepStoredAuthor(mixed $form, array $data): void
+    {
+        $id = $this->alfaRecordId($data);
+        $author = (int) ($data['created_by'] ?? 0);
+
+        if ($id <= 0 || $author <= 0 || !$form instanceof Form || $form->getFieldAttribute('created_by', 'validate') !== 'UserId') {
+            return;
+        }
+
+        if (($this->listValues(ids: [$id], column: 'created_by')[$id] ?? 0) === $author) {
+            $form->setFieldAttribute('created_by', 'validate', '');
+        }
     }
 
     /**

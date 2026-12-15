@@ -50,10 +50,16 @@ $badge = match ($state) {
 $amount = $dispute->amount !== null
     ? $money((string) $dispute->amount)
     : Text::sprintf('COM_ALFA_DISPUTE_CARD_STATED_ONLY', PublishedDecimal::decimal((string) $dispute->stated_amount), $escape((string) $dispute->stated_currency));
+// Who recorded it by hand, by name; an account deleted since has none and is told by its number.
+$recorder = static function (int $userId): string {
+    $name = (string) Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($userId)->name;
+
+    return $name !== '' ? $name : Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $userId);
+};
 $source = match (true) {
     (string) $dispute->source === DisputeLedger::SOURCE_MIGRATED => Text::_('COM_ALFA_DISPUTE_CARD_SOURCE_MIGRATED'),
     (string) $dispute->source === DisputeLedger::SOURCE_PROVIDER => Text::sprintf('COM_ALFA_DISPUTE_CARD_SOURCE_PROVIDER', $escape((string) ($payment->payment_method ?? $dispute->payment_method_type))),
-    default => Text::sprintf('COM_ALFA_DISPUTE_CARD_SOURCE_STAFF', $escape((string) Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById((int) $dispute->created_by)->name)),
+    default => Text::sprintf('COM_ALFA_DISPUTE_CARD_SOURCE_STAFF', $escape($recorder((int) $dispute->created_by))),
 };
 $deadline = '';
 
