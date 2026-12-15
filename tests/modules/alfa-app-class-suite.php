@@ -468,7 +468,8 @@ check('[AA6] its script reads no element by a fixed id and starts one search per
 ], [0, true]);
 
 // The counts check() keeps.
-['pass' => $passed, 'fail' => $failed] = $GLOBALS;
+$passed = (int) $GLOBALS['pass'];
+$failed = (int) $GLOBALS['fail'];
 echo ($failed ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
 
 exit($failed ? 1 : 0);
