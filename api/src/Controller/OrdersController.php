@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReferenceTakenException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
@@ -29,8 +30,6 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
-use RuntimeException;
-use Throwable;
 
 /**
  * The Orders controller
@@ -559,18 +558,14 @@ class OrdersController extends ApiController
     }
 
     /**
-     * Refuse to delete an order that carries issued sales documents.
+     * Delete an order, unless it is evidence: a sales document, a payment that came in or that a provider holds, a
+     * refund, a dispute or a parcel that left keeps it for good ({@see OrderEvidence}), and the answer is 409 with the
+     * sentence that names them and says to cancel instead.
      *
-     * The model enforces this too, and is the real guard; it also covers the
-     * back office, and it decides under the order lock. This override exists
-     * for the HTTP contract: a model setError() surfaces through
-     * ApiController::delete() as a 500, so the refusal has to be raised here to
-     * come out as a 409 carrying the document numbers the operator needs. That
-     * holds for a document issued while the delete ran, which the model refuses
-     * under its lock. An id that names no order answers 404; an order
-     * whose payment or shipping plugin of record cannot be asked is refused by
-     * the model as a DeleteRefusedException, which the guards answer 409 with
-     * its sentence.
+     * Asked here first, so it is the answer whether the order is in the trash or not: putting it there would not make
+     * it deletable. The model asks again, under the order's lock, and is the real guard; its refusal, like that of an
+     * order whose payment or shipping plugin of record cannot be asked, is a DeleteRefusedException, which the guards
+     * answer 409 with its sentence. An id that names no order answers 404.
      *
      * @param int|null $id The record id.
      *
@@ -581,25 +576,19 @@ class OrdersController extends ApiController
     public function delete($id = null)
     {
         $orderId = (int) ($id ?? RequestScalar::read($this->input, 'id', null, 'int'));
-        $model = $this->getModel('order', '', ['ignore_request' => true]);
 
-        if ($model && $orderId > 0) {
+        if ($orderId > 0) {
             $this->refuseMissingOrder(orderId: $orderId);
-            $this->refuseDocumentedOrder(model: $model, orderId: $orderId);
+            $evidence = OrderEvidence::refusal(orderIds: [$orderId]);
+
+            if ($evidence !== null) {
+                throw new Save(message: $evidence->plain, code: 409);
+            }
+
             $this->refuseOrderWithoutCurrency(orderId: $orderId);
         }
 
-        try {
-            $this->guardedDelete($id);
-        } catch (RuntimeException $e) {
-            // Refused after the check above: the order still holds the
-            // document that was issued in between.
-            if ($model && $orderId > 0) {
-                $this->refuseDocumentedOrder(model: $model, orderId: $orderId, previous: $e);
-            }
-
-            throw $e;
-        }
+        $this->guardedDelete($id);
     }
 
     /**
@@ -643,10 +632,9 @@ class OrdersController extends ApiController
     /**
      * Answer 409 with the refusal's sentence when the order names no currency.
      *
-     * The model refuses the delete too, and is the real guard. Raised here
-     * for the same reason as the documents refusal: a model setError()
-     * surfaces through ApiController::delete() as a 500. An id that names no
-     * order is not this refusal's to answer.
+     * The model refuses the delete too, and is the real guard. Raised here as
+     * a sentence of the model's error surfaces through the delete as a 500. An
+     * id that names no order is not this refusal's to answer.
      *
      * @param int $orderId The order id.
      *
@@ -663,31 +651,6 @@ class OrdersController extends ApiController
             if ($e->orderExists()) {
                 throw $e;
             }
-        }
-    }
-
-    /**
-     * Answer 409 with the document numbers when the order holds a sales document.
-     *
-     * @param object $model The order model.
-     * @param int $orderId The order id.
-     * @param Throwable|null $previous The refusal this answers, when there was one.
-     *
-     *
-     * @throws Save When the order holds a document.
-     *
-     * @since  2.0.0
-     */
-    private function refuseDocumentedOrder(object $model, int $orderId, ?Throwable $previous = null): void
-    {
-        $blocked = $model->ordersWithDocuments(pks: [$orderId]);
-
-        if ($blocked !== []) {
-            throw new Save(
-                message: Text::sprintf('COM_ALFA_ORDER_ERROR_DELETE_HAS_DOCUMENTS', implode(separator: ', ', array: $blocked)),
-                code: 409,
-                previous: $previous,
-            );
         }
     }
 

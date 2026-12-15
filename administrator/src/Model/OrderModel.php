@@ -39,7 +39,6 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
-use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
@@ -54,6 +53,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReference;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReferenceTakenException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
@@ -4437,8 +4437,8 @@ class OrderModel extends AlfaAdminModel
         // A LINE ON A SALES DOCUMENT STAYS. The document's line keeps pointing at
         // this row, and once it is gone every later credit naming it is refused for
         // good ("order line #X does not belong to order #Y"). Drafts count, exactly
-        // as they do when the whole order is deleted (ordersWithDocuments()). The
-        // message is set on the model too: the API's removeLine reads it from there.
+        // as they do when the whole order is deleted (OrderEvidence). The message
+        // is set on the model too: the API's removeLine reads it from there.
         $holding = $this->documentsWithLine($id);
 
         if ($holding !== []) {
@@ -5856,12 +5856,13 @@ class OrderModel extends AlfaAdminModel
     private array $deleteRefusals = [];
 
     /**
-     * Delete the selected orders. An order that holds a sales document is never
-     * deleted, and neither is one with a refund that is not settled (a
-     * reservation: PaymentLedger::orderDeleteRefusal()): both are answered
-     * before any plugin is asked, and decided again under the order lock. Each order's payment and shipment plugins get the
-     * onAdminOrderDelete event; if any plugin vetoes (returns false) that order
-     * is skipped. Under the lock the delete is refused when a payment or
+     * Delete the selected orders. An order that is evidence (a sales document,
+     * a payment that came in or that a provider holds, a refund, a dispute, a
+     * parcel that left: {@see OrderEvidence}) is never deleted and holds back
+     * the whole selection: answered before any plugin is asked, and decided
+     * again under the order lock. Each order's payment and shipment plugins get
+     * the onAdminOrderDelete event; if any plugin vetoes (returns false) that
+     * order is skipped. Under the lock the delete is refused when a payment or
      * shipment changed after its plugins were asked. Surviving orders have
      * their related rows removed (deleteRelatedData) before parent::delete runs.
      * A refusal or a failure leaves every selected order as it was and sets the
@@ -5887,7 +5888,7 @@ class OrderModel extends AlfaAdminModel
         // throw was swallowed into "return false" and reported as 204.
         $pks = array_values(array_filter(array_map('intval', (array) $pks)));
 
-        // Permission first: the documents lookup, the plugin vetoes, the stock
+        // Permission first: the evidence lookup, the plugin vetoes, the stock
         // restore and deleteRelatedData() all run before parent::delete() asks.
         if (!AlfaHelper::can(section: 'orders', action: 'delete', user: $this->getCurrentUser())) {
             $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
@@ -5900,34 +5901,24 @@ class OrderModel extends AlfaAdminModel
             return true;
         }
 
-        // A documents refusal holds back the whole selection, and its sentence
-        // says so when several orders were selected.
+        // An order that is evidence holds back the whole selection, and the
+        // sentence says so when several orders were selected. This early answer
+        // spares the payment and shipment plugins a question about an order that
+        // will be refused; the check under the order lock decides.
         $selected = \count($pks);
+        $evidence = OrderEvidence::refusal(orderIds: $pks, selected: $selected);
 
-        // Issued documents are legally immutable and their numbering is
-        // gapless, so an order that holds one is never deleted. This early
-        // answer spares the payment and shipment plugins a question about an
-        // order that will be refused; the check under the order lock decides.
-        $blocked = $this->ordersWithDocuments($pks);
-
-        if ($blocked !== []) {
-            $this->refuseDeleteForDocuments(blocked: $blocked, selected: $selected);
+        if ($evidence !== null) {
+            $this->setError(error: $evidence);
 
             return false;
         }
 
-        // A refund of the order that is not settled reserves its amount: the order is not deleted (core's
-        // rule for every gateway; the check under the order lock decides).
-        if ($this->refuseDeleteForReservations(pks: $pks)) {
-            return false;
-        }
-
-        // An order that names no currency is not deleted. Deleting returns
-        // stock and wallet money and asks each payment and shipment plugin
-        // about the order's money, and none of that can be said without the
-        // order's own currency. The whole selection is refused, before any
-        // plugin is asked and before anything is written. An id that names
-        // no order is not this refusal's to answer.
+        // An order that names no currency is not deleted. Deleting asks each
+        // payment and shipment plugin about the order's money, and that cannot
+        // be said without the order's own currency. The whole selection is
+        // refused, before any plugin is asked and before anything is written.
+        // An id that names no order is not this refusal's to answer.
         foreach ($pks as $pk) {
             try {
                 OrderCurrency::of(orderId: $pk);
@@ -5972,7 +5963,7 @@ class OrderModel extends AlfaAdminModel
                 // asked for its veto, its method deleted or not. A row that
                 // records no type (written before the snapshot existed) has no
                 // plugin to ask, as a store-credit row has none: the core's own
-                // refusals (issued documents, refunds not settled) still stand.
+                // refusal (OrderEvidence) still stands.
                 // The plugin may be uninstalled; none of it may fatal a delete.
                 $paymentType = ActionRegistry::methodType($payment, 'payment_method_type');
 
@@ -6062,24 +6053,21 @@ class OrderModel extends AlfaAdminModel
 
         try {
             // The orders are locked before anything else is read. Issuing a
-            // document locks its order first as well, so the check below sees
-            // every document issued before this point, and an issue that comes
-            // later waits for this delete and then finds no order.
+            // document, a payment, a refund, a dispute and a parcel lock their
+            // order first as well, so the check below sees every one written
+            // before this point, and one that comes later waits for this delete
+            // and then finds no order.
             $db->setQuery(
                 'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_orders')
                 . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', array_map('intval', $pks)) . ')'
                 . ' ORDER BY ' . $db->quoteName('id') . ' FOR UPDATE',
             )->loadColumn();
 
-            $blocked = $this->ordersWithDocuments(pks: $pks);
-            $reserved = $blocked === [] && $this->refuseDeleteForReservations(pks: $pks);
+            $evidence = OrderEvidence::refusal(orderIds: $pks, selected: $selected, locked: true);
 
-            if ($blocked !== [] || $reserved) {
+            if ($evidence !== null) {
                 TransactionState::rollBackLevel($db);
-
-                if ($blocked !== []) {
-                    $this->refuseDeleteForDocuments(blocked: $blocked, selected: $selected);
-                }
+                $this->setError(error: $evidence);
 
                 return false;
             }
@@ -6102,7 +6090,7 @@ class OrderModel extends AlfaAdminModel
                 InventoryBridge::restoreOrder((int) $pk);
             }
 
-            $walletReturns = $this->deleteRelatedData($pks);
+            $this->deleteRelatedData($pks);
 
             // The vetoes were asked above; the after-events are heard once the
             // delete has committed.
@@ -6133,110 +6121,7 @@ class OrderModel extends AlfaAdminModel
             return false;
         }
 
-        // The wallet returns' committed lines, once they are committed; every
-        // rollback path above returns before reaching them. Through PostCommit:
-        // nested in a caller's transaction, whose commit only released
-        // a SAVEPOINT here, they wait for its outermost commit.
-        foreach ($walletReturns as $entry) {
-            PostCommit::defer(
-                db:    Factory::getContainer()->get('DatabaseDriver'),
-                label: 'a committed wallet return of a deleted order',
-                work:  static function () use ($entry): void {
-                    CustomerCreditLedger::logCommitted($entry);
-                },
-            );
-        }
-
         return true;
-    }
-
-    /**
-     * Refuse deleting orders while a refund of one of them is not settled (pending or authorized: it
-     * reserves its amount, {@see PaymentLedger::orderDeleteRefusal()}): the whole selection is refused and
-     * the operator reads why, per order.
-     *
-     * @param array $pks The order ids about to be deleted.
-     *
-     * @return bool True when refused (the error is set); false when none stands in the way.
-     *
-     * @since  2.1.0
-     */
-    private function refuseDeleteForReservations(array $pks): bool
-    {
-        $refusals = array_values(array_filter(array_map(
-            static fn ($pk): ?string => PaymentLedger::orderDeleteRefusal(orderId: (int) $pk),
-            $pks,
-        )));
-
-        if ($refusals === []) {
-            return false;
-        }
-
-        // A refusal of the model's own rule: the REST delete answers it 409 with its sentence, as the plugin
-        // of record's refusal of delete().
-        $refusal = implode(' ', $refusals);
-        $this->setError(error: new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal));
-
-        return true;
-    }
-
-    /**
-     * The document numbers standing in the way of deleting these orders.
-     *
-     * Drafts count. A draft already holds its id_series and is treated as
-     * consuming the series everywhere else (SeriesModel::hasIssuedDocuments),
-     * so filtering on status here would let a delete burn a reserved number.
-     *
-     * @param array $pks The order ids about to be deleted.
-     *
-     * @return string[] Human-readable document identifiers, empty when clear.
-     *
-     * @since  2.0.0
-     */
-    public function ordersWithDocuments(array $pks): array
-    {
-        if ($pks === []) {
-            return [];
-        }
-
-        $db = $this->getDatabase();
-        $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'id_order', 'number_formatted']))
-            ->from($db->quoteName('#__alfa_documents'))
-            ->whereIn($db->quoteName('id_order'), $pks)
-            ->order($db->quoteName('id') . ' ASC');
-
-        $rows = $db->setQuery(query: $query)->loadObjectList() ?: [];
-
-        return array_map(
-            static fn (object $row): string => ((string) $row->number_formatted !== ''
-                ? (string) $row->number_formatted
-                : '#' . (int) $row->id) . ' (order ' . (int) $row->id_order . ')',
-            $rows,
-        );
-    }
-
-    /**
-     * Refuse a delete for the documents that stand in its way.
-     *
-     * The operator's copy renders as HTML, so the frozen document numbers are
-     * escaped there.
-     *
-     * @param string[] $blocked The documents, as ordersWithDocuments() names them.
-     * @param int $selected How many orders were selected: a selection is
-     *                      refused whole, and the sentence says so.
-     *
-     *
-     * @since  2.0.0
-     */
-    private function refuseDeleteForDocuments(array $blocked, int $selected): void
-    {
-        $this->setError(
-            error: Text::sprintf(
-                $selected > 1 ? 'COM_ALFA_ORDER_ERROR_DELETE_HAS_DOCUMENTS_SELECTION' : 'COM_ALFA_ORDER_ERROR_DELETE_HAS_DOCUMENTS',
-                htmlspecialchars(string: implode(separator: ', ', array: $blocked), flags: ENT_QUOTES, encoding: 'UTF-8'),
-            ),
-        );
     }
 
     /**
@@ -6326,8 +6211,7 @@ class OrderModel extends AlfaAdminModel
     /**
      * The documents that carry one order line, by number.
      *
-     * Drafts count, for the reason ordersWithDocuments() gives: a draft already
-     * holds its series.
+     * Drafts count: a draft already holds its number in the series.
      *
      * @param int $orderItemId The order line id.
      *
@@ -6358,17 +6242,16 @@ class OrderModel extends AlfaAdminModel
     /**
      * Remove all rows belonging to the given orders: items, payments, shipments,
      * activity log, and the guest (id_user = 0) delivery/invoice user_info records.
-     * Sales documents are never among them: the caller holds the orders' lock
-     * and has refused every order that holds one.
+     * No sales document, no money that moved and no dispute is among them, and
+     * the customer's credit holds nothing for them: the caller holds the
+     * orders' lock and has refused every order that is evidence
+     * ({@see OrderEvidence}).
      *
      * @param array $pks The order ids whose related data should be deleted.
      *
-     * @return object[] The wallet counter-entries written inside the caller's
-     *                  transaction, for it to log as committed after its COMMIT.
-     *
      * @since  1.0.0
      */
-    protected function deleteRelatedData(array $pks): array
+    protected function deleteRelatedData(array $pks): void
     {
         $db = $this->getDatabase();
 
@@ -6414,101 +6297,9 @@ class OrderModel extends AlfaAdminModel
         $db->setQuery($query);
         $db->execute();
 
-        // Wallet money is returned before its record is destroyed
-        // Deleting an order deletes its payment rows, and a wallet spend is a
-        // payment row: the customer's balance stays debited while the only
-        // thing that justified the debit disappears. That is money taken from
-        // a customer for an order that no longer exists, not a bookkeeping
-        // detail, a balance they can see.
-        //
-        // WHAT IS RETURNED IS THE NET THE ORDER STILL HOLDS, from the wallet
-        // ledger, never a payment row's amount. A spend partly refunded to
-        // the wallet already had that part back: returning the whole spend
-        // again created money (fund 30, spend 20, refund 5, delete -> 35). And
-        // a spend whose row is not settled (pending) still holds the wallet's
-        // money, which the settled rows alone never returned. Per customer:
-        // the ledger entry, not the order's current customer, says whose
-        // money it is, so an order reassigned after the spend repays the
-        // person who paid.
-        //
-        // The caller holds the orders' lock: a refund settling its wallet leg
-        // locks them too (PaymentLedger), so it is either in the locking read
-        // below or waits for this delete, never returned twice.
-        //
-        // Gateway money cannot be answered this way (the bank has it, and only
-        // a real refund moves it back), so this returns the money the shop
-        // itself is holding and says so loudly about the rest.
-        $walletReturns = [];
-
-        foreach (CustomerCreditLedger::heldByOrders($pks) as $spentOrderId => $byUser) {
-            foreach ($byUser as $userId => $held) {
-                try {
-                    $walletReturns[] = CustomerCreditLedger::credit(
-                        userId:     $userId,
-                        amount:     $held->getAmount(),
-                        sourceType: CustomerCreditLedger::SOURCE_ORDER,
-                        sourceId:   $spentOrderId,
-                        note:       'Order #' . $spentOrderId . ' was deleted: wallet money it still held returned.',
-                        // JOINS the delete's transaction; it must never open its
-                        // own. MySQL's START TRANSACTION implicitly commits the one
-                        // already open, so a managed call here committed the
-                        // half-finished purge and left the later rollback with
-                        // nothing to undo: measured as a customer refunded for an
-                        // order that was still there afterwards.
-                        manageTransaction: false,
-                    );
-                } catch (Throwable $e) {
-                    // The counter-entry is the whole point; if it cannot be
-                    // written the deletion must not quietly proceed as if the
-                    // customer had been repaid.
-                    Log::add(
-                        'CRITICAL: order #' . $spentOrderId . ' deletion could not return the wallet money it held ('
-                        . $held->getAmount() . ') to user #' . $userId . ': ' . ErrorText::of($e),
-                        Log::CRITICAL,
-                        'com_alfa.orders',
-                    );
-
-                    throw $e;
-                }
-            }
-        }
-
-        // Gateway money that is about to lose its record. Nothing here can
-        // give it back, so the only honest act is to leave a trail.
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select('COALESCE(SUM(' . $db->quoteName('amount') . '), 0)')
-                ->from($db->quoteName('#__alfa_order_payments'))
-                ->whereIn('id_order', $pks)
-                ->where(PaymentLedger::settledPaymentPredicate())
-                ->whereNotIn(
-                    $db->quoteName('payment_method_type'),
-                    PaymentLedger::NON_GATEWAY_TYPES,
-                    ParameterType::STRING,
-                ),
-        );
-        $gatewayCollected = (float) $db->loadResult();
-
-        if ($gatewayCollected > 0.0) {
-            Log::add(
-                'Orders ' . implode(', ', array_map('intval', $pks)) . ' deleted while holding '
-                . $gatewayCollected . ' collected at a gateway: those payment records are gone and the'
-                . ' money was NOT refunded. Refund at the gateway if that was not intended.',
-                Log::CRITICAL,
-                'com_alfa.orders',
-            );
-        }
-
         // The kept outcomes of the provider refund reports of these orders' payments.
         $query = $db->getQuery(true)
             ->delete($db->quoteName('#__alfa_refund_report_outcomes'))
-            ->whereIn('id_order', $pks);
-        $db->setQuery($query);
-        $db->execute();
-
-        // The records of their decided disputes (an undecided one refused the delete before this point).
-        $query = $db->getQuery(true)
-            ->delete($db->quoteName('#__alfa_order_disputes'))
             ->whereIn('id_order', $pks);
         $db->setQuery($query);
         $db->execute();
@@ -6542,8 +6333,6 @@ class OrderModel extends AlfaAdminModel
                 ->whereIn($db->quoteName('id'), $pks),
         )->loadRowList() ?: [];
         (new UnusedGuestDetails(db: TransactionState::driver(db: $db)))->delete(ids: array_merge(...$details), besideOrders: $pks);
-
-        return $walletReturns;
     }
 
     // PREFILL DATA: For AJAX partial updates

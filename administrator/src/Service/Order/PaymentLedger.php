@@ -9617,55 +9617,50 @@ final class PaymentLedger
     }
 
     /**
-     * Why an order may not be deleted for its undecided disputes or its refunds, or null. A dispute in inquiry, open
-     * or under review is a case the bank has not decided: deleting the order would lose its record. A refund row of
-     * it that is not settled
-     * (pending or authorized: a gateway's request in flight, a provider refund held, one whose money the
-     * provider moved and the books do not hold yet, a refund typed and not settled) reserves its amount, and
-     * deleting the order would discard it with no trace. Asked by every order delete path (the order model:
-     * the admin list, the edit screen, the REST API), before any plugin is asked and again under the order's
-     * lock. A settled, failed or cancelled refund does not stand in the way here.
+     * Whether money of the order may still go back on its own: a refund of it is not settled (pending or authorized: a
+     * gateway's request in flight, a provider refund held, one whose money the provider moved and the books do not
+     * hold yet, a refund typed and not settled), or the bank has not decided a dispute of it. Such an order is not paid
+     * again (PayAgain). Read only.
      *
      * @param int $orderId The order.
      *
-     * @return string|null The refusal, translated, naming each such row; null when none.
-     *
-     * @since  2.1.0
+     * @since  3.0.0
      */
-    public static function orderDeleteRefusal(int $orderId): ?string
+    public static function returnOpen(int $orderId): bool
     {
         if ($orderId <= 0) {
-            return null;
+            return false;
         }
 
-        // A case the bank has not decided is still running: the order is its record.
-        $undecided = self::disputeIds(orderId: $orderId, undecidedOnly: true);
-
-        if ($undecided !== []) {
-            return Text::sprintf('COM_ALFA_ORDER_DELETE_DISPUTE_UNDECIDED', $orderId, '#' . implode(', #', $undecided));
+        if (self::disputeIds(orderId: $orderId, undecidedOnly: true) !== []) {
+            return true;
         }
 
         $db = self::db();
-        $rows = $db->setQuery(
+
+        return (bool) $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'amount', 'transaction_status']))
+                ->select('1')
                 ->from($db->quoteName(self::TABLE))
                 ->where($db->quoteName('id_order') . ' = ' . $orderId)
                 ->where($db->quoteName('payment_type') . ' = ' . $db->quote(self::TYPE_REFUND))
-                ->whereIn($db->quoteName('transaction_status'), self::REFUND_RESERVING_STATUSES, ParameterType::STRING)
-                ->order($db->quoteName('id') . ' ASC'),
-        )->loadObjectList() ?: [];
+                ->whereIn($db->quoteName('transaction_status'), self::REFUND_RESERVING_STATUSES, ParameterType::STRING),
+            0,
+            1,
+        )->loadResult();
+    }
 
-        if ($rows === []) {
-            return null;
-        }
-
-        $items = array_map(
-            static fn (object $row): string => sprintf('#%d (%s, %s)', (int) $row->id, self::money($row->amount, $orderId)->abs()->format(), Text::_('COM_ALFA_STATUS_' . strtoupper((string) $row->transaction_status))),
-            $rows,
-        );
-
-        return Text::sprintf('COM_ALFA_ORDER_DELETE_REFUND_RESERVED', $orderId, implode(', ', $items));
+    /**
+     * Whether a payment is a manual one, the word of the staff member who typed it: no plugin took it, or the Standard
+     * method did, which has no provider. The customer's credit is not: the wallet's ledger holds its spend.
+     *
+     * @param string $element The payment's payment_method_type.
+     *
+     * @since  3.0.0
+     */
+    public static function isManual(string $element): bool
+    {
+        return $element === '' || $element === self::STANDARD_METHOD;
     }
 
     /**

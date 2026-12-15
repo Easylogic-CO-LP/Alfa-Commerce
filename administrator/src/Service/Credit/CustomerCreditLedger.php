@@ -1498,9 +1498,8 @@ final class CustomerCreditLedger
      * caller may yet roll it back. The owner that has just committed states the
      * outcome here, in the same shape, so the log keeps one success line per
      * durable entry and none for an entry a rollback undid. The owners are
-     * applyCreditNote(), spendOnOrder(), PaymentLedger::create(), update() and
-     * updateIfStatus() (the rows settleWalletForPayment() wrote), and
-     * OrderModel::delete() (the wallet returns of a deleted order). Call it
+     * applyCreditNote(), spendOnOrder(), and PaymentLedger::create(), update()
+     * and updateIfStatus() (the rows settleWalletForPayment() wrote). Call it
      * after the COMMIT and never on the rollback path.
      *
      * @param object $entry The row write() returned (carries balance_after).
@@ -1870,7 +1869,8 @@ final class CustomerCreditLedger
     }
 
     /**
-     * The wallet money each customer still has applied to these orders, net.
+     * The wallet money each customer still has applied to these orders, net: an
+     * order that holds any is never deleted (OrderEvidence).
      *
      * Read from the ledger, which is the truth; payment rows only mirror it.
      * Every movement a wallet makes FOR an order is written with source
@@ -1882,12 +1882,10 @@ final class CustomerCreditLedger
      *   a return: a refund to the wallet, a cancelled,
      *     failed or refunded payment (PaymentLedger)          +
      *   a clawback of a return when the payment revives       -
-     *   an earlier deletion's return (OrderModel)             +
      *
      * Not counted: `manual` and `promotion` entries name no order, and a
      * credit note's `credit_note` entries are money the order GAVE, keyed by
-     * the document; an order that has documents cannot be deleted
-     * (OrderModel::ordersWithDocuments()), so none can meet this read.
+     * the document.
      *
      * A net at or above zero holds nothing: the wallet has had everything
      * back, and more is never taken from it here. A LOCKING read: the caller
