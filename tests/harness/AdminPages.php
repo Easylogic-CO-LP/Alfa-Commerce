@@ -2,8 +2,8 @@
 
 /**
  * TEST ONLY: whole pages of the administrator, as a browser is given them, for a suite that opens them in headless
- * Chrome (harness/HeadlessChrome.php): the template with its header, menu and toolbar, the component's screen in it, and
- * every style and script they name.
+ * Chrome (harness/HeadlessChrome.php): the template with its header, menu and toolbar, the component's screen in it,
+ * and every style and script they name.
  *
  * Each page is made by a process of its own that runs Joomla's administrator application on the suite's run of its own
  * tables (AdminPageWorker.php), signed in as the account given, and is written to a folder of this process's own.

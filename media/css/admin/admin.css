@@ -656,8 +656,8 @@
     position: relative;
 }
 
-/* The Columns chooser Joomla puts above a list table sits inside that box: while its menu is open the box shows the menu
-   whole below itself, and still cuts the table at its sides, so the page stays as wide as its window. */
+/* The Columns chooser Joomla puts above a list table sits inside that box: while its menu is open the box shows the
+   menu whole below itself, and still cuts the table at its sides, so the page stays as wide as its window. */
 :where(.alfa-app) .table-responsive:has(> .dropdown > .dropdown-menu.show) {
     overflow: clip visible;
 }
@@ -686,8 +686,8 @@
     white-space: normal;
 }
 
-/* A tip opens under its icon, where the box would cut it near the list's end: in the last two rows it opens upwards, and
-   a list of three rows or fewer keeps room under it. */
+/* A tip opens under its icon, where the box would cut it near the list's end: in the last two rows it opens upwards,
+   and a list of three rows or fewer keeps room under it. */
 :where(.alfa-app .table-responsive > .table > tbody > tr:nth-last-child(-n + 2):nth-child(n + 3)) > :is(td, th) {
     position: relative;
 }

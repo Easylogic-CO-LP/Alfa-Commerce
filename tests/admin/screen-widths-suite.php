@@ -24,9 +24,9 @@
  *   [SW8] ★ the box cuts nothing off: on lists of one to four rows Joomla's Columns menu opens whole, and every tip
  *         of a row's icons is inside the box
  *
- * The pages are made on a run of the suite's own tables (harness IsolatedRun), filled by harness ScreenRows, by Joomla's
- * administrator application in processes of their own (harness AdminPages). SW1, SW5's code and SW7 read the code; the
- * rest needs the installed copy and headless Chrome. Greek is read where Joomla's Greek pack is installed.
+ * The pages are made on a run of the suite's own tables (harness IsolatedRun), filled by harness ScreenRows, by
+ * Joomla's administrator application in processes of their own (harness AdminPages). SW1, SW5's code and SW7 read the
+ * code; the rest needs the installed copy and headless Chrome. Greek is read where Joomla's Greek pack is installed.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/screen-widths-suite.php
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/screen-widths-suite.php only=items,options
@@ -233,7 +233,8 @@ const CUTS = <<<'JS'
 /**
  * In the page: the selectors scoped to the wrapper, each with whether it matches and whether what follows the scope
  * matches on its own, in the wrapper (what it names above its element is then outside) or out of it. A state (hovered,
- * open, shown) and a drawn part are read as the element at rest. The content of a dialog the page holds in a template is put outside the wrapper, as Joomla's dialog does.
+ * open, shown) and a drawn part are read as the element at rest. The content of a dialog the page holds in a template
+ * is put outside the wrapper, as Joomla's dialog does.
  */
 const SCOPED = <<<'JS'
     (() => {

@@ -7,9 +7,9 @@
  * template, its modules and the component's dispatcher, nothing stubbed. After the page it writes AdminPages::MARK and
  * its answer as JSON: the status and the address it was sent on to, the run it was on, and what ended it.
  *
- * The session is the process's own (Joomla's for the command line, kept in memory), with the account given signed in and
- * the record the address names held for editing, as the edit task holds it before it sends the browser to the form. The
- * request arrives in the environment: ALFA_ADMIN_PAGE_QUERY, ALFA_ADMIN_PAGE_USER, ALFA_ADMIN_PAGE_LANGUAGE,
+ * The session is the process's own (Joomla's for the command line, kept in memory), with the account given signed in
+ * and the record the address names held for editing, as the edit task holds it before it sends the browser to the form.
+ * The request arrives in the environment: ALFA_ADMIN_PAGE_QUERY, ALFA_ADMIN_PAGE_USER, ALFA_ADMIN_PAGE_LANGUAGE,
  * ALFA_ADMIN_PAGE_ROWS, the rows a list shows on a page, and ALFA_ADMIN_PAGE_SITE, the address the page is served at:
  * the last two are list_limit and live_site in this process's memory only.
  *

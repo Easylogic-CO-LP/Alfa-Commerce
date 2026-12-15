@@ -42,7 +42,8 @@ final class ScreenRows
      * @param callable(string, array<string, mixed>): int $post A record made over the REST API: its resource and its
      *                                                          body, answered with its id.
      *
-     * @return array<string, list<int>> The ids made, by the list that shows them: the many words first, the word second.
+     * @return array<string, list<int>> The ids made, by the list that shows them: the many words first, the word
+     *                                  second.
      */
     public static function fill(DatabaseInterface $db, callable $post): array
     {
