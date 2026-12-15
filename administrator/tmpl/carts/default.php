@@ -133,13 +133,13 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                       // the pointer had to become real. ?>
                                 <?php if ($isMember) : ?>
                                     <div><?php echo $this->escape((string) ($item->account_name ?? '')); ?></div>
-                                    <div class="small text-muted"><?php echo EmailAddress::forCell((string) ($item->account_email ?? '')); ?></div>
+                                    <div class="small text-muted"><?php echo EmailAddress::markup((string) ($item->account_email ?? '')); ?></div>
                                 <?php elseif (trim((string) ($item->guest_name ?? '')) !== '' || trim((string) ($item->guest_email ?? '')) !== '') : ?>
                                     <div>
                                         <?php echo $this->escape((string) ($item->guest_name ?? '')); ?>
                                         <span class="badge bg-light text-dark border"><?php echo Text::_('COM_ALFA_CUSTOMER_KIND_GUEST'); ?></span>
                                     </div>
-                                    <div class="small text-muted"><?php echo EmailAddress::forCell((string) ($item->guest_email ?? '')); ?></div>
+                                    <div class="small text-muted"><?php echo EmailAddress::markup((string) ($item->guest_email ?? '')); ?></div>
                                 <?php else : ?>
                                     <span class="text-muted"><?php echo Text::_('COM_ALFA_CARTS_ANONYMOUS'); ?></span>
                                 <?php endif; ?>

@@ -99,15 +99,15 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                     <?php if ($canEdit) : ?>
                                     <a href="<?php echo $editLink; ?>"
                                        title="<?php echo Text::_('JACTION_EDIT'); ?>">
-                                        <?php echo $this->escape($item->username); ?>
+                                        <?php echo EmailAddress::markup((string) $item->username); ?>
                                     </a>
                                     <?php else : ?>
-                                        <?php echo $this->escape($item->username); ?>
+                                        <?php echo EmailAddress::markup((string) $item->username); ?>
                                     <?php endif; ?>
                                 </td>
 
                                 <td class="d-none d-md-table-cell">
-                                    <?php echo EmailAddress::forCell((string) $item->email); ?>
+                                    <?php echo EmailAddress::markup((string) $item->email); ?>
                                 </td>
 
                                 <td class="d-none d-md-table-cell">

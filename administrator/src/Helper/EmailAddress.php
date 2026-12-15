@@ -12,23 +12,25 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 /**
- * An e-mail address as a list prints it: the one place that says where it may break.
+ * An e-mail address standing by itself on a screen, in a list's cell or on a card: the one place that says where it may
+ * break.
  *
  * @since  3.0.0
  */
 final class EmailAddress
 {
     /**
-     * The address as markup for a cell of a list, escaped: one longer than its cell breaks after its @, so the name and
-     * the domain each stay whole on a line, where they fit one.
+     * The address as markup, escaped: one longer than its line breaks after its @, so the name and the domain each stay
+     * whole on a line, where they fit one. A text with no @ in it is the text escaped, so a username, which may be an
+     * address, is printed here too.
      *
-     * @param string $address The address as stored.
+     * @param string $address The address, or the username, as stored.
      *
      * @return string The markup, ready to print.
      *
      * @since  3.0.0
      */
-    public static function forCell(string $address): string
+    public static function markup(string $address): string
     {
         return str_replace('@', '@<wbr>', htmlspecialchars($address, ENT_QUOTES, 'UTF-8'));
     }

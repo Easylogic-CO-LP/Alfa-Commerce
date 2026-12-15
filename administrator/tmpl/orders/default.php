@@ -279,7 +279,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                         <div class="customer-name"><?php echo $this->escape($customer['name']); ?></div>
 									<?php endif; ?>
 									<?php if ($customer['email'] !== '') : ?>
-                                        <div class="customer-email"><?php echo EmailAddress::forCell($customer['email']); ?></div>
+                                        <div class="customer-email"><?php echo EmailAddress::markup($customer['email']); ?></div>
 									<?php endif; ?>
 									<?php if ($customer['name'] === '' && $customer['email'] === '') : ?>
                                         <span class="text-muted"><?php echo Text::_('COM_ALFA_GUEST'); ?></span>

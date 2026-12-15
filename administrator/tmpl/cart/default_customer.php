@@ -34,6 +34,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -71,11 +72,11 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
                     <?php endforeach; ?>
                 <?php else : ?>
                     <div class="fs-5 fw-semibold"><?php echo $this->escape($customer->name); ?></div>
-                    <div class="text-muted"><?php echo $this->escape($customer->email); ?></div>
+                    <div class="text-muted"><?php echo EmailAddress::markup((string) $customer->email); ?></div>
 
                     <?php if ($customer->username !== '') : ?>
                         <div class="small text-muted">
-                            <?php echo Text::_('JGLOBAL_USERNAME'); ?>: <?php echo $this->escape($customer->username); ?>
+                            <?php echo Text::_('JGLOBAL_USERNAME'); ?>: <?php echo EmailAddress::markup((string) $customer->username); ?>
                         </div>
                     <?php endif; ?>
 

@@ -36,6 +36,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -114,7 +115,7 @@ $notLoaded = array_map(
                     <div class="text-muted"><?php echo Text::_('COM_ALFA_CART_CHECKOUT_GUEST'); ?></div>
                 <?php else : ?>
                     <div class="fw-semibold"><?php echo $this->escape($customer->name); ?></div>
-                    <div class="small text-muted"><?php echo $this->escape($customer->email); ?></div>
+                    <div class="small text-muted"><?php echo EmailAddress::markup((string) $customer->email); ?></div>
                 <?php endif; ?>
             </div>
 

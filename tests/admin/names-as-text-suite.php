@@ -492,7 +492,7 @@ $check('[NT10] the toast prints text, and the two scripts give their answers\' m
 ], [true, true, true]);
 
 // [NT13]
-$address = EmailAddress::forCell($name . '@example.com');
+$address = EmailAddress::markup($name . '@example.com');
 $check('[NT13] ★ an e-mail address in a list\'s cell: the text as typed, a place to break after its @, no other element', [
     $reads(str_replace('@<wbr>', '@', $address)), substr_count($address, '@<wbr>'),
 ], [$name . '@example.com', 1]);
