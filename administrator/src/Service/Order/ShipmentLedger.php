@@ -2209,6 +2209,13 @@ final class ShipmentLedger
             return null;
         }
 
+        // A parcel stays with the order it was recorded on: no screen or API call offers the move, and a parcel that
+        // left would leave its order with no trace of it.
+        if ($entered && (int) ($data['id_order'] ?? 0) !== (int) $oldSnapshot->id_order) {
+            self::warn(message: Text::sprintf('COM_ALFA_SHIPMENT_OF_ANOTHER_ORDER', $id, (int) $oldSnapshot->id_order), context: 'update()');
+            return null;
+        }
+
         $oldItemQuantities = self::getItemQuantities($id);
 
         // A change an operator or a REST client enters to a charge split over several rates is split again as it was
@@ -2812,6 +2819,10 @@ final class ShipmentLedger
     /**
      * Delete a shipment row.
      *
+     * A parcel that left (shipped, delivered or returned), whatever its status was changed to since, stays on its
+     * order as its record ({@see OrderEvidence::parcelStays()}), judged under the order's lock. One recorded by mistake
+     * is set to cancelled.
+     *
      * @param int $id Shipment row PK
      * @param int $orderId Order PK (for activity log)
      * @param string $writer The shipping plugin deleting (ShipmentsPlugin::deleteShipment()): only a parcel
@@ -2847,8 +2858,20 @@ final class ShipmentLedger
         $db->transactionStart(true);
 
         try {
-            // The order row first, as every writer of an order takes it (see create()).
-            self::lockOrderRow(orderId: $orderId);
+            // The order row first, as every writer of an order takes it (see create()), and the parcel as it stands
+            // under that lock.
+            self::lockOrderRow(orderId: (int) ($shipment->id_order ?? $orderId));
+            $shipment = self::getRaw($id);
+
+            if ($shipment !== null && OrderEvidence::parcelStays(parcel: $shipment)) {
+                TransactionState::rollBackLevel($db);
+                self::warn(
+                    message: Text::sprintf('COM_ALFA_SHIPMENT_DELETE_LEFT', $id, OrderEvidence::statusName(status: (string) $shipment->status)),
+                    context: 'delete()',
+                );
+
+                return false;
+            }
 
             // Clear item assignments first (FK integrity)
             self::clearItemAssignments($id, $orderId);

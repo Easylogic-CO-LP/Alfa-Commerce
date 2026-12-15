@@ -691,9 +691,9 @@ class OrderopsController extends OrdersController
      * DELETE v1/alfa/orders/:id/payments/:paymentId
      *
      * Through the order model's deleteOrderPayment(), the screen's own delete: only a payment that moved no money goes
-     * (pending, authorized, failed or cancelled); a completed or refunded payment, a refund that reserves its amount, a
-     * provider's report and a payment one of them names are refused with 409 and the ledger's sentence. The order's
-     * history records the removal, and the answer is the order as it now stands.
+     * (pending, failed or cancelled); a completed or refunded payment, one its provider holds, a refund that reserves
+     * its amount, a provider's report and a payment one of them names are refused with 409 and the ledger's sentence.
+     * The order's history records the removal, and the answer is the order as it now stands.
      *
      * @return static
      *
@@ -715,8 +715,9 @@ class OrderopsController extends OrdersController
      *
      * Through the order model's deleteOrderShipment(), the screen's own delete: the parcel's lines are released, so
      * they may go in another parcel, and the order's history records the removal; the order's shipping method follows
-     * its latest live parcel. The carrier is not asked: a parcel booked with a carrier is removed from the order only.
-     * The answer is the order as it now stands.
+     * its latest live parcel. A parcel that left (shipped, delivered or returned) is refused with 409 and the ledger's
+     * sentence. The carrier is not asked: a parcel booked with a carrier is removed from the order only. The answer is
+     * the order as it now stands.
      *
      * @return static
      *

@@ -13450,12 +13450,8 @@ final class PaymentLedger
     /**
      * Delete an order payment record.
      *
-     * Refused for a 'payment' row that a refund names which is not failed or
-     * cancelled (settled, or pending or authorized: a reservation, a held or
-     * an unreconciled provider refund), whatever the payment's own status:
-     * deleting it would leave those refunds naming nothing, their
-     * reservations and reports beyond any way out. Anything else deletes as
-     * before.
+     * Only a row that moved no money goes: {@see self::deleteRefusal()} says what stays, judged under the order's lock,
+     * so a payment that completes meanwhile is never deleted.
      *
      * No builder needed; call statically:
      *   PaymentLedger::delete($id, $orderId);
@@ -13476,129 +13472,8 @@ final class PaymentLedger
         // No payment row of an order that names no currency is removed.
         OrderCurrency::of(orderId: (int) ($payment->id_order ?? $orderId));
 
-        // A payment plugin deletes only its own rows: another plugin's row, or one that records none, is refused.
-        if ($writer !== '') {
-            $notTheirs = $payment ? self::writerRefusal(stored: $payment, data: [], writer: $writer) : sprintf('payment #%d does not exist', $id);
-
-            if ($notTheirs !== null) {
-                self::warn('delete(): ' . $notTheirs);
-
-                return false;
-            }
-        }
-
-        // A PROVIDER FACT IS HISTORY. A reversal or a chargeback is never
-        // deleted, and neither is a row one of them names.
-        if ($payment && \in_array((string) ($payment->payment_type ?? ''), self::FACT_TYPES, true)) {
-            self::warn(sprintf(
-                'delete(): row #%d is a %s recorded from the provider; it is history and cannot be deleted',
-                $id,
-                (string) $payment->payment_type,
-            ));
-
-            return false;
-        }
-
-        // A refund of a payment that is not settled reserves its amount: a gateway's request in flight, a
-        // provider refund held or one the books refused (whose money moved), a refund typed and not settled.
-        // Deleting it would give that amount back with no trace and, for moved money, lift the refund block.
-        // It is released by setting it failed or cancelled (audited; refused for moved money), or through its
-        // report's way out; never by deleting it.
-        if ($payment
-            && (string) ($payment->payment_type ?? '') === self::TYPE_REFUND
-            && \in_array((string) ($payment->transaction_status ?? ''), self::REFUND_RESERVING_STATUSES, true)
-            && ((int) ($payment->id_refunded_payment ?? 0) > 0 || isset(self::unreconciledMarks(orderId: (int) $payment->id_order)[$id]))) {
-            self::warn(sprintf(
-                'delete(): row #%d is a refund not settled yet and reserves its amount; it is released by setting it failed or cancelled, or through its report, never deleted',
-                $id,
-            ));
-
-            return false;
-        }
-
-        if ($payment
-            && (self::countFactsNaming(column: 'id_reversed_payment', rowId: $id, type: self::TYPE_REVERSAL) > 0
-                || self::countFactsNaming(column: 'id_refunded_payment', rowId: $id, type: self::TYPE_CHARGEBACK) > 0)) {
-            self::warn(sprintf(
-                'delete(): row #%d is named by a recorded reversal or chargeback; it is history and cannot be deleted',
-                $id,
-            ));
-
-            return false;
-        }
-
-        // A disputed payment is the record of its case, decided or not.
-        $disputes = $payment && (string) ($payment->payment_type ?? '') === self::TYPE_PAYMENT ? self::disputeIds(paymentId: $id) : [];
-
-        if ($disputes !== []) {
-            self::warn(sprintf(
-                'delete(): payment #%d is named by dispute #%s; a disputed payment is the record of its case and cannot be deleted',
-                $id,
-                implode(', #', $disputes),
-            ));
-
-            return false;
-        }
-
-        // A payment a live refund names (settled, reserved, held or unreconciled) is history for that refund,
-        // whatever the payment's own status (staff may have set it pending or cancelled while a provider refund
-        // was asked): deleted, the refund would name nothing, its report could not be recorded or resolved any
-        // more and the refund block would lift.
-        $naming = $payment && (string) ($payment->payment_type ?? '') === self::TYPE_PAYMENT ? self::liveRefundsOf(paymentId: $id) : [];
-
-        if ($naming !== []) {
-            self::warn(sprintf(
-                'delete(): payment #%d is named by refund row(s) #%s that are not failed or cancelled; it cannot be deleted while they stand',
-                $id,
-                implode(', #', $naming),
-            ));
-
-            return false;
-        }
-
-        // A ROW WHOSE MONEY MOVED IS HISTORY, NOT A DRAFT.
-        //
-        // The guard above protects one direction only (a payment that has
-        // refunds against it) and says nothing about the refund rows
-        // themselves or about money collected without one. Both gaps are
-        // reachable from the same button, and both rewrite the past:
-        //
-        //   deleting a SETTLED REFUND lowers what the order has returned
-        //   without anything coming back, and re-opens the refundable pool by
-        //   exactly that amount. Measured: a 20.00 payment refunded by 8.00
-        //   went back to offering 20.00 refundable the moment the refund row
-        //   was removed, so the same 8.00 could be paid out a second time.
-        //
-        //   deleting a COMPLETED PAYMENT lowers what the order has collected
-        //   while the money stays collected, and for a wallet spend the
-        //   customer's balance stays debited with nothing left to justify it.
-        //
-        // Money that has moved is corrected by RECORDING THE REVERSAL, which
-        // is what refund and void are for. That keeps both figures true and
-        // leaves the audit trail intact, which deletion cannot do by
-        // construction. Rows that never moved money (pending, authorised,
-        // failed, cancelled) stay deletable, because removing them changes
-        // neither figure; a refund of a payment that is not settled is the
-        // exception above (it reserves its amount).
-        $movedMoney = $payment
-            && in_array((string) ($payment->payment_type ?? ''), [self::TYPE_PAYMENT, self::TYPE_REFUND], true)
-            && in_array(
-                (string) ($payment->transaction_status ?? ''),
-                [self::STATUS_COMPLETED, self::STATUS_REFUNDED],
-                true,
-            );
-
-        if ($movedMoney) {
-            $isRefund = (string) ($payment->payment_type ?? '') === self::TYPE_REFUND;
-
-            self::warn(sprintf(
-                $isRefund
-                    ? 'delete(): row #%d is a settled refund; deleting it would un-return money that was given back'
-                      . ' and re-open the refundable pool. Record the reversal instead.'
-                    : 'delete(): payment #%d has collected money; deleting it would un-collect it while the money'
-                      . ' stays collected. Refund or void it instead.',
-                $id,
-            ));
+        if ($payment === null && $writer !== '') {
+            self::warn(sprintf('delete(): payment #%d does not exist', $id));
 
             return false;
         }
@@ -13608,6 +13483,26 @@ final class PaymentLedger
         $db->transactionStart(true);
 
         try {
+            if ($payment !== null) {
+                // The order first, as every writer of its payments takes it (a lock not taken says so itself), and the
+                // row as it stands under that lock.
+                if (!self::lockOrders($db, (int) $payment->id_order)) {
+                    TransactionState::rollBackLevel($db);
+
+                    return false;
+                }
+
+                $payment = self::getRaw($id);
+                $refusal = $payment === null ? sprintf('payment #%d does not exist', $id) : self::deleteRefusal(payment: $payment, writer: $writer);
+
+                if ($refusal !== null) {
+                    TransactionState::rollBackLevel($db);
+                    self::warn('delete(): ' . $refusal);
+
+                    return false;
+                }
+            }
+
             if (!self::deleteFromTable($id)) {
                 TransactionState::rollBackLevel($db);
 
@@ -13646,6 +13541,132 @@ final class PaymentLedger
         TransactionState::commitLevel($db);
 
         return true;
+    }
+
+    /**
+     * Why a payment row is not deleted, or null when it may be. Read under the order's lock.
+     *
+     * Refused for a 'payment' row that a refund names which is not failed or
+     * cancelled (settled, or pending or authorized: a reservation, a held or
+     * an unreconciled provider refund), whatever the payment's own status:
+     * deleting it would leave those refunds naming nothing, their
+     * reservations and reports beyond any way out. Refused as well for a
+     * provider's fact, a refund not settled, a disputed payment, and every row
+     * that makes its order evidence ({@see OrderEvidence::paymentStays()}).
+     *
+     * @param object $payment The row as it stands.
+     * @param string $writer The payment plugin deleting; '' for staff and for core.
+     *
+     * @since  3.0.0
+     */
+    private static function deleteRefusal(object $payment, string $writer): ?string
+    {
+        $id = (int) $payment->id;
+        $type = (string) ($payment->payment_type ?? '');
+        $status = (string) ($payment->transaction_status ?? '');
+
+        // A payment plugin deletes only its own rows: another plugin's row, or one that records none, is refused.
+        $notTheirs = $writer !== '' ? self::writerRefusal(stored: $payment, data: [], writer: $writer) : null;
+
+        if ($notTheirs !== null) {
+            return $notTheirs;
+        }
+
+        // A PROVIDER FACT IS HISTORY. A reversal or a chargeback is never
+        // deleted, and neither is a row one of them names.
+        if (\in_array($type, self::FACT_TYPES, true)) {
+            return sprintf('row #%d is a %s recorded from the provider; it is history and cannot be deleted', $id, $type);
+        }
+
+        // A refund of a payment that is not settled reserves its amount: a gateway's request in flight, a
+        // provider refund held or one the books refused (whose money moved), a refund typed and not settled.
+        // Deleting it would give that amount back with no trace and, for moved money, lift the refund block.
+        // It is released by setting it failed or cancelled (audited; refused for moved money), or through its
+        // report's way out; never by deleting it.
+        if ($type === self::TYPE_REFUND
+            && \in_array($status, self::REFUND_RESERVING_STATUSES, true)
+            && ((int) ($payment->id_refunded_payment ?? 0) > 0 || isset(self::unreconciledMarks(orderId: (int) $payment->id_order)[$id]))) {
+            return sprintf(
+                'row #%d is a refund not settled yet and reserves its amount; it is released by setting it failed or cancelled, or through its report, never deleted',
+                $id,
+            );
+        }
+
+        if (self::countFactsNaming(column: 'id_reversed_payment', rowId: $id, type: self::TYPE_REVERSAL) > 0
+            || self::countFactsNaming(column: 'id_refunded_payment', rowId: $id, type: self::TYPE_CHARGEBACK) > 0) {
+            return sprintf('row #%d is named by a recorded reversal or chargeback; it is history and cannot be deleted', $id);
+        }
+
+        // A disputed payment is the record of its case, decided or not.
+        $disputes = $type === self::TYPE_PAYMENT ? self::disputeIds(paymentId: $id) : [];
+
+        if ($disputes !== []) {
+            return sprintf(
+                'payment #%d is named by dispute #%s; a disputed payment is the record of its case and cannot be deleted',
+                $id,
+                implode(', #', $disputes),
+            );
+        }
+
+        // A payment a live refund names (settled, reserved, held or unreconciled) is history for that refund,
+        // whatever the payment's own status (staff may have set it pending or cancelled while a provider refund
+        // was asked): deleted, the refund would name nothing, its report could not be recorded or resolved any
+        // more and the refund block would lift.
+        $naming = $type === self::TYPE_PAYMENT ? self::liveRefundsOf(paymentId: $id) : [];
+
+        if ($naming !== []) {
+            return sprintf(
+                'payment #%d is named by refund row(s) #%s that are not failed or cancelled; it cannot be deleted while they stand',
+                $id,
+                implode(', #', $naming),
+            );
+        }
+
+        // A ROW WHOSE MONEY MOVED IS HISTORY, NOT A DRAFT.
+        //
+        // The guard above protects one direction only (a payment that has
+        // refunds against it) and says nothing about the refund rows
+        // themselves or about money collected without one. Both gaps are
+        // reachable from the same button, and both rewrite the past:
+        //
+        //   deleting a SETTLED REFUND lowers what the order has returned
+        //   without anything coming back, and re-opens the refundable pool by
+        //   exactly that amount. Measured: a 20.00 payment refunded by 8.00
+        //   went back to offering 20.00 refundable the moment the refund row
+        //   was removed, so the same 8.00 could be paid out a second time.
+        //
+        //   deleting a COMPLETED PAYMENT lowers what the order has collected
+        //   while the money stays collected, and for a wallet spend the
+        //   customer's balance stays debited with nothing left to justify it.
+        //
+        // Money that has moved is corrected by RECORDING THE REVERSAL, which
+        // is what refund and void are for. That keeps both figures true and
+        // leaves the audit trail intact, which deletion cannot do by
+        // construction. A payment whose money a provider holds, and one of a
+        // provider or of the customer's credit that came in before its status
+        // was changed, stay for the same reason: they make the order evidence
+        // (OrderEvidence), and the order could be deleted once they were gone.
+        // Rows that never moved money (pending, failed, cancelled) stay
+        // deletable, because removing them changes neither figure; a refund of
+        // a payment that is not settled is the exception above (it reserves
+        // its amount).
+        if (!OrderEvidence::paymentStays(payment: $payment)) {
+            return null;
+        }
+
+        return match (true) {
+            $type === self::TYPE_REFUND => sprintf(
+                'row #%d is a settled refund; deleting it would un-return money that was given back'
+                . ' and re-open the refundable pool. Record the reversal instead.',
+                $id,
+            ),
+            $status === self::STATUS_AUTHORIZED => sprintf('payment #%d is money the payment provider holds; void it instead of deleting it.', $id),
+            default => sprintf(
+                'payment #%d has collected money; deleting it would un-collect it while the money'
+                . ' stays collected. Refund or void it instead.',
+                $id,
+            ),
+        };
     }
 
     /**
@@ -16161,8 +16182,8 @@ final class PaymentLedger
      * marked ($staff; the builder's ->asStaff()): the payment form's save (OrderModel::saveOrderPayment(), which the
      * REST payments verb also writes through) and the REST settle verb (OrderopsController::settlePayment(): a refund
      * row through update(), a payment row through the compare-and-set). The payment form asks it first as well, to
-     * tell the operator before anything is written. Its clauses, each for a gateway payment (its recorded
-     * payment_method_type is a gateway's):
+     * tell the operator before anything is written. Every row stays with its order ({@see self::otherOrderRefusal()}).
+     * Its other clauses, each for a gateway payment (its recorded payment_method_type is a gateway's):
      *   - its refund that is pending or authorized keeps its amount and its reference, and a refund request a
      *     gateway sent or a word kept for staff is not changed by hand ({@see self::staffRefundEditRefusal()});
      *   - staff never move its refund into a settled status, from any status, failed or cancelled included
@@ -16183,9 +16204,31 @@ final class PaymentLedger
      */
     public static function staffWriteRefusal(object $stored, array $data): ?string
     {
-        return self::staffRefundEditRefusal(stored: $stored, data: $data)
+        return self::otherOrderRefusal(stored: $stored, data: $data)
+            ?? self::staffRefundEditRefusal(stored: $stored, data: $data)
             ?? self::gatewayMethodRefusal(stored: $stored, data: $data)
             ?? self::providerIdRefusal(stored: $stored, data: $data);
+    }
+
+    /**
+     * Why staff may not write this row under another order, or null: a payment or refund stays with the order it was
+     * recorded on. No screen offers the move, and a payment that came in would leave its order with no trace of it. A
+     * clause of the staff guard ({@see self::staffWriteRefusal()}).
+     *
+     * @param object $stored The row as read (id, id_order).
+     * @param array $data The write.
+     *
+     * @return string|null The refusal, translated; null when the write may go on.
+     *
+     * @since  3.0.0
+     */
+    private static function otherOrderRefusal(object $stored, array $data): ?string
+    {
+        $own = (int) ($stored->id_order ?? 0);
+
+        return $own > 0 && (int) ($data['id_order'] ?? $own) !== $own
+            ? Text::sprintf('COM_ALFA_PAYMENT_OF_ANOTHER_ORDER', (int) ($stored->id ?? 0), $own)
+            : null;
     }
 
     /**
