@@ -15,6 +15,7 @@ use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\ParameterType;
+use RuntimeException;
 
 /**
  * OrderStatusHelper
@@ -139,6 +140,42 @@ class OrderStatusHelper
     {
         self::$statusesCache = [];
         self::$customerNames = [];
+    }
+
+    /**
+     * The name staff read for a status, in the request's language: "#12" when it has none, or is gone.
+     *
+     * @param int $statusId The status.
+     *
+     * @since  3.0.0
+     */
+    public static function name(int $statusId): string
+    {
+        $name = trim((string) (AlfaHelper::getOrderStatuses()[$statusId]->name ?? ''));
+
+        return $name !== '' ? $name : '#' . $statusId;
+    }
+
+    /**
+     * The same name as a parameter of a text that a notice or the order's history keeps ({@see NotificationText}): the
+     * name in every content language, so each reader reads it in their own.
+     *
+     * @param int $statusId The status.
+     *
+     * @return array{ml: array<string, string>}|string
+     *
+     * @throws RuntimeException When the names cannot be read ({@see MultilingualHelper::getMultilingualData()}).
+     *
+     * @since  3.0.0
+     */
+    public static function nameText(int $statusId): array|string
+    {
+        $names = array_filter(array_map(
+            static fn (array $texts): string => trim((string) ($texts['name'] ?? '')),
+            MultilingualHelper::getMultilingualData($statusId, 'id_orderstatus', '#__alfa_orders_statuses'),
+        ));
+
+        return $names !== [] ? NotificationText::content($names) : '#' . $statusId;
     }
 
     /**

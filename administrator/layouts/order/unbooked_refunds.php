@@ -46,6 +46,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Joomla\CMS\Language\Text;
 
@@ -74,7 +75,7 @@ $words = static function (array $refund): string {
         return '';
     }
 
-    return ' ' . Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_WORDS', implode('; ', array_map(
+    return ' ' . Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_WORDS', StaffWords::items(array_map(
         static fn (array $word): string => Text::sprintf(
             match ((string) ($word['kind'] ?? '')) {
                 PaymentLedger::REPORT_STATUS_PENDING => 'COM_ALFA_REFUND_WORD_HELD',

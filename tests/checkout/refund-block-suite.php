@@ -74,6 +74,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginAction;
@@ -718,7 +719,7 @@ $R = $isolated(static fn (): array => [$rest($orderMixed, $standardId, []), $unt
 $check(
     '[RB7] 409 with the agreed reason, nothing written',
     [$R[0]['class'], $R[0]['code'], $R[0]['message'], $R[1]],
-    [Save::class, 409, $refusalMixed, ['refund rows' => 0, 'standard' => 'completed', 'stub' => 'completed']],
+    [Save::class, 409, StaffWords::alone($refusalMixed), ['refund rows' => 0, 'standard' => 'completed', 'stub' => 'completed']],
 );
 
 // ═══ [RB8] the credit note paid into the customer's credit ══════════════════
@@ -775,10 +776,15 @@ $check(
 );
 P251StubGateway::$throws = null;
 P251StubGateway::$raw = [['id' => 're_rb' . $run . '_x']];
+$refusalMalformed = $refusalOf($orderMixed);
+$logged = array_values(array_filter($paymentsLog, static fn (array $entry): bool => str_contains($entry['message'], 'reported provider refunds that cannot be read')));
 $check(
-    '[RB9] an answer outside the agreed shape refuses the same way',
-    $refusalOf($orderMixed),
-    Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, 'report ?: no reportId, no amount, no providerAmount, no providerCurrency, no reportedOn, no status'),
+    '[RB9] an answer outside the agreed shape refuses the same way, in a fixed sentence that names the plugin; what is wrong with it is an error in the payments log',
+    [$refusalMalformed, $logged[0] ?? null],
+    [
+        Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, Text::sprintf('COM_ALFA_REFUND_REPORTS_MALFORMED', 'p251stub')),
+        ['priority' => Log::ERROR, 'message' => sprintf('Payment #%d: the p251stub payment plugin reported provider refunds that cannot be read: report ?: no reportId, no amount, no providerAmount, no providerCurrency, no reportedOn, no status', $stubId)],
+    ],
 );
 P251StubGateway::$raw = null;
 $check(

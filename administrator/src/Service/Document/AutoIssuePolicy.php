@@ -459,12 +459,11 @@ final class AutoIssuePolicy
     }
 
     /**
-     * Why an issue failed, for the notice. A refusal that carries staff's sentence
-     * ({@see DocumentRefusedException}, anywhere in the chain: the issuer wraps what it refuses in its own "issue
-     * failed" exception) is said in that sentence, translated where the notice is read; a database failure is said as
-     * one, so no table, column or statement reaches the notice; any other failure by the first line of the failure
-     * the chain began with (the issuer's wrapper names nothing more), markup stripped, at most 200 characters, ended
-     * as a sentence; one with no words by a neutral sentence. The full message and trace stay in the documents log.
+     * Why an issue failed, for the notice, as {@see DocumentWords} reads it for the screens: a refusal in staff's
+     * sentence, translated where the notice is read; a database failure said as one, so no table, column or statement
+     * reaches the notice; any other failure by the first line of its own words, markup stripped, at most 200
+     * characters, ended as a sentence; one with no words by a neutral sentence. The full message and trace stay in the
+     * documents log.
      *
      * @param Throwable $failure What the issue threw.
      *
@@ -474,23 +473,17 @@ final class AutoIssuePolicy
      */
     private static function reason(Throwable $failure): string|array
     {
-        $refused = DocumentRefusedException::in($failure);
+        $refusal = DocumentWords::refusal($failure);
 
-        if ($refused !== null) {
-            return NotificationText::key($refused->key(), ...$refused->values());
+        if ($refusal !== null) {
+            return $refusal;
         }
 
-        $first = $failure;
-
-        for ($cause = $failure; $cause !== null; $cause = $cause->getPrevious()) {
-            if (MysqlError::number($cause) > 0) {
-                return NotificationText::key('COM_ALFA_NOTIFY_AUTOISSUE_FAILED_DATABASE');
-            }
-
-            $first = $cause;
+        if (MysqlError::stopped($failure)) {
+            return NotificationText::key('COM_ALFA_NOTIFY_AUTOISSUE_FAILED_DATABASE');
         }
 
-        $line = ErrorText::of(mb_substr(trim((string) strtok(strip_tags($first->getMessage()), "\r\n")), 0, 200));
+        $line = mb_substr(trim((string) strtok(strip_tags(DocumentWords::own($failure)), "\r\n")), 0, 200);
 
         if ($line === '') {
             return NotificationText::key('COM_ALFA_NOTIFY_AUTOISSUE_FAILED_UNKNOWN');

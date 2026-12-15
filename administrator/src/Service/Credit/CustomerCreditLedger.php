@@ -14,6 +14,8 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
@@ -24,7 +26,6 @@ use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoneyRefusal;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\ParameterType;
 use RuntimeException;
@@ -83,26 +84,26 @@ final class CustomerCreditLedger
     public const CREDIT_NOTE_DESTINATION = 'customer_credit';
 
     /**
-     * What the ceiling's two refusals add to their reason: something else
-     * staff can do for the customer. It is advice, and it holds only while no
-     * number is drawn. A note that is already numbered for the account waits
-     * for its own credit, and credit added by hand beside it would pay the
-     * customer twice, so the refusal carries the hint apart from its reason
-     * and a sentence about a numbered note leaves it out.
+     * The key of what the ceiling's two refusals add to their reason:
+     * something else staff can do for the customer. It is advice, and it holds
+     * only while no number is drawn. A note that is already numbered for the
+     * account waits for its own credit, and credit added by hand beside it
+     * would pay the customer twice, so the refusal carries the hint apart from
+     * its reason and a sentence about a numbered note leaves it out.
      *
      * @var string
      * @since  2.0.0
      */
-    private const GOODWILL_HINT = 'For goodwill unrelated to a refund, add manual credit from the customer profile.';
+    private const GOODWILL_HINT = 'COM_ALFA_REFUSE_CREDIT_HINT';
 
     /**
-     * Why an order whose customer's account was deleted takes no credit: its credit account stays for the books and
-     * takes no entry ({@see \Alfa\Component\Alfa\Administrator\Service\Customer\AccountDeletion}).
+     * The key of why an order whose customer's account was deleted takes no credit: its credit account stays for the
+     * books and takes no entry ({@see \Alfa\Component\Alfa\Administrator\Service\Customer\AccountDeletion}).
      *
      * @var string
      * @since  3.0.0
      */
-    private const HOLDER_DELETED = "the order's customer account was deleted; its credit account is kept for the books and takes no new entries.";
+    private const HOLDER_DELETED = 'COM_ALFA_REFUSE_CREDIT_HOLDER_DELETED';
 
     /**
      * `#__alfa_documents.status` for a voided document; mirrors
@@ -231,15 +232,15 @@ final class CustomerCreditLedger
         $amount = $amount->abs();
         $reason = trim($reason);
         $refusal = match (true) {
-            $userId <= 0 => Text::_('COM_ALFA_USER_CREDIT_NO_LINKED_ACCOUNT'),
-            $amount->greaterThan(Money::of(self::MANUAL_MOST, $amount->getCurrency())) => Text::_('COM_ALFA_USER_CREDIT_AMOUNT_TOO_LARGE'),
-            $amount->isZero() => Text::_('COM_ALFA_USER_CREDIT_AMOUNT_REQUIRED'),
-            $reason === '' => Text::_('COM_ALFA_USER_CREDIT_REASON_REQUIRED'),
+            $userId <= 0 => 'COM_ALFA_USER_CREDIT_NO_LINKED_ACCOUNT',
+            $amount->greaterThan(Money::of(self::MANUAL_MOST, $amount->getCurrency())) => 'COM_ALFA_USER_CREDIT_AMOUNT_TOO_LARGE',
+            $amount->isZero() => 'COM_ALFA_USER_CREDIT_AMOUNT_REQUIRED',
+            $reason === '' => 'COM_ALFA_USER_CREDIT_REASON_REQUIRED',
             default => null,
         };
 
         if ($refusal !== null) {
-            throw new CreditNoteRefusedException(reason: $refusal);
+            throw new CreditNoteRefusedException(reason: NotificationText::of($refusal));
         }
 
         return $add
@@ -258,7 +259,7 @@ final class CustomerCreditLedger
      * @return object {entry: ledger row, payment_id: int}
      *
      * @throws CreditNoteRefusedException When the ledger refuses the spend ({@see self::spendOnOrder()}).
-     * @throws RuntimeException When the order does not exist, or the spend fails.
+     * @throws RuntimeException When the spend itself fails.
      *
      * @since  3.0.0
      */
@@ -274,10 +275,36 @@ final class CustomerCreditLedger
         )->loadObject();
 
         if ($order === null) {
-            throw new RuntimeException('Unknown order.');
+            throw new CreditNoteRefusedException(reason: NotificationText::of('COM_ALFA_REFUSE_ORDER_GONE', $orderId));
         }
 
         return self::spendOnOrder(order: $order, amount: $amount);
+    }
+
+    /**
+     * What staff read when an order was not paid from its customer's credit ({@see self::payOrder()}), on the order
+     * screen and over REST: the ledger's own refusal; of a payment that failed, that it was not made, the failure's own
+     * text going to the credit log.
+     *
+     * @param int $orderId The order.
+     * @param Throwable $failure What payOrder() threw.
+     *
+     * @since  3.0.0
+     */
+    public static function notSpent(int $orderId, Throwable $failure): string
+    {
+        if ($failure instanceof CreditNoteRefusedException) {
+            return StaffWords::alone($failure->reason());
+        }
+
+        try {
+            self::ensureLogger();
+            Log::add(sprintf('Order #%d could not be paid from customer credit: %s', $orderId, ErrorText::of($failure)), Log::ERROR, 'com_alfa.credit');
+        } catch (Throwable) {
+            // The sentence below still says the payment was not made.
+        }
+
+        return StaffWords::of('COM_ALFA_ORDER_CREDIT_NOT_SPENT');
     }
 
     /**
@@ -511,7 +538,9 @@ final class CustomerCreditLedger
     public static function creditNoteRefusal(int $userId, int $orderId, int $currencyId, string $currencyCode, float $amount): ?string
     {
         try {
-            return self::accountRefusal(userId: $userId, orderId: $orderId, currencyId: $currencyId, currencyCode: $currencyCode, amount: $amount, header: null)
+            $account = self::accountRefusal(userId: $userId, orderId: $orderId, currencyId: $currencyId, currencyCode: $currencyCode, amount: $amount, header: null);
+
+            return ($account === null ? null : StaffWords::read(text: $account))
                 ?? \Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger::refundStartRefusal(orderId: $orderId)
                 ?? self::ceilingRefusal(
                     refundable: \Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger::refundableNow(orderId: $orderId),
@@ -572,20 +601,20 @@ final class CustomerCreditLedger
      *                            currency_scale, id_order); null for a note that is
      *                            not numbered yet.
      *
-     * @return string|null The refusal as a plain sentence, without the class
-     *                     name, or null when the account can take the note.
+     * @return NotificationText|null The refusal, or null when the account can
+     *                               take the note.
      *
      * @throws CreditNoteRefusedException When the note's currency is its order's
      *                                    and the order names none.
      *
      * @since  2.0.0
      */
-    private static function accountRefusal(int $userId, int $orderId, int $currencyId, string $currencyCode, string|float $amount, ?object $header): ?string
+    private static function accountRefusal(int $userId, int $orderId, int $currencyId, string $currencyCode, string|float $amount, ?object $header): ?NotificationText
     {
         // No account on the order: a guest's order, or one whose customer's account was deleted since, as the order
         // tells its customer.
         if ($userId <= 0) {
-            return self::orderOfDeletedAccount(orderId: $orderId) ? self::HOLDER_DELETED : 'a guest order has no credit account.';
+            return NotificationText::of(self::orderOfDeletedAccount(orderId: $orderId) ? self::HOLDER_DELETED : 'COM_ALFA_REFUSE_CREDIT_GUEST');
         }
 
         // "Must be a real account", enforced: a deleted customer's order
@@ -604,12 +633,7 @@ final class CustomerCreditLedger
         // about it depends on whether the note is numbered, which the screen
         // showing this knows and the ledger does not.
         if ($account === null) {
-            $holder = self::holder(userId: $userId);
-
-            // The holder's account was deleted: its credit account stays for the books, under the name it kept.
-            return $holder['kind'] === 'deleted'
-                ? "the customer's account (user #{$userId}) was deleted; its credit account is kept for the books and takes no new entries."
-                : "the customer's account (user #{$userId}) no longer exists.";
+            return self::holderGone(userId: $userId);
         }
 
         // A blocked account passes only while it awaits activation: a code,
@@ -620,16 +644,14 @@ final class CustomerCreditLedger
             && $account->lastResetTime === null;
 
         if ((int) $account->block === 1 && !$awaitingActivation) {
-            return 'the customer account is blocked; return the money another way, or unblock the account first.';
+            return NotificationText::of('COM_ALFA_REFUSE_CREDIT_BLOCKED');
         }
 
         // The ledger is a single-currency (shop default) balance. Until a
         // conversion policy exists, refusing a foreign-currency document is
         // the only answer that cannot be silently wrong by an FX rate.
         if (self::isForeignCurrency(currencyId: self::creditNoteCurrencyId(orderId: $orderId, currencyId: $currencyId, header: $header))) {
-            return 'the credit note is in a non-default currency ('
-                . $currencyCode
-                . '); customer credit in a foreign currency is not supported yet.';
+            return self::foreignCurrency(currencyCode: $currencyCode);
         }
 
         // The guard above has just proved this document is in the wallet's
@@ -637,7 +659,7 @@ final class CustomerCreditLedger
         // ask. Money against zero, never a tolerance: one minor unit of a
         // credit note is money the customer is owed.
         if (!self::walletMoney(amount: $amount)->isPositive()) {
-            return 'the credit note has no positive amount.';
+            return NotificationText::of('COM_ALFA_REFUSE_CREDIT_NO_AMOUNT');
         }
 
         return null;
@@ -665,6 +687,33 @@ final class CustomerCreditLedger
         )->loadObject() : null;
 
         return $order !== null && OrderIdentity::forOrder($order)['kind'] === OrderIdentity::KIND_DELETED;
+    }
+
+    /**
+     * Why an account that is gone takes no credit: its holder's account was deleted, so its credit account stays for the
+     * books; or there is no such account.
+     *
+     * @param int $userId The Joomla user id the account is kept under.
+     *
+     * @since  3.0.0
+     */
+    private static function holderGone(int $userId): NotificationText
+    {
+        return self::holder(userId: $userId)['kind'] === 'deleted'
+            ? NotificationText::of(self::HOLDER_DELETED)
+            : NotificationText::of('COM_ALFA_REFUSE_CREDIT_ACCOUNT_GONE', $userId);
+    }
+
+    /**
+     * Why an order or a credit note in another currency than the credit account's takes no credit.
+     *
+     * @param string $currencyCode Its currency.
+     *
+     * @since  3.0.0
+     */
+    private static function foreignCurrency(string $currencyCode): NotificationText
+    {
+        return NotificationText::of('COM_ALFA_REFUSE_CREDIT_CURRENCY', $currencyCode, self::walletMoney('0')->getCurrency()->getCode());
     }
 
     /**
@@ -711,7 +760,7 @@ final class CustomerCreditLedger
                 : \Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency::of(orderId: $orderId)->getId();
         } catch (\Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException $e) {
             if ($e->orderExists()) {
-                throw new CreditNoteRefusedException(reason: $e->getMessage());
+                throw new CreditNoteRefusedException(reason: $e->why());
             }
 
             throw $e;
@@ -772,8 +821,8 @@ final class CustomerCreditLedger
         // names each reservation.
         $reservations = \Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger::refundReservations(orderId: $orderId);
         $reserved = $reservations['total']->isPositive()
-            ? ' ' . Text::sprintf('COM_ALFA_CREDIT_NOTE_RESERVED', $reservations['total']->format(), $reservations['list'])
-            : '';
+            ? [NotificationText::key('COM_ALFA_CREDIT_NOTE_RESERVED', $reservations['total']->format(), $reservations['list'])]
+            : [];
 
         // The other notes are named only when a void of them makes room for
         // this one: the note fits what the order can still give back in all.
@@ -782,16 +831,14 @@ final class CustomerCreditLedger
         // and still pay nothing.
         if ($setAside->isPositive() && !$wanted->greaterThan(other: $refundable)) {
             return new CreditNoteRefusedException(
-                reason: sprintf(
-                    '%1$s exceeds what this order can still give back (%2$s); '
-                    . 'a further %3$s is held for credit notes issued to customer credit and not yet paid in (%4$s), '
-                    . 'and is freed only if such a note is voided.',
+                reason: StaffWords::together(NotificationText::key(
+                    'COM_ALFA_REFUSE_CREDIT_PAST_ORDER_WAITING',
                     $wanted->format(),
                     $free->format(),
                     $setAside->format(),
                     implode(', ', $waiting->numbers),
-                ) . $reserved,
-                hint:   self::GOODWILL_HINT,
+                ), ...$reserved),
+                hint:   NotificationText::of(self::GOODWILL_HINT),
             );
         }
 
@@ -799,13 +846,12 @@ final class CustomerCreditLedger
         // or this note is for more than the order has. The sentence states
         // the note's own two figures and does not say a void would help.
         return new CreditNoteRefusedException(
-            reason: sprintf(
-                '%s exceeds what this order can still give back (%s); '
-                . 'money already refunded via payments cannot also become customer credit.',
+            reason: StaffWords::together(NotificationText::key(
+                'COM_ALFA_REFUSE_CREDIT_PAST_ORDER',
                 $wanted->format(),
                 $refundable->format(),
-            ) . $reserved,
-            hint:   self::GOODWILL_HINT,
+            ), ...$reserved),
+            hint:   NotificationText::of(self::GOODWILL_HINT),
         );
     }
 
@@ -1103,7 +1149,7 @@ final class CustomerCreditLedger
             );
 
             if ((int) $db->loadResult() !== (int) $document->id_order) {
-                throw new CreditNoteRefusedException(reason: 'the credit note\'s order no longer exists.');
+                throw new CreditNoteRefusedException(reason: NotificationText::of('COM_ALFA_REFUSE_ORDER_GONE', (int) $document->id_order));
             }
 
             $db->setQuery(
@@ -1120,12 +1166,12 @@ final class CustomerCreditLedger
             // already run against a zero net, so the credit that lands
             // afterwards can never be taken back: money minted permanently.
             if ($liveStatus === null) {
-                throw new CreditNoteRefusedException(reason: 'the credit note no longer exists.');
+                throw new CreditNoteRefusedException(reason: NotificationText::of('COM_ALFA_REFUSE_CREDIT_NOTE_GONE'));
             }
 
             if ((int) $liveStatus === self::DOCUMENT_STATUS_VOIDED) {
-                throw new CreditNoteRefusedException(reason: sprintf(
-                    'credit note %s has been voided; its money cannot be paid into the customer\'s credit account.',
+                throw new CreditNoteRefusedException(reason: NotificationText::of(
+                    'COM_ALFA_REFUSE_CREDIT_NOTE_VOIDED',
                     (string) $document->number_formatted,
                 ));
             }
@@ -1157,9 +1203,8 @@ final class CustomerCreditLedger
             );
 
             if (self::walletMoney((string) $db->loadResult())->isPositive()) {
-                throw new CreditNoteRefusedException(reason: sprintf(
-                    'credit note %s has already been paid into the customer\'s credit account; '
-                    . 'its money cannot be paid in twice.',
+                throw new CreditNoteRefusedException(reason: NotificationText::of(
+                    'COM_ALFA_REFUSE_CREDIT_NOTE_PAID_IN',
                     (string) $document->number_formatted,
                 ));
             }
@@ -1202,9 +1247,8 @@ final class CustomerCreditLedger
             $noteWanted = $notePaid->add(\Alfa\Component\Alfa\Site\Service\Pricing\Money::of($amount, $refundable->getCurrency()));
 
             if ($noteWanted->greaterThan($noteCeiling)) {
-                throw new CreditNoteRefusedException(reason: sprintf(
-                    'credit note %s has already been paid %s of %s through the customer\'s credit account'
-                    . ' and refunds recorded against it; paying in %s more would pay it twice.',
+                throw new CreditNoteRefusedException(reason: NotificationText::of(
+                    'COM_ALFA_REFUSE_CREDIT_NOTE_PAID',
                     (string) $document->number_formatted,
                     $notePaid->format(),
                     $noteCeiling->format(),
@@ -1323,11 +1367,7 @@ final class CustomerCreditLedger
         );
 
         if ((int) $db->loadResult() === 0) {
-            $holder = self::holder(userId: $userId);
-
-            throw new RuntimeException($holder['kind'] === 'deleted'
-                ? "CustomerCreditLedger: the account of user #{$userId} was deleted; its credit account is kept for the books and takes no new entries."
-                : "CustomerCreditLedger: user #{$userId} does not exist.");
+            throw new CreditNoteRefusedException(reason: self::holderGone(userId: $userId));
         }
 
         $now = Factory::getDate('now', 'UTC')->toSql();
@@ -1382,7 +1422,7 @@ final class CustomerCreditLedger
             // An account kept for the books after its holder's account was deleted takes no entry, whoever holds the
             // number now.
             if (($account->holder_deleted ?? null) !== null) {
-                throw new RuntimeException("CustomerCreditLedger: the account of user #{$userId} was deleted; its credit account is kept for the books and takes no new entries.");
+                throw new CreditNoteRefusedException(reason: NotificationText::of(self::HOLDER_DELETED));
             }
 
             // 2. Balance from the LEDGER, inside the lock
@@ -1405,10 +1445,10 @@ final class CustomerCreditLedger
             $balanceAfter = $balance->add($amount);
 
             if ($amount->isNegative() && $balanceAfter->isNegative()) {
-                throw new CreditNoteRefusedException(reason: sprintf(
-                    'insufficient credit: balance %s, requested %s.',
-                    $balance->format(false),
-                    $amount->negate()->format(false),
+                throw new CreditNoteRefusedException(reason: NotificationText::of(
+                    'COM_ALFA_REFUSE_CREDIT_NOT_ENOUGH',
+                    $balance->format(),
+                    $amount->negate()->format(),
                 ));
             }
 
@@ -1498,9 +1538,8 @@ final class CustomerCreditLedger
      * caller may yet roll it back. The owner that has just committed states the
      * outcome here, in the same shape, so the log keeps one success line per
      * durable entry and none for an entry a rollback undid. The owners are
-     * applyCreditNote(), spendOnOrder(), PaymentLedger::create(), update() and
-     * updateIfStatus() (the rows settleWalletForPayment() wrote), and
-     * OrderModel::delete() (the wallet returns of a deleted order). Call it
+     * applyCreditNote(), spendOnOrder(), and PaymentLedger::create(), update()
+     * and updateIfStatus() (the rows settleWalletForPayment() wrote). Call it
      * after the COMMIT and never on the rollback path.
      *
      * @param object $entry The row write() returned (carries balance_after).
@@ -1584,13 +1623,13 @@ final class CustomerCreditLedger
         $amount = ExactAmount::ofMoney(self::walletMoney($amount)->abs())->text();
 
         if ($userId <= 0) {
-            throw new CreditNoteRefusedException(reason: OrderIdentity::forOrder($order)['kind'] === OrderIdentity::KIND_DELETED
-                ? self::HOLDER_DELETED
-                : 'a guest order cannot be paid from a credit account.');
+            throw new CreditNoteRefusedException(reason: NotificationText::of(
+                OrderIdentity::forOrder($order)['kind'] === OrderIdentity::KIND_DELETED ? self::HOLDER_DELETED : 'COM_ALFA_REFUSE_CREDIT_GUEST',
+            ));
         }
 
         if (!self::walletMoney($amount)->isPositive()) {
-            throw new CreditNoteRefusedException(reason: 'a positive amount is required.');
+            throw new CreditNoteRefusedException(reason: NotificationText::of('COM_ALFA_REFUSE_CREDIT_NO_AMOUNT'));
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -1616,7 +1655,7 @@ final class CustomerCreditLedger
             $lockedOrder = $db->loadObject();
 
             if ($lockedOrder === null || (int) $lockedOrder->id <= 0) {
-                throw new RuntimeException('order #' . (int) $order->id . ' does not exist.');
+                throw new CreditNoteRefusedException(reason: NotificationText::of('COM_ALFA_REFUSE_ORDER_GONE', (int) $order->id));
             }
 
             // The order's own currency, at the scale the order froze, answered
@@ -1625,9 +1664,8 @@ final class CustomerCreditLedger
             // because the single-currency rule, the payment builder's hint and
             // the outstanding below are all stated in it. An order that names
             // no currency is paid nothing from a credit account. The refusal
-            // is the sentence every refused command on such an order shows,
-            // carried as the ledger's refusal, so a screen shows its reason()
-            // and the log keeps the ledger's name.
+            // is carried as the ledger's, so a screen shows its reason() and
+            // the log keeps the ledger's name.
             try {
                 $currency = \Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency::ofRow(
                     orderId:    (int) $lockedOrder->id,
@@ -1635,14 +1673,13 @@ final class CustomerCreditLedger
                     scale:      $lockedOrder->currency_scale,
                 );
             } catch (\Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException $e) {
-                throw new CreditNoteRefusedException(reason: $e->getMessage());
+                throw new CreditNoteRefusedException(reason: $e->why());
             }
 
             // Same single-currency rule as applyCreditNote, asked of the
-            // currency just read. The words are the ones this refusal has
-            // always carried.
+            // currency just read.
             if (self::isForeignCurrency(currencyId: $currency->getId())) {
-                throw new CreditNoteRefusedException(reason: 'the order is in a non-default currency; credit spending is not supported yet.');
+                throw new CreditNoteRefusedException(reason: self::foreignCurrency(currencyCode: $currency->getCode()));
             }
 
             // The payment builder reads ITS overpayment hint from a Money object
@@ -1681,7 +1718,7 @@ final class CustomerCreditLedger
             try {
                 $wanted = ExactMoney::of(value: $amount, currency: $currency);
             } catch (ExactMoneyRefusal $e) {
-                throw new CreditNoteRefusedException(reason: sprintf('order #%d: %s Nothing was written.', (int) $order->id, $e->getMessage()));
+                throw new CreditNoteRefusedException(reason: NotificationText::of('COM_ALFA_CREDIT_REFUND_AMOUNT_SCALE', $e->typed(), $currency->getCode(), $currency->getDecimalPlaces()));
             }
 
             // The hint mirrors PaymentLedger's grandTotalHint: at checkout the
@@ -1699,10 +1736,10 @@ final class CustomerCreditLedger
                 ->nonNegative();
 
             if ($wanted->greaterThan($coverable)) {
-                throw new CreditNoteRefusedException(reason: sprintf(
-                    '%s exceeds the order\'s outstanding %s; customer credit is a payment, never an overpayment.',
-                    $wanted->format(false),
-                    $coverable->format(false),
+                throw new CreditNoteRefusedException(reason: NotificationText::of(
+                    'COM_ALFA_REFUSE_CREDIT_PAST_DUE',
+                    $wanted->format(),
+                    $coverable->format(),
                 ));
             }
 
@@ -1830,6 +1867,7 @@ final class CustomerCreditLedger
                 Log::CRITICAL,
                 'com_alfa.credit',
             );
+            $returned = false;
 
             try {
                 $db->setQuery(
@@ -1853,6 +1891,7 @@ final class CustomerCreditLedger
                     actorId:        $actorId,
                     idOrderPayment: (int) $paymentId,
                 );
+                $returned = true;
             } catch (Throwable $inner) {
                 Log::add(
                     sprintf('Order #%d: UNWIND FAILED for credit payment #%d: %s', (int) $order->id, (int) $paymentId, ErrorText::of($inner)),
@@ -1861,7 +1900,7 @@ final class CustomerCreditLedger
                 );
             }
 
-            throw new RuntimeException('CustomerCreditLedger: the credit payment could not be completed; the debit has been reversed.');
+            throw new RuntimeException('CustomerCreditLedger: the credit payment could not be completed; ' . ($returned ? 'the debit has been reversed.' : 'the debit could NOT be reversed.'));
         }
 
         $entry->payment_id = (int) $paymentId;
@@ -1870,7 +1909,8 @@ final class CustomerCreditLedger
     }
 
     /**
-     * The wallet money each customer still has applied to these orders, net.
+     * The wallet money each customer still has applied to these orders, net: an
+     * order that holds any is never deleted (OrderEvidence).
      *
      * Read from the ledger, which is the truth; payment rows only mirror it.
      * Every movement a wallet makes FOR an order is written with source
@@ -1882,12 +1922,10 @@ final class CustomerCreditLedger
      *   a return: a refund to the wallet, a cancelled,
      *     failed or refunded payment (PaymentLedger)          +
      *   a clawback of a return when the payment revives       -
-     *   an earlier deletion's return (OrderModel)             +
      *
      * Not counted: `manual` and `promotion` entries name no order, and a
      * credit note's `credit_note` entries are money the order GAVE, keyed by
-     * the document; an order that has documents cannot be deleted
-     * (OrderModel::ordersWithDocuments()), so none can meet this read.
+     * the document.
      *
      * A net at or above zero holds nothing: the wallet has had everything
      * back, and more is never taken from it here. A LOCKING read: the caller

@@ -291,7 +291,8 @@ final class InstallSteps
 
     /**
      * Give every Joomla user group missing from the Alfa groups table its row, with the price
-     * display an installation gives a group: built from {@see ComponentOptions::defaults()}.
+     * display an installation gives a group: built from {@see ComponentOptions::defaults()}. The
+     * rows of groups Joomla no longer has go first ({@see SyncHelper::removeGoneUsergroups()}).
      *
      * @return int The rows added.
      *
@@ -299,6 +300,8 @@ final class InstallSteps
      */
     public function syncUsergroups(): int
     {
+        SyncHelper::removeGoneUsergroups(db: $this->db);
+
         return SyncHelper::bulkSyncUsergroups(db: $this->db, sourceParams: ComponentOptions::defaults());
     }
 

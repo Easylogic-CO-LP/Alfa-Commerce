@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
@@ -210,7 +211,7 @@ class UserController extends FormController
             // The ledger's own refusal (no linked account, the ceiling, no
             // amount, no reason, a debit of more than the account holds):
             // its plain reason.
-            $refused = $e->reason();
+            $refused = StaffWords::alone($e->reason());
         } catch (Throwable $e) {
             // Anything else is an entry that could not be written. Staff read
             // this screen's own sentence; the technical message goes to the

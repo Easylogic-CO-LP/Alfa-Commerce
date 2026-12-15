@@ -312,7 +312,7 @@ final class DisputeKit
     }
 
     /** A test gateway: a payments plugin of the element given whose dispute() the suite calls as the plugin would. */
-    public function gateway(string $element = 'standard', bool $answers = false): PaymentsPlugin
+    public function gateway(string $element = 'standard', bool $answers = false): DisputeKitGateway
     {
         $config = ['name' => $element, 'type' => 'alfa-payments', 'params' => new Registry()];
 

@@ -11,7 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order\Task;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskFailure;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskHandler;
@@ -135,7 +135,7 @@ abstract class OrderTaskHandler implements TaskHandler, TaskSettleListener
 
         $args = array_map(static fn (mixed $arg): mixed => match (true) {
             // The record's English: a status by its name, recipients by their units and their UTC times.
-            \is_array($arg) && \array_key_exists('status', $arg) => (string) (AlfaHelper::getOrderStatuses()[(int) $arg['status']]->name ?? '#' . (int) $arg['status']),
+            \is_array($arg) && \array_key_exists('status', $arg) => OrderStatusHelper::name((int) $arg['status']),
             \is_array($arg) && \is_array($arg['recipients'] ?? null) => implode(', ', array_map(
                 static fn (array $one): string => $one['unit'] . ($one['at'] !== '' ? ' (' . substr($one['at'], 0, 19) . ' UTC)' : ''),
                 $arg['recipients'],

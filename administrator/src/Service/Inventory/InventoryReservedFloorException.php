@@ -279,7 +279,7 @@ final class InventoryReservedFloorException extends RuntimeException
      *
      * @since  2.0.0
      */
-    private static function locationTitle(int $locationId): string
+    public static function locationTitle(int $locationId): string
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
 

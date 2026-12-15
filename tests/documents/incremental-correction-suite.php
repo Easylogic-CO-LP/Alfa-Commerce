@@ -522,7 +522,7 @@ try {
         [
             'available' => false,
             'reason'    => IncrementalCorrection::REASON_SEMANTIC_MISMATCH,
-            'detail'    => ReconciliationFacts::MISMATCH_TAX_RATE,
+            'detail'    => 'They differ in: Tax rate',
             'draft'     => null,
             'facts_say' => true,
         ]);
@@ -530,7 +530,7 @@ try {
     // ══ [I12] THE PERMISSION BOUNDARY IS AT THE SERVICE ════════════════════
     $guest = IncrementalCorrection::propose($orderP, 0, new User(0));
 
-    $check('[I12] an operator without the issuance pair is refused BY THE SERVICE, with the capability named — not merely denied a button',
+    $check('[I12] an operator without the issuance pair is refused BY THE SERVICE, with the permissions named as the permissions screen names them, not merely denied a button',
         [
             'available' => $guest->available,
             'reason'    => $guest->reason,
@@ -540,7 +540,7 @@ try {
         [
             'available' => false,
             'reason'    => \Alfa\Component\Alfa\Administrator\Service\Document\CorrectionStrategies::REASON_NO_PERMISSION,
-            'detail'    => 'orders.edit + documents.create',
+            'detail'    => 'Permissions needed: Orders: Edit, Sales Documents: Create',
             'draft'     => null,
         ]);
 
@@ -1878,7 +1878,7 @@ try {
     ];
     $semanticRefusal = [
         'available' => false, 'reason' => IncrementalCorrection::REASON_SEMANTIC_MISMATCH,
-        'detail' => ReconciliationFacts::MISMATCH_TAX_RATE, 'draft' => null,
+        'detail' => 'They differ in: Tax rate', 'draft' => null,
     ];
     /** An invoiced 6,20/5,00 parcel edited to a new pair; the proposal from the row (or the panel). */
     $reRate = static function (string $arm, float $excl, float $incl, bool $fromPanel = false)
@@ -2591,14 +2591,14 @@ try {
             'documents' => $documentCount($orderBV),
         ],
         [
-            'reason'    => [false, 'buyer_insufficient', 'buyer_vat_number', IncrementalCorrection::DIRECTION_POSITIVE],
+            'reason'    => [false, 'buyer_insufficient', 'Missing: Tax/VAT number', IncrementalCorrection::DIRECTION_POSITIVE],
             'issued'    => [true, 'buyer_insufficient'],
             'documents' => 1,
         ]);
 
     $check('[I55b] ★ a credit keeps its source\'s frozen buyer even when that buyer cannot meet the credit type: it is named (name and tax ID missing), never filled in from the order',
         [$vatBW->available, $vatBW->reason, $vatBW->detail, $vatBW->direction],
-        [false, 'buyer_insufficient', 'buyer_name, buyer_vat_number', IncrementalCorrection::DIRECTION_NEGATIVE]);
+        [false, 'buyer_insufficient', 'Missing: Name / Company, Tax/VAT number', IncrementalCorrection::DIRECTION_NEGATIVE]);
 
     $check('[I55c] the rule is the type\'s: with the flag as the shop has it, the same additional invoice is proposed, made out to the order\'s buyer',
         [

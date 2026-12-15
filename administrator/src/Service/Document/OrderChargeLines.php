@@ -2107,17 +2107,20 @@ final class OrderChargeLines
         $restNet = Money::of(abs((float) $bucket['remaining_excl']), $currency);
 
         if (!$restNet->greaterThan($restGross)) {
-            throw new RuntimeException(sprintf(
-                'charge "%s": this part cannot be stated after the credit notes already issued for it, which are correct as they are; credit the rest of it (%s) in one document.',
-                $entry->label,
-                Money::of(abs((float) $entry->remaining_incl), $currency)->format(),
-            ));
+            $rest = Money::of(abs((float) $entry->remaining_incl), $currency)->format();
+
+            throw new DocumentRefusedException(
+                message: "charge \"{$entry->label}\": this part cannot be stated after the credit notes already issued for it, which are correct as they are; credit the rest of it ({$rest}) in one document.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_PART',
+                values:  [(string) $entry->label, $rest],
+            );
         }
 
-        throw new RuntimeException(sprintf(
-            'charge "%s": the credit notes already issued for it leave no part of it that can be stated at its tax rate; void or correct them first.',
-            $entry->label,
-        ));
+        throw new DocumentRefusedException(
+            message: "charge \"{$entry->label}\": the credit notes already issued for it leave no part of it that can be stated at its tax rate; void or correct them first.",
+            key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_NO_PART',
+            values:  [(string) $entry->label],
+        );
     }
 
     /**
@@ -4071,42 +4074,49 @@ final class OrderChargeLines
                 $entry = $byId[$id] ?? null;
 
                 if ($entry === null) {
-                    throw new RuntimeException("charge #{$id} is not on the corrected document; a credit gives back what that document charged.");
+                    throw new DocumentRefusedException(
+                        message: "charge #{$id} is not on the corrected document; a credit gives back what that document charged.",
+                        key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_NOT_THERE',
+                    );
                 }
 
                 $label = (string) $entry->label;
                 $raw = trim((string) ($posted['amounts'][$kind][$id] ?? ''));
 
                 if ($raw === '') {
-                    throw new RuntimeException("enter the amount of {$label} to credit; a charge is credited by the amount stated, never whole by default.");
+                    throw new DocumentRefusedException(
+                        message: "enter the amount of {$label} to credit; a charge is credited by the amount stated, never whole by default.",
+                        key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_NO_AMOUNT',
+                        values:  [$label],
+                    );
                 }
 
                 try {
                     $amount = ExactMoney::of(value: $raw, currency: $currency, commaDecimal: true);
                 } catch (ExactMoneyRefusal $e) {
-                    throw new RuntimeException(match ($e->reason()) {
-                        ExactMoney::FINER => sprintf("%s: '%s' has more decimal places than %s allows (%d); an amount is never rounded.", $label, $raw, $currency->getCode(), $currency->getDecimalPlaces()),
-                        ExactMoney::GROUPED => sprintf("%s: '%s' has more decimal places than %s allows (%d); enter the amount without a thousands separator.", $label, $raw, $currency->getCode(), $currency->getDecimalPlaces()),
-                        ExactMoney::LARGER => sprintf("%s: '%s' is larger than an amount of %s holds.", $label, $raw, $currency->getCode()),
-                        default => "{$label}: '{$raw}' is not an amount in this document's currency.",
-                    }, 0, $e);
+                    throw new DocumentRefusedException(message: "{$label}: {$e->getMessage()}", key: $e->key(), values: $e->values(field: $label), previous: $e);
                 }
 
                 // What is left, exactly (correctedChargesFor()).
                 $left = Money::of($entry->remaining_incl_exact, $currency);
 
                 if (!$amount->isPositive()) {
-                    throw new RuntimeException("{$label}: the amount to credit must be more than zero.");
+                    throw new DocumentRefusedException(
+                        message: "{$label}: the amount to credit must be more than zero.",
+                        key:     'COM_ALFA_MONEY_INPUT_NOT_POSITIVE',
+                        values:  [$label, $raw],
+                    );
                 }
 
                 if ($amount->greaterThan($left)) {
                     // Both figures on their digits, as the modal prints them.
-                    throw new RuntimeException(sprintf(
-                        '%s: %s is more than the %s the document has left for it after earlier credits.',
-                        $label,
-                        self::shownFigure($amount),
-                        self::shownFigure($left),
-                    ));
+                    $figures = [self::shownFigure($amount), self::shownFigure($left)];
+
+                    throw new DocumentRefusedException(
+                        message: "{$label}: {$figures[0]} is more than the {$figures[1]} the document has left for it after earlier credits.",
+                        key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_TOO_MUCH',
+                        values:  [$label, ...$figures],
+                    );
                 }
 
                 $picks[$kind][] = $id;

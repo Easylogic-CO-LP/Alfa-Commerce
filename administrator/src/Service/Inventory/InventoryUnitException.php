@@ -116,19 +116,42 @@ final class InventoryUnitException extends RuntimeException
     {
         self::loadAdministratorStrings();
 
-        return Text::sprintf(
+        return Text::sprintf('COM_ALFA_INVENTORY_UNIT_REFUSED', $this->unitLabel(), Text::_($this->reasonKey()));
+    }
+
+    /**
+     * The refusal as a notification's parameter ({@see NotificationText}): the language key of
+     * {@see self::operatorMessage()} with its values, so each reader and the notice's snapshot say it in one language.
+     *
+     * @return array{k: string, a: list<mixed>}
+     *
+     * @since  3.0.0
+     */
+    public function noticeText(): array
+    {
+        return NotificationText::key(
             'COM_ALFA_INVENTORY_UNIT_REFUSED',
-            $this->unitLabel(),
-            Text::_(match ($this->reason) {
-                self::NOT_TRACKED => 'COM_ALFA_COMBI_STOCK_REASON_UNTRACKED',
-                self::COMBINATION_GONE => 'COM_ALFA_COMBI_STOCK_REASON_GONE',
-                self::COMBINATION_ARCHIVED => 'COM_ALFA_COMBI_STOCK_REASON_ARCHIVED',
-                self::ITEM_BEARS_COMBINATIONS => 'COM_ALFA_ITEM_STOCK_REASON_VARIANTS_OWN',
-                self::ITEM_GONE => 'COM_ALFA_ITEM_STOCK_REASON_GONE',
-                self::ITEM_ARCHIVED => 'COM_ALFA_ITEM_STOCK_REASON_ARCHIVED',
-                default => 'COM_ALFA_INVENTORY_UNIT_REASON_OTHER',
-            }),
+            self::labelText(itemId: $this->itemId, combinationId: $this->combinationId),
+            NotificationText::key($this->reasonKey()),
         );
+    }
+
+    /**
+     * The language key of why the unit's stock did not change.
+     *
+     * @since  3.0.0
+     */
+    private function reasonKey(): string
+    {
+        return match ($this->reason) {
+            self::NOT_TRACKED => 'COM_ALFA_COMBI_STOCK_REASON_UNTRACKED',
+            self::COMBINATION_GONE => 'COM_ALFA_COMBI_STOCK_REASON_GONE',
+            self::COMBINATION_ARCHIVED => 'COM_ALFA_COMBI_STOCK_REASON_ARCHIVED',
+            self::ITEM_BEARS_COMBINATIONS => 'COM_ALFA_ITEM_STOCK_REASON_VARIANTS_OWN',
+            self::ITEM_GONE => 'COM_ALFA_ITEM_STOCK_REASON_GONE',
+            self::ITEM_ARCHIVED => 'COM_ALFA_ITEM_STOCK_REASON_ARCHIVED',
+            default => 'COM_ALFA_INVENTORY_UNIT_REASON_OTHER',
+        };
     }
 
     /**

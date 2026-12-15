@@ -100,6 +100,7 @@ use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
@@ -524,6 +525,8 @@ $statusOf = static fn (int $orderId): int => (int) $db->setQuery("SELECT id_orde
 // English, read from the language file itself.
 $english  = (array) (@parse_ini_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa.ini') ?: []);
 $sentence = Text::_('COM_ALFA_ORDER_CURRENCY_MISSING');
+// The same refusal where another sentence carries it.
+$reason = StaffWords::of('COM_ALFA_REFUSE_ORDER_CURRENCY');
 $notice   = Text::_('COM_ALFA_ORDER_CURRENCY_NONE');
 $notFound = Text::_('COM_ALFA_ORDER_NOT_FOUND');
 
@@ -1137,9 +1140,9 @@ try {
             'settle'     => $refusal,
             'delete'     => $refusal,
             'popup'      => $refusal,
-            'refund'     => ['returned' => [PaymentLedger::OUTCOME_NOT_REFUNDABLE, $sentence]],
-            'reversal'   => ['returned' => [PaymentLedger::OUTCOME_REFUSED, $sentence]],
-            'chargeback' => ['returned' => [PaymentLedger::OUTCOME_REFUSED, $sentence]],
+            'refund'     => ['returned' => [PaymentLedger::OUTCOME_NOT_REFUNDABLE, $reason]],
+            'reversal'   => ['returned' => [PaymentLedger::OUTCOME_REFUSED, $reason]],
+            'chargeback' => ['returned' => [PaymentLedger::OUTCOME_REFUSED, $reason]],
             'unchanged'  => true,
         ]);
 
@@ -1196,9 +1199,9 @@ try {
         }
     };
 
-    $plain = ['threw' => 'CreditNoteRefusedException', 'log' => 'CustomerCreditLedger: ' . $sentence, 'shown' => $sentence];
+    $plain = ['threw' => 'CreditNoteRefusedException', 'log' => 'CustomerCreditLedger: ' . $reason, 'shown' => $reason];
 
-    $check('[OC5] ★ a wallet spend: paying such an order from the customer\'s credit is refused in the sentence itself, whatever is asked: an amount the order could take, one above it, and an order whose currency names no row. The refusal is the ledger\'s own: what a screen shows is the sentence with no class name in front, and the log keeps the ledger\'s name. An order in another currency is refused in the words it always was. Nothing of any spend stands: the wallet still holds 50.00, it has no new entry, and no order has a payment row',
+    $check('[OC5] ★ a wallet spend: paying such an order from the customer\'s credit is refused in the sentence itself, whatever is asked: an amount the order could take, one above it, and an order whose currency names no row. The refusal is the ledger\'s own: what a screen shows is the sentence with no class name in front, and the log keeps the ledger\'s name. An order in another currency is refused in words that name both currencies. Nothing of any spend stands: the wallet still holds 50.00, it has no new entry, and no order has a payment row',
         [
             'within'    => $spendOf($zWallet, 20.0),
             'beyond'    => $spendOf($zWalletB, 150.0),
@@ -1212,8 +1215,7 @@ try {
             'within'    => $plain,
             'beyond'    => $plain,
             'dangling'  => $plain,
-            // Re-authored (copy-clean 2026-10-12, owner ruling): '...non-default currency; credit spending is not supported yet.'.
-            'foreign'   => 'CustomerCreditLedger: the order is in a non-default currency; credit spending is not supported yet.',
+            'foreign'   => 'CustomerCreditLedger: the amount is in ' . $foreignCode . ', but customer credit is kept in ' . $default->getCode() . ' only',
             'wallet'    => 50.0,
             'entries'   => 0,
             'unchanged' => true,
@@ -1266,12 +1268,9 @@ try {
     $wasTask = $footprint($zTask);
     $queued  = $payTask($zTask, '150');
 
-    // What the screen prints is the ledger's message until the task reads the
-    // refusal's reason(); this holds for both, and pins that the sentence is
-    // what it ends in and that nothing was written.
-    $check('[OC5] ★ and the order screen\'s "Pay from credit" answers the same refusal for an amount above what the order could take: an error that ends in the sentence, escaped, and nothing is written',
+    $check('[OC5] ★ and the order screen\'s "Pay from credit" answers the same refusal for an amount above what the order could take: an error that is the sentence, escaped, and nothing is written',
         [
-            'task'      => [$queued[0], str_ends_with($queued[1], htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8'))],
+            'task'      => [$queued[0], $queued[1] === htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8')],
             'wallet'    => round(CustomerCreditLedger::balance($member), 2),
             'entries'   => $entries() - $rowsWas,
             'unchanged' => $footprint($zTask) === $wasTask,
@@ -1281,6 +1280,38 @@ try {
     $raised('[OC5] wallet', $e);
 } finally {
     $app->loadIdentity(new User(0));
+}
+
+// ── what staff read of it ───────────────────────────────────────────────────
+try {
+    $zWords = $newOrder('words');
+
+    /** What a payment row the ledger refuses tells staff: the messages it queued, as text. */
+    $told = static function (int $orderId, mixed $amount) use ($app): array {
+        $app->getMessageQueue(true);
+        $written = PaymentLedger::create(data: [
+            'id_order' => $orderId, 'payment_type' => PaymentLedger::TYPE_PAYMENT, 'transaction_status' => PaymentLedger::STATUS_PENDING,
+            'amount' => $amount, 'id_payment_method' => 0, 'payment_method' => 'Order currency suite',
+        ]);
+
+        return [$written, array_map(static fn (array $queued): string => html_entity_decode($queued['message'], ENT_QUOTES, 'UTF-8'), $app->getMessageQueue(true))];
+    };
+    $technical = CustomerCreditLedger::notSpent(orderId: $zWords, failure: new \RuntimeException('CustomerCreditLedger: spend failed: a driver\'s own text'));
+
+    $check('[OC5] ★ staff read why the ledger writes nothing in words of the language file, each a sentence of its own: an amount in another currency, one that is no amount; and of a payment from credit that failed, that it was not made, never the failure\'s own text',
+        [
+            'another currency' => $told($zWords, Money::of(5, Currency::loadByCode($foreignCode))),
+            'no amount'        => $told($zWords, 'five'),
+            'credit failed'    => $technical,
+        ],
+        [
+            'another currency' => [false, ["The amount is in {$foreignCode}, but order #{$zWords} is in {$default->getCode()}."]],
+            'no amount'        => [false, ['"five" is not an amount.']],
+            'credit failed'    => 'The order was not paid from the customer\'s credit. The reason is in the customer credit log.'
+                . ' Look at the order\'s payments and the customer\'s credit before you try again.',
+        ]);
+} catch (\Throwable $e) {
+    $raised('[OC5] what staff read', $e);
 }
 
 // ── a shipment ──────────────────────────────────────────────────────────────
@@ -1418,7 +1449,7 @@ try {
             'reason'    => $outcome(static fn () => Transition::refusalReason($zStatus, $statusB)),
             'save'      => $moved,
             'status'    => $statusOf($zStatus) === $statusA,
-            'timeline'  => [\count($refused), str_contains($refused[0] ?? '', rtrim($sentence, '.'))],
+            'timeline'  => [\count($refused), str_contains($refused[0] ?? '', $reason)],
             'unchanged' => $footprint($zStatus, ['order.transition_refused']) === $was,
             'control'   => (static function () use ($newOrder, $statusB, $statusOf): array {
                 $ordinary = $newOrder('moves');
@@ -1427,7 +1458,7 @@ try {
             })(),
         ],
         [
-            'reason'    => ['returned' => rtrim($sentence, '.')],
+            'reason'    => ['returned' => $reason],
             'save'      => ['returned' => false],
             'status'    => true,
             'timeline'  => [1, true],
@@ -1833,9 +1864,7 @@ try {
     [$oShop, $nShop] = $unpaidNote('noteshop', null);
     $unfreeze($nShop, false);
 
-    // Re-authored 2026-10-02 (unit WALLET-WORDS, W7): "customer credit in a foreign currency", not "foreign-currency wallet credit".
-    // Re-authored (copy-clean 2026-10-12, owner ruling): '...(XXX); customer credit in a foreign currency...'.
-    $foreignWords = 'the credit note is in a non-default currency (' . $foreignCode . '); customer credit in a foreign currency is not supported yet.';
+    $foreignWords = 'the amount is in ' . $foreignCode . ', but customer credit is kept in ' . $default->getCode() . ' only';
 
     /** What a note's header holds of its currency, as another request reads it: the id and the code. */
     $froze = static function (int $noteId) use ($db, $p): array {
@@ -1845,7 +1874,7 @@ try {
     };
     $creditWas = [round(CustomerCreditLedger::balance($member), 2), $entries()];
 
-    $check('[OC5] ★ a credit to the customer\'s credit account: before a number is drawn, the wallet\'s contract refuses a note of such an order in the sentence, while it still passes an ordinary order\'s note and still refuses one of an order in another currency in the words it always had. So does the pay-in of a note whose header froze no currency. A numbered note is in the currency its own header froze, whatever its order names: one that froze only the code of another currency is refused as a note in another currency, and one that froze only the shop\'s code is paid in as it always was, 100.00 in one entry',
+    $check('[OC5] ★ a credit to the customer\'s credit account: before a number is drawn, the wallet\'s contract refuses a note of such an order in the sentence, while it still passes an ordinary order\'s note and still refuses one of an order in another currency in words that name both. So does the pay-in of a note whose header froze no currency. A numbered note is in the currency its own header froze, whatever its order names: one that froze only the code of another currency is refused as a note in another currency, and one that froze only the shop\'s code is paid in as it always was, 100.00 in one entry',
         [
             'headers'    => [$froze($nNone), $froze($nOther), $froze($nShop)],
             'contract'   => [
@@ -1861,11 +1890,11 @@ try {
         [
             'headers'    => [[0, ''], [0, $foreignCode], [0, $default->getCode()]],
             'contract'   => [
-                'no currency' => ['returned' => $sentence],
+                'no currency' => ['returned' => $reason],
                 'ordinary'    => ['returned' => null],
                 'another'     => ['returned' => $foreignWords],
             ],
-            'froze none' => ['threw' => 'CreditNoteRefusedException', 'shown' => $sentence],
+            'froze none' => ['threw' => 'CreditNoteRefusedException', 'shown' => $reason],
             'other code' => ['threw' => 'CreditNoteRefusedException', 'shown' => $foreignWords],
             'shop code'  => ['paid in' => 100.0],
             'wallet'     => [100.0, 1],

@@ -12,7 +12,9 @@ namespace Alfa\Component\Alfa\Administrator\Service\Customer;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Api\IdempotencyKeys;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
+use Alfa\Component\Alfa\Administrator\Service\Order\PaymentReferenceVault;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
@@ -30,7 +32,11 @@ use Throwable;
  * The customer's own data goes: the customer profile, the saved addresses, the carts with their lines, the one-time
  * action keys, the order statuses' staff recipient memberships and the back-in-stock requests, those made with the
  * customer's address included, and the cart and the details the address left at a guest's checkout
- * ({@see GuestDetails}). With no account, what the address left is all there is. What the books keep stays:
+ * ({@see GuestDetails}). The payment credentials stored for the customer go too, active and revoked, so nothing can
+ * charge them any more ({@see PaymentReferenceVault::forgetCustomer()}); with the customer's address, those stored with
+ * a guest's order. With no account, what the address left is all there is. What the account held as staff goes as well:
+ * the records it had open for editing are released, else nobody without Joomla's Check-in permission could edit them,
+ * and the keys its REST API writes were made with are deleted. What the books keep stays:
  *
  * - the orders keep their customer as they recorded it (name and e-mail address), their account link cleared, so they
  *   read as a deleted account's ({@see \Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity});
@@ -40,12 +46,29 @@ use Throwable;
  *   ({@see \Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger::holder()}). The ledger is kept by
  *   that number and takes no new entry on the account.
  *
- * Rules, methods and price rows that name the customer stay as staff set them; the plugin tells staff about them.
+ * Rules, methods and price rows that name the customer stay as staff set them; the plugin tells staff about them. So
+ * does the number of who made or last changed a record, issued or voided a document, took a payment or moved stock: it
+ * says who acted in the shop's own records, and reads as a number once the account is gone. What each column of the
+ * schema does is stated, column by column, in the account deletion suite.
  *
  * @since  3.0.0
  */
 final class AccountDeletion
 {
+    /**
+     * The tables whose records an edit form locks for the one who has it open (checked_out).
+     *
+     * @var list<string>
+     *
+     * @since  3.0.0
+     */
+    private const LOCKED = [
+        '#__alfa_cart_rules', '#__alfa_categories', '#__alfa_currencies', '#__alfa_discounts', '#__alfa_document_series',
+        '#__alfa_form_field_groups', '#__alfa_form_fields', '#__alfa_item_fields', '#__alfa_items', '#__alfa_labels',
+        '#__alfa_manufacturers', '#__alfa_orders', '#__alfa_orders_statuses', '#__alfa_page_sections', '#__alfa_payments',
+        '#__alfa_places', '#__alfa_shipments', '#__alfa_taxes',
+    ];
+
     /**
      * Forget a customer's data and keep what the books need, in one transaction.
      *
@@ -55,7 +78,8 @@ final class AccountDeletion
      * @param DatabaseInterface|null $db The connection; the container's when null.
      *
      * @return array<string, int> Per kind of row, how many went or changed: carts, addresses, addresses_kept,
-     *                            profiles, recipients, keys, stock_alerts, orders, credit_accounts.
+     *                            profiles, recipients, keys, api_keys, stock_alerts, payment_references, locks,
+     *                            orders, credit_accounts.
      *
      * @throws Throwable When a statement fails: nothing is changed then.
      *
@@ -63,7 +87,10 @@ final class AccountDeletion
      */
     public static function forget(int $userId, string $name, string $email, ?DatabaseInterface $db = null): array
     {
-        $done = ['carts' => 0, 'addresses' => 0, 'addresses_kept' => 0, 'profiles' => 0, 'recipients' => 0, 'keys' => 0, 'stock_alerts' => 0, 'orders' => 0, 'credit_accounts' => 0];
+        $done = [
+            'carts' => 0, 'addresses' => 0, 'addresses_kept' => 0, 'profiles' => 0, 'recipients' => 0, 'keys' => 0, 'api_keys' => 0,
+            'stock_alerts' => 0, 'payment_references' => 0, 'locks' => 0, 'orders' => 0, 'credit_accounts' => 0,
+        ];
 
         if ($userId <= 0 && GuestDetails::plain(email: $email) === '') {
             return $done;
@@ -93,6 +120,7 @@ final class AccountDeletion
             }
 
             $done['stock_alerts'] = (new StockAlerts($db))->forgetCustomer(userId: $userId, email: $email);
+            $done['payment_references'] = PaymentReferenceVault::forgetCustomer(userId: $userId, email: $email, db: $db);
 
             if (!$account) {
                 TransactionState::commitLevel(db: $db);
@@ -107,10 +135,17 @@ final class AccountDeletion
             $done['addresses'] += $deleted;
             $done['addresses_kept'] = \count($addresses) - $deleted;
 
-            foreach (['profiles' => ['#__alfa_users', 'id_user'], 'recipients' => ['#__alfa_orderstatus_recipients', 'id_user'], 'keys' => ['#__alfa_action_once', 'id_user']] as $kind => [$table, $column]) {
+            foreach ([
+                'profiles' => ['#__alfa_users', 'id_user'],
+                'recipients' => ['#__alfa_orderstatus_recipients', 'id_user'],
+                'keys' => ['#__alfa_action_once', 'id_user'],
+                'api_keys' => [IdempotencyKeys::TABLE, 'created_by'],
+            ] as $kind => [$table, $column]) {
                 $db->setQuery('DELETE ' . $byUser($table, $column))->execute();
                 $done[$kind] = $db->getAffectedRows();
             }
+
+            $done['locks'] = self::releaseLocks(db: $db, userId: $userId);
 
             // The orders keep the customer they recorded; the cleared link is what tells every reader the account was
             // deleted, and it can never point at another account.
@@ -140,5 +175,46 @@ final class AccountDeletion
         }
 
         return $done;
+    }
+
+    /**
+     * Release the records the account had open for editing, as a check-in does. They are found by one read that locks
+     * nothing, then each is written by its key, so no list is held while the account goes.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param int $userId The account.
+     *
+     * @return int The records released.
+     *
+     * @since  3.0.0
+     */
+    private static function releaseLocks(DatabaseInterface $db, int $userId): int
+    {
+        $held = [];
+
+        foreach ($db->setQuery(implode(' UNION ALL ', array_map(
+            static fn (int $at, string $table): string => 'SELECT ' . $at . ' AS ' . $db->quoteName('at') . ', ' . $db->quoteName('id') . ' FROM ' . $db->quoteName($table)
+                . ' WHERE ' . $db->quoteName('checked_out') . ' = ' . $userId,
+            array_keys(self::LOCKED),
+            self::LOCKED,
+        )))->loadAssocList() ?: [] as $row) {
+            $held[self::LOCKED[(int) $row['at']]][] = (int) $row['id'];
+        }
+
+        $released = 0;
+
+        foreach ($held as $table => $ids) {
+            $db->setQuery(
+                $db->getQuery(true)
+                    ->update($db->quoteName($table))
+                    ->set($db->quoteName('checked_out') . ' = NULL')
+                    ->set($db->quoteName('checked_out_time') . ' = NULL')
+                    ->whereIn($db->quoteName('id'), $ids)
+                    ->where($db->quoteName('checked_out') . ' = ' . $userId),
+            )->execute();
+            $released += (int) $db->getAffectedRows();
+        }
+
+        return $released;
     }
 }

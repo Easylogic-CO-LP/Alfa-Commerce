@@ -47,9 +47,9 @@ use Throwable;
  * - money is still owed (PaymentLedger::amountToCollect());
  * - its status is neither in the cancelled family nor in the completed one;
  * - no payment of it is held (authorized) at a provider;
- * - nothing holds the order that PaymentLedger::orderDeleteRefusal() names: a refund not settled, or a card dispute
- *   the bank has not decided; either is answered REFUND (the buyer reads COM_ALFA_PAY_AGAIN_REFUND, staff sending the
- *   payment link COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_REFUND);
+ * - no money of it may still go back (PaymentLedger::returnOpen()): a refund not settled, or a card dispute the bank
+ *   has not decided; either is answered REFUND (the buyer reads COM_ALFA_PAY_AGAIN_REFUND, staff sending the payment
+ *   link COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_REFUND);
  * - its payment method is published, and its gateway plugin is available and answers
  *   PaymentsPlugin::supportsPayAgain() true: its process view opens a new attempt for an existing order. A gateway that
  *   does not answer, or fails to, is refused; core's Standard method, paid outside the shop, keeps the default.
@@ -160,7 +160,7 @@ final class PayAgain
             return self::HELD;
         }
 
-        if (PaymentLedger::orderDeleteRefusal(orderId: $orderId) !== null) {
+        if (PaymentLedger::returnOpen(orderId: $orderId)) {
             return self::REFUND;
         }
 

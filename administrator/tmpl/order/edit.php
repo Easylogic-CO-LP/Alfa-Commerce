@@ -26,6 +26,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -107,7 +108,7 @@ HTMLHelper::_('bootstrap.tooltip');
                     'order.status_email',
                     [
                         'order'       => $this->order,
-                        'statusName'  => (string) (AlfaHelper::getOrderStatuses()[(int) $this->order->id_order_status]->name ?? '#' . (int) $this->order->id_order_status),
+                        'statusName'  => OrderStatusHelper::name((int) $this->order->id_order_status),
                         'recipient'   => OrderIdentity::notificationEmail($this->order),
                         'canEdit'     => AlfaHelper::can(section: 'orders', action: 'edit', user: $this->getCurrentUser()),
                         'formId'      => 'order-email-form',

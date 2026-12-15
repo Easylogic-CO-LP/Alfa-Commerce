@@ -1165,7 +1165,7 @@ class com_alfaInstallerScript extends InstallerScript
             $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
-                values:   [$this->packageVersion, implode('; ', $failed)],
+                values:   [$this->packageVersion, $failed],
                 type:     'error',
             );
         }
@@ -1227,7 +1227,7 @@ class com_alfaInstallerScript extends InstallerScript
             $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_COLUMN_DEFAULTS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not give columns the default this version needs: %2$s. Install the package again; until then a payment method, a shipping method or an order status saved without its colours is refused.',
-                values:   [$this->packageVersion, implode('; ', $failed)],
+                values:   [$this->packageVersion, $failed],
                 type:     'error',
             );
         }
@@ -1453,7 +1453,7 @@ class com_alfaInstallerScript extends InstallerScript
             $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_WIDER_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not make longer columns this version needs: %2$s. Install the package again; until then an image of a long address or file name cannot be saved.',
-                values:   [$this->packageVersion, implode('; ', $failed)],
+                values:   [$this->packageVersion, $failed],
                 type:     'error',
             );
         }
@@ -1550,7 +1550,7 @@ class com_alfaInstallerScript extends InstallerScript
             $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
-                values:   [$this->packageVersion, implode('; ', $failed)],
+                values:   [$this->packageVersion, $failed],
                 type:     'error',
             );
         }
@@ -1642,7 +1642,7 @@ class com_alfaInstallerScript extends InstallerScript
             $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_TABLES_FAILED',
                 fallback: 'Alfa Commerce %1$s could not create tables this version needs: %2$s. Install the package again; the pages that read them need them.',
-                values:   [$this->packageVersion, implode('; ', $failed)],
+                values:   [$this->packageVersion, $failed],
                 type:     'error',
             );
         }
@@ -1680,7 +1680,7 @@ class com_alfaInstallerScript extends InstallerScript
             $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
-                values:   [$this->packageVersion, implode('; ', $failed)],
+                values:   [$this->packageVersion, $failed],
                 type:     'error',
             );
         }
@@ -1718,7 +1718,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->sayAndLog(
             key:      'COM_ALFA_INSTALL_PLACE_KEYS_FAILED',
             fallback: 'Alfa Commerce %1$s could not add the key that finds the addresses of a place to these columns: %2$s. Deleting a place still checks those addresses, more slowly; the next installation adds the key.',
-            values:   [$this->packageVersion, implode('; ', $named)],
+            values:   [$this->packageVersion, $named],
             type:     'warning',
         );
     }
@@ -2090,7 +2090,7 @@ class com_alfaInstallerScript extends InstallerScript
             $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_LEFTOVER_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not drop columns no code reads: %2$s. The shop works with them; the next installation drops them.',
-                values:   [$this->packageVersion, implode('; ', $failed)],
+                values:   [$this->packageVersion, $failed],
                 type:     'warning',
             );
         }
@@ -2330,8 +2330,9 @@ class com_alfaInstallerScript extends InstallerScript
      *
      * @param   string                $key       Language key.
      * @param   string                $fallback  English sprintf pattern used when the key is unresolved.
-     * @param   list<int|string>      $values    Substituted into whichever pattern is used: words and versions for %s,
-     *                                           counts and sizes for %d (%2$d products, %4$d x %5$d).
+     * @param   array                 $values    Substituted into whichever pattern is used: words and versions for %s,
+     *                                           counts and sizes for %d (%2$d products, %4$d x %5$d), an array of words
+     *                                           for a list, joined by the language's separator.
      *
      * @return  string
      * @since  2.0.0
@@ -2339,8 +2340,27 @@ class com_alfaInstallerScript extends InstallerScript
     private function installerText(string $key, string $fallback, array $values): string
     {
         $pattern = Text::_($key);
+        $separator = Text::_('COM_ALFA_LIST_SEPARATOR');
 
-        return vsprintf($pattern === $key ? $fallback : $pattern, $values);
+        return self::filled(
+            pattern:   $pattern === $key ? $fallback : $pattern,
+            values:    $values,
+            separator: $separator === 'COM_ALFA_LIST_SEPARATOR' ? '; ' : $separator,
+        );
+    }
+
+    /**
+     * A pattern with its values put in, a list among them as its items with a separator between.
+     *
+     * @param string $pattern The sprintf pattern.
+     * @param array $values Its values, an array for a list.
+     * @param string $separator What stands between a list's items.
+     *
+     * @since 3.0.0
+     */
+    private static function filled(string $pattern, array $values, string $separator): string
+    {
+        return vsprintf($pattern, array_map(static fn (mixed $value): mixed => \is_array($value) ? implode($separator, $value) : $value, $values));
     }
 
     /**
@@ -2349,7 +2369,7 @@ class com_alfaInstallerScript extends InstallerScript
      *
      * @param string $key The language key.
      * @param string $fallback The English text, its values numbered.
-     * @param array $values The values.
+     * @param array $values The values, an array for a list.
      * @param string $type The message's type and the line's priority: warning or error.
      *
      * @since 3.0.0
@@ -2357,7 +2377,7 @@ class com_alfaInstallerScript extends InstallerScript
     private function sayAndLog(string $key, string $fallback, array $values, string $type): void
     {
         Factory::getApplication()->enqueueMessage($this->installerText(key: $key, fallback: $fallback, values: $values), $type);
-        self::maintenanceLog(line: vsprintf($fallback, $values), priority: $type === 'error' ? \Joomla\CMS\Log\Log::ERROR : \Joomla\CMS\Log\Log::WARNING);
+        self::maintenanceLog(line: self::filled(pattern: $fallback, values: $values, separator: '; '), priority: $type === 'error' ? \Joomla\CMS\Log\Log::ERROR : \Joomla\CMS\Log\Log::WARNING);
     }
 
     /**
@@ -2458,7 +2478,7 @@ class com_alfaInstallerScript extends InstallerScript
             $this->sayAndLog(
                 key:      'COM_ALFA_INSTALL_REMOVED_PLUGINS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not uninstall plugins it no longer ships: %2$s. The shop works without them; uninstall them in System > Manage > Extensions.',
-                values:   [$this->packageVersion, implode('; ', $failed)],
+                values:   [$this->packageVersion, $failed],
                 type:     'warning',
             );
         }
@@ -3263,7 +3283,7 @@ class com_alfaInstallerScript extends InstallerScript
         $app->enqueueMessage($this->installerText(
             key:      'COM_ALFA_INSTALL_SKU_REGISTRY_DUPLICATES',
             fallback: 'Alfa Commerce %1$s: a SKU now names one product or variant. These SKUs are held by more than one, and the REST API cannot find them until each has its own (the setup checklist lists them): %2$s.',
-            values:   [$this->packageVersion, implode('; ', $named)],
+            values:   [$this->packageVersion, $named],
         ), 'warning');
     }
 
@@ -3421,7 +3441,7 @@ class com_alfaInstallerScript extends InstallerScript
             $left[] = $this->installerText(
                 key:      'COM_ALFA_INSTALL_PLACES_AMBIGUOUS',
                 fallback: 'More than one place of the shop has the code of these places of the list, so none of them was linked: %s. In Countries/Regions keep one with that code (give the others another code or delete them); the next installation links it.',
-                values:   [implode('; ', array_map(static fn (string $key, array $ids): string => $key . ' (#' . implode(', #', $ids) . ')', array_keys($report['ambiguous']), $report['ambiguous']))],
+                values:   [array_map(static fn (string $key, array $ids): string => $key . ' (#' . implode(', #', $ids) . ')', array_keys($report['ambiguous']), $report['ambiguous'])],
             );
         }
 
@@ -3632,7 +3652,7 @@ class com_alfaInstallerScript extends InstallerScript
                 . ' be a copy of a file of the site that a thumbnail once named, published for anyone to download. Nothing was'
                 . ' deleted: look at each file and, if it is not yours to publish, delete it by hand and choose a new'
                 . ' thumbnail for the rows named.',
-            values:   [$this->packageVersion, implode('; ', $named)],
+            values:   [$this->packageVersion, $named],
         ), 'warning');
 
         try
@@ -3687,10 +3707,10 @@ class com_alfaInstallerScript extends InstallerScript
             fallback: 'Alfa Commerce %1$s reads the e-mail layout overrides from the default administrator template'
                 . ' only. These files in a site template are no longer read: %2$s. Copy each one you want to keep into'
                 . ' the same subfolder (order or partials) under %3$s. Nothing was moved or deleted.',
-            values:   [$this->packageVersion, implode('; ', array_map(
+            values:   [$this->packageVersion, array_map(
                 static fn (string $file): string => htmlspecialchars($file, ENT_QUOTES, 'UTF-8'),
                 $files,
-            )), htmlspecialchars(self::administratorEmailLayoutFolder(), ENT_QUOTES, 'UTF-8')],
+            ), htmlspecialchars(self::administratorEmailLayoutFolder(), ENT_QUOTES, 'UTF-8')],
         ), 'warning');
 
         foreach ($files as $file)

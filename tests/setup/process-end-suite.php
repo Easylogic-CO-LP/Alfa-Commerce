@@ -19,6 +19,9 @@
  *         and it ends with 128 + SIGTERM, not killed
  *   [PE4] ★ the run (IsolatedRun), the tables of kept rows (RowSums) and the seam's folders (ProcessSeam) queue their
  *         end only through ProcessEnd (last(), folder()), no shutdown function of their own
+ *   [PE5] ★ a folder kept for the end goes after every other work, so a work that still writes a line of the log in it
+ *         does not bring it back; a process killed through ProcessEnd::kill() leaves no cache and no log folder of the
+ *         seam's in the temporary folder, and another process's stays
  *
  * No site, no database: each path is a process of its own, which writes a line in a file of the suite's own for each
  * work it does.
@@ -93,6 +96,25 @@ if (isset($options['child'])) {
             for ($second = 0; $second < 30; $second++) {
                 sleep(1);
             }
+        })(),
+        // A folder kept first, and a work kept after it that writes in it, making it again when it is gone.
+        'late-line' => (static function () use ($marks): void {
+            mkdir($marks . '-log', 0700);
+            ProcessEnd::folder($marks . '-log');
+            ProcessEnd::last(what: 'the late line', work: static function () use ($marks): void {
+                is_dir($marks . '-log') || mkdir($marks . '-log', 0700);
+                file_put_contents($marks . '-log/line', 'late');
+            });
+        })(),
+        // The folders the seam makes a process of its copies, by its id.
+        'seam-folders' => (static function (): void {
+            foreach (['cache', 'log'] as $kind) {
+                mkdir(sys_get_temp_dir() . '/alfa-process-seam-' . $kind . '-' . getmypid() . '-' . bin2hex(random_bytes(4)), 0700);
+            }
+
+            echo getmypid(), "\n";
+            fflush(STDOUT);
+            sleep(30);
         })(),
         default => exit(3),
     };
@@ -220,6 +242,24 @@ foreach (['IsolatedRun.php', 'RowSums.php', 'ProcessSeam.php'] as $file) {
 $check('[PE4] ★ the run, the tables of kept rows and the seam\'s folders end through ProcessEnd (last(), folder()) alone', $own, [
     'IsolatedRun.php' => [0, true], 'RowSums.php' => [0, true], 'ProcessSeam.php' => [0, true],
 ]);
+
+// ── PE5 ─────────────────────────────────────────────────────────────────────
+echo "PE5 the folders of the temporary folder\n";
+$late = $ended(mode: 'late-line');
+$check('[PE5] ★ a folder goes after every other work: a line written at the end does not bring it back', [$late['done'], is_dir($folder . '/late-line.marks-log')], [['first', 'second'], false]);
+$ofSeam = static fn (int $id): int => \count(glob(sys_get_temp_dir() . '/alfa-process-seam-*-' . $id . '-*', GLOB_ONLYDIR) ?: []);
+$killed = proc_open([PHP_BINARY, __FILE__, 'child=seam-folders', 'marks=' . $folder . '/killed.marks'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+$ids = [(int) trim((string) fgets($pipes[1])), getmypid()];
+// A folder of another process of the seam's: this one's.
+$other = sys_get_temp_dir() . '/alfa-process-seam-cache-' . $ids[1] . '-' . bin2hex(random_bytes(4));
+mkdir($other, 0700);
+ProcessEnd::folder($other);
+$stood = array_map($ofSeam, $ids);
+ProcessEnd::kill($killed);
+fclose($pipes[1]);
+fclose($pipes[2]);
+proc_close($killed);
+$check('[PE5] ★ a process killed on purpose leaves no cache and no log folder of the seam\'s, and another process\'s stays', [$stood, array_map($ofSeam, $ids)], [[2, 1], [0, 1]]);
 
 echo "\nprocess end: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 exit($fail === 0 ? 0 : 1);

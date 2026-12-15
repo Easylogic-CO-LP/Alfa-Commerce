@@ -99,6 +99,7 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Event\Event;
 use Joomla\Event\Priority;
 use Joomla\Event\SubscriberInterface;
@@ -792,7 +793,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * or a method would be left without is refused here, the Joomla way: the last customer group of a discount, a
      * tax, a payment method or a shipping method (RuleScopeGuard, as a category's delete is judged), and a group
      * that price rows are for. An emptied part is saved as every group, and a price row without its group would be
-     * a price for every group.
+     * a price for every group. Joomla deletes the groups under a group with it, so they are judged with it.
      *
      * Joomla deletes the groups of a selection one by one and asks before each, so of two groups that are a rule's
      * only two the first is deleted and the second refused: the rule keeps a group either way. Joomla holds no
@@ -845,7 +846,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
     /**
      * Why a customer group is not deleted, or null when nothing names it alone: the rules and methods it is the
-     * last group of, and the price rows that are for it, counted.
+     * last group of, and the price rows that are for it, counted. The groups under it go with it, so all of them are
+     * judged as one, and the refusal names them.
      *
      * @param int $groupId The group.
      *
@@ -858,38 +860,71 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         $db = TransactionState::driver(db: $this->getDatabase());
         $sentences = [];
+        $under = self::groupsUnder(db: $db, groupId: $groupId);
+        $groupIds = [$groupId, ...array_keys($under)];
 
         // The guard reads under locks, inside a transaction: this one holds only its reads.
         $db->transactionStart(true);
 
         try {
-            RuleScopeGuard::assertScopesSurvive(db: $db, axis: RuleScopeGuard::AXIS_USERGROUP, ids: [$groupId]);
+            RuleScopeGuard::assertScopesSurvive(db: $db, axis: RuleScopeGuard::AXIS_USERGROUP, ids: $groupIds);
         } catch (ScopeDeleteRefusedException $refused) {
             $sentences[] = $refused->plain;
         } finally {
             TransactionState::commitLevel(db: $db);
         }
 
-        // A price row is for one group: every row that names this one would lose its only group. One statement on
+        // A price row is for one group: every row that names one of these would lose its only group. One statement on
         // the rows' group index.
         $priced = $db->setQuery(
             $db->getQuery(true)
                 ->select('COUNT(*) AS ' . $db->quoteName('rows'))
                 ->select('COUNT(DISTINCT ' . $db->quoteName('item_id') . ') AS ' . $db->quoteName('products'))
                 ->from($db->quoteName('#__alfa_items_prices'))
-                ->where($db->quoteName('usergroup_id') . ' = ' . $groupId),
+                ->whereIn($db->quoteName('usergroup_id'), $groupIds),
         )->loadObject();
 
         if ((int) ($priced->rows ?? 0) > 0) {
             $sentences[] = Text::sprintf('COM_ALFA_USERGROUP_DELETE_HAS_PRICE_ROWS', (int) $priced->rows, (int) $priced->products);
         }
 
+        if ($sentences !== [] && $under !== []) {
+            $sentences[] = Text::sprintf('COM_ALFA_USERGROUP_DELETE_WITH_GROUPS_UNDER', implode(', ', $under));
+        }
+
         return $sentences === [] ? null : implode(' ', $sentences);
     }
 
     /**
+     * The groups under a group, which Joomla deletes with it, by name.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param int $groupId The group.
+     *
+     * @return array<int, string> The names by group.
+     *
+     * @since  3.0.0
+     */
+    private static function groupsUnder(DatabaseInterface $db, int $groupId): array
+    {
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['under.id', 'under.title']))
+                ->from($db->quoteName('#__usergroups', 'g'))
+                ->join('INNER', $db->quoteName('#__usergroups', 'under'), $db->quoteName('under.lft') . ' > ' . $db->quoteName('g.lft')
+                    . ' AND ' . $db->quoteName('under.rgt') . ' < ' . $db->quoteName('g.rgt'))
+                ->where($db->quoteName('g.id') . ' = ' . $groupId)
+                ->order($db->quoteName('under.lft') . ' ASC'),
+        )->loadAssocList() ?: [];
+
+        return array_combine(array_map('intval', array_column($rows, 'id')), array_column($rows, 'title'));
+    }
+
+    /**
      * Called after a Joomla usergroup is deleted (Users -> Groups). Joomla
-     * removes the groups under it with it.
+     * removes the groups under it with it and names only the one: the price
+     * display of every group that is gone goes ({@see SyncHelper::removeGoneUsergroups()}),
+     * then the price index follows the groups customers hold now.
      *
      * @param Event|array $event
      *
@@ -900,9 +935,18 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     {
         [$group] = $this->extractGroupArgs(event: $event, isNew: null);
 
-        if ((int) ($group['id'] ?? 0) > 0 && !$this->paused()) {
-            $this->followCustomerGroups(caller: 'onUserAfterDeleteGroup');
+        if ((int) ($group['id'] ?? 0) <= 0 || $this->paused()) {
+            return;
         }
+
+        try {
+            $removed = SyncHelper::removeGoneUsergroups(db: $this->getDatabase());
+            $this->logDebug('onUserAfterDeleteGroup', 'Price display of ' . $removed . ' deleted group(s) removed');
+        } catch (Throwable $e) {
+            $this->logError('onUserAfterDeleteGroup', ErrorText::of($e), ['group_id' => (int) $group['id']]);
+        }
+
+        $this->followCustomerGroups(caller: 'onUserAfterDeleteGroup');
     }
 
     /**

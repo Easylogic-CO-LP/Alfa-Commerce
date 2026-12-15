@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
@@ -626,7 +627,7 @@ class ItemController extends FormController
             if ($refusals !== []) {
                 $this->sendInlineJson(
                     false,
-                    Text::sprintf('COM_ALFA_INLINE_STOCK_REFUSED', implode('; ', $refusals)),
+                    StaffWords::carry('COM_ALFA_INLINE_STOCK_REFUSED', StaffWords::read(StaffWords::together(...$refusals))),
                     ['display' => $fresh, 'refresh' => $refresh],
                 );
 

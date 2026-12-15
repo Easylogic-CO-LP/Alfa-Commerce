@@ -750,7 +750,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *     failed or cancelled row holds none). The core leaves out, whatever the
      *     plugin lists, a report already booked under its provider id and one
      *     whose outcome it keeps (recorded, reconciled, duplicate or invalid);
-     *     a malformed entry holds the block, shown with what is wrong;
+     *     a malformed entry holds the block, and the payments log says what is
+     *     wrong with it;
      *   - read only from the plugin's own log and the books: it writes nothing,
      *     takes no lock and never calls the provider;
      *   - empty for a payment that is not this plugin's, or that does not exist.
@@ -1349,8 +1350,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      * reads them ({@see PaymentLedger::unbookedProviderRefundsOfPayment()}): from the reports this plugin gives in
      * unbookedProviderRefunds(), those already booked under their provider id and those whose outcome the core keeps
      * are left out; 'reserved' lists the pending ones whose exact amount reserves the refundable pool, 'refunds' the
-     * ones that hold the refund block, and 'unread' says what the core could not read of the answer (a malformed
-     * entry, an answer that threw), or is null.
+     * ones that hold the refund block, and 'unread' says, for staff, that the core could not read the answer (a
+     * malformed entry, an answer that threw), or is null; what was wrong with it is in the payments log.
      *
      * Not this plugin's own report: that is unbookedProviderRefunds(), which the core asks to build this answer, so
      * this is never called from it. A call from it is refused with a LogicException; the core then reads the payment as
@@ -2925,9 +2926,11 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
     /**
      * Veto hook fired before an order is deleted in the admin.
      *
-     * The default allows deletion. Override to block it (e.g. refuse to delete a
-     * captured payment) via $event->setResult(false), or to run gateway-side
-     * cleanup before the order and its related rows are removed.
+     * Core refuses an order with a payment that was completed or is authorized,
+     * a refund, a dispute, a document or a parcel that left before any
+     * plugin is asked (OrderEvidence). For the others the default allows the
+     * deletion. Override to block it via $event->setResult(false), or to run
+     * gateway-side cleanup before the order and its related rows are removed.
      *
      * @api HOOK: before an order is deleted in the admin; vetoes with $event->setResult(false); allows by default.
      *

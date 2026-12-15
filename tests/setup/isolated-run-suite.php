@@ -889,7 +889,7 @@ if ($site === null || !$site->onSite) {
     $shopBefore = $shop();
     $plant = proc_open([PHP_BINARY, __FILE__, 'plant=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
     $planted = json_decode(trim((string) fgets($pipes[1])), true)['tables'] ?? [];
-    proc_terminate($plant, 9);
+    ProcessEnd::kill($plant);
     fclose($pipes[1]);
     fclose($pipes[2]);
     proc_close($plant);

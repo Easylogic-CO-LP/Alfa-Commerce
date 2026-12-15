@@ -5,9 +5,9 @@
  * PERSON'S AND NOTHING THAT IS NOT THEIRS TO HAVE, AND A REMOVAL TAKES THE PATH OF A DELETED ACCOUNT.
  *
  *   [PV1] ★ an export gives the customer's record and store credit, saved addresses, orders with their details and
- *         total, lines with the choices made, payments, shipments, documents and downloads, carts with their lines, and
- *         back-in-stock requests with the place their page was priced for: those of the account, and the orders and
- *         requests made with the same address without an account.
+ *         total, lines with the choices made, payments, shipments, documents and downloads, the payment credentials
+ *         stored by their name and dates, carts with their lines, and back-in-stock requests with the place their page
+ *         was priced for: those of the account, and what was made with the same address without an account.
  *         A line's choices are read as the customer's own order page reads them: a field of an extension by its name
  *         and what its price parts are for; the text typed in it is in the extension's keeping, and the page shows
  *         none of it either. A cart left at a guest's checkout is given by the address typed in it: the cart, its
@@ -19,9 +19,9 @@
  *   [PV4] with no account, the address alone; with neither, nothing; a control character in a customer's note leaves
  *         the file whole.
  *   [PV5] ★ a removal runs the deleted account's one path before Joomla's own plugin empties the account: the record,
- *         the address no order names, the cart and the requests go, the order keeps the customer it recorded and loses
- *         its link; run again, it changes nothing; with no account, what the address left goes, its requests, its
- *         cart and the details of its checkout, and no one else's.
+ *         the address no order names, the stored payment credentials, the cart and the requests go, the order keeps the
+ *         customer it recorded and loses its link; run again, it changes nothing; with no account, what the address left
+ *         goes, its requests, its cart and the details of its checkout, and no one else's.
  *   [PV6] ★ the capabilities Joomla shows administrators say what is kept, given, deleted and what stays, with the
  *         shop's own days; the plugin's words hold no dash and no ano teleia.
  *   [PV7] ★ Joomla exports and removes on a confirmed request alone, and confirms one by the token it mailed to the
@@ -129,7 +129,10 @@ $run->componentTables(installSql: $admin . '/sql/install.mysql.utf8.sql', tables
     'alfa_item_combination_values', 'alfa_orders', 'alfa_orders_statuses', 'alfa_order_items', 'alfa_order_item_fields', 'alfa_order_payments', 'alfa_order_shipments',
     'alfa_order_downloads', 'alfa_order_cart_rule', 'alfa_order_contributions', 'alfa_documents', 'alfa_customer_credit_accounts',
     'alfa_customer_credit_transactions', 'alfa_cart', 'alfa_cart_items', 'alfa_cart_item_fields', 'alfa_cart_coupons', 'alfa_stock_alerts',
-    'alfa_orderstatus_recipients', 'alfa_action_once',
+    'alfa_orderstatus_recipients', 'alfa_action_once', 'alfa_payment_references', 'alfa_api_keys',
+    // The records an account may hold open for editing, which a removal releases.
+    'alfa_cart_rules', 'alfa_categories', 'alfa_discounts', 'alfa_document_series', 'alfa_form_field_groups', 'alfa_item_fields', 'alfa_labels',
+    'alfa_manufacturers', 'alfa_page_sections', 'alfa_payments', 'alfa_shipments', 'alfa_taxes',
 ]);
 $db = $run->db;
 
@@ -217,6 +220,17 @@ $add('alfa_order_item_fields', ['id' => 1, 'id_order_item' => $line, 'id_order' 
 $add('alfa_order_item_fields', ['id' => 2, 'id_order_item' => $line, 'id_order' => 101, 'field_label' => '{"en_gb":"Engraving"}', 'payload' => MARK, 'breakdown' => '[{"label":"Two letters"}]']);
 $add('alfa_order_payments', ['id' => 301, 'id_order' => 101, 'id_currency' => 1, 'amount' => '24.80', 'id_payment_method' => 1, 'payment_method' => 'Card', 'transaction_status' => 'completed', 'transaction_id' => MARK, 'plugin_data' => MARK, 'gateway_response' => MARK, 'refund_reason' => MARK, 'note' => MARK, 'added' => '2026-05-01 10:01:00']);
 $add('alfa_order_shipments', ['id' => 401, 'id_order' => 101, 'id_shipment_method' => 1, 'id_currency' => 1, 'shipment_method_name' => 'Courier', 'tracking_number' => 'TR-1', 'carrier_name' => 'Fast', 'status' => 'shipped', 'plugin_data' => MARK, 'added' => '2026-05-02 10:00:00']);
+// Credentials a gateway stored: hers, a revoked one of hers, one with her guest order; another account's, and one with
+// the order of the address that differs by an accent.
+$credential = static fn (int $id, int $userId, int $orderId, string $label, int $state = 1): int => $add('alfa_payment_references', [
+    'id' => $id, 'id_user' => $userId, 'id_payment_method' => 1, 'gateway' => MARK, 'id_origin_order' => $orderId, 'reference' => '{"token":"' . MARK . '"}', 'label' => $label,
+    'expires_at' => '2028-01-31 00:00:00', 'state' => $state, 'created' => '2026-05-01 10:00:00', 'created_by' => $userId,
+]);
+$credential(901, 42, 101, 'card **** 4242');
+$credential(902, 42, 101, 'card **** 1881', 0);
+$credential(903, 0, 102, 'card **** 0005');
+$credential(904, 43, 103, 'card **** 0009');
+$credential(905, 0, 104, 'card **** 0007');
 $add('alfa_order_downloads', ['id' => 501, 'id_order' => 101, 'id_order_item' => $line, 'token_prefix' => 'MARK-nev', 'token_hash' => MARK, 'storage_key' => MARK, 'display_filename' => 'guide.pdf', 'last_ip' => '203.0.113.8', 'last_user_agent' => 'Browser', 'granted_at' => '2026-05-02 10:00:00']);
 $add('alfa_documents', ['id' => 601, 'doc_type' => 'invoice', 'status' => 1, 'id_order' => 101, 'id_currency' => 1, 'number_formatted' => 'INV-1', 'issue_date' => '2026-05-02 10:00:00', 'total_tax_excl' => '20.00', 'total_tax' => '4.80', 'total_tax_incl' => '24.80', 'void_reason' => MARK, 'note' => MARK, 'provider_signature' => MARK, 'authority_authcode' => MARK, 'seller_extra' => MARK]);
 $cart = $add('alfa_cart', ['id' => 701, 'id_user_info_delivery' => $home, 'id_user_info_invoice' => $home, 'id_currency' => 1, 'id_customer' => 42, 'added' => '2026-06-01 10:00:00', 'updated' => '2026-06-01 10:00:00', 'recognize_key' => MARK]);
@@ -299,7 +313,7 @@ echo "PV1 what a customer is given\n";
 $domains = $export($customer(), $email);
 $given = $records($domains);
 $check('[PV1] ★ a domain for each kind of record, in Joomla\'s own form', [array_keys($given), array_unique(array_map(static fn (object $domain): string => $domain::class, $domains))], [
-    ['alfa_customer', 'alfa_addresses', 'alfa_orders', 'alfa_order_lines', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_documents', 'alfa_order_downloads', 'alfa_store_credit', 'alfa_carts', 'alfa_cart_lines', 'alfa_stock_alerts'],
+    ['alfa_customer', 'alfa_addresses', 'alfa_orders', 'alfa_order_lines', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_documents', 'alfa_order_downloads', 'alfa_stored_payments', 'alfa_store_credit', 'alfa_carts', 'alfa_cart_lines', 'alfa_stock_alerts'],
     [Domain::class],
 ]);
 $check('[PV1] ★ the record and its store credit, the saved addresses with the country\'s name', [
@@ -349,6 +363,10 @@ $check('[PV1] ★ the order\'s line with its choices, payment, shipment, documen
     ['101', 'payment', 'completed', 'Card', '24.80', 'EUR'], ['Courier', 'shipped', 'Fast', 'TR-1'],
     ['invoice', 'INV-1', '24.80', 'EUR'], ['guide.pdf', '203.0.113.8', 'Browser'],
 ]);
+$check('[PV1] ★ her stored payment credentials, the account\'s and the one stored with her guest order, by their name and dates, the revoked one as such; no other column', $given['alfa_stored_payments'], array_map(
+    static fn (array $row): array => array_combine(['id', 'label', 'state', 'created', 'expires_at', 'last_used_at'], [...$row, '2026-05-01 10:00:00', '2028-01-31 00:00:00', '']),
+    [['901', 'card **** 4242', 'active'], ['902', 'card **** 1881', 'revoked'], ['903', 'card **** 0005', 'active']],
+));
 $page = [(object) ['id' => $line]];
 OrderHelper::attachOrderItemFields($page);
 $check('[PV1] ★ the choices are the order page\'s own: it names the extension\'s field and shows no text of it', array_map(
@@ -377,7 +395,7 @@ $guest = $records($export(null, strtoupper($email)));
 $check('[PV4] ★ with no account: the orders, the requests, the cart and the details of the address, in whatever case it was written, and nothing of an account', [
     array_keys($guest), array_column($guest['alfa_orders'], 'id'), array_column($guest['alfa_stock_alerts'], 'id'),
     array_column($guest['alfa_addresses'], 'id'), array_column($guest['alfa_carts'], 'id'),
-], [['alfa_addresses', 'alfa_orders', 'alfa_carts', 'alfa_cart_lines', 'alfa_stock_alerts'], ['102'], ['802'], ['14', '15'], ['702']]);
+], [['alfa_addresses', 'alfa_orders', 'alfa_stored_payments', 'alfa_carts', 'alfa_cart_lines', 'alfa_stock_alerts'], ['102'], ['802'], ['14', '15'], ['702']]);
 $check('[PV4] an address the shop has not seen: nothing', $export(null, 'test+nobody@easylogic.gr'), []);
 
 // ── PV5 ─────────────────────────────────────────────────────────────────────
@@ -393,6 +411,7 @@ $kept = static fn (): array => [
     (array) $db->setQuery('SELECT id_user, customer_name, customer_email FROM `#__alfa_orders` WHERE id = 101')->loadAssoc(),
     (array) $db->setQuery('SELECT customer_name, customer_email FROM `#__alfa_customer_credit_accounts` WHERE id_user = 42 AND holder_deleted IS NOT NULL')->loadAssoc(),
     $count('alfa_customer_credit_transactions', 'id_user = 42'),
+    array_map('intval', $db->setQuery('SELECT id FROM `#__alfa_payment_references` ORDER BY id')->loadColumn()),
 ];
 
 // An order placed at the moment an address is deleted, after the shop looked for the orders that name it.
@@ -439,7 +458,7 @@ $check('[PV5] ★ an address an order takes at the moment of its deletion stays,
 $db->setQuery('DELETE FROM `#__alfa_orders` WHERE id IN (108, 109)')->execute();
 $db->setQuery('DELETE FROM `#__alfa_user_info` WHERE id IN (8, 9)')->execute();
 
-$after = [0, 0, 1, [703], [713], [16], 0, [803], ['id_user' => null, 'customer_name' => 'Eleni', 'customer_email' => $email], ['customer_name' => 'Eleni', 'customer_email' => $email], 1];
+$after = [0, 0, 1, [703], [713], [16], 0, [803], ['id_user' => null, 'customer_name' => 'Eleni', 'customer_email' => $email], ['customer_name' => 'Eleni', 'customer_email' => $email], 1, [904, 905]];
 $remove($customer(), $email);
 $first = $kept();
 // As Joomla's plugin leaves the account, removed a second time.
@@ -447,17 +466,18 @@ $emptied = $customer();
 $emptied->name = 'User ID 42';
 $emptied->email = 'UserID42removed@email.invalid';
 $remove($emptied, $email);
-$check('[PV5] ★ the record, the address no order names, the carts, the checkout\'s details, the key and the requests go, no one else\'s; the order and the store credit keep who she was, unlinked; again, nothing changes', [$first, $kept()], [$after, $after]);
+$check('[PV5] ★ the record, the address no order names, the carts, the checkout\'s details, the key, the requests and the stored payment credentials go, no one else\'s; the order and the store credit keep who she was, unlinked; again, nothing changes', [$first, $kept()], [$after, $after]);
 $alert(804, 0, $email);
 $alert(805, 0, 'test+other@easylogic.gr');
 $add('alfa_user_info', ['id' => 17, 'id_user' => 0, 'name' => 'Eleni again', 'email' => $email]);
 $guestCart(704, 17, 17);
 $add('alfa_cart_items', ['id' => 714, 'id_cart' => 704, 'id_item' => 7, 'quantity' => 1]);
+$credential(906, 0, 102, 'card **** 0006');
 $remove(null, $email);
 $now = $kept();
-$check('[PV5] ★ with no account: the requests, the cart and the checkout\'s details of the address go, no one else\'s; the books are as they were', [
-    $now[3], $now[4], $now[5], $now[7], $now[8], $now[9], $now[10],
-], [[703], [713], [16], [803, 805], $after[8], $after[9], 1]);
+$check('[PV5] ★ with no account: the requests, the cart, the checkout\'s details and the stored payment credential of the address go, no one else\'s; the books are as they were', [
+    $now[3], $now[4], $now[5], $now[7], $now[8], $now[9], $now[10], $now[11],
+], [[703], [713], [16], [803, 805], $after[8], $after[9], 1, [904, 905]]);
 $priority = static fn (array $events): int => \is_array($events['onPrivacyRemoveData']) ? (int) $events['onPrivacyRemoveData'][1] : 0;
 $check('[PV5] ★ it runs before Joomla\'s own plugin, which replaces the account\'s name and address', $priority(Alfa::getSubscribedEvents()) > $priority(UserPlugin::getSubscribedEvents()), true);
 

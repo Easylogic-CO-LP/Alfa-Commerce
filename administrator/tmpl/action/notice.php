@@ -31,7 +31,7 @@ $isError = method_exists($event, 'isSuccess') ? !$event->isSuccess() : false;
 $reload  = method_exists($event, 'getRefresh') ? (bool) $event->getRefresh() : false;
 
 if ($message === '') {
-    $message = Text::_('COM_ALFA_ACTION_DONE');
+    $message = Text::_($isError ? 'COM_ALFA_ACTION_REFUSED_NO_REASON' : 'COM_ALFA_ACTION_DONE');
 }
 
 // Plugin-declared buttons, or a sensible default (OK reloads, Close otherwise).

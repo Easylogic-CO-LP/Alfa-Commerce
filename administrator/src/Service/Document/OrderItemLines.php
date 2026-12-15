@@ -438,14 +438,20 @@ final class OrderItemLines
         // are never below zero: it can be issued when its net is not above
         // its gross. A refused last part IS that rest, so it never can.
         if (!$balance->remaining_excl->greaterThan($balance->remaining_incl)) {
-            throw new RuntimeException(sprintf(
-                'order line #%d: this part cannot be stated after the documents already issued for the line, which are correct as they are; issue the rest of the line (%s) in one document.',
-                $lineId,
-                rtrim(rtrim(number_format($balance->remaining_qty, 6, '.', ''), '0'), '.'),
-            ));
+            $rest = rtrim(rtrim(number_format($balance->remaining_qty, 6, '.', ''), '0'), '.');
+
+            throw new DocumentRefusedException(
+                message: "order line #{$lineId}: this part cannot be stated after the documents already issued for the line, which are correct as they are; issue the rest of the line ({$rest}) in one document.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_LINE_PART',
+                values:  [$lineId, (string) $balance->row->name, $rest],
+            );
         }
 
-        throw new RuntimeException("order line #{$lineId}: the documents already issued for the line leave no part of it that can be stated at its tax rate; void or correct them first.");
+        throw new DocumentRefusedException(
+            message: "order line #{$lineId}: the documents already issued for the line leave no part of it that can be stated at its tax rate; void or correct them first.",
+            key:     'COM_ALFA_DOCUMENTS_REFUSED_LINE_NO_PART',
+            values:  [$lineId, (string) $balance->row->name],
+        );
     }
 
     /**
@@ -686,7 +692,11 @@ final class OrderItemLines
             $balance = $corrected[(int) $lineId] ?? null;
 
             if ($balance === null) {
-                throw new RuntimeException("order line #{$lineId} is not on the corrected document; a credit gives back what that document charged.");
+                throw new DocumentRefusedException(
+                    message: "order line #{$lineId} is not on the corrected document; a credit gives back what that document charged.",
+                    key:     'COM_ALFA_DOCUMENTS_REFUSED_LINE_NOT_THERE',
+                    values:  [(int) $lineId],
+                );
             }
 
             $frozen = $balance->row;

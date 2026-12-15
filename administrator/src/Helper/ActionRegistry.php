@@ -944,7 +944,7 @@ class ActionRegistry
             $amount = self::partialRefundAmount($input, $remainder);
 
             if (\is_string($amount)) {
-                $event->setError(Text::sprintf('COM_ALFA_CREDIT_REFUND_FAILED', $amount));
+                $event->setError(StaffWords::carry('COM_ALFA_CREDIT_REFUND_FAILED', $amount));
 
                 return $event;
             }
@@ -955,7 +955,7 @@ class ActionRegistry
         ]);
 
         if ($result['outcome'] !== PaymentLedger::OUTCOME_OK) {
-            $event->setError(Text::sprintf('COM_ALFA_CREDIT_REFUND_FAILED', $result['reason']));
+            $event->setError(StaffWords::carry('COM_ALFA_CREDIT_REFUND_FAILED', $result['reason']));
 
             return $event;
         }
@@ -1683,7 +1683,7 @@ class ActionRegistry
         array $typed = [],
         string $refusal = '',
     ): ExecutePaymentActionEvent {
-        $message = $refusal === '' ? '' : Text::sprintf('COM_ALFA_LEDGER_ACTION_FAILED', $refusal);
+        $message = $refusal === '' ? '' : StaffWords::carry('COM_ALFA_LEDGER_ACTION_FAILED', $refusal);
 
         if ($message !== '') {
             $event->setError($message);
@@ -1871,7 +1871,7 @@ class ActionRegistry
     private static function disputeForm(ExecutePaymentActionEvent $event, object $payment, ?object $dispute, string $act, mixed $form, string $refusal = ''): ExecutePaymentActionEvent
     {
         if ($refusal !== '') {
-            $event->setError(Text::sprintf('COM_ALFA_DISPUTE_ACTION_REFUSED', $refusal));
+            $event->setError(StaffWords::carry('COM_ALFA_DISPUTE_ACTION_REFUSED', $refusal));
         }
 
         $event->setLayout('action_dispute');
@@ -1881,7 +1881,7 @@ class ActionRegistry
             'payment' => $payment,
             'form' => $form === false ? null : $form,
             'submit' => self::DISPUTE_PREFIX . $act . '_do',
-            'refusal' => $refusal === '' ? '' : Text::sprintf('COM_ALFA_DISPUTE_ACTION_REFUSED', $refusal),
+            'refusal' => $refusal === '' ? '' : StaffWords::carry('COM_ALFA_DISPUTE_ACTION_REFUSED', $refusal),
         ]);
 
         return $event;
@@ -1899,7 +1899,7 @@ class ActionRegistry
     {
         return $verdict->isWritten()
             ? self::disputeAnswer(event: $event, message: Text::sprintf('COM_ALFA_DISPUTE_SAVED', $verdict->disputeId), success: true)
-            : self::disputeAnswer(event: $event, message: Text::sprintf('COM_ALFA_DISPUTE_ACTION_REFUSED', $verdict->message), success: false);
+            : self::disputeAnswer(event: $event, message: StaffWords::carry('COM_ALFA_DISPUTE_ACTION_REFUSED', $verdict->message), success: false);
     }
 
     /**
@@ -2069,7 +2069,7 @@ class ActionRegistry
             return $event;
         }
 
-        $message = $refusal === '' ? '' : Text::sprintf('COM_ALFA_REPORT_RESOLVE_FAILED', $refusal);
+        $message = $refusal === '' ? '' : StaffWords::carry('COM_ALFA_REPORT_RESOLVE_FAILED', $refusal);
 
         if ($message !== '') {
             $event->setError($message);

@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Event\Tools\GetToolActionsEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
@@ -1106,7 +1107,7 @@ final class CoreToolProvider
                 'COM_ALFA_TOOLS_PRICE_SETS_WAITING',
                 \count($state['waiting']),
                 HTMLHelper::_('date', $state['waiting'][0]['requested_at'], Text::_('DATE_FORMAT_LC2')),
-                implode('; ', $sets),
+                StaffWords::items($sets),
             );
         }
 
@@ -1401,7 +1402,8 @@ final class CoreToolProvider
     }
 
     /**
-     * Catch Joomla users and usergroups up into the component's own tables.
+     * Catch Joomla users and usergroups up into the component's own tables, and remove the rows of the usergroups
+     * Joomla no longer has.
      *
      * @param ExecuteToolActionEvent $event The execution event.
      *
@@ -1414,9 +1416,10 @@ final class CoreToolProvider
             $db = Factory::getContainer()->get('DatabaseDriver');
 
             $users = SyncHelper::bulkSyncUsers($db);
+            $gone = SyncHelper::removeGoneUsergroups($db);
             $groups = SyncHelper::bulkSyncUsergroups($db);
 
-            $event->setMessage(Text::sprintf('COM_ALFA_SYNC_USERS_DONE', $users, $groups));
+            $event->setMessage(Text::sprintf('COM_ALFA_SYNC_USERS_DONE', $users, $groups, $gone));
         } catch (Throwable $e) {
             $event->setError(ErrorText::of($e));
         }

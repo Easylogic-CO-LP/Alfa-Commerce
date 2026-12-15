@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use DateTimeZone;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\Database\ParameterType;
 use RuntimeException;
 use Throwable;
 
@@ -874,6 +875,33 @@ final class DocumentHelper
         }
 
         return $credited;
+    }
+
+    /**
+     * The documents that correct a document and still stand, by their numbers, the first made first. While there is
+     * one, the document is not voided.
+     *
+     * @param int $documentId The corrected document.
+     *
+     * @return list<string>
+     *
+     * @since  3.0.0
+     */
+    public static function activeCorrectives(int $documentId): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+
+        return $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('number_formatted'))
+                ->from($db->quoteName('#__alfa_documents'))
+                ->where([
+                    $db->quoteName('id_corrects') . ' = :documentId',
+                    $db->quoteName('status') . ' <> ' . self::STATUS_VOIDED,
+                ])
+                ->order($db->quoteName('id'))
+                ->bind(':documentId', $documentId, ParameterType::INTEGER),
+        )->loadColumn() ?: [];
     }
 
     /**

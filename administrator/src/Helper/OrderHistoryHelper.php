@@ -40,6 +40,15 @@ use Throwable;
 final class OrderHistoryHelper
 {
     /**
+     * The pieces of a task's sentence that name a status. An entry kept before 3.0.0 holds that status as a bare number.
+     *
+     * @var list<string>
+     *
+     * @since  3.0.0
+     */
+    private const STATUS_PIECES = ['COM_ALFA_ORDER_TASK_STOCK', 'COM_ALFA_ORDER_TASK_DOCUMENTS', 'COM_ALFA_ORDER_TASK_STATUS_EVENT'];
+
+    /**
      * The field names core writes into an order's history record (its own fields and the activity
      * writer's own record of details it could not keep whole: unencodable, truncated, original_bytes, keys), each said
      * in the reader's language by its key COM_ALFA_ORDER_HISTORY_FIELD_<NAME> wherever the record's fields are listed:
@@ -113,8 +122,9 @@ final class OrderHistoryHelper
                 'order.status_changed' => self::statusChanged(context: $context, entry: $entry),
                 'order.edited' => self::edited(context: $context),
                 'order.transition_refused' => self::statusRefused(context: $context, entry: $entry),
+                'order.stock_failed' => self::stockNotMoved(context: $context),
                 'order.email_sent', 'order.email_failed', 'order.email_held', 'order.email_resent', 'order.email_skipped', 'order.hook_failed',
-                'order.hook_held', 'order.hook_rerun', 'order.task_resolved', 'order.automation_superseded',
+                'order.hook_held', 'order.hook_rerun', 'order.task_resolved', 'order.automation_superseded', 'order.status_followup_failed',
                 'dispute.recorded', 'dispute.reported', 'dispute.changed', 'dispute.evidence_sent', 'dispute.won', 'dispute.lost',
                 'dispute.closed', 'dispute.reopened', 'dispute.waits', 'dispute.joined', 'dispute.separate', 'dispute.noted' => self::text(text: $context['text'] ?? null),
                 'payment.callback_rejected' => self::callbackRejected(context: $context),
@@ -356,6 +366,10 @@ final class OrderHistoryHelper
         foreach ($text['args'] as $arg) {
             // A status is stored by its id and said by its name; recipients by their units and times, said in the
             // reader's time zone. Any other array is a text of its own.
+            if (\is_int($arg) && \in_array($key, self::STATUS_PIECES, true)) {
+                $arg = ['status' => $arg];
+            }
+
             if (\is_array($arg) && \array_key_exists('status', $arg)) {
                 $arg = self::statusName(id: $arg['status']) ?? '#' . (int) $arg['status'];
             } elseif (\is_array($arg) && \is_array($arg['recipients'] ?? null)) {
@@ -405,8 +419,9 @@ final class OrderHistoryHelper
     /**
      * The fields of an entry's stored context as its Details box lists them, in its order: the record of the line's
      * sentence and the handler's name left out (the line above is their reading), the task by its number, the
-     * recipients through the line's own phrases, a gateway by the name Extensions: Plugins shows; any other field as
-     * stored. Each field is named by its label ({@see self::fieldLabel()}).
+     * recipients through the line's own phrases, a gateway by the name Extensions: Plugins shows, a text kept for its
+     * readers ({@see NotificationText::pack()}) in the reader's language; any other field as stored. Each field is
+     * named by its label ({@see self::fieldLabel()}).
      *
      * @param array $context The entry's context.
      *
@@ -429,6 +444,7 @@ final class OrderHistoryHelper
                 \is_bool($value) => Text::_($value ? 'JYES' : 'JNO'),
                 $name === 'task' && is_numeric($value) => Text::sprintf('COM_ALFA_ORDER_HISTORY_DETAIL_TASK', (int) $value),
                 $name === 'sent' && \is_array($value) => self::recipients(sent: $value),
+                \is_array($value) && isset($value['nt']) => NotificationText::read(NotificationText::unpack($value)),
                 $name === 'gateway' && \is_string($value) && preg_match('/^[a-z0-9_-]+$/', $value) === 1 => AlfaPluginHelper::get()->name(PluginId::from('alfa-payments', $value)),
                 \is_array($value) => (string) json_encode($value),
                 default => (string) $value,
@@ -479,7 +495,8 @@ final class OrderHistoryHelper
     }
 
     /**
-     * A status change that was refused: the two status names, who asked and why.
+     * A status change that was refused: the two status names, who asked and why (a text kept for its readers,
+     * {@see NotificationText::pack()}, or the words an earlier version kept).
      *
      * @param array $context The entry's context.
      * @param object $entry The stored entry.
@@ -493,13 +510,39 @@ final class OrderHistoryHelper
         $from = self::statusName(id: $context['from'] ?? null);
         $to = self::statusName(id: $context['to'] ?? null);
         $actor = self::actor(actor: $context['actor'] ?? null, entry: $entry);
-        $reason = $context['reason'] ?? null;
+        $reason = NotificationText::read(NotificationText::unpack($context['reason'] ?? null));
 
-        if ($from === null || $to === null || $actor === null || !\is_string($reason) || $reason === '') {
+        if ($from === null || $to === null || $actor === null || $reason === '') {
             return null;
         }
 
-        return Text::sprintf('COM_ALFA_ORDER_HISTORY_STATUS_REFUSED', $from, $to, $actor, $reason);
+        return Text::sprintf('COM_ALFA_ORDER_HISTORY_STATUS_REFUSED', $from, $to, $actor, StaffWords::reason($reason));
+    }
+
+    /**
+     * A status change whose stock movement was not made: the two status names, why, and what brings the movement.
+     *
+     * @param array $context The entry's context.
+     *
+     * @return string|null Null when the context lacks a fact, or keeps the reason as an earlier version wrote it.
+     *
+     * @since  3.0.0
+     */
+    private static function stockNotMoved(array $context): ?string
+    {
+        $from = self::statusName(id: $context['from'] ?? null);
+        $to = self::statusName(id: $context['to'] ?? null);
+        $why = NotificationText::unpack($context['error'] ?? null);
+
+        if ($from === null || $to === null || !$why instanceof NotificationText) {
+            return null;
+        }
+
+        return Text::sprintf(match (true) {
+            ($context['staff_decides'] ?? false) === true => 'COM_ALFA_ORDER_HISTORY_STOCK_PLUGIN_REFUSED',
+            ($context['refused'] ?? false) === true => 'COM_ALFA_ORDER_HISTORY_STOCK_REFUSED',
+            default => 'COM_ALFA_ORDER_HISTORY_STOCK_OWED',
+        }, $from, $to, NotificationText::read($why));
     }
 
     /**

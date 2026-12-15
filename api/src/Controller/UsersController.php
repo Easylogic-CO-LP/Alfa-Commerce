@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
@@ -312,7 +313,7 @@ class UsersController extends ApiController
         try {
             $entry = CustomerCreditLedger::manualEntry(userId: $userId, add: $add, amount: $amount, reason: $body['reason']);
         } catch (CreditNoteRefusedException $e) {
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $e->reason(), status: Refusal::CONFLICT)]);
+            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: StaffWords::alone($e->reason()), status: Refusal::CONFLICT)]);
         } catch (RuntimeException $e) {
             CustomerCreditLedger::ensureLogger();
             Log::add(entry: sprintf('Customer profile %d: a manual entry over REST could not be recorded: %s', $profileId, ErrorText::of($e)), priority: Log::WARNING, category: 'com_alfa.credit');

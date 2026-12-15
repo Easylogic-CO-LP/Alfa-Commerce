@@ -38,9 +38,10 @@ use Joomla\Database\ParameterType;
  *
  * Every column is named here, so nothing reaches the export by being added to a table. Left out: the staff's notes and
  * reasons, who of the staff did what, secrets, tokens and hashes, and what a payment or shipping plugin keeps for
- * itself (the provider's references and answers). What an extension keeps on an order line in its own form is named by
- * its field, as the customer's order page names it, its content left for the extension to give. Dates are in UTC.
- * Amounts are in the currency beside them.
+ * itself (the provider's references and answers). Of a stored payment credential the customer is given the name it
+ * shows (the plugin's) and its dates, never what charges it. What an extension keeps on an order line in its own form
+ * is named by its field, as the customer's order page names it, its content left for the extension to give. Dates are
+ * in UTC. Amounts are in the currency beside them.
  *
  * @since  3.0.0
  */
@@ -105,6 +106,7 @@ final class CustomerData
                 columns: ['id', 'id_order', 'display_filename', 'granted_at', 'expires_at', 'downloads_used', 'last_download_at', 'last_ip', 'last_user_agent'],
                 orderIds: $orderIds,
             ),
+            'stored_payments' => $this->storedPayments(userId: $userId, orderIds: $orderIds),
             'store_credit' => $this->storeCredit(userId: $userId),
             'carts' => $carts,
             'cart_lines' => $this->cartLines(cartIds: array_map('intval', array_column($carts, 'id'))),
@@ -239,6 +241,38 @@ final class CustomerData
         }
 
         return $lines;
+    }
+
+    /**
+     * The payment credentials stored for the customer, the revoked ones too: the account's, and those stored with one
+     * of the orders without an account. What charges one, the provider's payload, stays out.
+     *
+     * @param int $userId The account, 0 for none.
+     * @param list<int> $orderIds The customer's orders.
+     *
+     * @return list<array<string, int|string|null>>
+     *
+     * @since  3.0.0
+     */
+    private function storedPayments(int $userId, array $orderIds): array
+    {
+        $columns = ['id', 'id_user', 'label', 'state', 'created', 'expires_at', 'last_used_at'];
+        $rows = array_merge(
+            $this->rowsOf(table: '#__alfa_payment_references', columns: $columns, column: 'id_user', userId: $userId),
+            array_filter(
+                $this->in(table: '#__alfa_payment_references', columns: $columns, column: 'id_origin_order', ids: $orderIds),
+                static fn (array $row): bool => (int) $row['id_user'] === 0,
+            ),
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'label' => $row['label'],
+            'state' => (int) $row['state'] === 1 ? 'active' : 'revoked',
+            'created' => $row['created'],
+            'expires_at' => $row['expires_at'],
+            'last_used_at' => $row['last_used_at'],
+        ], $rows);
     }
 
     /**

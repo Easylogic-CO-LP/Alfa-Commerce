@@ -34,6 +34,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
@@ -137,14 +138,14 @@ trait LedgerSupport
                     throw $e;
                 }
 
-                self::warnFailure(message: "lockOrders(): order #{$id} is held by another writer", failure: $e);
+                self::warnFailure(message: "lockOrders(): order #{$id} is held by another writer", failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_ORDER_BUSY', $id));
                 self::noteVerdict(kind: PaymentLedger::VERDICT_LOCK_NOT_TAKEN, code: '', orderId: $id);
 
                 return false;
             }
 
             if ($locked !== $id) {
-                self::warn("lockOrders(): order #{$id} does not exist");
+                self::warn(message: "lockOrders(): order #{$id} does not exist", shown: StaffWords::of('COM_ALFA_REFUSE_ORDER_GONE', $id));
                 self::noteVerdict(kind: PaymentLedger::VERDICT_REFUSED, code: 'order_missing', orderId: $id);
 
                 return false;
@@ -202,7 +203,7 @@ trait LedgerSupport
         $failure = self::writeRow($data);
 
         if ($failure !== null) {
-            self::warn(message: $failure['detail'], shown: $failure['shown']);
+            self::warn(message: $failure, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
 
             return false;
         }
@@ -222,14 +223,12 @@ trait LedgerSupport
      *
      * @param array $data Row data (by reference; PK back-filled on insert).
      *
-     * @return array{detail: string, shown: string}|null Null when the row is
-     *                                                   written; otherwise the failure's detail for the log (a
-     *                                                   driver's message included) and what staff read (never a
-     *                                                   driver's message).
+     * @return string|null Null when the row is written; otherwise the failure's detail, for the log alone (a driver's
+     *                     message included).
      *
      * @since  2.2.1
      */
-    private static function writeRow(array &$data): ?array
+    private static function writeRow(array &$data): ?string
     {
         $db = self::db();
 
@@ -238,7 +237,7 @@ trait LedgerSupport
         $filtered = array_intersect_key($data, $tableColumns);
 
         if (empty($filtered)) {
-            return ['detail' => 'saveToTable(): no valid columns after filtering', 'shown' => 'saveToTable(): no valid columns after filtering'];
+            return 'saveToTable(): no valid columns after filtering';
         }
 
         // Sanitize nullable columns: forms send '' which MySQL strict rejects
@@ -285,7 +284,7 @@ trait LedgerSupport
                 throw $e;
             }
 
-            return ['detail' => 'saveToTable() failed: ' . ErrorText::of($e), 'shown' => 'saveToTable() failed'];
+            return 'saveToTable() failed: ' . ErrorText::of($e);
         }
 
         // A payment or a shipment row can change the order's reconciliation facts: the kept check is out of date once
@@ -329,13 +328,16 @@ trait LedgerSupport
         // The prefix is what identifies the producer next time: a reference this
         // long is usually a payload or an error text a gateway put in the id
         // field, and without a sample the log cannot say whose it was.
-        self::warn(\sprintf(
-            'gateway reference was %d characters, longer than %s holds (%d), stored truncated so the payment row survives. Starts with: %s...',
-            mb_strlen($value),
-            $column,
-            $limit,
-            ErrorText::of(mb_substr($value, 0, 32)),
-        ));
+        self::warn(
+            message: \sprintf(
+                'gateway reference was %d characters, longer than %s holds (%d), stored truncated so the payment row survives. Starts with: %s...',
+                mb_strlen($value),
+                $column,
+                $limit,
+                ErrorText::of(mb_substr($value, 0, 32)),
+            ),
+            shown: StaffWords::of('COM_ALFA_REFERENCE_CUT', mb_strlen($value), $limit),
+        );
     }
 
     /**
@@ -398,7 +400,7 @@ trait LedgerSupport
                 throw $e;
             }
 
-            self::warnFailure(message: 'deleteFromTable() failed', failure: $e);
+            self::warnFailure(message: 'deleteFromTable() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_DELETED'));
             return false;
         }
 
@@ -533,13 +535,16 @@ trait LedgerSupport
 
         if ($value instanceof Money) {
             if (!$value->getCurrency()->equals($currency)) {
-                self::warn(sprintf(
-                    '%s is in %s but order #%d is in %s; refusing the write rather than storing a bare number',
-                    $field,
-                    $value->getCurrency()->getCode(),
-                    $orderId,
-                    $currency->getCode(),
-                ));
+                self::warn(
+                    message: sprintf(
+                        '%s is in %s but order #%d is in %s; refusing the write rather than storing a bare number',
+                        $field,
+                        $value->getCurrency()->getCode(),
+                        $orderId,
+                        $currency->getCode(),
+                    ),
+                    shown: StaffWords::of('COM_ALFA_REFUSE_AMOUNT_CURRENCY', $value->getCurrency()->getCode(), $orderId, $currency->getCode()),
+                );
                 // The verdict's code: PaymentLedger::REFUSAL_AMOUNT_CURRENCY, written as its value because this trait
                 // serves the shipments ledger too.
                 self::noteVerdict(kind: 'refused', code: 'amount_currency', orderId: $orderId);
@@ -550,13 +555,16 @@ trait LedgerSupport
             $atScale = self::frozenScaleMoney(value: $value, currency: $currency);
 
             if ($atScale === null) {
-                self::warn(sprintf(
-                    '%s %s is finer than order #%d\'s money, which is kept at %d decimal places; nothing was written',
-                    $field,
-                    ExactAmount::ofMoney($value)->text(),
-                    $orderId,
-                    $currency->getDecimalPlaces(),
-                ));
+                self::warn(
+                    message: sprintf(
+                        '%s %s is finer than order #%d\'s money, which is kept at %d decimal places; nothing was written',
+                        $field,
+                        ExactAmount::ofMoney($value)->text(),
+                        $orderId,
+                        $currency->getDecimalPlaces(),
+                    ),
+                    shown: StaffWords::of('COM_ALFA_CREDIT_REFUND_AMOUNT_SCALE', ExactAmount::ofMoney($value)->text(), $currency->getCode(), $currency->getDecimalPlaces()),
+                );
                 self::noteVerdict(kind: 'refused', code: 'amount_scale', orderId: $orderId);
 
                 return false;
@@ -575,7 +583,10 @@ trait LedgerSupport
         try {
             return StoredDecimal::of(Money::of($value === null || $value === '' ? 0 : $value, $currency));
         } catch (InvalidArgumentException $e) {
-            self::warn(sprintf('%s of order #%d is not an amount of its money (%s); nothing was written', $field, $orderId, ErrorText::of($e)));
+            self::warn(
+                message: sprintf('%s of order #%d is not an amount of its money (%s); nothing was written', $field, $orderId, ErrorText::of($e)),
+                shown: StaffWords::of('COM_ALFA_CREDIT_REFUND_AMOUNT_INVALID', (string) $value),
+            );
             self::noteVerdict(kind: 'refused', code: 'amount_invalid', orderId: $orderId);
 
             return false;
@@ -637,8 +648,9 @@ trait LedgerSupport
      *
      * Queued for staff and API clients only, never on a storefront request:
      * a shopper is told by the plugin, in its own words. What
-     * is queued may be shorter than what is logged ($shown): a database
-     * driver's text stays in the log.
+     * is queued may be other words than what is logged ($shown), made a
+     * sentence of its own where they are a reason: a database driver's text
+     * and a call's name stay in the log.
      *
      * @param string $message Warning text (plain text, never markup)
      * @param string $context The call it concerns, for the log only ('create()'); empty when the message names it.
@@ -662,7 +674,7 @@ trait LedgerSupport
 
             // Plain text, and the queue renders HTML: a message can quote a
             // typed Transaction ID or a driver error that echoes a value.
-            $app->enqueueMessage(htmlspecialchars($shown ?? $message, ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars($shown !== null ? StaffWords::alone($shown) : $message, ENT_QUOTES, 'UTF-8'), 'error');
         } catch (Exception $e) {
             // Silently ignore: CLI or early boot context
         }
@@ -671,18 +683,19 @@ trait LedgerSupport
     /**
      * Warn of a failure whose own text (a database driver's message, which can
      * name a table) is for the log only: the log line is the message
-     * and the failure's text, staff and API clients read the message alone.
+     * and the failure's text, staff and API clients read $shown alone.
      * The one place a ledger's failure warning keeps its text out of the queue.
      *
-     * @param string $message What failed, for staff and the log.
+     * @param string $message What failed, for the log.
      * @param Throwable $failure The failure; its text goes to the log only.
+     * @param string $shown What staff read, from the language file ({@see StaffWords::of()}).
      * @param string $context The call it concerns, for the log only; empty when the message names it.
      *
      * @since  3.0.0
      */
-    private static function warnFailure(string $message, Throwable $failure, string $context = ''): void
+    private static function warnFailure(string $message, Throwable $failure, string $shown, string $context = ''): void
     {
-        self::warn(message: $message . ': ' . ErrorText::of($failure), context: $context, shown: $message);
+        self::warn(message: $message . ': ' . ErrorText::of($failure), context: $context, shown: $shown);
     }
 
     /**

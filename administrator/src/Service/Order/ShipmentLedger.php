@@ -61,6 +61,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
@@ -2209,6 +2210,13 @@ final class ShipmentLedger
             return null;
         }
 
+        // A parcel stays with the order it was recorded on: no screen or API call offers the move, and a parcel that
+        // left would leave its order with no trace of it.
+        if ($entered && (int) ($data['id_order'] ?? 0) !== (int) $oldSnapshot->id_order) {
+            self::warn(message: Text::sprintf('COM_ALFA_SHIPMENT_OF_ANOTHER_ORDER', $id, (int) $oldSnapshot->id_order), context: 'update()');
+            return null;
+        }
+
         $oldItemQuantities = self::getItemQuantities($id);
 
         // A change an operator or a REST client enters to a charge split over several rates is split again as it was
@@ -2796,7 +2804,7 @@ final class ShipmentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'updateIfStatus() failed', failure: $e);
+            self::warnFailure(message: 'updateIfStatus() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
 
             return self::WRITE_FAILED;
         }
@@ -2811,6 +2819,10 @@ final class ShipmentLedger
 
     /**
      * Delete a shipment row.
+     *
+     * A parcel that left (shipped, delivered or returned), whatever its status was changed to since, stays on its
+     * order as its record ({@see self::deleteRefusal()}), judged under the order's lock. One recorded by mistake is set
+     * to cancelled.
      *
      * @param int $id Shipment row PK
      * @param int $orderId Order PK (for activity log)
@@ -2847,8 +2859,18 @@ final class ShipmentLedger
         $db->transactionStart(true);
 
         try {
-            // The order row first, as every writer of an order takes it (see create()).
-            self::lockOrderRow(orderId: $orderId);
+            // The order row first, as every writer of an order takes it (see create()), and the parcel as it stands
+            // under that lock.
+            self::lockOrderRow(orderId: (int) ($shipment->id_order ?? $orderId));
+            $shipment = self::getRaw($id);
+            $refusal = $shipment !== null ? self::deleteRefusal(parcel: $shipment) : null;
+
+            if ($refusal !== null) {
+                TransactionState::rollBackLevel($db);
+                self::warn(message: $refusal, context: 'delete()');
+
+                return false;
+            }
 
             // Clear item assignments first (FK integrity)
             self::clearItemAssignments($id, $orderId);
@@ -2890,6 +2912,35 @@ final class ShipmentLedger
         TransactionState::commitLevel($db);
 
         return true;
+    }
+
+    /**
+     * Why a parcel is not deleted, in the reader's language, or null when it may be
+     * ({@see OrderEvidence::parcelStays()}). Read under the order's lock.
+     *
+     * What to do is said only where it helps: a parcel recorded by mistake is set to cancelled, which one cancelled
+     * already is, and a status this ledger does not write does not say whether the parcel left.
+     *
+     * @param object $parcel The row as it stands.
+     *
+     * @since  3.0.0
+     */
+    private static function deleteRefusal(object $parcel): ?string
+    {
+        if (!OrderEvidence::parcelStays(parcel: $parcel)) {
+            return null;
+        }
+
+        $id = (int) $parcel->id;
+        $status = (string) ($parcel->status ?? '');
+
+        return match ($status) {
+            self::STATUS_SHIPPED, self::STATUS_DELIVERED, self::STATUS_RETURNED,
+            self::STATUS_PENDING, self::STATUS_ON_HOLD => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_LEFT', $id, OrderEvidence::statusName(status: $status)),
+            self::STATUS_CANCELLED => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_LEFT_CANCELLED', $id),
+            '' => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_STATUS_NONE', $id),
+            default => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_STATUS_UNKNOWN', $id, $status),
+        };
     }
 
     //  Static read API
@@ -3131,7 +3182,7 @@ final class ShipmentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'assignItems() failed', failure: $e);
+            self::warnFailure(message: 'assignItems() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_PARCEL_ITEMS', $shipmentId));
             return false;
         }
     }
@@ -3545,7 +3596,7 @@ final class ShipmentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'clearItemAssignments() failed', failure: $e);
+            self::warnFailure(message: 'clearItemAssignments() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_PARCEL_ITEMS', $shipmentId));
         }
     }
 

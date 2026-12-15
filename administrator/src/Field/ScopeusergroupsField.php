@@ -16,9 +16,10 @@ use Joomla\CMS\Form\Field\UsergrouplistField;
 use Joomla\CMS\Helper\UserGroupsHelper;
 
 /**
- * The customer groups a discount, a tax, a payment method or a shipping method is for: Joomla's group list, with the
- * groups the record holds that the list does not have. A group deleted in Joomla since is listed as "#12 (deleted)"
- * and stays selected, so saving the form unchanged keeps the part as it is stored and never turns it into every group
+ * The customer groups a product, a category, a discount, a tax, a cart rule, a payment or a shipping method, a checkout
+ * field or a document rule of an order status is for: Joomla's group list, with the groups the record holds that the
+ * list does not have. A group deleted in Joomla since is listed as "#12 (deleted)" and stays selected, so saving the
+ * form unchanged keeps the part as it is stored and never turns it into every group
  * ({@see HasHeldDeletedOptionsTrait}). A held group the list leaves out for another reason keeps its title.
  *
  * @since  3.0.0

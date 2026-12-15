@@ -300,23 +300,18 @@ final class CoreSetupProvider
                     $named = $skuDuplicates();
                     $more = $total - \count($named);
 
-                    // "SKU (unit, unit); SKU (unit, unit) and N more" as one list of parts, the units named in every
-                    // content language and "and N more" a key: the job keeps it, the card says it for its reader.
-                    $parts = [];
+                    // "SKU (unit, unit); SKU (unit, unit) and N more" as one list, the units named in every content
+                    // language and "and N more" a key: the job keeps it, the card says it for its reader.
+                    $skus = [];
 
                     foreach ($named as $sku => $units) {
-                        $parts[] = ($parts === [] ? '' : '; ') . SkuIndex::shown(sku: (string) $sku) . ' (';
-
-                        foreach ($units as $index => $unit) {
-                            if ($index > 0) {
-                                $parts[] = ', ';
-                            }
-
-                            $parts[] = $unit;
-                        }
-
-                        $parts[] = ')';
+                        $skus[] = NotificationText::join(
+                            items:     [SkuIndex::shown(sku: (string) $sku) . ' (', NotificationText::join(items: $units, separator: ', '), ')'],
+                            separator: '',
+                        );
                     }
+
+                    $parts = [NotificationText::items(items: $skus)];
 
                     if ($more > 0) {
                         $parts[] = NotificationText::key('COM_ALFA_SETUP_CHECK_SKU_UNIQUE_MORE', $more);
@@ -549,27 +544,24 @@ final class CoreSetupProvider
      */
     private static function namedFields(array $fields): array
     {
-        $parts = [];
+        $named = [];
 
         foreach ($fields as $field) {
-            $parts[] = ($parts === [] ? '' : '; ') . (string) $field->field_name . ' (';
-            $first = true;
+            $sections = [];
 
             foreach (['billing' => 'COM_ALFA_SETUP_FORM_SECTION_BILLING', 'shipping' => 'COM_ALFA_SETUP_FORM_SECTION_SHIPPING', 'registration' => 'COM_ALFA_SETUP_FORM_SECTION_REGISTRATION'] as $column => $key) {
                 if ((int) $field->{$column} === FieldsHelper::LEVEL_REQUIRED) {
-                    if (!$first) {
-                        $parts[] = ', ';
-                    }
-
-                    $parts[] = NotificationText::key($key);
-                    $first = false;
+                    $sections[] = NotificationText::key($key);
                 }
             }
 
-            $parts[] = ')';
+            $named[] = NotificationText::join(
+                items:     [(string) $field->field_name . ' (', NotificationText::join(items: $sections, separator: ', '), ')'],
+                separator: '',
+            );
         }
 
-        return NotificationText::join(items: $parts, separator: '');
+        return NotificationText::items(items: $named);
     }
 
     /**
