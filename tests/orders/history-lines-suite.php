@@ -714,11 +714,13 @@ try {
     ], [
         [$run . ' open', $run . ' sent', $run . ' open', $actor], [$invoice], [$actor], ['No'], ['Yes'], ['Quantity; Tax rate'],
     ]);
-    $check('[E7] ★ where an order was placed from, a client\'s own name for it as stored; the provider\'s word and the carrier\'s charge', [
+    $check('[E7] ★ where an order was placed from, a client\'s own name for it as stored; the provider\'s word, the carrier\'s charge and how staff resolved a report', [
         $box('order.created', ['source' => 'storefront']), $box('order.created', ['source' => 'admin']), $box('order.created', ['source' => 'renewal']),
         $box('order.created', ['source' => 'api']), $box('order.created', ['source' => 'base']),
         $box('payment.refund_word_added', ['kind' => 'settled']), $box('shipment.added', ['shipping_charge_basis' => 'carrier_stated']),
-    ], [['Storefront'], ['Administrator'], ['Renewal'], ['REST API'], ['base'], ['Settled'], ["The carrier's price"]]);
+        $box('payment.refund_unreconciled', ['resolution' => PaymentLedger::REPORT_RECORDED]), $box('payment.refund_unreconciled', ['resolution' => PaymentLedger::REPORT_RECONCILED]),
+        $box('payment.refund_unreconciled', ['resolution' => PaymentLedger::REPORT_DISMISSED]),
+    ], [['Storefront'], ['Administrator'], ['Renewal'], ['REST API'], ['base'], ['Settled'], ["The carrier's price"], ['Recorded'], ['Reconciled'], ['Duplicate or invalid report']]);
 
     // ── E8, P2 ──────────────────────────────────────────────────────────────
     echo "E8, P2 the facts stored as a group, and those of an extension\n";
@@ -732,7 +734,7 @@ try {
         ['Order total with tax: 37.2; Order total without tax: 30'],
         ['Name: Eleni; ' . OrderHistoryHelper::fieldLabel(name: 'email') . ': None'],
         ['Payment state from Refunded to Completed'],
-        [$run . ' open; Stock claim: None', $run . ' sent; Stock claim: Deducted', '4; 5'],
+        [$run . ' open; Stock claim: ' . Text::_('COM_ALFA_DOCUMENTTYPE_MOVEMENT_NONE'), $run . ' sent; Stock claim: Deducted', '4; 5'],
         ['Packed; Stock claim: Reserved'],
     ]);
     $check('[E8] ★ a group in a group the same way, the next one as stored; and a group none of whose parts has a label as stored', [
