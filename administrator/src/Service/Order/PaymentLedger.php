@@ -6104,7 +6104,7 @@ final class PaymentLedger
 
         if ($split['outcome'] !== self::OUTCOME_OK) {
             return $split['outcome'] === self::OUTCOME_UNRECONCILED
-                ? self::refusedPart(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: $split['reason'])
+                ? self::refusedPart(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: self::booksReason())
                 : self::refundResult(outcome: $split['outcome'], reason: $split['reason']);
         }
 
@@ -6707,7 +6707,7 @@ final class PaymentLedger
         $notTheirs = self::pluginRefusal(payment: $payment, options: $options);
 
         if ($notTheirs !== null) {
-            return self::keepNotTheirs(payment: $payment, amount: $figure, options: array_filter(['request_key' => $key !== '' ? $key : null]) + $passOn, why: sprintf('row #%d: %s', (int) $row->id, $notTheirs), held: $held);
+            return self::keepNotTheirs(payment: $payment, amount: $figure, options: array_filter(['request_key' => $key !== '' ? $key : null]) + $passOn + ['plugin' => $options['plugin']], why: sprintf('row #%d: %s', (int) $row->id, $notTheirs), held: $held);
         }
 
         if (!$bare) {
@@ -6737,7 +6737,7 @@ final class PaymentLedger
             $kept = $id === false ? null : self::getRaw(id: (int) $id);
 
             if ($kept !== null) {
-                return self::unreconciledSettle(row: $kept, amount: $figure, providerRefundId: null, why: sprintf('held with no provider refund id at a figure other than the word on row #%d', (int) $row->id), waitForStaff: true, held: true);
+                return self::unreconciledSettle(row: $kept, amount: $figure, providerRefundId: null, why: NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_OTHER_AMOUNT', (int) $row->id), waitForStaff: true, held: true);
             }
 
             $existing = self::refundUnderReference((int) $payment->id, $own);
@@ -7712,7 +7712,7 @@ final class PaymentLedger
         $kept = $id === false ? null : self::getRaw(id: (int) $id);
 
         if ($kept !== null) {
-            return self::unreconciledSettle(row: $kept, amount: $amount, providerRefundId: $providerRefundId, why: sprintf('held under a provider refund id no row carried, naming reservation #%d, which is %s', (int) $row->id, (string) $row->transaction_status), waitForStaff: true, held: true);
+            return self::unreconciledSettle(row: $kept, amount: $amount, providerRefundId: $providerRefundId, why: NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_ENDED', (int) $row->id, OrderEvidence::statusText(status: (string) $row->transaction_status)->parameter()), waitForStaff: true, held: true);
         }
 
         // Another delivery held it first (one provider refund, one row).
@@ -7844,7 +7844,7 @@ final class PaymentLedger
             return self::refundResult(outcome: self::OUTCOME_RACED, reason: StaffWords::of('COM_ALFA_REFUSE_REFUND_CHANGED', $id));
         }
 
-        return self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: 'refused by the books');
+        return self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: self::booksReason());
     }
 
     /**
@@ -7969,7 +7969,8 @@ final class PaymentLedger
      * @param object $row The row of this provider refund.
      * @param Money $amount The provider's figure.
      * @param string|null $providerRefundId The provider's refund id.
-     * @param string $why What keeps it out of the books.
+     * @param NotificationText $why What keeps it out of the books: the mark keeps it for each reader of the order's
+     *                              history, and the entry's English, the log and the answer say it in English.
      * @param object|null $resolved The kept outcome of the report staff resolved for this provider refund
      *                              before ({@see self::resurface()}): the row then waits for staff, whatever
      *                              the books could hold.
@@ -7989,7 +7990,7 @@ final class PaymentLedger
      *
      * @since  2.1.0
      */
-    private static function unreconciledSettle(object $row, Money $amount, ?string $providerRefundId, string $why, ?object $resolved = null, bool $notify = true, bool $waitForStaff = false, bool $held = false, bool $booksChecked = false, string $requestKey = ''): array
+    private static function unreconciledSettle(object $row, Money $amount, ?string $providerRefundId, NotificationText $why, ?object $resolved = null, bool $notify = true, bool $waitForStaff = false, bool $held = false, bool $booksChecked = false, string $requestKey = ''): array
     {
         $orderId = (int) $row->id_order;
         $paymentId = (int) $row->id_refunded_payment;
@@ -8001,15 +8002,16 @@ final class PaymentLedger
         $notify = $notify && !isset(self::unreconciledMarks(orderId: $orderId)[(int) $row->id]);
         $named = $providerRefundId ?? '(no provider id)';
         $report = self::REPORT_RESERVATION_PREFIX . (int) $row->id;
+        $reason = NotificationText::english($why);
 
         $line = sprintf(
-            'Payment #%d: the provider %s refund %s of %s for reservation #%d, but the ledger %s; the reservation stays. Reconcile manually.',
+            'Payment #%d: the provider %s refund %s of %s for reservation #%d, which is not booked: %s; the reservation stays. Reconcile manually.',
             $paymentId,
             $held ? 'holds' : 'settled',
             $named,
             $amount->format(),
             (int) $row->id,
-            $why,
+            $reason,
         );
 
         // The provider's id goes on the row (its reports are then its own), and the mark that makes the order
@@ -8020,7 +8022,7 @@ final class PaymentLedger
 
         $summary = match (true) {
             $resolved !== null => sprintf('Refund #%d: the provider settled %s (%s) after staff resolved its report %s (%s); it is not booked over that resolution: its new report %s holds the refund block until staff decide again.', (int) $row->id, $named, $amount->format(), (string) $resolved->report_id, (string) $resolved->outcome, $report),
-            $waitForStaff || $booksChecked => sprintf('Refund #%d: the provider %s %s (%s), which is not booked: %s; the order holds the refund block until its report %s is recorded, reconciled to an existing refund or resolved as a duplicate or invalid report.', (int) $row->id, $held ? 'holds' : 'settled', $named, $amount->format(), $why, $report),
+            $waitForStaff || $booksChecked => sprintf('Refund #%d: the provider %s %s (%s), which is not booked: %s; the order holds the refund block until its report %s is recorded, reconciled to an existing refund or resolved as a duplicate or invalid report.', (int) $row->id, $held ? 'holds' : 'settled', $named, $amount->format(), $reason, $report),
             default => sprintf('Refund #%d: the provider settled %s (%s), which the books refused; the order holds the refund block until its report %s is recorded, reconciled to an existing refund or resolved as a duplicate or invalid report.', (int) $row->id, $named, $amount->format(), $report),
         };
 
@@ -8037,7 +8039,7 @@ final class PaymentLedger
                     'provider_refund_id' => $providerRefundId ?? '',
                     'provider_amount' => PublishedDecimal::money(money: $amount),
                     'provider_currency' => $amount->getCurrency()->getCode(),
-                    'refused' => $why,
+                    'refused' => NotificationText::pack($why),
                 ] + ($resolved === null ? [] : ['resolved_report' => (string) $resolved->report_id, 'resolution' => (string) $resolved->outcome])
                     + ($resolved !== null || $waitForStaff ? ['staff_decides' => 1] : [])
                     + ($held ? ['held' => 1] : [])
@@ -8078,9 +8080,38 @@ final class PaymentLedger
 
         return self::refundResult(outcome: self::OUTCOME_UNRECONCILED, refundId: (int) $row->id, reason: match (true) {
             $resolved !== null => sprintf('provider refund %s was resolved by staff (%s, %s); it is not booked over that resolution: row #%d keeps it and its report %s holds the refund block until staff decide again', $named, (string) $resolved->report_id, (string) $resolved->outcome, (int) $row->id, $report),
-            !self::$staffWayOut && ($waitForStaff || $booksChecked) => sprintf('the provider %s %s, which is not booked: %s; row #%d keeps it and the order holds the refund block until its report %s is recorded, reconciled or resolved on the payment', $held ? 'holds' : 'settled', $amount->format(), $why, (int) $row->id, $report),
+            !self::$staffWayOut && ($waitForStaff || $booksChecked) => sprintf('the provider %s %s, which is not booked: %s; row #%d keeps it and the order holds the refund block until its report %s is recorded, reconciled or resolved on the payment', $held ? 'holds' : 'settled', $amount->format(), $reason, (int) $row->id, $report),
             default => self::unbookedReason(paymentId: $paymentId, amount: $amount, report: $report),
         });
+    }
+
+    /**
+     * Why the order's books do not take money a provider moved, for the row that keeps it.
+     *
+     * @param string $outcome What {@see self::refundPayment()} answered; '' = it is more than the books have left.
+     * @param int $paymentId The payment.
+     *
+     * @since  3.0.0
+     */
+    private static function booksReason(string $outcome = '', int $paymentId = 0): NotificationText
+    {
+        return match ($outcome) {
+            self::OUTCOME_ALREADY_REFUNDED => NotificationText::of('COM_ALFA_REFUSE_REFUND_ALREADY', $paymentId),
+            self::OUTCOME_NOTHING_LEFT => NotificationText::of('COM_ALFA_REFUSE_REFUND_NOTHING_LEFT', $paymentId),
+            default => NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_BOOKS'),
+        };
+    }
+
+    /**
+     * Why a provider refund whose report staff resolved before waits for them again.
+     *
+     * @param object $resolved The kept outcome of that report.
+     *
+     * @since  3.0.0
+     */
+    private static function resolvedReason(object $resolved): NotificationText
+    {
+        return NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_RESOLVED', (string) $resolved->report_id);
     }
 
     /**
@@ -8376,7 +8407,7 @@ final class PaymentLedger
 
         return $part === null
             ? self::refundResult(outcome: $split['outcome'] === self::OUTCOME_RACED ? self::OUTCOME_RACED : self::OUTCOME_FAILED, reason: (string) ($split['reason'] ?? sprintf('reservation #%d could not keep the provider\'s word apart; nothing was written', (int) $row->id)))
-            : self::unreconciledSettle(row: $part, amount: $figure, providerRefundId: $providerRefundId, why: 'resolved by staff before', resolved: $resolved, held: $held);
+            : self::unreconciledSettle(row: $part, amount: $figure, providerRefundId: $providerRefundId, why: self::resolvedReason(resolved: $resolved), resolved: $resolved, held: $held);
     }
 
     /**
@@ -8420,7 +8451,7 @@ final class PaymentLedger
 
         return $row === null
             ? self::refundResult(outcome: self::OUTCOME_FAILED, reason: sprintf('provider refund %s of payment #%d could not be kept on its own row; nothing was written', $providerRefundId, (int) $payment->id))
-            : self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: 'resolved by staff before', resolved: $resolved, held: $held);
+            : self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: self::resolvedReason(resolved: $resolved), resolved: $resolved, held: $held);
     }
 
     /**
@@ -8624,7 +8655,7 @@ final class PaymentLedger
             $row = $id === false ? null : self::getRaw(id: (int) $id);
             // The books' refusal is the caller's answer, read under this lock: the row is marked whatever the books'
             // figures alone would say, never left reserving without its mark.
-            $kept = $row === null ? null : self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $reference !== '' ? $reference : null, why: 'beyond its decision, refused by the books (' . $refused . ')', notify: false, booksChecked: true, requestKey: $requestKey);
+            $kept = $row === null ? null : self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $reference !== '' ? $reference : null, why: NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_BEYOND', $requestKey, self::booksReason(outcome: $refused, paymentId: (int) $data['id_refunded_payment'])->parameter()), notify: false, booksChecked: true, requestKey: $requestKey);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
 
@@ -8820,8 +8851,8 @@ final class PaymentLedger
 
             if ($row !== null) {
                 $why = $resolved === null
-                    ? sprintf('no provider refund id and a figure other than the refund under refund request %s', $key)
-                    : 'resolved by staff before';
+                    ? NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_OTHER_AMOUNT_REQUEST', $key)
+                    : self::resolvedReason(resolved: $resolved);
                 $kept = self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: null, why: $why, resolved: $resolved, notify: !$surface, waitForStaff: true, held: $held);
 
                 if ($surface) {
@@ -9131,14 +9162,14 @@ final class PaymentLedger
      * @param object $row The reservation.
      * @param Money $amount The provider's figure.
      * @param string $providerRefundId The provider's refund id.
-     * @param string $why What refused it.
+     * @param NotificationText $why What refused it.
      * @param bool $booksChecked The caller established why the books do not take it ($why).
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
      *
      * @since  2.1.0
      */
-    private static function refusedPart(object $row, Money $amount, string $providerRefundId, string $why, bool $booksChecked = false): array
+    private static function refusedPart(object $row, Money $amount, string $providerRefundId, NotificationText $why, bool $booksChecked = false): array
     {
         $orderId = (int) $row->id_order;
         $paymentId = (int) $row->id_refunded_payment;
@@ -9181,14 +9212,15 @@ final class PaymentLedger
      * @param string $providerRefundId The provider's refund id.
      * @param array $options The outcome call's options.
      * @param bool $settled True for a settle, false for a hold.
-     * @param string|null $keep Why a settle is not booked whatever the books could hold (its payment is no longer
-     *                          collected, {@see self::uncollected()}): kept on its own pending row at once.
+     * @param NotificationText|null $keep Why a settle is not booked whatever the books could hold (its payment is
+     *                                    no longer collected, {@see self::uncollected()}): kept on its own pending
+     *                                    row at once.
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
      *
      * @since  2.1.0
      */
-    private static function ownRow(object $row, Money $amount, string $providerRefundId, array $options, bool $settled, ?string $keep = null): array
+    private static function ownRow(object $row, Money $amount, string $providerRefundId, array $options, bool $settled, ?NotificationText $keep = null): array
     {
         $orderId = (int) $row->id_order;
         $paymentId = (int) $row->id_refunded_payment;
@@ -9228,7 +9260,7 @@ final class PaymentLedger
 
         return $kept === null
             ? self::refundResult(outcome: self::OUTCOME_FAILED, reason: sprintf('provider refund %s of payment #%d could not be kept on its own row; nothing was written', $providerRefundId, $paymentId))
-            : self::unreconciledSettle(row: $kept, amount: $amount, providerRefundId: $providerRefundId, why: $keep ?? 'refused by the books', booksChecked: $keep !== null);
+            : self::unreconciledSettle(row: $kept, amount: $amount, providerRefundId: $providerRefundId, why: $keep ?? self::booksReason(), booksChecked: $keep !== null);
     }
 
     /**
@@ -9370,7 +9402,7 @@ final class PaymentLedger
      *
      * @since  2.1.0
      */
-    private static function uncollected(int $paymentId): ?string
+    private static function uncollected(int $paymentId): ?NotificationText
     {
         $payment = $paymentId > 0 ? self::getRaw(id: $paymentId) : null;
         $status = (string) ($payment->transaction_status ?? '');
@@ -9380,8 +9412,8 @@ final class PaymentLedger
         }
 
         return $payment === null
-            ? sprintf('payment #%d is gone: the order\'s books do not hold its money', $paymentId)
-            : sprintf('payment #%d is %s: the order\'s books no longer hold its money', $paymentId, $status);
+            ? NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_GONE', $paymentId)
+            : NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_UNCOLLECTED', $paymentId, OrderEvidence::statusText(status: $status)->parameter());
     }
 
     /**
@@ -9461,7 +9493,7 @@ final class PaymentLedger
             $row = $id === false ? null : self::getRaw(id: (int) $id);
 
             if ($row !== null) {
-                return self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerId !== '' ? $providerId : null, why: 'refused by the books (' . $result['outcome'] . ')', booksChecked: true);
+                return self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerId !== '' ? $providerId : null, why: self::booksReason(outcome: (string) $result['outcome'], paymentId: $paymentId), booksChecked: true);
             }
 
             $existing = self::refundUnderReference($paymentId, $reference);
@@ -9489,8 +9521,9 @@ final class PaymentLedger
      *
      * @param object $payment The payment (id, id_order, id_payment_method).
      * @param Money|null $amount The provider's figure; null = the payment's books remainder.
-     * @param array $options 'transaction_id' (the provider's refund id), 'request_key', 'gateway_response'.
-     * @param string $why The ownership refusal, kept in the mark.
+     * @param array $options 'transaction_id' (the provider's refund id), 'request_key', 'gateway_response' and
+     *                       'plugin', the plugin that reports it, which the mark names.
+     * @param string $why The ownership refusal, for the answer.
      * @param bool $held The provider holds it (pending) rather than settled it.
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
@@ -9511,6 +9544,7 @@ final class PaymentLedger
         $providerId = (string) ($options['transaction_id'] ?? '');
         $key = trim((string) ($options['request_key'] ?? ''));
         $reference = $providerId !== '' ? $providerId : ($key !== '' ? self::REFUND_BEYOND_PREFIX . $key . ':' . PublishedDecimal::money(money: $figure) : '');
+        $notTheirs = NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_NOT_THEIRS', $paymentId, AlfaPluginHelper::get()->storedName('alfa-payments', (string) ($options['plugin'] ?? '')));
         $existing = $reference === '' ? null : self::refundUnderReference($paymentId, $reference);
 
         if ($existing === null) {
@@ -9527,7 +9561,7 @@ final class PaymentLedger
             $row = $id === false ? null : self::getRaw(id: (int) $id);
 
             if ($row !== null) {
-                return self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: $providerId !== '' ? $providerId : null, why: $why, waitForStaff: true, held: $held);
+                return self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: $providerId !== '' ? $providerId : null, why: $notTheirs, waitForStaff: true, held: $held);
             }
 
             $existing = $reference === '' ? null : self::refundUnderReference($paymentId, $reference);
@@ -9542,7 +9576,7 @@ final class PaymentLedger
             $row = self::getRaw(id: (int) $existing->id);
 
             if ($row !== null) {
-                return self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: $providerId !== '' ? $providerId : null, why: $why, waitForStaff: true, held: $held);
+                return self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: $providerId !== '' ? $providerId : null, why: $notTheirs, waitForStaff: true, held: $held);
             }
         }
 
@@ -13490,7 +13524,7 @@ final class PaymentLedger
                 OrderModel::logOrderActivity(
                     $orderId,
                     'payment.deleted',
-                    Text::sprintf('COM_ALFA_PAYMENT_DELETED_LOG', $methodName, $amount),
+                    "Deleted payment: {$methodName} - {$amount}",
                     [
                         'amount' => (float) ($payment->amount ?? 0),
                         'payment_method' => $methodName,
