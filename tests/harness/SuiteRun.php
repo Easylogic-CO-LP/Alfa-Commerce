@@ -143,7 +143,7 @@ final class SuiteRun
             usleep(200000);
         }
 
-        proc_terminate($process, 9);
+        ProcessEnd::kill($process);
 
         return -1;
     }

@@ -32,6 +32,8 @@ PHP_SAPI === 'cli' or exit;
 
 use Joomla\CMS\Factory;
 
+require_once __DIR__ . '/ProcessEnd.php';
+
 final class SuiteWorker
 {
     /** What the worker printed that was not an answer: a page Joomla's exception handler rendered, a notice. */
@@ -189,7 +191,7 @@ final class SuiteWorker
             return;
         }
 
-        proc_terminate($this->process, 9);
+        ProcessEnd::kill($this->process);
         $this->close();
     }
 

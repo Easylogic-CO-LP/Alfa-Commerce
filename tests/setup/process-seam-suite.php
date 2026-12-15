@@ -476,7 +476,7 @@ if (\in_array($options['child'] ?? '', ['folders', 'adopter', 'refused'], true))
     if (\is_resource($adopter)) {
         stream_set_timeout($pipes[1], 120);
         $ready = json_decode(trim((string) fgets($pipes[1])), true) ?: [];
-        proc_terminate($adopter, 9);
+        ProcessEnd::kill($adopter);
         fclose($pipes[1]);
         proc_close($adopter);
     }
