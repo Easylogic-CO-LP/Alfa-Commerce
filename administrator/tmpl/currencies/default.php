@@ -59,13 +59,13 @@ if ($saveOrder && !empty($this->items)) {
 $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name', 'code', 'id']);
 ?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
 				<div class="table-responsive">
-				<table class="table table-striped" id="currencyList">
+				<table class="table table-striped" id="currencyList" data-name="com_alfa.currencies">
 
 					<thead>
 					<tr>
-						<th class="w-1 text-center">
+						<td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-						</th>
+						</td>
 						
 					<?php if (isset($this->items[0]->ordering)): ?>
 					<th scope="col" class="w-1 text-center d-none d-md-table-cell">

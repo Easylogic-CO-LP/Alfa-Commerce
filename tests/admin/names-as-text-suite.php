@@ -34,6 +34,8 @@
  *         reads the words alone; the names in both whole, a refusal's link kept wherever the refusal is copied.
  *   [NT12] ★ who shows a failure as text reads its words: a model's error of every kind, a SKU in use thrown to the
  *         list's quick edit, and the field a form disables, whose sentence the REST API matches with Joomla's.
+ *   [NT13] ★ an e-mail address in a list's cell reads as it was typed, with a place to break after its @ and no other
+ *         element in it.
  *   [T1]  every table holds exactly the rows it held, read on a second connection; no row of the shop's changed.
  *
  * Fixtures: products, a variant field with its value, a category, two stock locations and an order of the run's own, in
@@ -59,6 +61,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\QueuedMessages;
@@ -487,6 +490,12 @@ $check('[NT10] the toast prints text, and the two scripts give their answers\' m
     str_contains($scripts('inline-edit.js'), 'res.messages.forEach(function (m) { notify(m.message, mapType(m.type)); });'),
     str_contains($scripts('orders-list.js'), "Alfa.notify(msg.message, MESSAGE_TYPE_MAP[msg.type] || 'default');"),
 ], [true, true, true]);
+
+// [NT13]
+$address = EmailAddress::markup($name . '@example.com');
+$check('[NT13] ★ an e-mail address in a list\'s cell: the text as typed, a place to break after its @, no other element', [
+    $reads(str_replace('@<wbr>', '@', $address)), substr_count($address, '@<wbr>'),
+], [$name . '@example.com', 1]);
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

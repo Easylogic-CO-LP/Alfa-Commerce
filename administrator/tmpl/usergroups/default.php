@@ -48,9 +48,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                 <table class="table table-striped" id="usergroupList">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
 							<?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
                         <th class='left'>
 							<?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_USERGROUPS_NAME', 'ug.title', $listDirn, $listOrder); ?>
                         </th>

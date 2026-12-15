@@ -52,10 +52,10 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                 <?php // Nine columns are wider than the main column at 1280 px with the menu open: the
                       // list scrolls in its own box, never the page. ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="seriesList">
+                <table class="table table-striped" id="seriesList" data-name="com_alfa.documentseries">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></th>
+                        <td class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
                         <th scope="col" class="w-1 text-center">
                             <?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
                         </th>

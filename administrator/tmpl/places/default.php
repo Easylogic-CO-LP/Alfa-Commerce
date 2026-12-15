@@ -63,12 +63,12 @@ if ($saveOrder && !empty($this->items)) {
 $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 ?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
 				<div class="table-responsive">
-				<table class="table table-striped" id="placeList">
+				<table class="table table-striped" id="placeList" data-name="com_alfa.places">
 					<thead>
 					<tr>
-						<th class="w-1 text-center">
+						<td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-						</th>
+						</td>
 						
 					<?php if (isset($this->items[0]->ordering)): ?>
 					<th scope="col" class="w-1 text-center d-none d-md-table-cell">

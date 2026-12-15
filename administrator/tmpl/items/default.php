@@ -86,12 +86,12 @@
                     </div>
                 <?php endif; ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="itemList">
+                <table class="table table-striped" id="itemList" data-name="com_alfa.items">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
 
                         <?php if (isset($this->items[0]->ordering)): ?>
                             <th scope="col" class="w-1 text-center d-none d-md-table-cell">

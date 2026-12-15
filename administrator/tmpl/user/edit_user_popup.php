@@ -11,6 +11,7 @@
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
@@ -26,10 +27,10 @@ $this->getDocument()->getWebAssetManager()->useScript('com_alfa.core-loader');
 <p class="mb-1">
     <strong><?php echo $this->escape($this->item->joomla_name ?? '-'); ?></strong>
     <?php if (($this->item->joomla_username ?? '') !== '') : ?>
-        <code class="raw-value ms-2"><?php echo $this->escape($this->item->joomla_username); ?></code>
+        <code class="raw-value ms-2"><?php echo EmailAddress::markup((string) $this->item->joomla_username); ?></code>
     <?php endif; ?>
     <span class="text-muted ms-2">
-        <?php echo $this->escape($this->item->joomla_email ?? ''); ?>
+        <?php echo EmailAddress::markup((string) ($this->item->joomla_email ?? '')); ?>
     </span>
 </p>
 

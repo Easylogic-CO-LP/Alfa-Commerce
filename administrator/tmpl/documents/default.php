@@ -63,7 +63,7 @@ $typeBadge = [
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="documentList">
+                <table class="table table-striped" id="documentList" data-name="com_alfa.documents">
                     <thead>
                     <tr>
                         <th scope="col" class="w-10">

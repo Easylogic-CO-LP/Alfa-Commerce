@@ -25,6 +25,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -54,7 +55,7 @@ $number = '#' . (int) $order->id . (trim((string) ($order->reference ?? '')) !==
                 <dd class="col-sm-9">
                     <?php echo $this->escape((string) ($order->user_name ?? '')); ?>
                     <?php if ((string) ($order->user_email ?? '') !== '') : ?>
-                        <span class="text-muted">- <?php echo $this->escape((string) $order->user_email); ?></span>
+                        <span class="text-muted">- <?php echo EmailAddress::markup((string) $order->user_email); ?></span>
                     <?php endif; ?>
                 </dd>
 
