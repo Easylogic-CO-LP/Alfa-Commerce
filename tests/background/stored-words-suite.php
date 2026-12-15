@@ -26,10 +26,12 @@
  * journaled, which SW2 reads) and SW4's and SW5's rows of the run's own there. The runner's tables, the discounts, the
  * catalogue and the orders are this process's own copies (harness ProcessSeam, HeldRules, HeldCatalogue), the process
  * sealed around the work: the facts told before are forgotten and the notice is journaled there alone, and a statement
- * that would write a table not held is refused and named. A census of the touched tables is taken before and after on
- * a second connection, and so is every table's row count, but those the shop writes on its own meanwhile (harness
- * BackgroundTables): no table holds a row more or less, and no table of the run is left; and no row of the shop's
- * changed, nor was anything written outside this process's copies (ProcessSeam::untouched()).
+ * that would write a table not held is refused and named. A census is taken before and after on
+ * a second connection: every table's row count, but those the shop writes on its own meanwhile (harness
+ * BackgroundTables): no table holds a row more or less, and no table of the run is left. The queue, the bells and the
+ * facts are among those: no row of the run's is in them, each told from the shop's by what names it (harness
+ * RunnerRows). And no row of the shop's changed, nor was anything written outside this process's copies
+ * (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/background/stored-words-suite.php
  *
@@ -57,6 +59,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RunnerRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 
@@ -68,7 +71,6 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditNotice;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ConditionNotice;
@@ -127,17 +129,6 @@ $oracle = BackgroundTables::second();
 // Every table's row count but those the shop writes on its own meanwhile (BackgroundTables), before the first write.
 $shopCensus = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $shopBefore = $shopCensus();
-$tables = ['#__alfa_meta', '#__alfa_tasks', '#__alfa_notifications'];
-$census = static function () use ($oracle, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
-    }
-
-    return $counts;
-};
-$before = $census();
 
 // The application language a piece of work runs under, put back after: Text and the reader read it.
 $under = static function (Language $language, callable $work) use ($app): mixed {
@@ -172,14 +163,13 @@ if ($greek === null) {
     echo "  skip  the Greek reader: the shop has no Greek pack of the component; everything is read as English only\n";
 }
 
-// The stock sentence as a language says it: "category: count", joined by ", ".
+// The stock sentence as a language says it: "category: count", its thousands grouped as that language does, joined by
+// ", ".
 $stockWords = static fn (Language $language, array $counts): string => implode(', ', array_map(
-    static fn (string $category, int $count): string => vsprintf($language->_('COM_ALFA_STOCK_AUDIT_COUNT'), [$language->_('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($category)), $count]),
+    static fn (string $category, int $count): string => vsprintf($language->_('COM_ALFA_STOCK_AUDIT_COUNT'), [$language->_('COM_ALFA_INVENTORY_AUDIT_CATEGORY_' . strtoupper($category)), number_format($count, 0, '', $language->hasKey('THOUSANDS_SEPARATOR') ? $language->_('THOUSANDS_SEPARATOR') : ',')]),
     array_keys($counts),
     array_values($counts),
 ));
-$counts = [InventoryIntegrityReader::CATEGORY_LEDGER_MISSING => 2, InventoryIntegrityReader::CATEGORY_PHYSICAL_MISMATCH => 1];
-$summary = ['sections' => array_map(static fn (int $count): array => ['count' => $count], $counts)];
 
 // The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole; beside them
 // the discounts SW4 names a rule of, and the catalogue and the orders SW5 sells its product in. Sealed: a statement
@@ -188,6 +178,11 @@ HeldRules::engage($db, 'discount');
 HeldCatalogue::engage($db);
 ProcessSeam::engage($db, 'alfa_orders', 'alfa_order_items');
 ProcessSeam::seal();
+// The queue, the bells and the facts, which the shop writes too: the run's rows told from the shop's (RunnerRows).
+$runner = RunnerRows::open(shop: $oracle, copies: $db);
+// One figure is a number of the run's range, so the notice that says it names the run.
+$counts = [InventoryIntegrityReader::CATEGORY_LEDGER_MISSING => ProcessSeam::base() + 1, InventoryIntegrityReader::CATEGORY_PHYSICAL_MISMATCH => 1];
+$summary = ['sections' => array_map(static fn (int $count): array => ['count' => $count], $counts)];
 $db->transactionStart();
 
 try {
@@ -218,6 +213,7 @@ try {
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(ConditionNotice::META_PREFIX . StockAuditNotice::KEY))->execute();
     $status = ['state' => StoredResult::STATE_FAILED, 'summary' => $summary + ['finished_at' => gmdate('Y-m-d H:i:s')], 'failure' => 'x', 'error' => Tasks::errorKey('COM_ALFA_TASKS_ERROR_DATABASE')];
     $under($englishVisit, static fn () => StockAuditNotice::follow(status: $status));
+    $runner->note();
     $pushed = null;
 
     foreach (PostCommit::journaled($db) as $entry) {
@@ -344,10 +340,11 @@ try {
 }
 
 echo "census\n";
-$check('every table counted is as it was (second connection)', $census(), $before);
 $counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
 $check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('the run\'s rows are found where they are, in its copies of these tables, by the read of the shop\'s below', $runner->found(), ['alfa_meta', 'alfa_tasks']);
+$check('★ no row of the run\'s is in the shop\'s queue, its bells or its facts, which the shop writes too', $runner->left(arm: 'census'), []);
 $check('★ no shop row was changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nstored words: {$pass} passed, {$fail} failed\n";

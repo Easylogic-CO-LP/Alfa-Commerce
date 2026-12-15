@@ -12,11 +12,15 @@
  *         laid fresh for the run is no third place (OwnShop reads no DisposableSite)
  *   [OR2] ★ a refused maker sends no statement at all
  *   [OR3] ★ (site only) holding copies but not sealed, a maker still refuses; under the seal the Super User, a group
- *         and an account in it are made in this process's copies, numbered from the run's range; the shop's users,
- *         groups and group links hold the rows they held, read on a connection of the census's own; the seal refused
- *         nothing
- *   [OR4] ★ on a run (site only, in a process of its own): the Super User is a row of the run's users table, and the
- *         shop's users table holds the rows it held
+ *         and an account in it are made in this process's copies, numbered from the run's range; none of them is in the
+ *         shop's users, groups and group links, and none of the rows the shop held there is gone, read on a connection
+ *         of the census's own; the seal refused nothing
+ *   [OR4] ★ on a run (site only, in a process of its own): the Super User is a row of the run's users table, and
+ *         neither it nor its group link is in the shop's, where none of the rows held is gone
+ *
+ * A visitor may register in the shop while the suite runs, so those three tables are not counted: a row made meanwhile
+ * is the run's when it names the run (ProcessSeam::attribution(), the suite's own name in a user's or a group's, or a
+ * link of such a user or group), and is otherwise printed as the environment by its key alone, not counted.
  *
  * [OR1] and [OR2] run anywhere, on a driver of the suite's own that never connects, under a prefix no site has.
  *
@@ -67,6 +71,7 @@ $harness = \dirname(__DIR__) . '/harness';
 require_once $harness . '/OwnShop.php';
 
 use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Mysqli\MysqliDriver;
 
 /** A driver of the suite's own that never connects: every statement it is given is recorded, and none runs. */
@@ -168,17 +173,70 @@ Factory::$application = $app;
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
-$shop = static fn (): array => array_map(
-    static fn (string $table): int => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($p . $table))->loadResult(),
-    ['users' => 'users', 'usergroups' => 'usergroups', 'user_usergroup_map' => 'user_usergroup_map'],
-);
-$before = $shop();
+// The users, the groups and the links between them, by key. RunnerRows reads the runner's three tables alone, each row
+// named by one column; a group link is named by two.
+$tables = ['users' => ['id'], 'usergroups' => ['id'], 'user_usergroup_map' => ['user_id', 'group_id']];
+$held = static function (DatabaseInterface $on) use ($tables): array {
+    $rows = [];
+
+    foreach ($tables as $table => $key) {
+        $rows[$table] = $on->setQuery('SELECT CONCAT_WS(\':\', ' . implode(', ', $on->quoteName($key)) . ') FROM ' . $on->quoteName('#__' . $table))->loadColumn() ?: [];
+    }
+
+    return $rows;
+};
+// What the tables gained and lost since they held these rows: the run's rows, a line each with why, and the rows gone,
+// by table; the rows another writer made, a line each.
+$judge = static function (DatabaseInterface $on, array $before) use ($tables, $held): array {
+    $judged = ['run' => [], 'shop' => []];
+    $made = ['user_id' => [], 'group_id' => []];
+    $now = $held($on);
+
+    foreach ($tables as $table => $key) {
+        foreach (array_diff($before[$table], $now[$table]) as $name) {
+            $judged['run'][$table][] = '#__' . $table . ' row ' . $name . ': gone while the run ran';
+        }
+
+        foreach (array_diff($now[$table], $before[$table]) as $name) {
+            $where = array_map(static fn (string $column, string $value): string => $on->quoteName($column) . ' = ' . (int) $value, $key, explode(':', $name));
+            $row = $on->setQuery('SELECT * FROM ' . $on->quoteName('#__' . $table) . ' WHERE ' . implode(' AND ', $where))->loadAssoc() ?? [];
+            // A row is judged without its own number: in the copies every one is of the run's range.
+            $why = ProcessSeam::attribution(array_diff_key($row, ['id' => true]))
+                ?? (str_contains(implode(' ', $row), 'own-shop-rows-') ? 'it has the suite\'s own name' : null)
+                ?? (isset($made['user_id'][$row['user_id'] ?? '']) || isset($made['group_id'][$row['group_id'] ?? '']) ? 'a link of a user or a group of the run\'s' : null);
+
+            if ($why === null) {
+                $judged['shop'][] = '#__' . $table . ' row ' . $name . ', made while the run ran, nothing on it names the run: not counted, not removed';
+
+                continue;
+            }
+
+            $judged['run'][$table][] = '#__' . $table . ' row ' . $name . ' (' . $why . ')';
+
+            if ($table !== 'user_usergroup_map') {
+                $made[$table === 'users' ? 'user_id' : 'group_id'][$name] = true;
+            }
+        }
+    }
+
+    return $judged;
+};
+// The run's rows in the shop's tables, and the shop's that are gone, since the last arm read them.
+$before = $held($oracle);
+$left = static function (string $arm) use ($judge, $held, $oracle, &$before): array {
+    $judged = $judge($oracle, $before);
+    $before = $held($oracle);
+    BackgroundTables::say(judged: [], arm: $arm, others: $judged['shop']);
+
+    return array_merge([], ...array_values($judged['run']));
+};
 
 try {
     // The process holds a copy: not sealed yet, a maker refuses; sealed, whatever a maker writes lands in the copies.
     ProcessSeam::engage($db, 'alfa_meta');
     $check('[OR3] ★ holding copies but not sealed, a maker refuses, naming the suite', $refusal(static fn () => OwnShop::superUser($db, 'own-shop-rows')), 'refused, naming the suite');
     ProcessSeam::seal();
+    $inCopies = $held($db);
     $super = OwnShop::superUser($db, 'own-shop-rows');
     $group = OwnShop::group($db, 'own-shop-rows');
     $account = OwnShop::account($db, 'own-shop-rows', [$group]);
@@ -189,12 +247,13 @@ try {
         $copy("SELECT COUNT(*) FROM `{$p}usergroups` WHERE id = {$group}"),
         min($super, $group, $account) > ProcessSeam::base(), \in_array($super, OwnShop::superUsers(), true),
     ], [2, 1, 1, true, true]);
+    $check('[OR3] the read of the shop\'s tables below finds the run\'s rows where they are, in the copies of all three', array_keys($judge($db, $inCopies)['run']), array_keys($tables));
     ProcessSeam::unseal();
 } catch (\Throwable $e) {
     $check('[OR3] the makers under the seal', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 }
 
-$check('[OR3] ★ the shop\'s users, groups and group links hold the rows they held, read on a connection of the census\'s own; the seal refused nothing', [$shop(), ProcessSeam::untouched()], [$before, []]);
+$check('[OR3] ★ no row of the run\'s is in the shop\'s users, groups and group links, and none of the shop\'s is gone, read on a connection of the census\'s own; the seal refused nothing', [$left('OR3'), ProcessSeam::untouched()], [[], []]);
 
 // ── [OR4] on a run ──────────────────────────────────────────────────────────
 $answer = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' mode=run 2>&1');
@@ -203,7 +262,7 @@ $child = (array) (json_decode((string) end($lines), true) ?: []);
 $check('[OR4] ★ on a run the Super User is a row of the run\'s users table, and the run named no table outside its prefix', [
     ($child['made'] ?? 0) > 0, $child['run'] ?? null, $child['inRun'] ?? null, $child['refused'] ?? null,
 ], [true, true, 1, []]);
-$check('[OR4] ★ and the shop\'s users table holds the rows it held', $shop()['users'], $before['users']);
+$check('[OR4] ★ and no row of it is in the shop\'s users, groups and group links, and none of the shop\'s is gone', $left('OR4'), []);
 
 echo "\nown shop rows: {$pass} passed, {$fail} failed\n";
 

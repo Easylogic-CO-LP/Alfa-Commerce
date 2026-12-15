@@ -21,9 +21,11 @@
  * tables are this process's copies (harness HeldCatalogue, ProcessSeam), and the process writes nothing else. The
  * products named never existed (ids past the highest), so the inventory service refuses the first of them and writes
  * nothing; the one task row the suite writes, in the copy of the queue, is finished by the suite itself (the runner is
- * not ticked) and deleted through the screen's own delete. A census of the repair's jobs and the inventory tables is
- * taken before and after on a second connection, which reads the shop's tables, and any difference fails the run; the
- * seal refused nothing. The run acts as a Super User of its own (OwnShop), in this process's copies.
+ * not ticked) and deleted through the screen's own delete. A census is taken before and after on a second connection,
+ * which reads the shop's tables: every table's row count, but those the shop writes on its own (harness
+ * BackgroundTables), and no row of the run's in its queue, its bells and its facts, where the shop may repair stock
+ * meanwhile, each told from the shop's by what names it (harness RunnerRows). The seal refused nothing. The run acts
+ * as a Super User of its own (OwnShop), in this process's copies.
  *
  * Run from the docroot:
  *
@@ -52,6 +54,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RunnerRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 
@@ -115,25 +118,13 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
 };
 
-$tables = [
-    '#__alfa_inventory_stock', '#__alfa_inventory_movements', '#__alfa_inventory_operations',
-    '#__alfa_inventory_reservations', '#__alfa_inventory_effect_outbox', '#__alfa_inventory_integrity_holds',
-];
-// A second connection: the census reads what is committed, each table by BackgroundTables::rows().
+// A second connection: it reads the shop's tables as committed, every table's row count but those the shop writes on
+// its own meanwhile (BackgroundTables).
 $oracle = BackgroundTables::second();
-$census = static function () use ($oracle, $tables): array {
-    // Of the task queue, the repair's own jobs: the queue holds the runner's other work too.
-    $counts = ['the repair\'s jobs' => (int) $oracle->setQuery(
-        'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_tasks') . ' WHERE ' . $oracle->quoteName('handler') . ' = ' . $oracle->quote(StockRepairJob::NAME),
-    )->loadResult()];
-
-    foreach ($tables as $table) {
-        $counts[$table] = BackgroundTables::rows(db: $oracle, table: $table);
-    }
-
-    return $counts;
-};
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
+// The queue, the bells and the facts, which the shop writes too: the run's rows told from the shop's (RunnerRows).
+$runner = RunnerRows::open(shop: $oracle, copies: $db);
 
 // Products that never existed: past the highest id, so nothing of the shop is touched.
 $top = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_items'))->loadResult();
@@ -156,6 +147,7 @@ echo "B2 one job per selection\n";
 $check('B2a the scope is the digest of the sorted products', StockRepairJob::scope(itemIds: [3, 1, 2]), StockRepairJob::scope(itemIds: [1, 2, 3]));
 
 $queued = StockRepairJob::enqueue(itemIds: $items, userId: $superId);
+$runner->note();
 $check('B2b the job is written', $queued->id > 0 && !$queued->joined, true);
 
 $row = $db->setQuery(
@@ -272,7 +264,11 @@ $check('B5c a row named again is kept, as no longer finished here', TaskStaff::d
 
 // ── the database as it was ───────────────────────────────────────────────────
 echo "census\n";
-$check('every table counted is as it was', $census(), $before);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('the run\'s rows are found where they are, in its copies of these tables, by the read of the shop\'s below', $runner->found(), ['alfa_tasks']);
+$check('★ no row of the run\'s is in the shop\'s queue, its bells or its facts, which the shop writes too', $runner->left(arm: 'census'), []);
 $check('the seal refused nothing: the process wrote only its copies', ProcessSeam::untouched(), []);
 
 echo "\n{$pass} passed, {$fail} failed\n";

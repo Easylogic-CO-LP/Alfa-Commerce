@@ -17,9 +17,10 @@
  * (harness ProcessSeam), which hold the shop's carts too: the run deletes expired carts of the shop's only there. The
  * process is sealed while the job runs: a statement that would write a table it holds no copy of is refused before it
  * runs, so no table of the shop's is written or locked, not for a moment. untouched() finds no row of the shop's
- * changed and nothing written outside the copies; every table's row count and the retention's jobs are counted before
- * and after on a second connection, but the tables the shop writes on its own meanwhile (the rest of the task queue is
- * the runner's other work: harness BackgroundTables).
+ * changed and nothing written outside the copies; every table's row count is taken before and after on a second
+ * connection, but the tables the shop writes on its own meanwhile (harness BackgroundTables). The shop purges its own
+ * carts meanwhile, so in the queue among those a job of the run's is told from the shop's by what names it (harness
+ * RunnerRows): none is there.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/cart-retention-suite.php
  *
@@ -44,7 +45,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RunnerRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
@@ -58,6 +61,7 @@ use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -94,12 +98,9 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 
 $config = $app->getConfig();
 $oracle = BackgroundTables::second();
-// Every table's row count but those the shop writes on its own meanwhile (BackgroundTables), and of the task queue,
-// which the count leaves out as it holds the runner's other work too, the retention's own jobs.
+// Every table's row count but those the shop writes on its own meanwhile (BackgroundTables).
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-$retentionJobs = static fn (): int => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_tasks') . ' WHERE handler = ' . $oracle->quote(CartRetentionJob::NAME))->loadResult();
 $before = $census();
-$jobsBefore = $retentionJobs();
 
 /** A disposable cart, quiet since that many days ago. */
 $cart = static function (int $daysQuiet) use ($db, $p): int {
@@ -130,6 +131,10 @@ $check('CR1 the windows are the existing ones', (new CartRetention())->windows()
 ProcessSeam::engage($db, 'alfa_cart', 'alfa_cart_items', 'alfa_cart_item_fields', 'alfa_cart_coupons');
 $db->setQuery("UPDATE `{$p}alfa_cart` SET id_user_info_delivery = 0, id_user_info_invoice = 0")->execute();
 ProcessSeam::seal();
+// The queue, the bells and the facts, which the shop writes too: the run's rows told from the shop's (RunnerRows).
+$runner = RunnerRows::open(shop: $oracle, copies: $db);
+// A Super User, the run's own (OwnShop), in this process's copies: a job the run queues names it.
+$app->loadIdentity(new User(OwnShop::superUser($db, 'cart-retention')));
 
 try {
     // ── CR2, CR3, CR4 ─────────────────────────────────────────────────────────
@@ -171,6 +176,12 @@ try {
     $check('CR2 ★ the result counts every expired cart the walk met', [(int) ($result['purged'] ?? -1) + (int) ($result['skipped'] ?? 0) >= \count($expired), (int) ($result['examined'] ?? 0) <= \count($all), \is_array($result['windows'] ?? null)], [true, true, true]);
     $report = CartRetentionJob::reportOf(row: ['result' => (string) $chunk->result]);
     $check('CR2 the Background screen words it', Text::sprintf('COM_ALFA_TASKS_CART_RETENTION_REPORT', $report['purged'], $report['skipped'], $report['examined'], CartRetention::EMPTY_RETENTION_DAYS, CartRetention::LINES_RETENTION_DAYS, $report['details']) !== 'COM_ALFA_TASKS_CART_RETENTION_REPORT', true);
+
+    $jobs = static fn (): array => $db->setQuery("SELECT handler FROM `{$p}alfa_tasks` ORDER BY id")->loadColumn() ?: [];
+    $ranQueued = $jobs();
+    CartRetentionJob::enqueue();
+    $runner->note();
+    $check('CR5 ★ a run queues no work of its own; what Purge calls queues one job, the retention\'s', [$ranQueued, $jobs()], [[], [CartRetentionJob::NAME]]);
 } finally {
     ProcessSeam::unseal();
 }
@@ -187,8 +198,9 @@ echo "census\n";
 $check('no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
-$check('every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left, and the queue holds as many of the retention\'s jobs' . $counted['which'],
-    [$counted['moved'], $counted['left'], $retentionJobs()], [[], [], $jobsBefore]);
+$check('every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('the run\'s rows are found where they are, in its copies of these tables, by the read of the shop\'s below', $runner->found(), ['alfa_tasks']);
+$check('★ no row of the run\'s is in the shop\'s queue, its bells or its facts, which the shop writes too', $runner->left(arm: 'census'), []);
 
 echo "\ncart retention: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

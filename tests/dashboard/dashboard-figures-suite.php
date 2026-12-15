@@ -64,12 +64,12 @@
  * are copies too (harness HeldCatalogue), so the stock command the suite journals, the run's own row, and whatever a
  * check run here writes are the copies'. Every job asked, joined, emptied or moved and every kept row cleared below is
  * the copies', never the shop's; the work is sealed (ProcessSeam::seal()), so a statement that would reach a table no
- * copy holds is refused and named. Nothing is rolled back; a census of the rows the run reaches is taken before and
- * after on a second connection: the figures' kept rows and marks (the last Update all
- * among them) and their jobs, counted by their names, since the runner writes the rest of those tables meanwhile
- * (harness BackgroundTables), the stock command the suite journals, and the rows of the suite's own stored result;
- * every table's row count, but those the shop writes on its own; and no row of the shop's changed
- * (ProcessSeam::untouched()). An arm that throws is a failure, and the census still runs.
+ * copy holds is refused and named. Nothing is rolled back; a census is taken before and after on a second connection:
+ * the stock command the suite journals, and every table's row count, but those the shop writes on its own (harness
+ * BackgroundTables). In the queue, the bells and the facts among those, the shop computes the same figures meanwhile
+ * (a sign-in to the administrator owes them), so the run's jobs, kept rows and marks are told from the shop's by what
+ * names them (harness RunnerRows): none is there. And no row of the shop's changed (ProcessSeam::untouched()). An arm
+ * that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/dashboard/dashboard-figures-suite.php
  *
@@ -97,6 +97,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RunnerRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
@@ -180,24 +181,9 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 
 // A second connection: the census reads what is committed, never the run's own rows.
 $oracle = BackgroundTables::second();
-// The rows the run reaches, by their names: the tables hold the runner's other work too.
-$reached = [
-    'the figures\' kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'dashboard\\_figures.%'",
-    'their jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(DashboardFiguresJob::NAME),
-    'the stock command the suite journals' => "SELECT COUNT(*) FROM `#__alfa_inventory_operations` WHERE operation_id LIKE 'suite-%' AND command = 'suite'",
-    'the suite tile\'s kept rows' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'suite\\_tile.%'",
-    'the suite\'s waiting result\'s kept rows' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'suite\\_wait.%'",
-];
-$census = static function () use ($oracle, $reached): array {
-    $counts = [];
-
-    foreach ($reached as $what => $sql) {
-        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
-    }
-
-    return $counts;
-};
-$before = $census();
+// The stock command the suite journals, by its name: no one else writes one.
+$commands = static fn (): int => (int) $oracle->setQuery("SELECT COUNT(*) FROM `#__alfa_inventory_operations` WHERE operation_id LIKE 'suite-%' AND command = 'suite'")->loadResult();
+$commandsBefore = $commands();
 // And every table's row count but those the shop writes on its own (BackgroundTables), without the rows of the run's own
 // users: the stock commands among them.
 $shopCensus = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
@@ -283,6 +269,8 @@ final class SuiteWaitResult extends StoredResult
 // catalogue and the inventory's tables whole beside them. Then the seal.
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+// The queue, the bells and the facts, which the shop writes too: the run's rows told from the shop's (RunnerRows).
+$runner = RunnerRows::open(shop: $oracle, copies: $db);
 
 // A Super User, the run's own (OwnShop), never a person of the shop: made after the seal, in this process's copies.
 $superId = OwnShop::superUser($db, 'dashboard-figures');
@@ -359,6 +347,8 @@ try {
     $check('DF4 ★ the alert strip shows the kept signal', $unfulfilled[0]['value'] ?? null, number_format(4321));
     $check('DF4 ★ the takings hero is the kept takings of the viewer\'s period', $numbers($card('trendCard')), $numbers((new StatsCards(new DashboardStatsService($days)))->trendOf(money: (array) $kept['figures']['periods'][$days]['money'])));
     $check('DF4 ★ no live path reads every signal in a request: the stats service has no attention()', (new \ReflectionClass(DashboardStatsService::class))->hasMethod('attention'), false);
+
+    $runner->note();
 
     // ── DF5 ───────────────────────────────────────────────────────────────────
     echo "DF5 every product, every rule\n";
@@ -993,6 +983,7 @@ try {
         [$now->id, $now->joined, $dueAt, $jobsOf(SuiteWaitResult::handler())],
         [$owed->id, true, 1, 1],
     );
+    $runner->note();
     $dueRow = (array) (AttentionStrip::rows(tiles: [$waitTile])['rows'][0] ?? []);
     $check('DF23 ★ the tile then says its check waits to be picked up, and offers nothing more', [$dueRow['when'] ?? null, $dueRow['action'] ?? null], [Text::_('COM_ALFA_STORED_STATE_WAITING'), []]);
 } catch (\Throwable $e) {
@@ -1002,10 +993,12 @@ try {
 }
 
 echo "census\n";
-$check('every row the run reaches is as it was (second connection)', $census(), $before);
+$check('no stock command of the suite\'s is in the shop (second connection)', $commands(), $commandsBefore);
 $counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
 $check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('the run\'s rows are found where they are, in its copies of these tables, by the read of the shop\'s below', $runner->found(), ['alfa_meta', 'alfa_tasks']);
+$check('★ no row of the run\'s is in the shop\'s queue, its bells or its facts, which the shop writes too', $runner->left(arm: 'census'), []);
 $check('no shop row was changed and nothing was written outside this process\'s copies: the runner\'s, the catalogue\'s and the inventory\'s', ProcessSeam::untouched(), []);
 
 echo "\ndashboard figures: {$pass} passed, {$fail} failed\n";

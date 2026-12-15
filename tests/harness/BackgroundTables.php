@@ -62,6 +62,9 @@
  * suite judges them (rowsOf()); every other row made while the run ran is printed as the environment (others()),
  * never counted and never removed, so a follow-up job of the run's that nothing of it names is seen and not hidden.
  *
+ * A suite that runs one of the runner's own jobs in its copies (ProcessSeam) tells its rows from the shop's in the
+ * queue, the bells and the facts with RunnerRows, never by a count of them.
+ *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
  *   $oracle = BackgroundTables::second();
  *   $queueOpened = BackgroundTables::opens(db: $oracle);   // the queue's highest id, before the run's first write

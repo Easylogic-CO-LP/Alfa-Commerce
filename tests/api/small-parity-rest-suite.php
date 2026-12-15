@@ -614,7 +614,17 @@ try {
         $guarded['status'], \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_EXPOSED, StoreProtection::STATE_UNVERIFIED, StoreProtection::STATE_OUTSIDE], true),
         ($guard['warning'] ?? null) === null, ($guard['rule'] ?? null) === null,
     ], [200, true, $safe, $safe]);
-    $check('[SP16] the shop\'s own result is untouched', $metaValue(StoreProtection::META_RESULT), $keptGuard);
+    // The shop checks its store by itself too: on the first administrator page after the store moved, or on the first
+    // file written into it (StoreProtection). So its row is judged by what the request answered, the very result it
+    // keeps: only that is the run's. RunnerRows reads this process's copies; this run has tables of its own.
+    $shopGuard = $metaValue(StoreProtection::META_RESULT);
+    $answered = array_intersect_key($guard, ['state' => true, 'root' => true, 'url' => true, 'checked_at' => true, 'detail' => true]);
+    $ofRun = $shopGuard !== null && $answered !== [] && json_decode($shopGuard, true) == $answered;
+    $gone = $shopGuard === null && $keptGuard !== null;
+    BackgroundTables::say(judged: [], arm: 'SP16', others: $shopGuard === $keptGuard || $ofRun || $gone ? [] : [
+        '#__alfa_meta ' . StoreProtection::META_RESULT . ' written in the shop while the run ran, not with what the request answered: not counted, not removed',
+    ]);
+    $check('[SP16] the result the request answered is not in the shop\'s row, and the shop\'s own is not gone', [$ofRun, $gone], [false, false]);
 
     $package = $ask('GET', 'v1/alfa/package');
     $changedOnly = $ask('GET', 'v1/alfa/package?changed=1');

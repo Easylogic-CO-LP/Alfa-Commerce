@@ -28,9 +28,9 @@
  * slots and its own rows (the kept result and marks) are held whole. The shop's kept result of the check is taken away
  * in the copy alone, and every job, kept row and bell the arms write is the copies'. The process is sealed while the
  * arms run, so a statement that would write a table it holds no copy of is refused and counted. Everything runs inside
- * one transaction that is rolled back, over the copies; a census of the rows the run reaches is taken before and after
- * on a second connection: the check's kept rows and marks, its jobs and its bell, counted by their names, since the
- * runner writes the rest of those tables meanwhile (harness BackgroundTables); and no row of the shop's changed
+ * one transaction that is rolled back, over the copies. The shop runs the same check meanwhile, so in its queue, its
+ * bells and its facts, read on a second connection, the run's jobs, bell, kept rows and marks are told from the shop's
+ * by what names them (harness RunnerRows): none is there. And no row of the shop's changed
  * (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/reconciliation-suite.php
@@ -58,6 +58,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RunnerRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
@@ -117,24 +118,8 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
 };
 
-// A second connection: the census reads what is committed, never the run's own rows.
+// A second connection: it reads the shop's tables as committed, never the run's copies.
 $oracle = BackgroundTables::second();
-// The rows the run reaches, by their names: the tables hold the runner's other work too.
-$reached = [
-    'the check\'s kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'order\\_reconciliation.%'",
-    'its jobs' => 'SELECT COUNT(*) FROM `#__alfa_tasks` WHERE handler = ' . $oracle->quote(ReconciliationJob::NAME),
-    'its bell' => 'SELECT COUNT(*) FROM `#__alfa_notifications` WHERE dedup_key = ' . $oracle->quote(ReconciliationNotice::KEY),
-];
-$census = static function () use ($oracle, $reached): array {
-    $counts = [];
-
-    foreach ($reached as $what => $sql) {
-        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
-    }
-
-    return $counts;
-};
-$before = $census();
 // When the run began: a delayed run of the shop's checks that a write of the run committed would owe is withdrawn from
 // then (DelayedRuns). The run's writes are all rolled back, so none is expected.
 $since = DelayedRuns::since(db: $db);
@@ -160,6 +145,8 @@ $listed = static function (array $filters) use ($mvc): array {
 // The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
 ProcessSeam::engage($db);
 ProcessSeam::seal();
+// The queue, the bells and the facts, which the shop writes too: the run's rows told from the shop's (RunnerRows).
+$runner = RunnerRows::open(shop: $oracle, copies: $db);
 
 // A Super User, the run's own (OwnShop), never a person of the shop: made after the seal, in this process's copies.
 $superId = OwnShop::superUser($db, 'reconciliation');
@@ -301,6 +288,7 @@ try {
     );
     $withOrders = $store->status();
     ReconciliationNotice::follow(status: $withOrders);
+    $runner->note();
     $row = $tile();
     $check('RC8 ★ the bell names the kinds found', ConditionNotice::told(key: ReconciliationNotice::KEY), [ReconciliationStore::SECTION_NEEDS, ReconciliationStore::SECTION_OVERPAID]);
     $check('RC9 ★ the tile: the orders listed its figure, danger, where the check stands its when line, a line a kind, Check again its secondary action', [$row !== null, $row['value'] ?? null, $row['severity'] ?? null, (string) ($row['when'] ?? '') !== '', \count((array) ($row['lines'] ?? [])), (string) ($row['action']['url'] ?? '') !== ''], [true, '3', 'danger', true, 2, true]);
@@ -351,7 +339,8 @@ try {
 }
 
 echo "census\n";
-$check('every row the run reaches is as it was (second connection)', $census(), $before);
+$check('the run\'s rows are found where they are, in its copies of these tables, by the read of the shop\'s below', $runner->found(), ['alfa_meta', 'alfa_tasks']);
+$check('★ no row of the run\'s is in the shop\'s queue, its bells or its facts, which the shop writes too', $runner->left(arm: 'census'), []);
 $check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('no shop row was changed, and nothing written outside this process\'s copies: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
