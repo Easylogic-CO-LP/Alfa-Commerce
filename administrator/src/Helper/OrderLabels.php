@@ -142,7 +142,7 @@ final class OrderLabels
         'resolution' => [
             PaymentLedger::REPORT_RECORDED => 'COM_ALFA_ORDER_HISTORY_ACTION_RECORDED',
             PaymentLedger::REPORT_RECONCILED => 'COM_ALFA_ORDER_HISTORY_ACTION_RECONCILED',
-            PaymentLedger::REPORT_DISMISSED => 'COM_ALFA_REPORT_OUTCOME_DISMISSED',
+            PaymentLedger::REPORT_DISMISSED => 'COM_ALFA_DISMISS_REPORT',
         ],
         'shipping_charge_basis' => [
             ShippingChargeBasis::TaxIncluded->value => 'COM_ALFA_SHIPMENT_PRICE_ENTRY_MODE_INCLUDED',
@@ -172,7 +172,7 @@ final class OrderLabels
         'claim' => [
             StockPolicy::CLAIM_PHYSICAL => 'COM_ALFA_ORDER_HISTORY_ACTION_DEDUCTED',
             StockPolicy::CLAIM_RESERVATION => 'COM_ALFA_ORDER_HISTORY_ACTION_RESERVED',
-            StockPolicy::CLAIM_NONE => 'COM_ALFA_ORDER_HISTORY_NAME_NONE',
+            StockPolicy::CLAIM_NONE => 'COM_ALFA_DOCUMENTTYPE_MOVEMENT_NONE',
         ],
         'kind' => [PaymentLedger::REPORT_STATUS_SETTLED => 'COM_ALFA_ORDER_HISTORY_KIND_SETTLED'],
         'shipping_charge_basis' => [ShippingChargeBasis::CarrierStated->value => 'COM_ALFA_ORDER_HISTORY_BASIS_CARRIER'],
