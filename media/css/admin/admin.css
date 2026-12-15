@@ -626,12 +626,28 @@
     min-width: 0;
 }
 
-/* The screen's title in the template's header, outside .alfa-app too: a title longer than its room ends in an ellipsis,
-   as the template means it to, instead of pushing the header's buttons out of the window. */
-.com_alfa .header-title,
-.com_alfa .header-title > *,
-.com_alfa .container-title {
+/* The template's header, outside .alfa-app too; the shop's Options carry com_config on their body. Its script moves the
+   header's buttons under the dots by the width the title asks for, and leaves the buttons that always stay out of its
+   sum: the title asks for their room with its own, and they stand over that room instead of being pushed out of the
+   window. On a telephone the room is the toolbar's button's. A title longer than the rest ends in an ellipsis. */
+:is(.com_alfa, .com_config) .header-items {
     min-width: 0;
+}
+
+:is(.com_alfa, .com_config) .header-title {
+    max-width: 100%;
+    padding-inline-end: 4rem;
+}
+
+:is(.com_alfa, .com_config) .header-title > *,
+:is(.com_alfa, .com_config) .container-title {
+    min-width: 0;
+}
+
+@media (min-width: 768px) {
+    :is(.com_alfa, .com_config) .header-title {
+        padding-inline-end: 12rem;
+    }
 }
 
 /* The scrolling box every table of the administrator stands in. It also holds what its cells position (the sort links'
