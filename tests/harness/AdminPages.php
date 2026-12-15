@@ -34,7 +34,7 @@ final class AdminPages
     /** Pages made at the same time. */
     private const AT_ONCE = 4;
 
-    private function __construct(private readonly int $userId, private readonly string $folder, private readonly string $site)
+    private function __construct(private readonly int $userId, private readonly int $rows, private readonly string $folder, private readonly string $site)
     {
     }
 
@@ -42,10 +42,11 @@ final class AdminPages
      * The folder and the server of the pages, up until this process ends.
      *
      * @param int $userId The account the pages are made for.
+     * @param int $rows The rows a list shows on a page (Joomla's default list limit, 20 on a new site).
      *
      * @throws RuntimeException When the server does not answer.
      */
-    public static function serve(int $userId): self
+    public static function serve(int $userId, int $rows = 20): self
     {
         $folder = rtrim(sys_get_temp_dir(), '/') . '/alfa-admin-pages-' . getmypid() . '-' . bin2hex(random_bytes(4));
         mkdir($folder, 0700);
@@ -75,7 +76,7 @@ final class AdminPages
             if ($answers !== false) {
                 fclose($answers);
 
-                return new self(userId: $userId, folder: $folder, site: 'http://127.0.0.1:' . $port);
+                return new self(userId: $userId, rows: $rows, folder: $folder, site: 'http://127.0.0.1:' . $port);
             }
 
             usleep(100000);
@@ -112,7 +113,7 @@ final class AdminPages
                     $pipes,
                     JPATH_ROOT,
                     array_merge(getenv(), ['ALFA_ADMIN_PAGE_QUERY' => $queries[$name], 'ALFA_ADMIN_PAGE_USER' => (string) $this->userId,
-                        'ALFA_ADMIN_PAGE_LANGUAGE' => $language, 'ALFA_ADMIN_PAGE_SITE' => $this->site]),
+                        'ALFA_ADMIN_PAGE_ROWS' => (string) $this->rows, 'ALFA_ADMIN_PAGE_LANGUAGE' => $language, 'ALFA_ADMIN_PAGE_SITE' => $this->site]),
                 )];
             }
 

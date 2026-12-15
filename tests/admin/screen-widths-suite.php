@@ -231,9 +231,9 @@ const CUTS = <<<'JS'
     JS;
 
 /**
- * In the page: the selectors scoped to the wrapper that name something, each with whether it matches and whether what
- * follows the scope matches outside the wrapper. A state (hovered, open) and a drawn part are read as the element at
- * rest. The content of a dialog the page holds in a template is put outside the wrapper, as Joomla's dialog does.
+ * In the page: the selectors scoped to the wrapper, each with whether it matches and whether what follows the scope
+ * matches on its own, in the wrapper (what it names above its element is then outside) or out of it. A state (hovered,
+ * open, shown) and a drawn part are read as the element at rest. The content of a dialog the page holds in a template is put outside the wrapper, as Joomla's dialog does.
  */
 const SCOPED = <<<'JS'
     (() => {
@@ -252,7 +252,7 @@ const SCOPED = <<<'JS'
         };
         const rest = (selector) => selector.replace(/::[a-z-]+(\([^()]*\))?/g, '')
             .replace(/:(hover|focus|focus-visible|focus-within|active|checked|disabled|enabled|open|popover-open|target|indeterminate|invalid|valid|placeholder-shown|autofill)(?![a-z-])/g, '')
-            .replace(/:(is|where|not)\(\)/g, '');
+            .replace(/\.show(?![\w-])/g, '').replace(/:(is|where|not)\(\)/g, '');
         const read = {};
         const walk = (rules, sheet) => [...rules].forEach((rule) => {
             rule.cssRules && walk(rule.cssRules, sheet);
@@ -260,7 +260,7 @@ const SCOPED = <<<'JS'
                 const within = rest(selector.slice(scope.length).replace(/^\s*>?\s*/, ''));
                 if (within === '' || read[sheet + ' ' + selector]) { return; }
                 try {
-                    read[sheet + ' ' + selector] = [document.querySelector(rest(selector)) !== null, [...document.querySelectorAll(within)].some((one) => !one.closest('.alfa-app'))];
+                    read[sheet + ' ' + selector] = [document.querySelector(rest(selector)) !== null, document.querySelector(within) !== null];
                 } catch (e) { read[sheet + ' ' + selector] = [false, false]; }
             });
         });
@@ -408,10 +408,9 @@ $ids = ScreenRows::fill(db: $db, post: static function (string $resource, array 
 $only = array_filter(explode(',', (string) preg_replace('/^only=/', '', (string) ($argv[1] ?? ''))));
 $queries = array_filter($screens($ids), static fn (string $name): bool => $only === [] || \in_array($name, $only, true), ARRAY_FILTER_USE_KEY);
 $languages = array_values(array_filter(['en-GB', 'el-GR'], static fn (string $tag): bool => $tag === 'en-GB' || Languages::packInstalled($tag)));
-// Every record of a list on one page, the run's own among them.
-$db->setQuery("UPDATE `#__extensions` SET params = JSON_SET(params, '$.list_limit', 500) WHERE element = 'com_alfa' AND type = 'component'")->execute();
 
-$pages = AdminPages::serve(userId: $api->userId);
+// So many rows a page that the run's own records stand among the shop's configuration (its countries, its statuses).
+$pages = AdminPages::serve(userId: $api->userId, rows: 200);
 $broken = [];
 $wide = [];
 $rows = [];
@@ -508,8 +507,8 @@ foreach ($languages as $language) {
             $drawn[$name . ': ' . $class] = true;
         }
 
-        foreach ($one['rules'] as $selector => [$within, $outside]) {
-            $rules[$selector] = [($rules[$selector][0] ?? false) || $within, ($rules[$selector][1] ?? false) || $outside];
+        foreach ($one['rules'] as $selector => [$scoped, $alone]) {
+            $rules[$selector] = [($rules[$selector][0] ?? false) || $scoped, ($rules[$selector][1] ?? false) || $alone];
         }
     }
 }
