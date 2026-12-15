@@ -26,6 +26,9 @@
  *   [SW9] ★ every entry of every list's Columns menu has a name: Joomla's script leaves the select-all box out of the
  *         menu when its heading is a td, as in Joomla's own lists, and lists it with no name when it is a th
  *   [SW10] ★ an e-mail address in a list's cell breaks after its @, its domain whole on a line
+ *   [SW11] ★ every table with a Columns menu names itself (data-name), the same in every language, and no two share a
+ *         name: Joomla's script keeps a person's hidden columns under it, else under the page's title with every letter
+ *         but a to z made a dash, which is one name for many titles in Greek
  *
  * The pages are made on a run of the suite's own tables (harness IsolatedRun), filled by harness ScreenRows, by
  * Joomla's administrator application in processes of their own (harness AdminPages). SW1, SW5's code and SW7 read the
@@ -241,6 +244,11 @@ const COLUMNS = <<<'JS'
     [...document.querySelectorAll('.alfa-app .table-responsive > .dropdown [id="columnList"] label')].map((entry) => entry.textContent.trim())
     JS;
 
+/** In the page: the name each table with a Columns menu gives itself, '' where it gives none. */
+const NAMED = <<<'JS'
+    [...document.querySelectorAll('[id="columnList"]')].map((menu) => menu.closest('.dropdown').nextElementSibling?.dataset.name ?? '')
+    JS;
+
 /**
  * In the page: the e-mail addresses in the cells of the lists, how many there are, and what is wrong with each: printed
  * in one piece, so it breaks at any letter, or its domain on two lines (a domain with a hyphen may break after it).
@@ -384,10 +392,10 @@ foreach ($files($media . '/js', '.js') as $path => $script) {
 
 $check('[SW7] ★ nothing a script adds to the page\'s body is styled by a rule scoped to the wrapper', [$added > 3, $scoped], [true, []]);
 
-$unmeasured = HeadlessChrome::binary() === '' ? ['[SW2] to [SW6], [SW8] to [SW10]'] : [];
+$unmeasured = HeadlessChrome::binary() === '' ? ['[SW2] to [SW6], [SW8] to [SW11]'] : [];
 
 if (!$installed) {
-    echo "\n  {$pass} passed, {$fail} failed\n", "skipped: environment, the screens are made by an installed copy: not measured [SW2] to [SW6] and [SW8] to [SW10]\n";
+    echo "\n  {$pass} passed, {$fail} failed\n", "skipped: environment, the screens are made by an installed copy: not measured [SW2] to [SW6] and [SW8] to [SW11]\n";
     exit($fail > 0 ? 1 : 2);
 }
 
@@ -458,6 +466,7 @@ $cutOff = [];
 $drawn = [];
 $menus = [];
 $nameless = [];
+$named = [];
 $addressed = [];
 $split = [];
 $rules = [];
@@ -506,6 +515,7 @@ foreach ($languages as $language) {
                 // Joomla's script makes the menu where the window is wider than a tablet's.
                 if ($width === 1410) {
                     $one['columns'] = $tab->evaluate(COLUMNS);
+                    $one['named'] = $tab->evaluate(NAMED);
                 }
 
                 if ($width === 1410 && \in_array($name, CUT, true)) {
@@ -554,6 +564,10 @@ foreach ($languages as $language) {
             $entry !== '' || $nameless[] = $language . ' ' . $name . ': entry ' . ($place + 1);
         }
 
+        foreach (\is_array($one['named'] ?? null) ? $one['named'] : [''] as $place => $own) {
+            $named[$own][$name . ' ' . ($place + 1)] = true;
+        }
+
         foreach ($one['addresses'] as $width => $found) {
             [$count, $wrong] = \is_array($found) ? $found : [0, ['the cells could not be read']];
             $count === 0 || $addressed[$name] = true;
@@ -598,6 +612,11 @@ $check('[SW8] ★ the box cuts off no Columns menu and no tip, on lists of one t
 $asking = array_unique(array_map(static fn (string $path): string => \dirname($path), array_keys(array_filter($files($component . '/tmpl', '.php'), static fn (string $code): bool => str_contains($code, "useScript('table.columns')")))));
 $check('[SW9] ★ every entry of every list\'s Columns menu has a name', [array_values(array_diff(array_intersect($asking, array_keys($queries)), array_keys($menus))), $nameless], [[], []]);
 $check('[SW10] ★ an e-mail address in a list\'s cell breaks after its @, its domain whole on a line', [array_values(array_diff(array_intersect(['users', 'orders', 'carts', 'stockalerts'], array_keys($queries)), array_keys($addressed))), $split], [[], []]);
+$unnamed = array_keys($named[''] ?? []);
+$shared = array_map(array_keys(...), array_filter(array_diff_key($named, ['' => true]), static fn (array $tables): bool => \count($tables) > 1));
+// A table that names itself otherwise in another language stands under two names.
+$tables = array_merge([], ...array_map(array_keys(...), array_values($named)));
+$check('[SW11] ★ every table with a Columns menu names itself, the same in every language, and no two share a name', [$unnamed, $shared, array_keys(array_filter(array_count_values($tables), static fn (int $names): bool => $names > 1))], [[], [], []]);
 
 echo \in_array('el-GR', $languages, true) ? '' : "  not measured: the screens in Greek, Joomla's Greek pack is not installed here\n", "\n  {$pass} passed, {$fail} failed\n";
 exit(HeadlessChrome::exitCode($fail, $unmeasured));
