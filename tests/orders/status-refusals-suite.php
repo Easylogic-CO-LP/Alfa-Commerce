@@ -319,7 +319,7 @@ try {
 
     $check('[H2] ★ still owed; refused for a line with no stock identity; refused by a stock plugin: each with the reason and what brings the movement', $lines, [
         'Stock was not moved for the change ' . $between . $said . ' The order still owes the movement: Apply outstanding stock movements, in Background, applies it.',
-        'Stock was not moved for the change ' . $between . $said . ' If a stock identity can still be recorded for the order line on the Inventory audit page, the movement is queued again once it is.',
+        'Stock was not moved for the change ' . $between . $said . ' If a stock identity can still be recorded for the product on the Inventory audit page, the movement is queued again once it is.',
         'A stock plugin refused the stock movement of the change ' . $between . $said . ' Once the plugin allows it, a new status that changes the order\'s stock claim queues it again.',
     ]);
     $check('[H2] the stored summary keeps the stock service\'s own words', str_contains((string) $entries($order, 'order.stock_failed')[0]->summary, 'Inventory: in the record\'s words'), true);

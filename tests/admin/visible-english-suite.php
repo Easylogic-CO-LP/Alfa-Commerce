@@ -135,7 +135,7 @@ const LEFT_IN_ENGLISH = [
             'supersedeAttempt', 'failCaptureWrite', 'holdRefund', 'keptWordAdded', 'wordsText', 'identifyBooked', 'figureWordElsewhere', 'holdOn',
             'releaseRefund', 'failRefundAttempt', 'wordLocked', 'reservationFor', 'heldBesideClosed', 'reservationAmountProblem', 'settleWhole',
             'splitReservation', 'unreconciledSettle', 'waitsForStaff', 'recordedReport', 'reportNamesWord', 'keepApart', 'resurface', 'beyondDecision',
-            'keepBeyondDecision', 'idlessUnderKey', 'keepForStaff', 'keptAnswer', 'resolutionStands', 'refusedPart', 'ownRow', 'uncollected',
+            'idlessUnderKey', 'keepForStaff', 'keptAnswer', 'resolutionStands', 'refusedPart', 'ownRow',
             'keepRefusedMoney', 'keepNotTheirs', 'writerRefusal', 'factRefusal', 'pluginRefusal', 'reversalRecorded', 'disputeLinkRefusal',
             "recordReversal: a reversal must carry the provider's reference", 'recordReversal: chargeback #%d is ', 'recordReversal: ; omit the amount to reverse what is left',
             'recordReversal: %s is more than what is left of chargeback #%d',
@@ -217,7 +217,7 @@ const LEFT_IN_ENGLISH = [
         'Transition.php' => ['busy'],
     ],
     'no refusal: the text a row or the order\'s history keeps of what was done, or the answer that it is done' => [
-        'PaymentLedger.php' => ['writeCreatedRowEntry', 'reevaluateAfterRefundEnded', 'logIdentified', 'logFactRow', 'logEditedRow', 'walletReturnPrefix', 'logReportResolved', 'reconcileReportedRefund', 'dismissReportedRefund'],
+        'PaymentLedger.php' => ['writeCreatedRowEntry', 'reevaluateAfterRefundEnded', 'logIdentified', 'logFactRow', 'logEditedRow', 'walletReturnPrefix', 'logReportResolved', 'reconcileReportedRefund', 'dismissReportedRefund', 'delete: Deleted payment:'],
         'DisputeLedger.php' => ['plan: Dispute #%d is already as asked', 'write: Dispute #%d is written'],
         'ShipmentLedger.php' => ['create: Added shipment', 'writeConsequences', 'delete'],
         'CustomerCreditLedger.php' => ['applyCreditNote: Credit note', 'reverseCreditNote', 'spendOnOrder: Customer credit', 'spendOnOrder: Reversal: '],

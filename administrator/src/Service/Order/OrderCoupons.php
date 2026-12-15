@@ -339,6 +339,7 @@ final class OrderCoupons
                     'discount_class' => $rule->discount_class,
                     'value_tax_incl' => self::figure(Money::of((float) $rule->value_tax_incl, $currency)),
                     'value_tax_excl' => self::figure(Money::of((float) $rule->value_tax_excl, $currency)),
+                    'free_shipping' => (int) $rule->free_shipping === 1,
                     'totals_before' => ['grand_total_tax_incl' => $totalsBefore->grand_total_tax_incl],
                     'totals_after' => ['grand_total_tax_incl' => $totalsAfter->grand_total_tax_incl],
                 ],

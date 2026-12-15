@@ -144,15 +144,7 @@ $actionColors = [
 
                             <!-- Summary -->
                             <div class="tl-summary mt-1">
-								<?php if ($isCreditCharges) : ?>
-									<?php echo Text::sprintf(
-										'COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_SUMMARY',
-										$this->escape((string) ($context['number'] ?? '')),
-										$this->escape((string) ($context['corrected'] ?? '')),
-									); ?>
-								<?php else : ?>
-									<?php echo $this->escape(OrderHistoryHelper::line($entry, $this->order)); ?>
-								<?php endif; ?>
+								<?php echo $this->escape(OrderHistoryHelper::line($entry, $this->order)); ?>
                             </div>
 
                             <!-- Actor + expand -->
@@ -177,9 +169,9 @@ $actionColors = [
 							<?php if ($hasContext) : ?>
                                 <div class="tl-ctx" id="ctx-<?php echo (int) $entry->id; ?>" style="display:none;">
 									<?php
-									// Diff events (edited) have {field: {from, to}} structure
-									// Snapshot events (added, deleted, created) have flat key-value
-									$isDiff = ($action === 'edited');
+									// The changes of an edit, {field: {from, to}}; any other entry keeps plain facts.
+									$changes = array_filter((array) $context, static fn (mixed $one): bool => \is_array($one) && (\array_key_exists('from', $one) || \array_key_exists('to', $one)));
+									$isDiff  = $action === 'edited' && $changes !== [];
 									?>
 									<?php if ($isDiff) : ?>
                                         <!-- Changes diff table -->
@@ -189,12 +181,9 @@ $actionColors = [
                                             <tr><th><?php echo Text::_('COM_ALFA_FIELD'); ?></th><th><?php echo Text::_('COM_ALFA_BEFORE'); ?></th><th><?php echo Text::_('COM_ALFA_AFTER'); ?></th></tr>
                                             </thead>
                                             <tbody>
-											<?php foreach ($context as $field => $diff) :
-												if (!is_array($diff)) continue;
-												$fromDisplay = $diff['from_name'] ?? $diff['from'] ?? '-';
-												$toDisplay   = $diff['to_name'] ?? $diff['to'] ?? '-';
-												if (is_array($fromDisplay)) $fromDisplay = json_encode($fromDisplay);
-												if (is_array($toDisplay)) $toDisplay = json_encode($toDisplay);
+											<?php foreach ($changes as $field => $diff) :
+												$fromDisplay = OrderHistoryHelper::fieldValue((string) $field, $diff['from_name'] ?? $diff['from'] ?? '-', (string) $entry->event);
+												$toDisplay   = OrderHistoryHelper::fieldValue((string) $field, $diff['to_name'] ?? $diff['to'] ?? '-', (string) $entry->event);
 												?>
                                                 <tr>
                                                     <td class="fw-bold"><?php echo $this->escape(OrderHistoryHelper::fieldLabel(name: (string) $field)); ?></td>
@@ -270,7 +259,7 @@ $actionColors = [
                                         <!-- Generic: key-value list, read by OrderHistoryHelper::details() (the sentence's record and the
                                              handler left out, the task, the recipients and a gateway said in words, each field by its label) -->
                                         <div class="mt-2 p-2 bg-body-tertiary rounded" style="font-size:.85em;">
-											<?php foreach (OrderHistoryHelper::details($context) as [$key, $val]) : ?>
+											<?php foreach (OrderHistoryHelper::details($context, (string) $entry->event) as [$key, $val]) : ?>
                                                 <div class="d-flex justify-content-between py-1 border-bottom">
                                                     <span class="fw-bold"><?php echo $this->escape($key); ?></span>
                                                     <span class="text-muted"><?php echo $this->escape($val); ?></span>

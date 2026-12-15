@@ -39,6 +39,9 @@
  * the shop's before the first fixture and after the last arm, on a connection of its own and by the shop's prefix
  * (harness/BackgroundTables.php).
  *
+ * Every entry the run's orders are given is read as the order's History tab reads it: [HL], none is left in the
+ * words it was stored with (harness HistoryLines).
+ *
  * Run from the docroot:
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/refund-start-reservation-suite.php
@@ -64,6 +67,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HistoryLines.php';
 // The run's tables, before anything reads the database: every process of the run is on them from here on.
 $isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'zrsr', settings: []);
 $isolatedRun->heldOrders();
@@ -3958,6 +3962,7 @@ if ($worker !== null) {
 // [X] the run left nothing.
 P262StubGateway::$reported = [];
 unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments']);
+$check('[HL] ★ every entry the run\'s orders were given reads on the History tab in the reader\'s language, none in its stored words (harness HistoryLines)', HistoryLines::unsaid(db: $db), []);
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
 $check('[X2] no statement of the run, in this process or a worker, named a table of the shop\'s (each refused before it ran)', IsolatedRun::refused(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $shopPrefix);

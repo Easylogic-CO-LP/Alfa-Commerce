@@ -4315,6 +4315,7 @@ class OrderModel extends AlfaAdminModel
                     'id_combination' => $columns['id_combination'] ?? null,
                     'name' => $plan['name'],
                     'quantity' => $plan['quantity'],
+                    'unit' => $unit,
                     'unit_price_tax_incl' => $columns['unit_price_tax_incl'] ?? null,
                     'unit_price_tax_excl' => $columns['unit_price_tax_excl'] ?? null,
                     'custom_unit_price_tax_incl' => $columns['custom_unit_price_tax_incl'] ?? null,
@@ -4386,7 +4387,7 @@ class OrderModel extends AlfaAdminModel
             $orderId,
             'item.edited',
             "Edited \"{$lineName}\": " . implode(', ', $parts),
-            $changes + $context,
+            $changes + ['product' => $lineName] + $context,
             $lineId,
         );
     }
@@ -4521,6 +4522,7 @@ class OrderModel extends AlfaAdminModel
                     'id_item' => (int) $item->id_item,
                     'name' => $item->name ?? '',
                     'quantity' => (int) $item->quantity,
+                    'unit' => $priceFormatted,
                     'unit_price_tax_incl' => (float) ($item->unit_price_tax_incl ?? 0),
                     'unit_price_tax_excl' => (float) ($item->unit_price_tax_excl ?? 0),
                     'tax_rate' => (float) ($item->tax_rate ?? 0),
@@ -6700,6 +6702,10 @@ class OrderModel extends AlfaAdminModel
     // Plugins write (gateway/carrier events):
     //   payment.captured, payment.failed
     //   shipment.tracking_updated, shipment.delivered
+    //
+    // The History tab says core's own events in the reader's language, from the event and its context
+    // (OrderHistoryHelper::line(), where a new event of core gets its line too); a plugin's event shows its summary
+    // as stored, so a plugin writes it as staff should read it.
     //
     // Plugin usage (public static, callable from anywhere):
     //   OrderModel::logOrderActivity($orderId, 'payment.captured', 'Gateway captured €50', [

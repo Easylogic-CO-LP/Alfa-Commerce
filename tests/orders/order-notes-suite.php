@@ -50,6 +50,9 @@
  * Mail is off for the run, and nothing reaches the mailer (harness MailOff): the e-mail the run would send is proved by
  * its attempt, recorded with the reason.
  *
+ * Every entry the run's orders are given is read as the order's History tab reads it: [HL], none is left in the
+ * words it was stored with (harness HistoryLines).
+ *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/order-notes-suite.php
  *
  * @package    Alfa Commerce
@@ -90,6 +93,7 @@ use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HistoryLines.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
@@ -537,6 +541,7 @@ try {
 $counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($opening) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[HL] ★ every entry the run\'s orders were given reads on the History tab in the reader\'s language, none in its stored words (harness HistoryLines)', HistoryLines::unsaid(db: $db), []);
 $check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
