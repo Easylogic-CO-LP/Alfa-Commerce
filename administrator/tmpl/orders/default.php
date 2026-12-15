@@ -149,6 +149,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                       // in place after an action. Keep it if you override the id. Below 480 px an
                       // order's row folds (fold): its cells wrap under the order
                       // number, each named by its data-cell-label, the select-all box kept. ?>
+                <div class="table-responsive">
                 <table class="table table-striped table-hover fold" id="orderList" data-records-list="orders">
 
                     <!--  HEADER                                      -->
@@ -541,6 +542,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
 
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
 

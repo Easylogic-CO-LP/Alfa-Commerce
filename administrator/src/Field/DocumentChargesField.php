@@ -112,7 +112,7 @@ class DocumentChargesField extends FormField
             // A charge is open while anything of it is left at the order's own
             // scale: a minor unit at scale 8 is far below a millionth.
             $orderCurrency = OrderCurrency::of(orderId: $orderId);
-            $html[] = '<div class="issue-charges-group" data-corrects="0" hidden>';
+            $html[] = '<div class="issue-charges-group table-responsive" data-corrects="0" hidden>';
             $html[] = '<p class="small text-muted mb-1">' . Text::_('COM_ALFA_DOCUMENTS_MODAL_CHARGES_HINT') . '</p>';
             $html[] = '<table class="table table-sm align-middle"><tbody>';
 
@@ -163,7 +163,7 @@ class DocumentChargesField extends FormField
         foreach ($correctable as $doc) {
             $group = $creditCharges[(int) $doc->id] ?? null;
 
-            $html[] = '<div class="issue-charges-group" data-corrects="' . (int) $doc->id . '" hidden>';
+            $html[] = '<div class="issue-charges-group table-responsive" data-corrects="' . (int) $doc->id . '" hidden>';
 
             if ($group === null || ($group->shipping === [] && $group->fees === [] && $group->rules === [])) {
                 $html[] = '<p class="small text-muted mb-1">'

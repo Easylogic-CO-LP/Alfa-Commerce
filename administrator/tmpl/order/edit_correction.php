@@ -105,6 +105,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 					); ?>
                 </p>
 
+                <div class="table-responsive">
                 <table class="table table-striped table-bordered fold">
                     <thead>
                     <tr>
@@ -138,10 +139,12 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
                     </tr>
                     </tfoot>
                 </table>
+                </div>
 
 				<?php // The per-rate VAT summary, because a correction that
 				      // spans two rates is not one number. ?>
 				<?php if (!empty($preview->tax_summary)) : ?>
+                    <div class="table-responsive">
                     <table class="table table-sm w-auto">
                         <tbody>
 						<?php foreach ($preview->tax_summary as $taxRow) : ?>
@@ -153,6 +156,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 						<?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
 				<?php endif; ?>
 
 				<?php // Who it is made out to: read-only on this path, and the
@@ -199,6 +203,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 				<?php // Every strategy for this document, available or not, and
 				      // why; the operator is never left to wonder where one went. ?>
                 <h4 class="h6 mt-4"><?php echo Text::_('COM_ALFA_CORRECTION_STRATEGIES_HEADING'); ?></h4>
+                <div class="table-responsive">
                 <table class="table table-sm w-auto" data-strategies>
                     <tbody>
 					<?php foreach ([
@@ -225,6 +230,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 					<?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 			<?php endif; ?>
 
 			<?php // Charge drift this document cannot give back, named with its

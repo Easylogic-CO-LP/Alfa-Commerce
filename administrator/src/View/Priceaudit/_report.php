@@ -207,6 +207,7 @@ $findings = array_sum(array_map(static fn (array $section): int => (int) ($secti
                             <?php endif; ?>
                         </p>
                     <?php endif; ?>
+                    <div class="table-responsive">
                     <table class="table table-striped mb-0">
                         <thead>
                         <tr>
@@ -261,6 +262,7 @@ $findings = array_sum(array_map(static fn (array $section): int => (int) ($secti
                         <?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
                     <?php if ($open && (int) $pageOf['total'] > (int) $pageOf['limit']) : ?>
                         <?php // The pager of the section walked: Joomla's, over the stored rows, by limitstart.?>
                         <div class="p-3 border-top">

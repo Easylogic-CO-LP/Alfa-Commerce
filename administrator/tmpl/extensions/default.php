@@ -125,6 +125,7 @@ $clearData = function (array $entry): string {
                         <?php echo Text::_('COM_ALFA_EXTENSIONS_NONE'); ?>
                     </div>
                 <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="extensionsList">
                     <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_EXTENSIONS_TITLE'); ?></caption>
                     <thead>
@@ -176,6 +177,7 @@ $clearData = function (array $entry): string {
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
                 <?php endif; ?>
 
                 <template id="joomla-dialog-extensions-clear"><?php echo $this->loadTemplate('clear_body'); ?></template>

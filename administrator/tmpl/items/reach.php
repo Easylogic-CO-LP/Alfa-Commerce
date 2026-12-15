@@ -95,6 +95,7 @@ $listDirn = $this->escape($this->state->get('list.direction'));
                     <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                 </div>
             <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-sm">
                     <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_REACH'); ?></caption>
                     <thead>
@@ -137,6 +138,7 @@ $listDirn = $this->escape($this->state->get('list.direction'));
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
             <?php endif; ?>

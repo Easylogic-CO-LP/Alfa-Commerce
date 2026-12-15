@@ -318,6 +318,7 @@ $reasonLabel = static function (string $reason) use ($semantics, $kindLabel): st
 				</span>
 			</h6>
 			<?php // Below 480 px a row folds (fold): its figures wrap under the pool, each named. ?>
+			<div class="table-responsive">
 			<table class="table table-sm mb-3 fold">
 				<thead>
 					<tr>
@@ -371,6 +372,7 @@ $reasonLabel = static function (string $reason) use ($semantics, $kindLabel): st
 				<?php endforeach; ?>
 				</tbody>
 			</table>
+			</div>
 		<?php endforeach; ?>
 
 		<?php if ($memberAnomalies !== [] && $rf->coverage->sales->state !== ReconciliationFacts::STATE_OVER) : ?>

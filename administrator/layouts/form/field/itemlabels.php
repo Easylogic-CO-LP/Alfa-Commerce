@@ -45,6 +45,7 @@ $value = (array) ($displayData['value'] ?? []);
 <?php if ($rows === []) : ?>
     <div class="form-text"><?php echo Text::sprintf('COM_ALFA_ITEM_LABELS_NONE_YET', Route::_('index.php?option=com_alfa&view=labels')); ?></div>
 <?php else : ?>
+<div class="table-responsive">
 <table class="table table-sm align-middle product-labels" id="<?php echo $esc($id); ?>">
     <thead>
         <tr>
@@ -119,4 +120,5 @@ $value = (array) ($displayData['value'] ?? []);
         <?php endforeach; ?>
     </tbody>
 </table>
+</div>
 <?php endif; ?>

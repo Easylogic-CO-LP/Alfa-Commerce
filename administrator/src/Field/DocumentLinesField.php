@@ -80,7 +80,7 @@ class DocumentLinesField extends FormField
         $keptCorrects = $kept !== null && $isCredit ? (int) $this->form->getValue('id_corrects') : 0;
         $keptSales = $kept !== null && !$isCredit ? $kept : null;
 
-        $html = ['<div id="issue_lines_block">'];
+        $html = ['<div id="issue_lines_block" class="table-responsive">'];
         $lines = $this->orderLines($orderId);
 
         if ($lines === []) {

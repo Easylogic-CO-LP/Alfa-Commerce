@@ -149,6 +149,7 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
                           // can be left behind by the other. ?>
                     <form action="<?php echo Route::_('index.php?option=com_alfa'); ?>" method="post">
                         <?php // Below 480 px the row folds (fold): the two choices and the action wrap under the address. ?>
+                        <div class="table-responsive">
                         <table class="table align-middle mb-3 fold">
                             <thead>
                                 <tr>
@@ -205,6 +206,7 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
                             <?php endforeach; ?>
                             </tbody>
                         </table>
+                        </div>
 
                         <?php // Leaving the invoice unchosen means "invoice to the
                               // delivery address", the same meaning the order

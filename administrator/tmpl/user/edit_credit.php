@@ -50,6 +50,7 @@ $walletStep = number_format(10 ** -$wallet->getDecimalPlaces(), $wallet->getDeci
 
 <div class="row">
     <div class="col-lg-8">
+        <div class="table-responsive">
         <table class="table table-sm align-middle">
             <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_USER_CREDIT_HISTORY'); ?></caption>
             <thead>
@@ -82,6 +83,7 @@ $walletStep = number_format(10 ** -$wallet->getDecimalPlaces(), $wallet->getDeci
             <?php endforeach; ?>
             </tbody>
         </table>
+        </div>
     </div>
 
     <div class="col-lg-4">

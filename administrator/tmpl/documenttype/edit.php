@@ -81,6 +81,7 @@ $semantics = [
                 </div>
                 <div class="card-body">
                     <p class="small text-muted mb-3"><?php echo Text::_('COM_ALFA_DOCUMENTTYPE_SEMANTICS_HINT'); ?></p>
+                    <div class="table-responsive">
                     <table class="table table-sm mb-0">
                         <tbody>
                         <?php foreach ($semantics as $label => $value) : ?>
@@ -91,6 +92,7 @@ $semantics = [
                         <?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
                 </div>
             </div>
         </div>

@@ -57,6 +57,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
 						<?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
 				<?php else : ?>
+                    <div class="table-responsive">
                     <table class="table table-striped" id="cartruleList">
                         <thead>
                         <tr>
@@ -162,6 +163,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
 						<?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
 
                     <?php echo $this->pagination->getListFooter(); ?>
 				<?php endif; ?>

@@ -71,12 +71,12 @@ $actionColors = [
     <div class="col-12">
 
         <!-- Header + Filters -->
-        <div class="d-flex justify-content-between align-items-center mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h3 class="mb-0">
                 <span class="icon-clock me-2"></span>
 				<?php echo Text::_('COM_ALFA_ORDER_HISTORY'); ?>
             </h3>
-            <div class="btn-group btn-group-sm flex-nowrap" role="group" id="tl-filter">
+            <div class="btn-group btn-group-sm flex-wrap" role="group" id="tl-filter">
                 <button type="button" class="btn btn-outline-secondary active" data-filter="all">
 					<?php echo Text::_('JALL'); ?>
                 </button>
@@ -183,6 +183,7 @@ $actionColors = [
 									?>
 									<?php if ($isDiff) : ?>
                                         <!-- Changes diff table -->
+                                        <div class="table-responsive">
                                         <table class="table table-sm table-bordered mb-0 mt-2 fold" style="font-size:.85em;">
                                             <thead>
                                             <tr><th><?php echo Text::_('COM_ALFA_FIELD'); ?></th><th><?php echo Text::_('COM_ALFA_BEFORE'); ?></th><th><?php echo Text::_('COM_ALFA_AFTER'); ?></th></tr>
@@ -203,12 +204,14 @@ $actionColors = [
 											<?php endforeach; ?>
                                             </tbody>
                                         </table>
+                                        </div>
 									<?php elseif ($isCreditCharges) : ?>
 										<?php
 										// Gross amounts at the corrected document's frozen scale.
 										$money = DocumentMoney::formatter((object) ['currency_scale' => (int) $context['scale']]);
 										?>
                                         <!-- A credit's shipping and fee choices -->
+                                        <div class="table-responsive">
                                         <table class="table table-sm table-bordered mb-0 mt-2 credit-charges fold" style="font-size:.85em;">
                                             <caption class="caption-top pb-1">
 												<?php echo Text::sprintf('COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_CURRENCY', $this->escape((string) ($context['currency'] ?? ''))); ?>
@@ -252,6 +255,7 @@ $actionColors = [
 											<?php endforeach; ?>
                                             </tbody>
                                         </table>
+                                        </div>
 										<?php foreach ((array) ($context['shipping_discounts'] ?? []) as $discount) : ?>
                                             <div class="small text-muted mt-1">
 												<?php echo Text::sprintf(

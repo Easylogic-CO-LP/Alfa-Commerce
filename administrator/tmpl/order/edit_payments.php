@@ -789,6 +789,7 @@ if ($creditMovements !== []) : ?>
             ); ?>
         </p>
     <?php endforeach; ?>
+    <div class="table-responsive">
     <table class="table table-sm align-middle" style="max-width: 46rem;">
         <tbody>
         <?php foreach ($creditMovements as $movement) : ?>
@@ -806,5 +807,6 @@ if ($creditMovements !== []) : ?>
         <?php endforeach; ?>
         </tbody>
     </table>
+    </div>
 </div>
 <?php endif; ?>

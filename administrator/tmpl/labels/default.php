@@ -54,6 +54,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                         <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
                 <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="labelList">
                     <thead>
                     <tr>
@@ -174,6 +175,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

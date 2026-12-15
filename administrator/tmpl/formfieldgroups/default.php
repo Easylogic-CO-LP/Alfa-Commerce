@@ -57,6 +57,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php echo Text::_('COM_ALFA_FORMFIELDGROUPS_EMPTY'); ?>
                     </div>
                 <?php else: ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="formfieldgroupList">
                     <thead>
                         <tr>
@@ -170,6 +171,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

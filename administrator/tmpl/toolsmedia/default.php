@@ -55,6 +55,7 @@ if ($isFiles) {
                         <?php echo Text::_('COM_ALFA_TOOLSMEDIA_NO_RESULTS'); ?>
                     </div>
                 <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="toolsmediaList">
                     <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_TITLE_TOOLS_MEDIA'); ?></caption>
                     <thead>
@@ -142,6 +143,7 @@ if ($isFiles) {
                     <?php endif; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

@@ -264,6 +264,7 @@ HTML;
             <div>
 
                 <h4 class="h6">Branches: where things go</h4>
+                <div class="table-responsive">
                 <table class="table table-sm table-striped">
                     <thead>
                         <tr><th>Branch</th><th>Use</th></tr>
@@ -275,6 +276,7 @@ HTML;
                         <tr><td><code>fix/*</code></td><td>Bug fixes, e.g. <code>fix/cart-total-rounding</code>.</td></tr>
                     </tbody>
                 </table>
+                </div>
 
                 <h4 class="h6 mt-3">Step by step: pick your tool</h4>
                 <?php echo HTMLHelper::_('uitab.startTabSet', 'alfaPrGuide', ['active' => 'desktop']); ?>

@@ -85,6 +85,7 @@ $groups = $this->preview['groups'];
             <div class="card mb-3">
                 <div class="card-header"><?php echo Text::sprintf('COM_ALFA_RESET_OPTIONS', \count($options)); ?></div>
                 <div class="card-body">
+                    <div class="table-responsive">
                     <table class="table table-sm changes">
                         <thead><tr>
                             <th scope="col"><?php echo Text::_('COM_ALFA_RESET_SETTING'); ?></th>
@@ -101,6 +102,7 @@ $groups = $this->preview['groups'];
                         <?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
                 </div>
             </div>
         <?php endif; ?>
@@ -109,6 +111,7 @@ $groups = $this->preview['groups'];
             <div class="card mb-3">
                 <div class="card-header"><?php echo Text::sprintf('COM_ALFA_RESET_GROUPS', \count($groups)); ?></div>
                 <div class="card-body">
+                    <div class="table-responsive">
                     <table class="table table-sm changes">
                         <thead><tr>
                             <th scope="col"><?php echo Text::_('COM_ALFA_RESET_GROUP'); ?></th>
@@ -135,6 +138,7 @@ $groups = $this->preview['groups'];
                         <?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
                 </div>
             </div>
         <?php endif; ?>
