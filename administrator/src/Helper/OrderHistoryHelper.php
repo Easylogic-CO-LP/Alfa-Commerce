@@ -91,6 +91,38 @@ final class OrderHistoryHelper
     ];
 
     /**
+     * The events core writes, by what each is about (tests/orders/history-lines-suite.php holds the list to the code).
+     * Any other is an extension's.
+     *
+     * @var array<string, list<string>>
+     *
+     * @since  3.0.0
+     */
+    public const EVENTS = [
+        'order' => [
+            'automation_superseded', 'created', 'customer_changed', 'edited', 'email_failed', 'email_held', 'email_resent',
+            'email_sent', 'email_skipped', 'hook_failed', 'hook_held', 'hook_rerun', 'status_changed', 'status_followup_failed',
+            'stock_failed', 'task_resolved', 'transition_refused', 'unpaid_exception',
+        ],
+        'item' => ['added', 'deleted', 'edited'],
+        'coupon' => ['added', 'deleted', 'edited'],
+        'document' => ['credit_charges', 'issued', 'replaced', 'voided'],
+        'downloads' => ['granted', 'reconciled', 'revoked'],
+        'stock' => ['deducted', 'reconciled', 'reserved', 'restored'],
+        'payment' => [
+            'added', 'callback_rejected', 'chargeback_reversed', 'charged_back', 'deleted', 'edited', 'refund_attempt_failed',
+            'refund_beyond_decision', 'refund_identified', 'refund_reevaluated', 'refund_report_dismissed',
+            'refund_report_reconciled', 'refund_reserved', 'refund_reversed', 'refund_unbooked_reported', 'refund_unreconciled',
+            'refund_word_added', 'refunded',
+        ],
+        'shipment' => ['added', 'deleted', 'edited'],
+        'dispute' => [
+            'changed', 'closed', 'evidence_sent', 'joined', 'lost', 'noted', 'recorded', 'reopened', 'reported', 'separate',
+            'waits', 'won',
+        ],
+    ];
+
+    /**
      * The facts stored as 1 or 0.
      *
      * @var list<string>
@@ -1070,7 +1102,8 @@ final class OrderHistoryHelper
      * What a field of an entry's stored context says in the Details box and in the table of an edit's changes: a code
      * of core by its label ({@see OrderLabels::historyFact()}), an order status, a document's type, a payment plugin
      * and who wrote it by name, the task by its number, the recipients through the line's own phrases, a text kept for
-     * its readers ({@see NotificationText::pack()}) in the reader's language; any other value as stored.
+     * its readers ({@see NotificationText::pack()}) in the reader's language. The facts an entry of core stores as a
+     * group are said part by part ({@see self::group()}). Any other value as stored.
      *
      * @param string $name The field's name in the stored context.
      * @param mixed $value The stored value.
@@ -1081,12 +1114,15 @@ final class OrderHistoryHelper
      */
     public static function fieldValue(string $name, mixed $value, string $event = ''): string
     {
+        [$about, $what] = explode('.', $event, 2) + [1 => ''];
+        $core = \in_array($what, self::EVENTS[$about] ?? [], true);
+
         if (\is_array($value)) {
             return match (true) {
                 $name === 'sent' => self::recipients(sent: $value),
                 $name === 'keys' && array_filter($value, \is_string(...)) === $value => StaffWords::items(items: array_map(self::fieldLabel(...), $value)),
                 isset($value['nt']) => NotificationText::read(NotificationText::unpack($value)),
-                default => (string) json_encode($value),
+                default => ($core ? self::group(name: $name, value: $value, event: $event) : null) ?? (string) json_encode($value),
             };
         }
 
@@ -1101,8 +1137,50 @@ final class OrderHistoryHelper
             str_starts_with($event, 'order.') && \in_array($name, self::STATUS_NUMBERS, true) => self::statusName(id: $value) ?? $stored,
             // A product is added at today's price where an edit leaves the price as it is.
             $event === 'item.added' && $name === 'price_command' && $stored === 'leave' => Text::_('COM_ALFA_ORDER_ITEM_PRICE_LEAVE_NEW'),
-            default => OrderLabels::historyFact(fact: $name, value: $stored),
+            default => OrderLabels::historyFact(fact: $name, value: $stored, core: $core),
         };
+    }
+
+    /**
+     * Facts that an entry of core stores as a group: each part by its label and what it says, a change from what to
+     * what, an order status by its name with the claim it makes on the stock, a list of plain values joined. A group in
+     * it is said the same way, one in that one as stored.
+     *
+     * @param string $name The group's name in the stored context.
+     * @param array $value The stored group.
+     * @param string $event The entry's event.
+     * @param bool $inner Whether the group is in another one.
+     *
+     * @return string|null Null when no part of it has a label (a stored rule, quantities by a product's number).
+     *
+     * @since  3.0.0
+     */
+    private static function group(string $name, array $value, string $event, bool $inner = false): ?string
+    {
+        $said = static fn (string $part, mixed $one): string => match (true) {
+            $one === null || $one === '' => Text::_('COM_ALFA_ORDER_HISTORY_NAME_NONE'),
+            !\is_array($one) => self::fieldValue(name: $part, value: $one, event: $event),
+            default => ($inner ? null : self::group(name: $part, value: $one, event: $event, inner: true)) ?? (string) json_encode($one),
+        };
+
+        if ($value !== [] && array_is_list($value)) {
+            return array_filter($value, \is_array(...)) === [] ? StaffWords::items(items: array_map(static fn (mixed $one): string => $said($name, $one), $value)) : null;
+        }
+
+        $status = isset($value['id'], $value['claim']) ? self::statusName(id: $value['id'], recorded: (string) ($value['name'] ?? '')) : null;
+        $parts = $status === null ? [] : [$status];
+        $labelled = false;
+
+        foreach ($status === null ? $value : ['claim' => $value['claim']] as $part => $one) {
+            $part = (string) $part;
+            $label = self::fieldLabel(name: $part);
+            $labelled = $labelled || $label !== $part;
+            $parts[] = \is_array($one) && \array_key_exists('from', $one) && \array_key_exists('to', $one)
+                ? Text::sprintf('COM_ALFA_ORDER_HISTORY_CHANGE', $label, $said($part, $one['from']), $said($part, $one['to']))
+                : Text::sprintf('COM_ALFA_CART_DETAIL_SELECTION', $label, $said($part, $one));
+        }
+
+        return $labelled ? StaffWords::items(items: $parts) : null;
     }
 
     /**

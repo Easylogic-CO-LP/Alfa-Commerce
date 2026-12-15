@@ -11,8 +11,10 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingChargeBasis;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
 use Joomla\CMS\Language\Text;
@@ -156,6 +158,30 @@ final class OrderLabels
         'status' => self::TRANSACTION_STATUS + self::SHIPMENT_STATUS,
         'strategy' => ['void_and_replace' => 'COM_ALFA_STRATEGY_VOID_AND_REPLACE'],
         'transaction_status' => self::TRANSACTION_STATUS,
+    ];
+
+    /**
+     * The codes only an entry of core is read by: an extension may keep a fact of its own under the same name, and it
+     * stays as the extension stored it.
+     *
+     * @var array<string, array<string, string>>
+     *
+     * @since  3.0.0
+     */
+    private const CORE_FACT = [
+        'claim' => [
+            StockPolicy::CLAIM_PHYSICAL => 'COM_ALFA_ORDER_HISTORY_ACTION_DEDUCTED',
+            StockPolicy::CLAIM_RESERVATION => 'COM_ALFA_ORDER_HISTORY_ACTION_RESERVED',
+            StockPolicy::CLAIM_NONE => 'COM_ALFA_ORDER_HISTORY_NAME_NONE',
+        ],
+        'kind' => [PaymentLedger::REPORT_STATUS_SETTLED => 'COM_ALFA_ORDER_HISTORY_KIND_SETTLED'],
+        'shipping_charge_basis' => [ShippingChargeBasis::CarrierStated->value => 'COM_ALFA_ORDER_HISTORY_BASIS_CARRIER'],
+        'source' => [
+            OrderSource::STOREFRONT => 'COM_ALFA_ORDER_HISTORY_SOURCE_STOREFRONT',
+            'admin' => 'COM_ALFA_ORDER_HISTORY_SOURCE_ADMIN',
+            'renewal' => 'COM_ALFA_ORDER_HISTORY_SOURCE_RENEWAL',
+            OrderSource::API => 'COM_ALFA_ORDER_HISTORY_SOURCE_API',
+        ],
     ];
 
     /**
@@ -314,14 +340,15 @@ final class OrderLabels
      *
      * @param string $fact The fact's name in the entry.
      * @param string $value The stored value.
+     * @param bool $core Whether core wrote the entry.
      *
      * @return string The label, or the value as stored when the fact is no code of core or the value is not known.
      *
      * @since  3.0.0
      */
-    public static function historyFact(string $fact, string $value): string
+    public static function historyFact(string $fact, string $value, bool $core = true): string
     {
-        return self::label(value: $value, keys: self::HISTORY_FACT[$fact] ?? []);
+        return self::label(value: $value, keys: (self::HISTORY_FACT[$fact] ?? []) + ($core ? self::CORE_FACT[$fact] ?? [] : []));
     }
 
     /**

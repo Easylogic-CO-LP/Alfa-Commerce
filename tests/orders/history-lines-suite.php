@@ -9,7 +9,8 @@
  *   [E1] ★ every call of core and of the shipped plugins that writes an order activity, read from the code: the event
  *        of each is readable (a literal, a constant, or one carried from a literal of the same file).
  *   [E2] ★ every event found so has its line in this suite, and none is listed here that no code writes: a new event
- *        without a sentence turns this red. Each has a label for what happened and for what it happened to.
+ *        without a sentence turns this red. Each has a label for what happened and for what it happened to, and is one
+ *        the History knows as core's (OrderHistoryHelper::EVENTS).
  *   [E3] ★ each event's line, from the facts its writer stores: an amount in the order's currency, a product by the
  *        name the order holds, a status, a method and a document by name or number, an edit by what changed from what
  *        to what.
@@ -19,9 +20,13 @@
  *   [E6] ★ every fact a line is said from is named in the files that write its event: no line rests on a fact that no
  *        writer knows.
  *   [E7] ★ a code of core is read in the Details box, and in the table of an edit's changes, by the label the product
- *        has for it: every value core can store of each, but the few named here that no screen has words for; an order
- *        status, a document's type and who wrote the entry by name; a fact stored as 1 or 0 as Yes or No. Of every
- *        entry here, no fact but those few is shown as its bare code.
+ *        has for it: every value core can store of each; an order status, a document's type and who wrote the entry by
+ *        name; a fact stored as 1 or 0 as Yes or No. Of every entry here, no fact is shown as its bare code.
+ *   [E8] ★ facts core stores as a group are said part by part: the totals, a guest's details, the status of a stock
+ *        movement by name with its claim, a change from what to what, a list of plain values joined. A group with no
+ *        part that has a label, and one in a group of a group, stay as stored.
+ *   [P2] ★ an extension's facts, under names of its own or of core's, read as it stored them: no group is taken
+ *        apart, and no word that only an entry of core is read by is used.
  *   [O1] ★ an entry of an earlier version, which lacks a fact a later writer stores, reads from the facts it has (the
  *        price of one as the order's row held it, a product by the order's own name, a refund without its reason), or
  *        keeps its stored words (no name of the product at hand).
@@ -571,6 +576,13 @@ try {
         return OrderLabels::historyEntity($about) === $about || OrderLabels::historyAction($what) === $what;
     }));
     $check('[E2] ★ each has a label for what happened and for what it happened to', $unnamed, []);
+    $known = array_merge(...array_map(
+        static fn (string $about, array $what): array => array_map(static fn (string $one): string => $about . '.' . $one, $what),
+        array_keys(OrderHistoryHelper::EVENTS),
+        OrderHistoryHelper::EVENTS,
+    ));
+    sort($known);
+    $check('[E2] ★ and the History knows them, and no other, as core\'s', $known, $written);
 
     // ── E3 ──────────────────────────────────────────────────────────────────
     echo "E3 the line of each event\n";
@@ -637,6 +649,7 @@ try {
     $payments = $constantsOf(PaymentLedger::class, '/^STATUS_/');
     $parcels = $constantsOf(ShipmentLedger::class, '/^STATUS_/');
     $storable = [
+        'claim' => $constantsOf(StockPolicy::class, '/^CLAIM_/'),
         'discount_class' => array_map(
             static fn (SimpleXMLElement $option): string => (string) $option['value'],
             simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/cartrule.xml')->xpath('//field[@name="discount_class"]/option'),
@@ -662,14 +675,13 @@ try {
 
     foreach ($storable as $field => $codes) {
         foreach ($codes as $one) {
-            if (OrderHistoryHelper::fieldValue(name: $field, value: $one) === $one) {
+            if (OrderHistoryHelper::fieldValue(name: $field, value: $one, event: 'payment.edited') === $one) {
                 $bare[$field][] = $one;
             }
         }
     }
 
-    $wordless = ['kind' => ['settled'], 'shipping_charge_basis' => ['carrier_stated'], 'source' => ['storefront', 'admin', 'renewal', 'api']];
-    $check('[E7] ★ every code core can store has its label (' . \count(array_merge(...array_values($storable))) . ' codes of ' . \count($storable) . ' facts), but those no screen has words for', $bare, $wordless);
+    $check('[E7] ★ every code core can store has its label (' . \count(array_merge(...array_values($storable))) . ' codes of ' . \count($storable) . ' facts)', $bare, []);
 
     $coded = [];
 
@@ -678,14 +690,14 @@ try {
             foreach ($case[0] as $field => $value) {
                 $one = \is_array($value) && \array_key_exists('to', $value) ? $value['to'] : $value;
 
-                if (\is_string($one) && preg_match('/^[a-z]+(_[a-z]+)*$/', $one) === 1 && !\in_array($one, $wordless[$field] ?? [], true) && OrderHistoryHelper::fieldValue(name: $field, value: $one, event: $event) === $one) {
+                if (\is_string($one) && preg_match('/^[a-z]+(_[a-z]+)*$/', $one) === 1 && OrderHistoryHelper::fieldValue(name: $field, value: $one, event: $event) === $one) {
                     $coded[] = $event . ': ' . $field . ' ' . $one;
                 }
             }
         }
     }
 
-    $check('[E7] ★ no other fact of the entries here is shown as a bare code', $coded, []);
+    $check('[E7] ★ no fact of the entries here is shown as a bare code', $coded, []);
     $box = static fn (string $event, array $context): array => array_column(OrderHistoryHelper::details(context: $context, event: $event), 1);
     $check('[E7] ★ a coupon\'s discount in the words of the discount rules, a price change in those of the product\'s form: today\'s price where the product is new', [
         $box('coupon.added', ['discount_class' => 'product']), $box('coupon.added', ['discount_class' => 'order']), $box('coupon.deleted', ['discount_class' => 'shipping']),
@@ -702,9 +714,43 @@ try {
     ], [
         [$run . ' open', $run . ' sent', $run . ' open', $actor], [$invoice], [$actor], ['No'], ['Yes'], ['Quantity; Tax rate'],
     ]);
-    $check('[E7] a number that a plugin keeps under the same name, a code it made and a value that is no code stay as stored', [
-        $box('shipment.tracking_updated', ['from' => $open, 'status' => 'in_transit', 'quantity' => 1]),
-    ], [[(string) $open, 'in_transit', '1']]);
+    $check('[E7] ★ where an order was placed from, a client\'s own name for it as stored; the provider\'s word and the carrier\'s charge', [
+        $box('order.created', ['source' => 'storefront']), $box('order.created', ['source' => 'admin']), $box('order.created', ['source' => 'renewal']),
+        $box('order.created', ['source' => 'api']), $box('order.created', ['source' => 'base']),
+        $box('payment.refund_word_added', ['kind' => 'settled']), $box('shipment.added', ['shipping_charge_basis' => 'carrier_stated']),
+    ], [['Storefront'], ['Administrator'], ['Renewal'], ['REST API'], ['base'], ['Settled'], ["The carrier's price"]]);
+
+    // ── E8, P2 ──────────────────────────────────────────────────────────────
+    echo "E8, P2 the facts stored as a group, and those of an extension\n";
+    $check('[E8] ★ a group part by part: the totals, a guest\'s details, a change, a status with its claim, a list', [
+        $box('item.edited', ['totals_before' => ['grand_total_tax_incl' => 37.2, 'grand_total_tax_excl' => 30]]),
+        $box('order.customer_changed', ['before' => ['name' => 'Eleni', 'email' => null]]),
+        $box('payment.refund_reevaluated', ['changes' => ['transaction_status' => $change('refunded', 'completed')]]),
+        $box('stock.deducted', ['old_status' => $from, 'new_status' => $to, 'lines' => [4, 5]]),
+        $box('stock.reserved', ['new_status' => ['id' => $gone, 'name' => 'Packed', 'claim' => 'reservation']]),
+    ], [
+        ['Order total with tax: 37.2; Order total without tax: 30'],
+        ['Name: Eleni; ' . OrderHistoryHelper::fieldLabel(name: 'email') . ': None'],
+        ['Payment state from Refunded to Completed'],
+        [$run . ' open; Stock claim: None', $run . ' sent; Stock claim: Deducted', '4; 5'],
+        ['Packed; Stock claim: Reserved'],
+    ]);
+    $check('[E8] ★ a group in a group the same way, the next one as stored; and a group none of whose parts has a label as stored', [
+        $box('item.edited', ['changes' => ['totals_after' => ['amount' => 5, 'before' => ['amount' => 4]]]]),
+        $box('shipment.edited', ['assigned_items' => [$line => 2]]), $box('shipment.added', ['shipping_tax_chain' => [['rule' => 3, 'rate' => 24]]]),
+        $box('shipment.added', ['shipping_tax_parts' => '{"24":{"net":2}}']), $box('item.edited', ['lines' => []]),
+    ], [
+        ['Order totals after: Amount: 5; Before: {"amount":4}'], ['{"' . $line . '":2}'], ['[{"rule":3,"rate":24}]'], ['{"24":{"net":2}}'], ['[]'],
+    ]);
+    $ofCore = ['totals_before' => ['grand_total_tax_incl' => 37.2], 'before' => ['name' => 'Eleni'], 'new_status' => $to, 'lines' => [4, 5], 'changes' => ['amount' => $change(1, 2)]];
+    $check('[P2] ★ an extension\'s groups, even under core\'s names and with core\'s parts, read as it stored them', [
+        $box('payment.captured', $ofCore), $box('shipment.tracking_updated', ['parcel' => ['status' => 'left', 'amount' => 2]]),
+    ], [array_map(json_encode(...), array_values($ofCore)), ['{"status":"left","amount":2}']]);
+    $check('[P2] ★ its source, kind, claim and charge basis as stored, as are a number, a code and a field of its own; Yes, No and a status word of core as before', [
+        $box('payment.captured', ['source' => 'api', 'kind' => 'settled', 'claim' => 'physical', 'shipping_charge_basis' => 'carrier_stated']),
+        $box('shipment.tracking_updated', ['from' => $open, 'status' => 'in_transit', 'quantity' => 1, 'x_scan' => 'hub']),
+        $box('payment.captured', ['x_live' => true, 'transaction_status' => 'completed']),
+    ], [['api', 'settled', 'physical', 'carrier_stated'], [(string) $open, 'in_transit', '1', 'hub'], ['Yes', 'Completed']]);
 
     // The words of a file, and of the class that hands it its facts: the one an order's task extends, and the one that
     // makes the record of a credit's charges.
