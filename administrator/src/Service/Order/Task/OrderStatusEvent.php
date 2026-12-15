@@ -180,7 +180,7 @@ final class OrderStatusEvent extends OrderTaskHandler
      */
     protected function what(array $payload): array
     {
-        return self::text('COM_ALFA_ORDER_TASK_STATUS_EVENT', (int) ($payload['to'] ?? 0));
+        return self::text('COM_ALFA_ORDER_TASK_STATUS_EVENT', ['status' => (int) ($payload['to'] ?? 0)]);
     }
 
     /**

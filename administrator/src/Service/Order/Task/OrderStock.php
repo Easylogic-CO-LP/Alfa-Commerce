@@ -104,6 +104,6 @@ final class OrderStock extends OrderTaskHandler
      */
     protected function what(array $payload): array
     {
-        return self::text('COM_ALFA_ORDER_TASK_STOCK', (int) ($payload['to'] ?? 0));
+        return self::text('COM_ALFA_ORDER_TASK_STOCK', ['status' => (int) ($payload['to'] ?? 0)]);
     }
 }

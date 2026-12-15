@@ -5244,7 +5244,7 @@ final class PaymentLedger
         try {
             OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return self::refundResult(self::OUTCOME_NOT_REFUNDABLE, reason: ErrorText::of($e));
+            return self::refundResult(self::OUTCOME_NOT_REFUNDABLE, reason: StaffWords::read($e->why()));
         }
 
         // Money moved that the report its gateway listed it under names, and staff recorded that report: it is in
@@ -5713,7 +5713,7 @@ final class PaymentLedger
         try {
             $currency = OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return $refused(self::OUTCOME_NOT_REFUNDABLE, ErrorText::of($e));
+            return $refused(self::OUTCOME_NOT_REFUNDABLE, StaffWords::read($e->why()));
         }
 
         if ((string) ($original->payment_method_type ?? '') === self::METHOD_TYPE_CREDIT) {
@@ -6479,7 +6479,7 @@ final class PaymentLedger
      */
     private static function wordsNotice(array $words): array
     {
-        return NotificationText::join(items: array_map(
+        return NotificationText::items(items: array_map(
             static fn (array $word): array => NotificationText::key(
                 match ($word['kind']) {
                     self::REPORT_STATUS_PENDING => 'COM_ALFA_NOTIFY_WORD_HELD',
@@ -6493,7 +6493,7 @@ final class PaymentLedger
                 $word['at'],
             ),
             $words,
-        ), separator: '; ');
+        ));
     }
 
     /**
@@ -7516,7 +7516,7 @@ final class PaymentLedger
         try {
             $currency = OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return $refuse(ErrorText::of($e));
+            return $refuse(StaffWords::read($e->why()));
         }
 
         if ($providerRefundId !== null && ($providerRefundId === '' || !mb_check_encoding($providerRefundId, 'UTF-8'))) {
@@ -9999,7 +9999,7 @@ final class PaymentLedger
             try {
                 OrderCurrency::of(orderId: $orderId);
             } catch (OrderCurrencyException $e) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: ErrorText::of($e));
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::read($e->why()));
             }
 
             // 2. Only a refund or a chargeback can be reversed.
@@ -10254,7 +10254,7 @@ final class PaymentLedger
             try {
                 OrderCurrency::of(orderId: $orderId);
             } catch (OrderCurrencyException $e) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: ErrorText::of($e));
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::read($e->why()));
             }
 
             if ($kind !== self::TYPE_PAYMENT) {
@@ -10763,7 +10763,7 @@ final class PaymentLedger
             'Refund #%d of order #%d was settled as the provider confirmed it, against the ledger\'s check: %s; reconcile manually.',
             $refundId,
             $orderId,
-            rtrim((string) $refusal['reason'], '.'),
+            StaffWords::reason((string) $refusal['reason']),
         );
 
         // A log line that claims what happened is written once it committed.
@@ -13222,8 +13222,7 @@ final class PaymentLedger
             // keep the throw; a verdict answers it, logged once here.
             Log::add('[PaymentLedger] a payment write was refused: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
 
-            // Its message is the sentence staff read (OrderCurrencyException): no class name, no stored value.
-            return new PaymentWriteVerdict(kind: self::VERDICT_REFUSED, code: self::REFUSAL_ORDER_UNREADABLE, message: ErrorText::of($e), rowId: $rowId);
+            return new PaymentWriteVerdict(kind: self::VERDICT_REFUSED, code: self::REFUSAL_ORDER_UNREADABLE, message: StaffWords::read($e->why()), rowId: $rowId);
         } catch (Throwable $e) {
             // A failure that ended the transaction a caller still holds is the caller's to see: answering it would let
             // the caller commit a transaction the server already discarded.
@@ -14545,7 +14544,7 @@ final class PaymentLedger
 
     /**
      * The reserving reports of an answer of {@see self::unbookedProviderRefunds()},
-     * each as "payment #P: refund R of A, reported T", joined by '; '.
+     * each as "payment #P: refund R of A, reported T", as one list.
      *
      * @param array $unbooked The answer.
      *
@@ -14575,7 +14574,7 @@ final class PaymentLedger
             }
         }
 
-        return implode('; ', $items);
+        return $items === [] ? '' : StaffWords::items($items);
     }
 
     /**
@@ -15852,7 +15851,7 @@ final class PaymentLedger
             );
         }
 
-        return $earlier === [] ? '' : ' ' . Text::sprintf('COM_ALFA_RECORD_REFUND_EARLIER', implode('; ', $earlier));
+        return $earlier === [] ? '' : ' ' . Text::sprintf('COM_ALFA_RECORD_REFUND_EARLIER', StaffWords::items($earlier));
     }
 
     /**
@@ -16660,7 +16659,7 @@ final class PaymentLedger
     {
         $reasons = array_values(array_filter([self::disputeBlockRefusal(orderId: $orderId), self::unbookedRefusal(unbooked: $unbooked)]));
 
-        return $reasons === [] ? null : implode('; ', $reasons);
+        return $reasons === [] ? null : StaffWords::read(StaffWords::together(...$reasons));
     }
 
     /**
@@ -16703,7 +16702,7 @@ final class PaymentLedger
                 : Text::sprintf('COM_ALFA_REFUSE_DISPUTE_ITEM', (int) $row->id, $amount);
         }, $rows);
 
-        return Text::sprintf('COM_ALFA_REFUSE_DISPUTE_UNDECIDED', $orderId, implode('; ', $items));
+        return Text::sprintf('COM_ALFA_REFUSE_DISPUTE_UNDECIDED', $orderId, StaffWords::items($items));
     }
 
     /**
@@ -16805,7 +16804,7 @@ final class PaymentLedger
      *
      * @param array{refunds: array<int, list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>>, reserved: array<int, list<array>>, unread: array<int, string>} $unbooked What was found.
      *
-     * @return string|null One sentence per payment, joined; null when there is nothing to refuse for.
+     * @return string|null One sentence per payment, as one reason; null when there is nothing to refuse for.
      *
      * @since  2.1.0
      */
@@ -16817,7 +16816,7 @@ final class PaymentLedger
             $reasons[] = Text::sprintf(
                 'COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND',
                 $paymentId,
-                implode('; ', array_map(
+                StaffWords::items(array_map(
                     static fn (array $refund): string => ($refund['id'] ?? '[' . $refund['reportId'] . ']')
                         . ' (' . ($refund['amount']?->format() ?? $refund['providerAmount'] . ' ' . $refund['providerCurrency']) . ', ' . $refund['reportedOn'] . ')',
                     $refunds,
@@ -16829,7 +16828,7 @@ final class PaymentLedger
             $reasons[] = Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $paymentId, $why);
         }
 
-        return $reasons === [] ? null : implode('; ', $reasons);
+        return $reasons === [] ? null : StaffWords::read(StaffWords::together(...$reasons));
     }
 
     /**

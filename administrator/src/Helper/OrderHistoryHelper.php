@@ -40,6 +40,15 @@ use Throwable;
 final class OrderHistoryHelper
 {
     /**
+     * The pieces of a task's sentence that name a status. An entry kept before 3.0.0 holds that status as a bare number.
+     *
+     * @var list<string>
+     *
+     * @since  3.0.0
+     */
+    private const STATUS_PIECES = ['COM_ALFA_ORDER_TASK_STOCK', 'COM_ALFA_ORDER_TASK_DOCUMENTS', 'COM_ALFA_ORDER_TASK_STATUS_EVENT'];
+
+    /**
      * The field names core writes into an order's history record (its own fields and the activity
      * writer's own record of details it could not keep whole: unencodable, truncated, original_bytes, keys), each said
      * in the reader's language by its key COM_ALFA_ORDER_HISTORY_FIELD_<NAME> wherever the record's fields are listed:
@@ -356,6 +365,10 @@ final class OrderHistoryHelper
         foreach ($text['args'] as $arg) {
             // A status is stored by its id and said by its name; recipients by their units and times, said in the
             // reader's time zone. Any other array is a text of its own.
+            if (\is_int($arg) && \in_array($key, self::STATUS_PIECES, true)) {
+                $arg = ['status' => $arg];
+            }
+
             if (\is_array($arg) && \array_key_exists('status', $arg)) {
                 $arg = self::statusName(id: $arg['status']) ?? '#' . (int) $arg['status'];
             } elseif (\is_array($arg) && \is_array($arg['recipients'] ?? null)) {

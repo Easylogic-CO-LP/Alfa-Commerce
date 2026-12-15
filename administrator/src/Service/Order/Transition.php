@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Document\AutoIssuePolicy;
@@ -757,12 +758,11 @@ class Transition
         // An order that names no currency is not moved. Entering a status can
         // issue a document, settle the paid gate and tell the customer what
         // the order is worth, and none of it can be said without the order's
-        // own currency. Decided here, before the row is written. A reason is
-        // a clause its reader ends, so the sentence gives up its full stop.
+        // own currency. Decided here, before the row is written.
         try {
             OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return $refuse(rtrim(ErrorText::of($e), '.'));
+            return $refuse(StaffWords::read($e->why()));
         }
 
         // A status that holds a reservation takes no order with a line that
@@ -779,7 +779,7 @@ class Transition
             );
 
             if ($unheld !== null) {
-                return $refuse(why: rtrim(string: $unheld, characters: '.'));
+                return $refuse(why: StaffWords::reason($unheld));
             }
         }
 

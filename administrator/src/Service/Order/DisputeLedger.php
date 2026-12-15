@@ -981,7 +981,7 @@ final class DisputeLedger
         try {
             $currency = OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return $this->refused(code: DisputeVerdict::CODE_NOT_COLLECTED, why: rtrim(ErrorText::of($e), '.'));
+            return $this->refused(code: DisputeVerdict::CODE_NOT_COLLECTED, why: $e->why());
         }
 
         $payment = $db->setQuery('SELECT * FROM ' . $db->quoteName(self::PAYMENTS) . ' WHERE ' . $db->quoteName('id') . ' = ' . $paymentId)->loadObject();

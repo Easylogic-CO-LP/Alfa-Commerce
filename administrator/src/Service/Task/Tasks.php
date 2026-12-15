@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
@@ -1780,7 +1781,7 @@ final class Tasks
 
         return \is_array($error) && \is_string($error['key'] ?? null) && \is_array($error['args'] ?? null)
             ? ['key' => $error['key'], 'args' => array_values($error['args'])]
-            : rtrim(trim($stored), '.');
+            : StaffWords::reason($stored);
     }
 
     /**

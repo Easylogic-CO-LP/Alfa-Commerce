@@ -72,12 +72,16 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDocuments;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEvent;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
@@ -358,7 +362,37 @@ try {
     $check('[A1] the ask is recorded in the operator\'s name', $again ? (int) $again->id_employee : 0, $operatorId);
     $check('[A1] with the note', $againContext['note_to_customer'] ?? null, $againNote);
     $check('[A1] naming the single', (int) ($againContext['task'] ?? 0), $againTask);
-    $check('[A1] the History line says the note', $again ? str_contains(OrderHistoryHelper::line($again, $order), $againNote) : false, true);
+    $statusNames = AlfaHelper::getOrderStatuses();
+    $check('[A1] ★ the History line says who sent what again, to the status by its name, with the note', $again ? OrderHistoryHelper::line($again, $order) : '', sprintf(
+        'Staff sent the e-mail for the status %s again, with the note: %s (task #%d).',
+        $statusNames[$initial]->name,
+        $againNote,
+        $againTask,
+    ));
+
+    // H1: the pieces of a task's sentence that name a status
+    $pieces = [
+        OrderStock::class => ['the stock movement for the status %s', ['to' => $target]],
+        OrderDocuments::class => ['the documents for the status %s', ['status' => $target]],
+        OrderStatusEvent::class => ['the plugin reactions to the status %s', ['to' => $target]],
+    ];
+    $lineOf = static fn (array $piece): string => OrderHistoryHelper::line((object) [
+        'id' => 1,
+        'event' => 'order.task_resolved',
+        'summary' => 'the stored summary',
+        'context' => json_encode(['task' => 7, 'text' => ['key' => 'COM_ALFA_ORDER_TASK_RESOLVED', 'args' => [$piece, 7, 'done by hand']]]),
+    ], $order);
+
+    foreach ($pieces as $class => [$said, $payload]) {
+        $piece = (new \ReflectionMethod($class, 'what'))->invoke((new \ReflectionClass($class))->newInstanceWithoutConstructor(), $payload);
+        $line = static fn (string $status): string => 'Task #7 (' . sprintf($said, $status) . ') was marked resolved: done by hand';
+        $check('[H1] ★ ' . $piece['key'] . ': the status by its name, read when the line is shown; in a line kept before, which holds its number, too; by its number once it is gone', [
+            $lineOf($piece),
+            $lineOf(['args' => [$target]] + $piece),
+            $lineOf(['args' => [['status' => 999999999]]] + $piece),
+            $lineOf(['args' => [999999999]] + $piece),
+        ], [$line($statusNames[$target]->name), $line($statusNames[$target]->name), $line('#999999999'), $line('#999999999')]);
+    }
 
     $againRow = $settledEmailTask($orderId);
     $check('[A1] the single is the one named', (int) ($againRow['id'] ?? 0), $againTask);

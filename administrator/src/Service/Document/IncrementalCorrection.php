@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
 use Joomla\CMS\Factory;
@@ -694,7 +695,7 @@ final class IncrementalCorrection
 
             return $refusal(
                 self::REASON_SALES_TYPE_AMBIGUOUS,
-                Text::sprintf('COM_ALFA_CORRECTION_DETAIL_ORDER_DOCUMENTS', $orderId, implode('; ', $named)),
+                Text::sprintf('COM_ALFA_CORRECTION_DETAIL_ORDER_DOCUMENTS', $orderId, StaffWords::items($named)),
             );
         }
 

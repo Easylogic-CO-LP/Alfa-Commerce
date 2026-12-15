@@ -83,6 +83,6 @@ final class OrderDocuments extends OrderTaskHandler
     {
         return !empty($payload['current'])
             ? self::text('COM_ALFA_ORDER_TASK_DOCUMENTS_PAID')
-            : self::text('COM_ALFA_ORDER_TASK_DOCUMENTS', (int) ($payload['status'] ?? 0));
+            : self::text('COM_ALFA_ORDER_TASK_DOCUMENTS', ['status' => (int) ($payload['status'] ?? 0)]);
     }
 }

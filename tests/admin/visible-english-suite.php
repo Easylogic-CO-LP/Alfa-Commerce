@@ -30,6 +30,9 @@
  *        staff with a sentence of the language file; what they still say in English is listed with why no person of the
  *        shop reads it, and a listed method or sentence that is gone fails too. A reason that is put into another
  *        sentence begins with a small letter and has no full stop.
+ *   [V7] ★ the words around a reason and a list: a sentence that carries a reason ends with one full stop after it; a
+ *        list whose items may hold commas takes its separator from the language file, never a ";" written into the
+ *        code, which is the question mark in Greek.
  *
  * Nothing is run: the files are read.
  *
@@ -174,6 +177,29 @@ const LEFT_IN_ENGLISH = [
  * Reasons that are a sentence of their own inside another, so they begin with a capital letter.
  */
 const OWN_SENTENCE = ['COM_ALFA_REFUSE_CREDIT_HINT'];
+
+/**
+ * Where the code joins with "; " on purpose, by why: file => how many times. Nobody of the shop reads it in their
+ * language: it is a line of the log or the technical text of an exception.
+ */
+const JOINED_IN_ENGLISH = [
+    'administrator/src/Card/CardRegistry.php' => 1,
+    'administrator/src/Helper/FormErrors.php' => 1,
+    'administrator/src/Helper/SetupHelper.php' => 1,
+    'administrator/src/Helper/ToolRegistry.php' => 1,
+    'administrator/src/Service/Document/DocumentIssuer.php' => 1,
+    'administrator/src/Service/Document/StockBridge.php' => 1,
+    'administrator/src/Service/Inventory/InventoryProjectionMismatchException.php' => 1,
+    'administrator/src/Service/Inventory/InventoryService.php' => 1,
+    'administrator/src/Service/Maintenance/FactoryReset.php' => 2,
+    'administrator/src/Service/Maintenance/MaintenanceAudit.php' => 1,
+    // The kept words of a refund in the record's English, the answer to a plugin's call, and what a plugin's list lacks.
+    'administrator/src/Service/Order/PaymentLedger.php' => 3,
+    // The tour files that could not be read, each with its exception.
+    'administrator/src/Service/Tools/CoreToolProvider.php' => 1,
+    // Its lines of the log, the same tour files, and the tables whose language copy failed.
+    'script.php' => 4,
+];
 
 /**
  * Words a script reads with an English fallback that a page of ours does not register, because Joomla does.
@@ -532,6 +558,44 @@ echo '        (left in English, with why: ' . implode('; ', array_map(
     array_keys(LEFT_IN_ENGLISH),
     LEFT_IN_ENGLISH,
 )) . ")\n";
+
+// ── V7 ──────────────────────────────────────────────────────────────────────
+echo "V7 the words around a reason and a list\n";
+$carriers = [];
+$joined = [];
+$spoken = [];
+
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($adminRoot, FilesystemIterator::SKIP_DOTS | FilesystemIterator::FOLLOW_SYMLINKS)) as $file) {
+    $path = 'administrator/' . ltrim(substr((string) $file, \strlen($adminRoot)), '/');
+
+    if (str_ends_with($path, '.php') && !str_contains($path, '/tests/') && $path !== 'administrator/script.php') {
+        $spoken[$path] = (string) file_get_contents((string) $file);
+    }
+}
+
+// The installation script stands beside the administrator folder in the package and inside it once installed.
+$spoken['script.php'] = $read('script.php');
+
+foreach ($spoken as $path => $code) {
+    if (preg_match_all("~StaffWords::carry\(\s*'([A-Z0-9_]+)'~", $code, $keys) > 0) {
+        $carriers += array_fill_keys($keys[1], true);
+    }
+
+    $count = preg_match_all("~implode\(\s*'; '|separator: *'; '|\. '; '~", $code);
+
+    if ($count > 0) {
+        $joined[$path] = $count;
+    }
+}
+
+ksort($joined);
+$allowed = JOINED_IN_ENGLISH;
+ksort($allowed);
+$check('[V7] ★ every sentence that carries a reason ends with one full stop after it', [
+    $carriers !== [],
+    array_values(array_filter(array_keys($carriers), static fn (string $key): bool => preg_match('/^' . $key . '="[^"]*[^.]: %s\."$/m', $ini) !== 1)),
+], [true, []]);
+$check('[V7] ★ nothing a person reads is joined with a ";" of the code: a list of such items takes COM_ALFA_LIST_SEPARATOR', [$joined, $hasWord('COM_ALFA_LIST_SEPARATOR')], [$allowed, true]);
 
 echo "\nvisible english: {$pass} passed, {$fail} failed\n";
 

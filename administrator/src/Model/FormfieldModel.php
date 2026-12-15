@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\SchemaChange;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
@@ -566,7 +567,7 @@ class FormfieldModel extends AlfaAdminModel
             $uses = $this->usesOfName(name: (string) $stored->field_name);
 
             if ($uses !== []) {
-                return $this->refuseField(pointer: '/field_name', sentence: Text::sprintf('COM_ALFA_FORMFIELD_RENAME_IN_USE', $stored->field_name, $data['field_name'], implode('; ', $uses)), code: 'in_use');
+                return $this->refuseField(pointer: '/field_name', sentence: Text::sprintf('COM_ALFA_FORMFIELD_RENAME_IN_USE', $stored->field_name, $data['field_name'], StaffWords::items($uses)), code: 'in_use');
             }
         }
 

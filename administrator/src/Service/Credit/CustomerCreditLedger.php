@@ -19,7 +19,6 @@ use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
@@ -761,7 +760,7 @@ final class CustomerCreditLedger
                 : \Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency::of(orderId: $orderId)->getId();
         } catch (\Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException $e) {
             if ($e->orderExists()) {
-                throw new CreditNoteRefusedException(reason: NotificationText::of(OrderCurrency::REFUSAL_KEY));
+                throw new CreditNoteRefusedException(reason: $e->why());
             }
 
             throw $e;
@@ -1665,17 +1664,16 @@ final class CustomerCreditLedger
             // because the single-currency rule, the payment builder's hint and
             // the outstanding below are all stated in it. An order that names
             // no currency is paid nothing from a credit account. The refusal
-            // is the sentence every refused command on such an order shows,
-            // carried as the ledger's refusal, so a screen shows its reason()
-            // and the log keeps the ledger's name.
+            // is carried as the ledger's, so a screen shows its reason() and
+            // the log keeps the ledger's name.
             try {
                 $currency = \Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency::ofRow(
                     orderId:    (int) $lockedOrder->id,
                     currencyId: $lockedOrder->id_currency,
                     scale:      $lockedOrder->currency_scale,
                 );
-            } catch (\Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException) {
-                throw new CreditNoteRefusedException(reason: NotificationText::of(OrderCurrency::REFUSAL_KEY));
+            } catch (\Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException $e) {
+                throw new CreditNoteRefusedException(reason: $e->why());
             }
 
             // Same single-currency rule as applyCreditNote, asked of the

@@ -675,7 +675,7 @@ $problems = 'report ?: no reportId, no amount, no providerAmount, no providerCur
 $check(
     '[RR2] a malformed entry holds the block, said in a fixed sentence that names the plugin, and what is wrong in each is in the payments log (a status missing or neither settled nor pending included); the well-formed one beside it is still listed and can still be recorded',
     [$refusalOf($orderMixed), $loggedFaults($problems), $reportActions($stubId)],
-    [sprintf($agreed, $stubId, $listOf([$A])) . '; ' . Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $malformed), true, [$recordId . ':' . $A['reportId'], $reconcileId . ':' . $A['reportId'], $dismissId . ':' . $A['reportId']]],
+    [StaffWords::read(StaffWords::together(sprintf($agreed, $stubId, $listOf([$A])), Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $malformed))), true, [$recordId . ':' . $A['reportId'], $reconcileId . ':' . $A['reportId'], $dismissId . ':' . $A['reportId']]],
 );
 $check(
     '[RR2] the notice says so too, and recording the good one leaves the block on the malformed ones',
@@ -859,7 +859,12 @@ $check(
 $check(
     '[RR5] the reasons: the reason is required; the amount checks; the canonical verb\'s own refusal',
     [$R[0][0]['message'], $R[1][0]['message'], str_contains($R[4][0]['message'], "more than payment #{$stubId} has left to refund")],
-    [Text::sprintf('COM_ALFA_REPORT_RESOLVE_FAILED', Text::_('COM_ALFA_REPORT_REASON_MISSING')), Text::sprintf('COM_ALFA_REPORT_RESOLVE_FAILED', Text::_('COM_ALFA_LEDGER_AMOUNT_MISSING')), true],
+    [StaffWords::carry('COM_ALFA_REPORT_RESOLVE_FAILED', Text::_('COM_ALFA_REPORT_REASON_MISSING')), StaffWords::carry('COM_ALFA_REPORT_RESOLVE_FAILED', Text::_('COM_ALFA_LEDGER_AMOUNT_MISSING')), true],
+);
+$check(
+    '[RR5] ★ each ends with one full stop, whether its reason is a whole sentence or a clause',
+    array_map(static fn (array $r): int => preg_match('/[^.]\.$/', (string) $r[0]['message']), $R),
+    array_fill(0, 5, 1),
 );
 $reported($A);
 $R = $isolated(static fn (): array => [$recordTyped($stubId, $A['reportId'], $money(5.0), 'typing an exact one'), $untouched()]);
@@ -945,7 +950,7 @@ $check(
     ['action_refund_report', true, ['message' => Text::sprintf('COM_ALFA_REPORT_DISMISSED_DONE', $F['id'], $stubId), 'success' => true, 'reload' => true, 'key used' => true], 0, [['duplicate_or_invalid', null, null, '21.70', $foreignCode, 'the provider sent this report twice under two references', $superId]], $liftedWant],
 );
 $R = $isolated(static fn (): array => [$page($stubId, $dismissId . '_do', [$field => $F['reportId'], 'reason' => '']), $untouched()]);
-$check('[RR6] duplicate or invalid needs a reason: refused, the form back, nothing written', [$R[0]['success'], $R[0]['layout'], $R[0]['message'], $R[1]], [false, 'action_refund_report', Text::sprintf('COM_ALFA_REPORT_RESOLVE_FAILED', Text::_('COM_ALFA_REPORT_REASON_MISSING')), $clean]);
+$check('[RR6] duplicate or invalid needs a reason: refused, the form back, nothing written', [$R[0]['success'], $R[0]['layout'], $R[0]['message'], $R[1]], [false, 'action_refund_report', StaffWords::carry('COM_ALFA_REPORT_RESOLVE_FAILED', Text::_('COM_ALFA_REPORT_REASON_MISSING')), $clean]);
 
 // [RR7] once, whatever repeats it.
 echo "\n[RR7] recorded or resolved once; a repeated report brings nothing back\n";
@@ -1239,7 +1244,7 @@ $reported($A, $L1, $L2, $L3, $L4, $L5);
 $check(
     '[RR13] a fact the outcome table cannot store (longer than its column, not valid UTF-8) makes the entry malformed: it holds the block, and what is wrong is in the payments log, the bad bytes replaced; the entries at the limits are listed',
     [$refusalOf($orderMixed), $loggedFaults($faults)],
-    [sprintf($agreed, $stubId, $listOf([$A, $L5])) . '; ' . Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $malformed), true],
+    [StaffWords::read(StaffWords::together(sprintf($agreed, $stubId, $listOf([$A, $L5])), Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $stubId, $malformed))), true],
 );
 $check(
     '[RR13] only the storable reports are offered; the notice says the others cannot be read',
@@ -1283,7 +1288,7 @@ $R = $isolated(static fn (): array => [$page($stubId, $typedId . '_do', [$field 
 $check(
     '[RR13] the typed form submitted with 1001 characters comes back with the refusal, nothing written',
     [$R[0]['success'], $R[0]['layout'], $R[0]['message'], $R[1]],
-    [false, 'action_refund_report', Text::sprintf('COM_ALFA_REPORT_RESOLVE_FAILED', $too), $clean],
+    [false, 'action_refund_report', StaffWords::carry('COM_ALFA_REPORT_RESOLVE_FAILED', $too), $clean],
 );
 
 // [RR14] the way out is Record this refund, never a refund by hand under a reported id (P2-51d, owner ruling O5).

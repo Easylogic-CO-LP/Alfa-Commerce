@@ -84,6 +84,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedR
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
@@ -1456,7 +1457,7 @@ $valueOf = static fn (string $html, string $name): ?string => preg_match('/<inpu
     ? (preg_match('/\svalue="([^"]*)"/', $tag[0], $value) ? $value[1] : null)
     : 'no field';
 $once   = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-$failed = static fn (string $why): string => Text::sprintf('COM_ALFA_LEDGER_ACTION_FAILED', $why);
+$failed = static fn (string $why): string => StaffWords::carry('COM_ALFA_LEDGER_ACTION_FAILED', $why);
 $shown  = static fn (array $page, string $message): array => [
     $page['success'], $page['message'] === $message, $page['layout'],
     str_contains($page['html'], $once($message)), str_contains($page['html'], $once($once($message))),

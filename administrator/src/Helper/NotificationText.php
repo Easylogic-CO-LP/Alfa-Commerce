@@ -315,6 +315,28 @@ final class NotificationText implements JsonSerializable
     }
 
     /**
+     * A list as a parameter whose items may hold commas of their own ("refund #4, 5,00 €"): between two of them the
+     * separator of the reader's language, COM_ALFA_LIST_SEPARATOR, since the mark one language uses there means
+     * something else in another.
+     *
+     * @param array $items The items, each a parameter of its own or literal text.
+     *
+     * @return array{list: list<mixed>, sep: string, and?: string}
+     *
+     * @since  3.0.0
+     */
+    public static function items(array $items): array
+    {
+        $list = [];
+
+        foreach (array_values($items) as $index => $item) {
+            array_push($list, ...($index === 0 ? [$item] : [self::key('COM_ALFA_LIST_SEPARATOR'), $item]));
+        }
+
+        return self::join(items: $list, separator: '');
+    }
+
+    /**
      * The text as the journal and the event keep it.
      *
      * @return array{key: string, args: list<mixed>, domain: string}

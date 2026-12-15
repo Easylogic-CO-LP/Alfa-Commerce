@@ -20,13 +20,15 @@ use Throwable;
  * notification, the storefront, a task).
  *
  * A reason is written to follow another sentence ("No refund was started: ..."): it begins with a small letter and has
- * no full stop at its end. Where it is shown by itself, {@see self::alone()} makes it a sentence.
+ * no full stop at its end. Where it is shown by itself, {@see self::alone()} makes it a sentence; where a sentence
+ * carries it, {@see self::carry()} ends that sentence once, also when the reason is a whole sentence.
  *
  * Plain text: the screen that prints it escapes it.
  *
  * Usage:
  *   StaffWords::of('COM_ALFA_REFUSE_REFUND_NOTHING_LEFT', $paymentId);
  *   StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_ORDER_BUSY', $orderId));
+ *   StaffWords::carry('COM_ALFA_LEDGER_ACTION_FAILED', $reason);
  *
  * @since  3.0.0
  */
@@ -60,15 +62,62 @@ final class StaffWords
     }
 
     /**
-     * A reason of more than one sentence, as one text: a full stop between two, none at its end.
+     * A reason of more than one sentence, as one text: a full stop between two, none at its end. Whole reasons may be
+     * given too, already in words: each after the first then begins with a capital, as a sentence does.
      *
-     * @param array $sentences The sentences, each a nested key ({@see NotificationText::key()}).
+     * @param array|string ...$sentences The sentences: a nested key ({@see NotificationText::key()}), or a reason's words.
      *
      * @since  3.0.0
      */
-    public static function together(array ...$sentences): NotificationText
+    public static function together(array|string ...$sentences): NotificationText
     {
-        return NotificationText::of(NotificationText::SENTENCES, NotificationText::join(items: array_values($sentences), separator: '. '));
+        $items = [];
+
+        foreach (array_values($sentences) as $index => $sentence) {
+            $items[] = \is_array($sentence) ? $sentence : self::reason($index === 0 ? $sentence : self::alone($sentence));
+        }
+
+        return NotificationText::of(NotificationText::SENTENCES, NotificationText::join(items: $items, separator: '. '));
+    }
+
+    /**
+     * Items that may hold commas of their own, as one list in the reader's language ({@see NotificationText::items()}).
+     *
+     * @param string[] $items The items, in words.
+     *
+     * @since  3.0.0
+     */
+    public static function items(array $items): string
+    {
+        self::load();
+
+        return NotificationText::readParameter(NotificationText::items($items));
+    }
+
+    /**
+     * A sentence with the reason it carries in its place ("Nothing was recorded: %s."). The carrier ends the sentence,
+     * so a reason that is a whole sentence gives up its own full stop.
+     *
+     * @param string $carrier The carrier's language key, with one place and its full stop.
+     * @param string $reason The reason, in words.
+     *
+     * @since  3.0.0
+     */
+    public static function carry(string $carrier, string $reason): string
+    {
+        return self::of($carrier, self::reason($reason));
+    }
+
+    /**
+     * A text as a reason that another sentence carries: without the full stop at its end.
+     *
+     * @param string $text The text.
+     *
+     * @since  3.0.0
+     */
+    public static function reason(string $text): string
+    {
+        return rtrim(trim($text), '.');
     }
 
     /**

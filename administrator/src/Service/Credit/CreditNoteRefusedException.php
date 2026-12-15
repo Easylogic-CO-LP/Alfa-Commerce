@@ -120,6 +120,6 @@ final class CreditNoteRefusedException extends RuntimeException
      */
     private static function words(NotificationText|string $text): string
     {
-        return rtrim($text instanceof NotificationText ? StaffWords::read(text: $text) : $text, '.');
+        return StaffWords::reason($text instanceof NotificationText ? StaffWords::read(text: $text) : $text);
     }
 }
