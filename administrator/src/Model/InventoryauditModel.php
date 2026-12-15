@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -177,8 +178,8 @@ class InventoryauditModel extends BaseDatabaseModel
     }
 
     /**
-     * Open order lines that still rely on a stock identity, in the operator's words: each
-     * line's order, line and the quantity it still has to deduct, comma separated.
+     * Open order lines that still rely on a stock identity, in the operator's words: the order,
+     * the line and the quantity it still has to deduct, of the first few, then how many more.
      *
      * @param array $lines Entries {order_id, line_id, ordered, outstanding}, as the inventory
      *                     service lists them when it refuses a write-off and as the audit
@@ -189,7 +190,7 @@ class InventoryauditModel extends BaseDatabaseModel
      */
     public static function openLinesText(array $lines): string
     {
-        return implode(', ', array_map(
+        return StaffWords::few(array_map(
             static fn (array $line): string => Text::sprintf(
                 'COM_ALFA_INVENTORY_AUDIT_OPEN_LINE_ITEM',
                 (int) $line['order_id'],

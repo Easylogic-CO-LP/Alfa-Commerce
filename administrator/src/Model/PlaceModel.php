@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
@@ -509,7 +510,7 @@ class PlaceModel extends AlfaAdminModel
 
         foreach ($parents as $parent) {
             $children = array_values(array_filter($inside, static fn (object $place): bool => (int) $place->parent_id === $parent));
-            $named = implode(', ', array_map(static fn (object $place): string => '#' . (int) $place->id . ' ' . ($names[(int) $place->id] ?? ''), $children));
+            $named = StaffWords::few(array_map(static fn (object $place): string => '#' . (int) $place->id . ' ' . ($names[(int) $place->id] ?? ''), $children));
             $label = '#' . $parent . ' ' . ($parentNames[$parent] ?? '');
             $plain[] = Text::sprintf('COM_ALFA_PLACE_DELETE_HAS_PLACES_INSIDE', $label, $named);
             $sentences[] = Text::sprintf(

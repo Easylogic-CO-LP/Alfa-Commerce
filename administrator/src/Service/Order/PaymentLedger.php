@@ -4496,7 +4496,7 @@ final class PaymentLedger
                 ->order($db->quoteName('id') . ' ASC'),
         )->loadColumn() ?: []);
 
-        return $naming !== [] ? Text::sprintf('COM_ALFA_PAYMENT_METHOD_FIXED', $paymentId, '#' . implode(', #', $naming)) : null;
+        return $naming !== [] ? Text::sprintf('COM_ALFA_PAYMENT_METHOD_FIXED', $paymentId, '#' . StaffWords::few($naming, ', #')) : null;
     }
 
     /**
@@ -12905,7 +12905,7 @@ final class PaymentLedger
             code: self::REFUSAL_OPEN_ATTEMPT,
             plain: static fn (string $number): string => \count($ids) === 1
                 ? Text::sprintf('COM_ALFA_PAYMENT_REFUSED_OPEN_ATTEMPT', $shown, $number, $ids[0], $pendingShown)
-                : Text::sprintf('COM_ALFA_PAYMENT_REFUSED_OPEN_ATTEMPTS', $shown, $number, implode(', ', $ids), $pendingShown),
+                : Text::sprintf('COM_ALFA_PAYMENT_REFUSED_OPEN_ATTEMPTS', $shown, $number, StaffWords::few($ids), $pendingShown),
             figures: $figures,
         );
     }
@@ -13595,7 +13595,7 @@ final class PaymentLedger
         $disputes = $type === self::TYPE_PAYMENT ? self::disputeIds(paymentId: $id) : [];
 
         if ($disputes !== []) {
-            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_DISPUTED', $id, '#' . implode(', #', $disputes));
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_DISPUTED', $id, '#' . StaffWords::few($disputes, ', #'));
         }
 
         if (self::countFactsNaming(column: 'id_refunded_payment', rowId: $id, type: self::TYPE_CHARGEBACK) > 0) {
@@ -13631,7 +13631,7 @@ final class PaymentLedger
             // recorded or resolved any more and the refund block would lift.
             $naming = $type === self::TYPE_PAYMENT ? self::liveRefundsOf(paymentId: $id) : [];
 
-            return $naming !== [] ? Text::sprintf('COM_ALFA_PAYMENT_KEPT_HAS_REFUND', $id, '#' . implode(', #', $naming)) : null;
+            return $naming !== [] ? Text::sprintf('COM_ALFA_PAYMENT_KEPT_HAS_REFUND', $id, '#' . StaffWords::few($naming, ', #')) : null;
         }
 
         $refund = $type === self::TYPE_REFUND;

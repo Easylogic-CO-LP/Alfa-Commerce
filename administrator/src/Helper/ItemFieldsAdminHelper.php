@@ -4824,8 +4824,8 @@ class ItemFieldsAdminHelper
     /**
      * One message per deleted combination that still holds stock or that open
      * order lines still rely on: the stock it holds (records, reservations,
-     * pending stock effects) when it holds any, followed by the sentence naming
-     * every open order line that still has stock to deduct from it. When only
+     * pending stock effects) when it holds any, followed by the sentence about the
+     * open order lines that still have stock to deduct from it. When only
      * such lines hold it, that sentence stands alone. The variant and product
      * names the texts carry are escaped.
      *

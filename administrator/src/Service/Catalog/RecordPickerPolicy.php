@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Closure;
 use Joomla\CMS\Factory;
@@ -338,8 +339,8 @@ final class RecordPickerPolicy
     }
 
     /**
-     * The sentence refusing a save that would newly choose records the picker does not offer, naming each with its
-     * reason.
+     * The sentence refusing a save that would newly choose records the picker does not offer, naming the first few,
+     * each with its reason.
      *
      * @param string $field The field's label, in words.
      * @param array<int, string> $refused Id => reason (refusedNew()).
@@ -357,7 +358,7 @@ final class RecordPickerPolicy
             $listed[] = self::label(text: $names[$id] ?? '#' . $id, reason: $reason);
         }
 
-        return Text::sprintf('COM_ALFA_PICKER_NEW_REFUSED', $field, implode(', ', $listed));
+        return Text::sprintf('COM_ALFA_PICKER_NEW_REFUSED', $field, StaffWords::few($listed));
     }
 
     /**

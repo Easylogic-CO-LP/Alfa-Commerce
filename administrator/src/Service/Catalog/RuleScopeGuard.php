@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -416,8 +417,8 @@ final class RuleScopeGuard
             [$spec['methodExcludedBy'] ?? null, array_filter($excluders, $isMethod)],
         ] as [$key, $named]) {
             if ($key !== null && $named !== []) {
-                $message[] = Text::sprintf($key, implode(', ', array_column($named, 'label')));
-                $plain[] = Text::sprintf($key, implode(', ', array_column($named, 'plainLabel')));
+                $message[] = Text::sprintf($key, StaffWords::few(array_column($named, 'label')));
+                $plain[] = Text::sprintf($key, StaffWords::few(array_column($named, 'plainLabel')));
             }
         }
 

@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
@@ -679,7 +680,7 @@ class CategoryModel extends AlfaAdminModel
 
         foreach ($refused as $key => $ids) {
             if ($ids !== []) {
-                $app->enqueueMessage(Text::sprintf($key, \count($ids), implode(', ', $ids)), 'warning');
+                $app->enqueueMessage(Text::sprintf($key, \count($ids), StaffWords::few($ids)), 'warning');
             }
         }
 

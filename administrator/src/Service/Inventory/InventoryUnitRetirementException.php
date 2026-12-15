@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Inventory;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -141,8 +142,8 @@ final class InventoryUnitRetirementException extends RuntimeException
      * The translated sentence naming the open order lines that still rely on the
      * blocked units of an item, for any list of blockers shaped like the kernel's
      * retirement blockers: per unit with relying lines, the unit's label, how many
-     * lines, and each order, line and outstanding quantity. Null when no blocker
-     * carries a relying line.
+     * lines, and the order, line and outstanding quantity of the first few. Null when
+     * no blocker carries a relying line.
      *
      * The administrator strings are loaded here when the running application has not
      * loaded them.
@@ -176,7 +177,7 @@ final class InventoryUnitRetirementException extends RuntimeException
                 'COM_ALFA_INVENTORY_UNIT_OPEN_LINES',
                 $escape(InventoryUnitException::labelFor(itemId: $itemId, combinationId: (int) ($blocker['combination_id'] ?? 0))),
                 \count($lines),
-                implode(', ', array_map(
+                StaffWords::few(array_map(
                     static function (array $line) use ($escape, $markup): string {
                         $orderId = (int) ($line['order_id'] ?? 0);
                         $text = $escape(Text::sprintf(
