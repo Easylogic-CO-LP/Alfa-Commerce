@@ -160,8 +160,11 @@ if (!$db instanceof \Joomla\Database\DatabaseDriver) {
 }
 
 if (!$run->onSite) {
-    // In memory there is no site: the two tables of Joomla's the e-mail reads, the shop's languages and the
-    // administrator's template styles (where its layout's overrides are), made with nothing an arm would read.
+    // In memory there is no site: the tables of Joomla's the e-mail reads, made with nothing an arm would read. They
+    // are the shop's languages, the administrator's template styles (where its layout's overrides are), and what the
+    // link to the product reads: the site's router boots the component when the docroot holds it installed, which asks
+    // for the plugins that are on (the access levels, the extensions), and the component's router reads the site's
+    // menu. On a docroot with Joomla alone the link reads none of these.
     $db->setQuery('CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `asset_id` INTEGER, `lang_code` VARCHAR(7), `title` VARCHAR(50), `title_native` VARCHAR(50), `sef` VARCHAR(50), `image` VARCHAR(50), `description` VARCHAR(512), `metakey` TEXT, `metadesc` TEXT, `sitename` VARCHAR(1024), `published` INTEGER, `access` INTEGER, `ordering` INTEGER)' . $run->options)->execute();
     // The shop's stock rule reads MySQL's LEAST and GREATEST: SQLite's words for them, NULL when a value is NULL. PDO
     // hands a PHP function an integer's low 32 bits: the cap the rule writes for a unit with no maximum, 4294967295,
@@ -180,6 +183,9 @@ if (!$run->onSite) {
     $db->setQuery('CREATE TABLE `#__users` (`id` INTEGER PRIMARY KEY, `name` VARCHAR(400), `username` VARCHAR(150), `email` VARCHAR(100), `password` VARCHAR(100), `block` INTEGER, `sendEmail` INTEGER, `registerDate` DATETIME, `lastvisitDate` DATETIME, `activation` VARCHAR(100), `params` TEXT, `lastResetTime` DATETIME, `resetCount` INTEGER, `otpKey` VARCHAR(1000), `otep` VARCHAR(1000), `requireReset` INTEGER, `authProvider` VARCHAR(100))' . $run->options)->execute();
     $db->setQuery('CREATE TABLE `#__usergroups` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `title` VARCHAR(100))' . $run->options)->execute();
     $db->setQuery('CREATE TABLE `#__template_styles` (`id` INTEGER PRIMARY KEY, `template` VARCHAR(50), `client_id` INTEGER, `home` VARCHAR(7), `title` VARCHAR(255), `inheritable` INTEGER, `parent` VARCHAR(50), `params` TEXT)' . $run->options)->execute();
+    $db->setQuery('CREATE TABLE `#__viewlevels` (`id` INTEGER PRIMARY KEY, `title` VARCHAR(100), `ordering` INTEGER, `rules` VARCHAR(5120))' . $run->options)->execute();
+    $db->setQuery('CREATE TABLE `#__extensions` (`extension_id` INTEGER PRIMARY KEY, `package_id` INTEGER, `name` VARCHAR(100), `type` VARCHAR(20), `element` VARCHAR(100), `changelogurl` TEXT, `folder` VARCHAR(100), `client_id` INTEGER, `enabled` INTEGER, `access` INTEGER, `protected` INTEGER, `locked` INTEGER, `manifest_cache` TEXT, `params` TEXT, `custom_data` TEXT, `checked_out` INTEGER, `checked_out_time` DATETIME, `ordering` INTEGER, `state` INTEGER, `note` VARCHAR(255))' . $run->options)->execute();
+    $db->setQuery('CREATE TABLE `#__menu` (`id` INTEGER PRIMARY KEY, `menutype` VARCHAR(24), `title` VARCHAR(255), `alias` VARCHAR(400), `note` VARCHAR(255), `path` VARCHAR(1024), `link` VARCHAR(1024), `type` VARCHAR(16), `published` INTEGER, `parent_id` INTEGER, `level` INTEGER, `component_id` INTEGER, `checked_out` INTEGER, `checked_out_time` DATETIME, `browserNav` INTEGER, `access` INTEGER, `img` VARCHAR(255), `template_style_id` INTEGER, `params` TEXT, `lft` INTEGER, `rgt` INTEGER, `home` INTEGER, `language` CHAR(7), `client_id` INTEGER, `publish_up` DATETIME, `publish_down` DATETIME)' . $run->options)->execute();
 }
 
 $run->siteTables();
