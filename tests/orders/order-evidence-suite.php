@@ -43,6 +43,13 @@
  *   [OE10] ★ a payment row and its order are judged by one rule: for each kind of row, by hand and of a provider, and
  *         each status, one core does not know and none too, the row is deleted exactly when it does not keep its order.
  *         What staff read about a row with no status, an unknown one or no type.
+ *   [OE11] ★ the refusal has an end. An order with a hundred documents names its first five records and says how many
+ *         more there are, the model and REST alike: its money first (the credit it holds too), then its dispute, its
+ *         parcel, and the documents last, though they were written first. Of many orders the first ten are named, then
+ *         how many more and how many in all; an order asked twice counts once, and one is found wherever it stands in a
+ *         selection of hundreds.
+ *   [OE12] ★ an order line on many documents is not removed, and that sentence has the same end, made by the one
+ *         writer of such a list (StaffWords::few()), which every refusal that names any number of records uses.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * Fixtures: the kit's customer, its product with stock of the run's own, its Standard method and carrier, a method of a
@@ -64,6 +71,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/AccountCo
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
@@ -629,5 +637,86 @@ $typed = ['id' => $one, 'id_order' => $id, 'payment_type' => 'payment'];
 $k->check('[OE10] a payment with no type takes one in the payment window', $model()->saveOrderPayment($typed), true);
 $expect('no type, its type chosen', 'payment', $one, '');
 $k->check('[OE10] ★ what staff read about a row with no status, an unknown one or no type, and that it goes once that is corrected', $asked, $kinds);
+
+// [OE11]
+/** Documents of an order, numbered from 1 after the order. */
+$documents = static function (int $order, int $many) use ($db, $k): array {
+    $ids = [];
+
+    for ($one = 1; $one <= $many; $one++) {
+        $where = AccountColumns::plant($db, 'alfa_documents', ['id_order' => $order, 'doc_type' => 'invoice', 'status' => DocumentHelper::STATUS_ISSUED, 'number_formatted' => 'EV-' . $order . '-' . $one, 'id_currency' => (int) $k->currency->getId()]);
+        $ids[] = (int) preg_replace('/\D+/', '', $where);
+    }
+
+    return $ids;
+};
+/** The first documents of an order as its refusal names them. */
+$first = static fn (int $order, int $many): string => implode(', ', array_map(static fn (int $one): string => "document EV-{$order}-{$one}", range(1, $many)));
+
+$id = $order($taking);
+$documents($id, 100);
+$sent = $parcel($id, 'shipped');
+$payment = $pay($id, 'completed');
+$case = $dispute($payment);
+$sentence = $kept($id, "payment #{$payment} (Completed), dispute #{$case} (Open), shipment #{$sent} (Shipped), " . $first($id, 2) . ' and 98 more');
+$k->check('[OE11] ★ an order with a hundred documents: the money, the dispute and the parcel first, five records and how many more, by the model and over REST', [
+    $delete([$id]), $ask('v1/alfa/orders/' . $id),
+], [[false, $sentence], [409, $sentence]]);
+
+$id = $order($taking);
+$documents($id, 5);
+$five = $delete([$id]);
+CustomerCreditLedger::spendOnOrder(order: $db->setQuery("SELECT * FROM `{$p}alfa_orders` WHERE id = {$id}")->loadObject(), amount: '30.00');
+$db->setQuery("DELETE FROM `{$p}alfa_order_payments` WHERE id_order = {$id}")->execute();
+$k->check('[OE11] ★ five records are all named; a sixth, the credit the order holds, is named first, and one document is left to say', [$five, $delete([$id])], [
+    [false, $kept($id, $first($id, 5))],
+    [false, $kept($id, "money from the customer's credit account, " . $first($id, 4) . ' and 1 more')],
+]);
+
+$paid = [];
+
+for ($one = 1; $one <= 12; $one++) {
+    $o = $order($taking);
+    $paid[$o] = $pay($o, 'completed');
+}
+
+$free = $order($taking);
+/** The refusal of a selection that holds these paid orders, and what it says of the ones it does not name. */
+$selection = static fn (array $orders, string $more): string => 'None of the selected orders were deleted. '
+    . implode(' ', array_map(static fn (int $o): string => "Order #{$o} has payment #{$paid[$o]} (Completed).", $orders)) . $more . ' ' . $rule
+    . ' Cancel these orders instead; the other selected orders can be deleted on their own.';
+$orders = array_keys($paid);
+$ten = \array_slice($orders, 0, 10);
+$k->check('[OE11] ★ twelve paid orders and a free one: ten are named, then how many more and how many in all; nothing is deleted', [$delete([$free, ...$orders]), $exists($free)], [
+    [false, $selection($ten, ' 2 more of the selected orders have such records, 12 in all.')], true,
+]);
+$asks = static fn (array $orders): ?string => OrderEvidence::refusal(orderIds: $orders, selected: \count($orders))?->plain;
+$nowhere = range(2000000000, 2000000599);
+$k->check('[OE11] ★ ten are all named, one more is said as one, an order asked twice counts once, and one of hundreds is found wherever it stands', [
+    $asks($ten), $asks(\array_slice($orders, 0, 11)), $asks([...$ten, ...$nowhere, ...$ten]), $asks([$orders[0], ...$nowhere, $orders[1]]), $asks([...$nowhere, $free]),
+], [
+    $selection($ten, ''), $selection($ten, ' 1 more of the selected orders has such records, 11 in all.'), $selection($ten, ''), $selection([$orders[0], $orders[1]], ''), null,
+]);
+
+// [OE12]
+$id = $order($taking);
+$line = (int) $scalar("SELECT id FROM `{$p}alfa_order_items` WHERE id_order = {$id}");
+
+foreach ($documents($id, 7) as $document) {
+    AccountColumns::plant($db, 'alfa_document_items', ['id_document' => $document, 'id_order_item' => $line]);
+}
+
+$app->getMessageQueue(true);
+$m = $model();
+$removed = $m->deleteOrderItem($line, $id);
+$said = array_column($app->getMessageQueue(true), 'message');
+$rest = $api->request('DELETE', "v1/alfa/orders/{$id}/lines/{$line}", raw: true);
+$sentence = 'This line cannot be removed: it appears on sales documents (' . implode(', ', array_map(static fn (int $one): string => "EV-{$id}-{$one}", range(1, 5))) . ' and 2 more), which must keep pointing at it.';
+$k->check('[OE12] ★ an order line on seven documents is not removed, on the order screen and over REST (409): five are named and how many more; the line is there', [
+    $removed, (string) $m->getError(), $said, (int) $rest['status'], ApiCall::errorTitle($rest), (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id = {$line}"),
+], [false, $sentence, [$sentence], 409, $sentence, 1]);
+$k->check('[OE12] ★ the one writer of the list: none, one and five as they are, a sixth as 1 more, whatever stands between two', [
+    StaffWords::few([]), StaffWords::few([3]), StaffWords::few(range(3, 7), ', #'), StaffWords::few(range(3, 8), ', #'), StaffWords::few(range(3, 102)),
+], ['', '3', '3, #4, #5, #6, #7', '3, #4, #5, #6, #7 and 1 more', '3, 4, 5, 6, 7 and 95 more']);
 
 $k->finish();

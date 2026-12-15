@@ -38,6 +38,9 @@ use Joomla\Database\DatabaseDriver;
  * parcel that left, and a payment or refund that was once completed, whoever recorded it, count whatever status they
  * have now.
  *
+ * The refusal names the first ten of the orders, each with its first five records, and says how many more there are:
+ * money first, then a dispute and a parcel, and the documents last.
+ *
  * Asked by the one delete of orders (OrderModel::delete(): the list, the edit screen, the REST API) before any plugin
  * is asked and again under the orders' lock, and by the REST API before it looks for the order in the trash. The
  * ledgers ask it for their own rows by the same rule, so a record that makes an order evidence is not taken out of the
@@ -66,9 +69,15 @@ final class OrderEvidence
     /** The history entries of a changed row, each with the field that holds its status. */
     private const CHANGES = ['payment.edited' => 'transaction_status', 'shipment.edited' => 'status'];
 
+    /** How many orders a refusal names, each with {@see StaffWords::FEW} records, before it says how many more. */
+    private const ORDERS_NAMED = 10;
+
+    /** How many orders are read at once: a trash of thousands takes no more memory than these. */
+    private const ORDERS_READ = 500;
+
     /**
      * Why these orders may not be deleted, or null. A selection is refused whole, so one such order holds back the
-     * others, and the sentence names each one with its records.
+     * others, and the sentence says how many do.
      *
      * @param list<int> $orderIds The orders to delete.
      * @param int $selected How many orders were chosen: the sentence for several says that none was deleted.
@@ -79,16 +88,24 @@ final class OrderEvidence
      */
     public static function refusal(array $orderIds, int $selected = 1, bool $locked = false): ?DeleteRefusedException
     {
-        $kept = self::ofOrders(orderIds: $orderIds, locked: $locked);
+        $orderIds = array_unique(array_filter(array_map('intval', $orderIds), static fn (int $id): bool => $id > 0));
+        $kept = 0;
+        $sentences = [];
 
-        if ($kept === []) {
+        foreach (array_chunk($orderIds, self::ORDERS_READ) as $some) {
+            foreach (self::ofOrders(orderIds: $some, locked: $locked) as $orderId => $records) {
+                if (++$kept <= self::ORDERS_NAMED) {
+                    $sentences[] = Text::sprintf('COM_ALFA_ORDER_KEPT_HAS', $orderId, StaffWords::few($records));
+                }
+            }
+        }
+
+        if ($kept === 0) {
             return null;
         }
 
-        $sentences = [];
-
-        foreach ($kept as $orderId => $records) {
-            $sentences[] = Text::sprintf('COM_ALFA_ORDER_KEPT_HAS', $orderId, implode(', ', $records));
+        if ($kept > self::ORDERS_NAMED) {
+            $sentences[] = Text::plural('COM_ALFA_ORDER_KEPT_MORE', $kept - self::ORDERS_NAMED, $kept);
         }
 
         $refusal = Text::sprintf(
@@ -101,9 +118,10 @@ final class OrderEvidence
     }
 
     /**
-     * The records that make each order evidence, in words.
+     * The records that make each order evidence, in words, the ones that say most first: its money, its disputes, its
+     * parcels, its documents.
      *
-     * @param list<int> $orderIds The orders.
+     * @param non-empty-list<int> $orderIds The orders, each once.
      * @param bool $locked As {@see self::refusal()} takes it.
      *
      * @return array<int, list<string>> Keyed by order; an order with none is not in it.
@@ -112,19 +130,7 @@ final class OrderEvidence
      */
     private static function ofOrders(array $orderIds, bool $locked): array
     {
-        $orderIds = array_values(array_unique(array_filter(array_map('intval', $orderIds), static fn (int $id): bool => $id > 0)));
-
-        if ($orderIds === []) {
-            return [];
-        }
-
         $records = array_fill_keys($orderIds, []);
-
-        foreach (self::rows('#__alfa_documents', ['number_formatted'], $orderIds, $locked) as $document) {
-            $number = (string) ($document->number_formatted ?? '');
-            $records[(int) $document->id_order][] = Text::sprintf('COM_ALFA_ORDER_KEPT_DOCUMENT', $number !== '' ? $number : '#' . (int) $document->id);
-        }
-
         $left = self::statusesLeft(orderIds: $orderIds, locked: $locked);
 
         foreach (self::rows('#__alfa_order_payments', ['payment_type', 'transaction_status'], $orderIds, $locked) as $payment) {
@@ -132,6 +138,13 @@ final class OrderEvidence
 
             if ($record !== null) {
                 $records[(int) $payment->id_order][] = $record;
+            }
+        }
+
+        // The customer's credit an order still holds, when no payment of it says so: the wallet's ledger is the truth.
+        foreach (CustomerCreditLedger::heldByOrders($orderIds) as $orderId => $held) {
+            if ($records[$orderId] === []) {
+                $records[$orderId][] = Text::_('COM_ALFA_ORDER_KEPT_CREDIT');
             }
         }
 
@@ -151,11 +164,9 @@ final class OrderEvidence
             }
         }
 
-        // The customer's credit an order still holds, when no payment of it says so: the wallet's ledger is the truth.
-        foreach (CustomerCreditLedger::heldByOrders($orderIds) as $orderId => $held) {
-            if ($records[$orderId] === []) {
-                $records[$orderId][] = Text::_('COM_ALFA_ORDER_KEPT_CREDIT');
-            }
+        foreach (self::rows('#__alfa_documents', ['number_formatted'], $orderIds, $locked) as $document) {
+            $number = (string) ($document->number_formatted ?? '');
+            $records[(int) $document->id_order][] = Text::sprintf('COM_ALFA_ORDER_KEPT_DOCUMENT', $number !== '' ? $number : '#' . (int) $document->id);
         }
 
         return array_filter($records);

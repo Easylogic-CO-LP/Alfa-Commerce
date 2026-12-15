@@ -4446,9 +4446,10 @@ class OrderModel extends AlfaAdminModel
         if ($holding !== []) {
             // Plain text for the REST error; the queued copy renders as HTML,
             // so the frozen document numbers are escaped there.
-            $this->setError(Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_DELETE_HAS_DOCUMENTS', implode(', ', $holding)));
+            $named = StaffWords::few($holding);
+            $this->setError(Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_DELETE_HAS_DOCUMENTS', $named));
             Factory::getApplication()->enqueueMessage(
-                Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_DELETE_HAS_DOCUMENTS', htmlspecialchars(implode(', ', $holding), ENT_QUOTES, 'UTF-8')),
+                Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_DELETE_HAS_DOCUMENTS', htmlspecialchars($named, ENT_QUOTES, 'UTF-8')),
                 'error',
             );
 
@@ -5794,7 +5795,7 @@ class OrderModel extends AlfaAdminModel
                 }
 
                 unset($pks[$index]);
-                $kept = Text::sprintf('COM_ALFA_ORDERS_TRASH_DISPUTE_REFUSED', (int) $pk, '#' . implode(', #', $undecided));
+                $kept = Text::sprintf('COM_ALFA_ORDERS_TRASH_DISPUTE_REFUSED', (int) $pk, '#' . StaffWords::few($undecided, ', #'));
                 Factory::getApplication()->enqueueMessage(msg: $kept, type: 'warning');
             }
 
