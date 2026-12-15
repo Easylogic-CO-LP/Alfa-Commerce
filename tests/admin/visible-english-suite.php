@@ -26,6 +26,10 @@
  *   [V5] the words: every word used exists in en-GB; the loader's name and the unreadable answer's sentence are on
  *        every Alfa page; every word a script reads with an English fallback is registered by a page of ours (or is
  *        Joomla's, registered by Joomla).
+ *   [V6] ★ the ledgers (payments, disputes, shipments, the customer's credit) and the order's REST answers refuse
+ *        staff with a sentence of the language file; what they still say in English is listed with why no person of the
+ *        shop reads it, and a listed method or sentence that is gone fails too. A reason that is put into another
+ *        sentence begins with a small letter and has no full stop.
  *
  * Nothing is run: the files are read.
  *
@@ -78,6 +82,100 @@ const UNSEEN = [
 ];
 
 /**
+ * The classes that refuse staff a payment, a refund, a dispute, a shipment or a customer's credit.
+ */
+const LEDGERS = [
+    'administrator/src/Service/Order/PaymentLedger.php',
+    'administrator/src/Service/Order/DisputeLedger.php',
+    'administrator/src/Service/Order/LedgerSupport.php',
+    'administrator/src/Service/Order/OrderEvidence.php',
+    'administrator/src/Service/Order/ShipmentLedger.php',
+    'administrator/src/Service/Credit/CustomerCreditLedger.php',
+    'administrator/src/Service/Credit/CreditNoteRefusedException.php',
+    'api/src/Controller/OrderopsController.php',
+];
+
+/**
+ * English those classes keep on purpose, by why: file => [a method whose every English sentence is of that kind, or
+ * "method: the first words of the one sentence that is"]. A line of the log, a query and a programming exception need no
+ * entry.
+ */
+const LEFT_IN_ENGLISH = [
+    'a payment or shipment plugin reads it: the answer to its own call, its provider\'s word or a row that is not its own' => [
+        'PaymentLedger.php' => [
+            'supersedeAttempt', 'failCaptureWrite', 'holdRefund', 'keptWordAdded', 'wordsText', 'identifyBooked', 'figureWordElsewhere', 'holdOn',
+            'releaseRefund', 'failRefundAttempt', 'wordLocked', 'reservationFor', 'heldBesideClosed', 'reservationAmountProblem', 'settleWhole',
+            'splitReservation', 'unreconciledSettle', 'waitsForStaff', 'recordedReport', 'reportNamesWord', 'keepApart', 'resurface', 'beyondDecision',
+            'keepBeyondDecision', 'idlessUnderKey', 'keepForStaff', 'keptAnswer', 'resolutionStands', 'refusedPart', 'ownRow', 'uncollected',
+            'keepRefusedMoney', 'keepNotTheirs', 'writerRefusal', 'factRefusal', 'pluginRefusal', 'reversalRecorded', 'disputeLinkRefusal',
+            "recordReversal: a reversal must carry the provider's reference", 'recordReversal: chargeback #%d is ', 'recordReversal: ; omit the amount to reverse what is left',
+            'recordReversal: %s is more than what is left of chargeback #%d',
+            "recordChargeback: payment #%d: a chargeback is booked by its dispute's decision", 'recordChargeback: dispute #%d is not a dispute of payment',
+            'recordChargeback: a chargeback must carry its reference', 'recordChargeback: chargeback %s is already recorded against payment',
+            'createLocked: payment #%d is not %s', 'createLocked: the row names no method of %s', 'createLocked: method #%d is not a method of %s', 'LOCK_NOT_TAKEN_SENTENCE', 'WRITE_FAILED_SENTENCE',
+            "refundPayment: the provider\\'s word of %s with no refund id is refund row",
+            "reserveRefund: payment #%d is paid from the customer\\'s credit: refund it with refundPayment()",
+        ],
+        'DisputeLedger.php' => [
+            'decideAndWrite: only staff close a record as recorded in error',
+            "decideAndWrite: asOf() is the time of a provider\\'s word",
+            "decideAndWrite: a provider\\'s word for payment #%d names no dispute id",
+            'decideAndWrite: payment #%d is not money of the %s plugin',
+            'decideAndWrite: no plugin',
+            'decideAndWrite: Dispute #%d: the word of %s is older than the one applied',
+            'targetState: a new dispute names its state: inquiry(), open()',
+        ],
+        'ShipmentLedger.php' => ['writerRefusal', 'carrierPartsRefusal', 'create: the row names no method of %s', 'create: method #%d is not a method of %s', 'create: ; nothing was written.'],
+    ],
+    'a developer reads it: a call that leaves out or misstates what the method takes' => [
+        'PaymentLedger.php' => [
+            'load', 'assertCreatable', 'saveWithVerdict', 'doBuilderUpdate', 'claimReference', 'classifyOwned', 'refuseLockedWrite', 'factAmountRefusal', 'settleWalletLocked',
+            'createLocked: only a payment can be a wallet spend',
+            'createLocked: wallet entry #%d is not a debit of order',
+            'createLocked: wallet entry #%d already pays for another payment row',
+            "createLocked: a wallet spend is the ledger\\'s own row",
+            'refundPayment: a refund amount cannot be',
+            'recordReversal: processed_at must be a UTC', 'recordChargeback: processed_at must be a UTC',
+        ],
+        'DisputeLedger.php' => ['closed', 'reason', 'providerLink', 'state', 'utc', 'plan: a new dispute of payment #%d states its amount: amount()'],
+        'LedgerSupport.php' => ['moneyForStorage: %s of order #%d is not an amount of its money (%s given)'],
+        'ShipmentLedger.php' => ['load', 'saveVerdict', 'doBuilderCreate', 'doBuilderUpdate', 'create: create(): id_order is required', 'partsRefusal', 'taxModeRefusal', 'chainRefusal', 'basisRefusal', 'update', 'updateIfStatusWrite', 'assignItems'],
+        'CustomerCreditLedger.php' => [
+            'walletMoney', 'write: CustomerCreditLedger: a credit entry needs', 'write: CustomerCreditLedger: a manual entry requires a reason.',
+        ],
+    ],
+    'the log takes it; staff read a sentence of the language file beside it' => [
+        'PaymentLedger.php' => ['askGateway', 'rejectMovedAttempt', 'refundDocumentRefusal', 'refundPayment: Payment #%d: money moved under report', 'reportProblem', 'surfaceUnbookedReport', 'surfaceBeyondDecision', 'markUnreconciledSettle', 'updateWrite'],
+        'LedgerSupport.php' => ['writeRow'],
+        'DisputeLedger.php' => ['writeActionLog'],
+        'CustomerCreditLedger.php' => [
+            'creditNoteRefusal', 'write: could not create the credit account row.', 'write: CustomerCreditLedger: write failed',
+            'spendOnOrder: the payments ledger refused the ', 'spendOnOrder: CustomerCreditLedger: ', 'spendOnOrder: the debit ',
+        ],
+    ],
+    'no refusal: the text a row or the order\'s history keeps of what was done, or the answer that it is done' => [
+        'PaymentLedger.php' => ['writeCreatedRowEntry', 'reevaluateAfterRefundEnded', 'logIdentified', 'logFactRow', 'logEditedRow', 'walletReturnPrefix', 'logReportResolved', 'reconcileReportedRefund', 'dismissReportedRefund'],
+        'DisputeLedger.php' => ['plan: Dispute #%d is already as asked', 'write: Dispute #%d is written'],
+        'ShipmentLedger.php' => ['create: Added shipment', 'writeConsequences', 'delete'],
+        'CustomerCreditLedger.php' => ['applyCreditNote: Credit note', 'reverseCreditNote', 'spendOnOrder: Customer credit', 'spendOnOrder: Reversal: '],
+    ],
+    'the program that sent a REST request reads it: a field or a value that is not formed right' => [
+        'PaymentLedger.php' => ['staffSettle'],
+        'OrderopsController.php' => [
+            'lineConfiguration', 'lineQuantity', 'addPayment', 'addShipment', 'refuseParcelNote', 'updatePayment', 'paymentMethodId', 'changeStatus', 'recordDispute', 'changeDispute',
+            'disputeEvidence', 'closeDispute', 'reconcileDispute', 'addCoupon', 'payFromCredit', 'issueDocument', 'issueCorrection', 'disputeBody', 'disputeValues', 'decimalField',
+            'utcField', 'documentLines', 'documentCharges', 'runRowAction', 'refundAmount', 'parcelCost', 'newLineData', 'changedLineData',
+            'refundPayment: refund_type is derived from the amount',
+        ],
+    ],
+];
+
+/**
+ * Reasons that are a sentence of their own inside another, so they begin with a capital letter.
+ */
+const OWN_SENTENCE = ['COM_ALFA_REFUSE_CREDIT_HINT'];
+
+/**
  * Words a script reads with an English fallback that a page of ours does not register, because Joomla does.
  */
 const JOOMLA_REGISTERS = [
@@ -107,6 +205,7 @@ $read = static function (string $file) use ($component, $docroot, $installed): s
         str_starts_with($file, 'media/') => $docroot . '/media/com_alfa/' . substr($file, \strlen('media/')),
         str_starts_with($file, 'administrator/languages/') => $docroot . '/administrator/language/' . substr($file, \strlen('administrator/languages/')),
         str_starts_with($file, 'administrator/') => $component . '/' . substr($file, \strlen('administrator/')),
+        str_starts_with($file, 'api/') => $docroot . '/api/components/com_alfa/' . substr($file, \strlen('api/')),
         default => $component . '/' . $file,
     };
 
@@ -328,6 +427,111 @@ foreach ($scripts as $file => $code) {
 }
 
 $check('[V5] every word a script reads with an English fallback is registered by a page of ours, or by Joomla', array_values(array_unique($unregistered)), []);
+
+// ── V6 ──────────────────────────────────────────────────────────────────────
+echo "V6 the ledgers\n";
+
+/**
+ * The English sentences of a class: [the method or constant it is in, its words]. Left out: a query, a line or a label of
+ * the log, the detail a refusal gives the log beside what staff read, and an exception that names a programming error.
+ *
+ * @return list<array{0: string, 1: string}>
+ */
+$sentencesOf = static function (string $code): array {
+    $tokens = array_values(array_filter(token_get_all($code), static fn (array|string $token): bool => !\is_array($token) || !\in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)));
+    $text = static fn (array|string $token): string => \is_array($token) ? $token[1] : $token;
+    $within = '';
+    $start = 0;
+    $quoted = false;
+    $found = [];
+
+    foreach ($tokens as $at => $token) {
+        if ($token === '"') {
+            $quoted = !$quoted;
+        } elseif (!$quoted && \in_array($token, [';', '{', '}'], true)) {
+            $start = $at + 1;
+        } elseif (\is_array($token) && $token[0] === T_FUNCTION && \is_array($tokens[$at + 1] ?? null) && $tokens[$at + 1][0] === T_STRING) {
+            $within = $tokens[$at + 1][1];
+        } elseif (\is_array($token) && $token[0] === T_CONST) {
+            // A constant with or without a type: its name stands before the "=".
+            for ($name = $at + 1; isset($tokens[$name + 1]) && $tokens[$name + 1] !== '='; $name++);
+            $within = $text($tokens[$name]);
+        }
+
+        if (!\is_array($token) || !\in_array($token[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true)) {
+            continue;
+        }
+
+        $words = trim($token[0] === T_CONSTANT_ENCAPSED_STRING ? substr($token[1], 1, -1) : $token[1]);
+
+        if (preg_match('~[A-Za-z]{2,} [A-Za-z]{2,}|^; [a-z]~', $words) !== 1
+            || preg_match('~\b(SELECT|JOIN|WHERE|FROM|AND|GROUP BY|ORDER BY|UPDATE|LOCK|NOT IN|IS NULL|IS NOT NULL|CASE WHEN|COLLATE|SET SESSION)\b~', $words) === 1) {
+            continue;
+        }
+
+        // The statement the words are in: what stands before them, and what follows.
+        $before = implode(' ', array_map($text, \array_slice($tokens, $start, $at - $start)));
+        $after = '';
+
+        for ($next = $at + 1, $in = $quoted; isset($tokens[$next]) && ($in || !\in_array($tokens[$next], [';', '{', '}'], true)); $next++) {
+            $in = $tokens[$next] === '"' ? !$in : $in;
+            $after .= ' ' . $text($tokens[$next]);
+        }
+
+        // The argument or the key the words are given to: the last one named before them.
+        preg_match_all('~(?<![:\w])(\w+) : (?!:)|\'(\w+)\' =>~', $before . ' ', $names, PREG_SET_ORDER);
+        $name = $names === [] ? '' : (end($names)[2] ?? end($names)[1]);
+        $logged = preg_match('~\bLog :: add \(~', $before) === 1 || \in_array($name, ['entry', 'detail', 'log', 'label'], true)
+            || ($name === 'message' && str_contains($before . $after, 'shown :'));
+        $programming = preg_match('~throw new \\\\?(InvalidArgumentException|LogicException|ValueException) \(~', $before) === 1;
+
+        if (!$logged && !$programming) {
+            $found[] = [$within, $words];
+        }
+    }
+
+    return $found;
+};
+
+$unlisted = [];
+$met = [];
+
+foreach (LEDGERS as $file) {
+    $left = array_merge(...array_map(static fn (array $files): array => $files[basename($file)] ?? [], array_values(LEFT_IN_ENGLISH)));
+
+    foreach ($sentencesOf($read($file)) as [$within, $words]) {
+        $entry = array_values(array_filter($left, static fn (string $listed): bool => $listed === $within || (str_starts_with($listed, $within . ': ') && str_starts_with($words, substr($listed, \strlen($within) + 2)))))[0] ?? null;
+
+        if ($entry === null) {
+            $unlisted[] = basename($file) . ' ' . $within . '(): ' . substr($words, 0, 90);
+        } else {
+            $met[basename($file)][$entry] = true;
+        }
+    }
+}
+
+$check('[V6] ★ the ledgers and the order\'s REST answers refuse staff in words of the language file: no English sentence but those listed with why (' . \count(LEDGERS) . ' classes read)', $unlisted, []);
+$gone = [];
+
+foreach (LEFT_IN_ENGLISH as $files) {
+    foreach ($files as $file => $listed) {
+        foreach (array_diff($listed, array_keys($met[$file] ?? [])) as $entry) {
+            $gone[] = $file . ' ' . $entry;
+        }
+    }
+}
+
+$check('[V6] every method and sentence listed as English on purpose is still there', $gone, []);
+$reasons = array_filter(parse_ini_string($read('administrator/languages/en-GB/com_alfa.ini'), false, INI_SCANNER_RAW) ?: [], static fn (string $key): bool => str_starts_with($key, 'COM_ALFA_REFUSE_') && !\in_array($key, OWN_SENTENCE, true), ARRAY_FILTER_USE_KEY);
+$check('[V6] a reason that is put into another sentence begins with a small letter and has no full stop at its end', [
+    $reasons !== [],
+    array_keys(array_filter($reasons, static fn (string $reason): bool => preg_match('~^"?[A-Z]|\.$~', $reason) === 1)),
+], [true, []]);
+echo '        (left in English, with why: ' . implode('; ', array_map(
+    static fn (string $why, array $files): string => $why . ' (' . array_sum(array_map('count', $files)) . ')',
+    array_keys(LEFT_IN_ENGLISH),
+    LEFT_IN_ENGLISH,
+)) . ")\n";
 
 echo "\nvisible english: {$pass} passed, {$fail} failed\n";
 
