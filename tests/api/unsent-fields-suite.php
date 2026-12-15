@@ -14,7 +14,8 @@
  *         filters of a new Joomla site, is made and changes that field alone: every other column, text, list and row of
  *         the record is as it was.
  *   [UF2] ★ the Products list's price window and stock window, saved by the same two: the figure is saved and nothing
- *         else of the product changes.
+ *         else of the product changes. The price row's period, a winter and a summer moment, is posted as the window
+ *         draws it for the person, in that person's time zone, and is stored as it was.
  *   [UF3] ★ a product changed by code (ItemWriteService::change()), and one copied over the REST API: every text as it
  *         was.
  *   [UF4] ★ no hole: a Manager who sends a text has it filtered by the Manager's own groups, beside fields laid back in
@@ -28,8 +29,9 @@
  *         run named a table outside its prefix.
  *
  * The run works on tables of its own (harness IsolatedRun), dropped at its end: its accounts, its records, its text
- * filters and its permissions are rows of the run's. Every REST call is a whole request of Joomla's API in a process of
- * its own (harness ApiCall).
+ * filters and its permissions are rows of the run's. The two people's accounts carry a time zone of their own, other
+ * than UTC, whatever the site's is. Every REST call is a whole request of Joomla's API in a process of its own (harness
+ * ApiCall).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/unsent-fields-suite.php
  *
@@ -59,6 +61,7 @@ require_once $harness . 'IsolatedRun.php';
 require_once $harness . 'BackgroundTables.php';
 require_once $harness . 'ApiCall.php';
 require_once $harness . 'MailOff.php';
+require_once $harness . 'SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Controller\CategoryController;
 use Alfa\Component\Alfa\Administrator\Controller\ItemController;
@@ -67,9 +70,11 @@ use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Input\Input;
@@ -130,6 +135,9 @@ $app->getLanguage()->load('lib_joomla', JPATH_ADMINISTRATOR);
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 MailOff::engage();
+// The price window's calendar fields are drawn with the administrator's document and template.
+$app->loadDocument();
+SiteTemplate::pin($app);
 
 \defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
@@ -201,6 +209,9 @@ $run = 'UF' . strtoupper(bin2hex(random_bytes(3)));
 $secret = (string) $app->get('secret');
 $super = ApiCall::open($isolated->db, $secret);
 $people = ['a Manager' => OwnShop::account($db, 'unsent-manager', [$manager]), 'an Administrator' => OwnShop::account($db, 'unsent-admin', [$administrator])];
+// Their time zone, in their own accounts: UTC-5 in winter and UTC-4 in summer.
+$timeZone = 'America/New_York';
+$db->setQuery("UPDATE `{$p}users` SET params = " . $db->quote((string) json_encode(['timezone' => $timeZone])) . ' WHERE id IN (' . implode(',', $people) . ')')->execute();
 $calls = array_map(static fn (int $id): ApiCall => ApiCall::signedIn($db, $secret, $id), $people);
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 /** A person at the screens, as Joomla's text filters read one: the application's and the session's. */
@@ -397,11 +408,15 @@ try {
         'layouts' => ['images_grid_columns' => '3'], 'meta_data' => ['robots' => 'noindex, follow'],
     ]);
     $productTexts = ['name' => $less, 'short_desc' => $video, 'full_desc' => $video . $less, 'stock_low_message' => $video, 'stock_zero_message' => $video, 'meta_title' => $less, 'meta_desc' => $less];
-    $holdProduct = static function (int $id) use ($db, $p, $hold, $productTexts, $video, $less, $run, $languages): void {
+    // The price row's period: a moment of the winter and one of the summer, in UTC, as the table holds them.
+    $period = ['publish_up' => '2026-01-05 10:00:00', 'publish_down' => '2031-07-05 10:00:00'];
+    $holdProduct = static function (int $id) use ($db, $p, $hold, $productTexts, $video, $less, $run, $languages, $period): void {
         $hold('alfa_items', $id, ['sku' => $run . '<1', 'gtin' => '1<2', 'mpn' => '<', 'publish_up' => '2026-01-05 10:00:00'], $productTexts, 'id_item');
         $section = (int) $db->setQuery("SELECT id FROM `{$p}alfa_item_sections` WHERE item_id = {$id}")->loadResult();
 
         $db->setQuery("UPDATE `{$p}alfa_skus` SET sku = " . $db->quote($run . '<1') . " WHERE item_id = {$id}")->execute();
+        $price = (object) (['item_id' => $id, 'value' => '10.00'] + $period);
+        $db->updateObject('#__alfa_items_prices', $price, 'item_id');
 
         foreach ($languages as $language) {
             $db->setQuery("UPDATE `{$p}alfa_item_sections_{$language}` SET title = " . $db->quote($less) . ', body = ' . $db->quote($video . $less) . " WHERE id_item_section = {$section}")->execute();
@@ -454,6 +469,26 @@ try {
 
         return [str_contains((string) (new ReflectionProperty($controller, 'redirect'))->getValue($controller), 'saved=1'), array_column($app->getMessageQueue(true), 'message')];
     };
+    // The same two moments in the people's time zone, in the date order of the language the suite runs in.
+    $shown = array_map(static fn (string $moment): string => (new DateTimeImmutable($moment))->format(Text::_('DATE_FORMAT_FILTER_DATETIME')), ['publish_up' => '2026-01-05 05:00:00', 'publish_down' => '2031-07-05 06:00:00']);
+    /** A stored price row's period as the window draws it for the person signed in: the value of each calendar field. */
+    $drawnPeriod = static function (int $rowId) use ($oracle, $p): array {
+        $row = (array) $oracle->setQuery("SELECT * FROM `{$p}alfa_items_prices` WHERE id = {$rowId}")->loadAssoc();
+        $form = PriceRowDates::form(control: 'jform[prices][0]', row: $row);
+        $drawn = [];
+
+        foreach (['publish_up', 'publish_down'] as $column) {
+            $html = (string) $form->getInput($column);
+
+            if (preg_match('~<input[^>]*\sname="jform\[prices\]\[0\]\[' . $column . '\]"[^>]*>~', $html, $tag) !== 1 || preg_match('~\svalue="([^"]*)"~', $tag[0], $value) !== 1) {
+                throw new RuntimeException("the price window draws no {$column}");
+            }
+
+            $drawn[$column] = html_entity_decode($value[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
+        return $drawn;
+    };
     /** What a stock figure moves by its nature: the product's figures and the stock ledger's rows. */
     $stockOnly = static fn (string $place): bool => preg_match('/^alfa_(inventory_|items\[0\]\.(stock|available_quantity)$)/', $place) === 1;
     $figure = 10;
@@ -469,8 +504,10 @@ try {
         $holdProduct($product);
         $was = $productFacts($product);
         $figure++;
+        $drawn = $drawnPeriod($priceRow);
+        $check("[UF2] the price window draws {$who} the row's period in that person's time zone", $drawn, $shown);
         $saved = $window('applyPrices', $product, ['prices' => [['id' => $priceRow, 'value' => $figure . '.00', 'override_value' => '', 'override_type' => 'start', 'price_status' => '1',
-            'publish_up' => '2026-01-05 10:00:00', 'publish_down' => '', 'quantity_start' => '', 'quantity_end' => '', 'currency_id' => '0', 'usergroup_id' => '0', 'user_id' => '0', 'country_id' => '0']]]);
+            ...$drawn, 'quantity_start' => '', 'quantity_end' => '', 'currency_id' => '0', 'usergroup_id' => '0', 'user_id' => '0', 'country_id' => '0']]]);
         $now = $changes($was, $productFacts($product));
         $check("[UF2] ★ the price window, saved by {$who}: the price and nothing else", [$saved, (float) ($now['alfa_items_prices[0].value'][1] ?? 0), array_diff_key($now, ['alfa_items_prices[0].value' => 1])], [[true, []], (float) $figure, []]);
         $holdProduct($product);
