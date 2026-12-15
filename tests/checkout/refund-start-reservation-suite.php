@@ -1614,25 +1614,29 @@ $R = $isolated(static function () use ($makeOrder, $payStub, $stub, $money, $del
     $pay = $payStub($order, 'DEL1', 100.0);
     $r = $stub->reserve($pay, $money('60.00'));
     [$refused, $said] = $deleteOrder($order);
-    $sentence = (string) PaymentLedger::orderDeleteRefusal(orderId: $order);
-    $first = [$refused, $said === $sentence, str_contains($said, '#' . $r['reservation']), $orderExists($order)];
+    $first = [$refused, str_contains($said, 'refund #' . $r['reservation'] . ' (Pending)'), $orderExists($order)];
     $typedOrder = $makeOrder('DEL2', 100.0);
     $payStub($typedOrder, 'DEL2', 100.0);
-    $pendingRow($typedOrder, 0, '20.00');
-    [$typedRefused] = $deleteOrder($typedOrder);
+    $typed = $pendingRow($typedOrder, 0, '20.00');
+    [$typedRefused, $typedSaid] = $deleteOrder($typedOrder);
     PaymentLedger::releaseRefund(reservationId: $r['reservation'], reason: 'the provider declined it');
-    [$afterRelease] = $deleteOrder($order);
+    [$afterRelease, $releasedSaid] = $deleteOrder($order);
     $settledOrder = $makeOrder('DEL3', 100.0);
     $settledPay = $payStub($settledOrder, 'DEL3', 100.0);
-    PaymentLedger::refundPayment($settledPay, $money('30.00'), ['gateway_moved' => true, 'transaction_id' => 'del3-' . $run]);
-    [$settledDeleted] = $deleteOrder($settledOrder);
+    $settled = PaymentLedger::refundPayment($settledPay, $money('30.00'), ['gateway_moved' => true, 'transaction_id' => 'del3-' . $run]);
+    [$settledDeleted, $settledSaid] = $deleteOrder($settledOrder);
 
-    return [$first, [$typedRefused, $orderExists($typedOrder)], [$afterRelease, $orderExists($order)], [$settledDeleted, $orderExists($settledOrder)]];
+    return [
+        $first,
+        [$typedRefused, str_contains($typedSaid, 'refund #' . $typed . ' (Pending)'), $orderExists($typedOrder)],
+        [$afterRelease, str_contains($releasedSaid, 'payment #' . $pay . ' (Completed).'), $orderExists($order)],
+        [$settledDeleted, str_contains($settledSaid, 'refund #' . $settled['refund_id'] . ' (Refunded)'), $orderExists($settledOrder)],
+    ];
 });
 $check(
-    '[RQ23] an order with a gateway\'s refund request in flight is not deleted (the model, as the admin list, the edit screen and the REST API use it): the sentence names the reservation; nor one with a typed refund not settled; once the request is released the order is deleted, and an order whose refund is settled is deleted (the existing rules allow both)',
+    '[RQ23] an order with a gateway\'s refund request in flight is not deleted (the model, as the admin list, the edit screen and the REST API use it): the sentence names the reservation; nor one with a typed refund not settled; once the request is released its payment that came in keeps it, and a settled refund keeps its order (OrderEvidence)',
     $R,
-    [[false, true, true, true], [false, true], [true, false], [true, false]],
+    [[false, true, true], [false, true, true], [false, true, true], [false, true, true]],
 );
 $R = $isolated(static function () use ($unreconciled, $order2, $deleteOrder, $orderExists): array {
     [$id, $outcome] = $unreconciled('odel');
@@ -1732,20 +1736,20 @@ $R = array_map(static fn (string $byHand) => $isolated(static function () use ($
     return [$byHand, $set, $settled['outcome'], $status($r['reservation']), PaymentLedger::refundStartRefusal(orderId: $order2) !== null];
 }), ['pending', 'cancelled']);
 $check('[RQ26] (1) the payment set pending, or cancelled, by hand during the provider call: the settle answers UNRECONCILED (the order\'s books no longer hold that payment\'s money), the reservation stays pending under the provider\'s id and the order holds the refund block', $R, [['pending', true, PaymentLedger::OUTCOME_UNRECONCILED, 'pending', true], ['cancelled', true, PaymentLedger::OUTCOME_UNRECONCILED, 'pending', true]]);
-$R = $isolated(static function () use ($makeOrder, $payStub, $stub, $money, $deleteOrder, $orderExists): array {
+$R = $isolated(static function () use ($makeOrder, $payStub, $stub, $money, $deleteOrder, $orderExists, $db, $p): array {
     $order = $makeOrder('DEL4', 100.0);
-    $pay = $payStub($order, 'DEL4', 100.0);
-    $r = $stub->reserve($pay, $money('30.00'));
+    $stub->reserve($payStub($order, 'DEL4', 100.0), $money('30.00'));
+    $unpaid = $makeOrder('DEL5', 100.0);
+    $attempt = $payStub($unpaid, 'DEL5', 100.0);
+    $db->setQuery("UPDATE `{$p}alfa_order_payments` SET transaction_status = 'pending' WHERE id = {$attempt}")->execute();
     P262StubGateway::$deleteAsked = 0;
     [$refused] = $deleteOrder($order);
     $askedWhileRefused = P262StubGateway::deleteAsked();
-    PaymentLedger::releaseRefund(reservationId: $r['reservation'], reason: 'the provider declined it');
-    [$deleted] = $deleteOrder($order);
-    $method = new \ReflectionMethod(PaymentLedger::class, 'orderDeleteRefusal');
+    [$deleted] = $deleteOrder($unpaid);
 
-    return [$refused, $askedWhileRefused, $deleted, P262StubGateway::deleteAsked() > 0, $orderExists($order), $method->isPublic() && $method->isStatic()];
+    return [$refused, $askedWhileRefused, $orderExists($order), $deleted, P262StubGateway::deleteAsked() > 0, $orderExists($unpaid)];
 });
-$check('[RQ26] (2) an order with a reservation is refused before any payment plugin is asked (the stub gateway was asked nothing); released, it is deleted and the plugin is asked; PaymentLedger::orderDeleteRefusal() is public static', $R, [false, 0, true, true, false, true]);
+$check('[RQ26] (2) an order with a reservation is refused before any payment plugin is asked (the stub gateway was asked nothing); one whose payment never came in is deleted and the plugin is asked', $R, [false, 0, true, true, true, false]);
 $R = $isolated(static function () use ($stub, $pay2, $order2, $money, $run, $refundRows): array {
     $r = $stub->reserve($pay2, $money('60.00'));
     PaymentLedger::holdRefund(reservationId: $r['reservation'], providerRefundId: 'rq26-3a-' . $run);
