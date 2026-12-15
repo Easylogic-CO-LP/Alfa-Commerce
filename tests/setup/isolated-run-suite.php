@@ -89,9 +89,9 @@
  *         run's is. A process of the run reads the same range; the seam's copies of the run's tables number from a
  *         range above it
  *
- * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run in
- * memory, and its worker on a site; IR11, IR13, IR14 and IR16 run a run in memory; IR21 runs one in memory and one on a
- * site; IR4, IR5, IR8, IR12, IR17, IR18 and IR19 run only on a site (SKIP elsewhere).
+ * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run
+ * in memory, and its worker on a site; IR11, IR13, IR14 and IR16 run a run in memory; IR21 runs one in memory and one
+ * on a site; IR4, IR5, IR8, IR12, IR17, IR18 and IR19 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -344,7 +344,7 @@ if ($numbers !== '') {
 
     foreach ($rows as $table => $row) {
         $first = $insert($table, $row);
-        // A row with a number of its own, which none of the shop's has, keeps it, and the next one goes on from the range.
+        // A row with a number of its own, which no row of the shop's has, keeps it; the next one is of the range.
         $stated = IsolatedRun::base() - 1;
         $insert($table, ['id' => $stated] + array_merge($row, $table === 'users' ? ['username' => 'alfa-run-stated', 'email' => 'alfa-run-stated@example.invalid'] : []));
         $second = $insert($table, array_merge($row, $table === 'users' ? ['username' => 'alfa-run-second', 'email' => 'alfa-run-second@example.invalid'] : []));
