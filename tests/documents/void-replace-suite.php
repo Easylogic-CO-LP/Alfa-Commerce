@@ -187,6 +187,9 @@
  * everything, the one end there is; [TS] counts the shop's tables and media
  * files as they were before the first fixture, and [SH2] finds no refusal.
  *
+ * Every entry the run's orders are given is read as the order's History tab reads it: [HL], none is left in the
+ * words it was stored with (harness HistoryLines).
+ *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
@@ -210,6 +213,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HistoryLines.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
@@ -8143,6 +8147,7 @@ CHILD;
         "\n       at ", $unexpected->getFile(), ':', $unexpected->getLine(), "\n";
 }
 
+$check('[HL] ★ every entry the run\'s orders were given reads on the History tab in the reader\'s language, none in its stored words (harness HistoryLines)', HistoryLines::unsaid(db: $db), []);
 $check('[SH2] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\nvoid replace: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";

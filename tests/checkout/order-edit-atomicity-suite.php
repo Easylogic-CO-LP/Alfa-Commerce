@@ -42,6 +42,9 @@
  * before the first fixture, on a connection of the census's own and by the
  * shop's prefix (harness/BackgroundTables.php).
  *
+ * Every entry the run's orders are given is read as the order's History tab reads it: [HL], none is left in the
+ * words it was stored with (harness HistoryLines).
+ *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
@@ -63,6 +66,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HistoryLines.php';
 // The run's tables, before anything reads the database: every process of the run is on them from here on.
 $isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'zoea', settings: []);
 $isolatedRun->heldOrders();
@@ -1542,6 +1546,7 @@ try {
 
     echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'])))), '; user_info=', implode(',', array_unique(array_map('intval', (array) ($created['userinfo'])))), '; series=', implode(',', array_unique(array_map('intval', (array) ($created['series'])))), '; group=', $groupId, '; actor=', $actorId, "\n";
 
+    $check('[HL] ★ every entry the run\'s orders were given reads on the History tab in the reader\'s language, none in its stored words (harness HistoryLines)', HistoryLines::unsaid(db: $db), []);
     $check('no statement of the run named a table of the shop\'s (each refused before it ran)', IsolatedRun::refused(), []);
     $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $shopPrefix);
     BackgroundTables::say(judged: $counted, arm: 'census');
