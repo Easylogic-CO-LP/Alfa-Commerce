@@ -16,7 +16,7 @@ use RuntimeException;
 
 /**
  * A stock command that would take more from a stock record than it holds, while the shop does not allow a record below
- * zero (Options, Inventory, Allow negative physical stock). Nothing is written when this is thrown.
+ * zero (Options, General, Stock: Allow negative physical stock). Nothing is written when this is thrown.
  *
  * getMessage() is the English text for logs; noticeText() is the sentence staff read, as its key and values.
  *

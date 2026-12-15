@@ -168,7 +168,9 @@ class StockBridge
     }
 
     /**
-     * One problem of the pre-issue dry run as staff read it, as its language key and its values.
+     * One problem of the pre-issue dry run as staff read it, as its language key and its values. A line whose
+     * combination is gone says where its stock identity is recorded; one whose product is gone says only that, since no
+     * stock identity is left to record for it.
      *
      * @param array $problem An entry of {@see InventoryService::commitmentProblems()} or restoreProblems().
      *
@@ -195,7 +197,9 @@ class StockBridge
                 InventoryAvailabilityService::formatQuantity(value: (float) $problem['present']),
             ),
             // identity_gone
-            default => NotificationText::key('COM_ALFA_DOCUMENTS_REFUSED_STOCK_IDENTITY', InventoryLineUnresolvedException::lineText($problem)),
+            default => (int) ($problem['combination_id'] ?? 0) > 0
+                ? NotificationText::key('COM_ALFA_DOCUMENTS_REFUSED_STOCK_IDENTITY', InventoryLineUnresolvedException::lineText($problem))
+                : InventoryLineUnresolvedException::lineText($problem),
         };
     }
 

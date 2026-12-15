@@ -1200,7 +1200,7 @@ try {
         0.0,
         DocumentHelper::STATUS_ISSUED,
         $creditW->number_formatted . ' was not voided: it put goods back in stock when it was issued, and they cannot be taken out again. Stock of '
-            . '#' . $itemId . ' (#' . $comboB . ') at ' . $locationW . ' was not changed: it holds 0 and this would take 1, and stock below zero is not allowed (see Options > Inventory).'
+            . '#' . $itemId . ' (#' . $comboB . ') at ' . $locationW . ' was not changed: it holds 0 and this would take 1, and stock below zero is not allowed (see Options > General > Stock).'
             . ' Correct the stock, then void it.',
         true,
     ]);

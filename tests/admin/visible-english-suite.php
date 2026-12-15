@@ -33,6 +33,7 @@
  *   [V7] ★ the words around a reason and a list: a sentence that carries a reason ends with one full stop after it; a
  *        list whose items may hold commas takes its separator from the language file, never a ";" written into the
  *        code, which is the question mark in Greek.
+ *   [V8] a text that sends staff to the Options names a tab they have, by its label, and a group of that tab.
  *
  * Nothing is run: the files are read.
  *
@@ -651,6 +652,36 @@ $check('[V7] ★ every sentence that carries a reason ends with one full stop af
     array_values(array_filter(array_keys($carriers), static fn (string $key): bool => preg_match('/^' . $key . '="[^"]*[^.]: %s\."$/m', $ini) !== 1)),
 ], [true, []]);
 $check('[V7] ★ nothing a person reads is joined with a ";" of the code: a list of such items takes COM_ALFA_LIST_SEPARATOR', [$joined, $hasWord('COM_ALFA_LIST_SEPARATOR')], [$allowed, true]);
+
+// ── V8 ──────────────────────────────────────────────────────────────────────
+echo "V8 the places of the Options\n";
+$texts = parse_ini_string($read('administrator/languages/en-GB/com_alfa.ini'), false, INI_SCANNER_RAW) ?: [];
+$said = static fn (SimpleXMLElement $set): string => (string) ($texts[(string) $set['label']] ?? $set['label']);
+$places = [];
+
+foreach (simplexml_load_string($read('administrator/config.xml')) ?: [] as $tab) {
+    $places[$said($tab)] = array_map($said, iterator_to_array($tab->fieldset ?? [], false));
+}
+
+$sent = 0;
+$nowhere = [];
+
+foreach ($texts as $key => $words) {
+    preg_match_all('~Options > ([^.;:"]+)~', (string) $words, $found);
+
+    foreach ($found[1] as $place) {
+        $sent++;
+        [$tab, $group] = explode(' > ', $place, 3) + [1 => null];
+        $begins = static fn (string $part): Closure => static fn (string $label): bool => str_starts_with($part, $label);
+        $tabs = array_filter(array_keys($places), $begins($tab));
+
+        if ($tabs === [] || ($group !== null && array_filter(array_merge(...array_map(static fn (string $name): array => $places[$name], $tabs)), $begins($group)) === [])) {
+            $nowhere[] = $key . ': Options > ' . $place;
+        }
+    }
+}
+
+$check('[V8] a text that sends staff to the Options names a tab they have, and a group of that tab (' . $sent . ' places)', [\count($places) > 5, $sent > 5, $nowhere], [true, true, []]);
 
 echo "\nvisible english: {$pass} passed, {$fail} failed\n";
 

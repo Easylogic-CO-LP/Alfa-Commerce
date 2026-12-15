@@ -1204,6 +1204,33 @@ try {
         ]);
         $check('[E3] no document exists for the order',
             (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE id_order = {$sold['order']}"), 0);
+
+        // A product sold by itself, 2 of it out, is gone: no stock identity is left to record for its line.
+        $alone = $fx->item(columns: []);
+        $fx->receive(itemId: $alone, combinationId: null, quantity: 5.0);
+        $aloneOrder = $fx->order(lines: [['item_id' => $alone, 'combination_id' => null, 'quantity' => 2]]);
+        $aloneLine = $aloneOrder['line_ids'][0];
+        $k()->commitReservation(
+            request: new CommitmentRequest(sourceType: 'order', sourceId: $aloneOrder['order_id'], lines: [[
+                'item_id' => $alone,
+                'combination_id' => 0,
+                'quantity' => 2.0,
+                'ordered' => 2.0,
+                'line_id' => $aloneLine,
+                'mode' => 'target',
+            ]]),
+            context: $ctx,
+        );
+        $fx->dropItemRow(itemId: $alone);
+        $refusal = $threw(static fn () => StockBridge::validateForIssue(
+            docType: $restoreType,
+            orderId: $aloneOrder['order_id'],
+            lines: [['id_order_item' => $aloneLine, 'id_item' => $alone, 'id_combination' => 0, 'quantity' => 2, 'movement_bound' => 2]],
+            isCombined: false,
+        ));
+
+        $check('[E3] a line whose product is gone is refused with that sentence alone: no stock identity is left to record for it', $refusal instanceof DocumentRefusedException ? $refusal->operatorText() : $short($refusal),
+            Text::sprintf('COM_ALFA_DOCUMENTS_REFUSED_STOCK', Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT', $aloneLine, $alone)));
     }
 } catch (\Throwable $e) {
     $armFailed('E3', $e);
