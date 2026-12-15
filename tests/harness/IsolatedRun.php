@@ -25,6 +25,15 @@
  * rows there. A table's foreign keys point at the run's tables, and the tables they point at come too, with the shop's
  * rows only when they are configuration.
  *
+ * ITS NUMBERS. Every table a run lays that numbers its own rows starts at a range of the run's (base()), as the seam's
+ * copies do, by the one rule of it (ProcessSeam::range()): no row a run makes has a number the shop gives. Before it, a
+ * run went on from the shop's next number, so the run's first user had the number of the shop's next visitor, and a row
+ * of the shop's that named the visitor was told as the run's (ProcessSeam::attribution()). A row laid with the shop's
+ * keeps its number, and so does one a suite inserts with a number of its own. A table whose number column is too small
+ * for the range (NARROW) is never widened, the run's tables being the shop's own: it goes on from the shop's next
+ * number, and its rows are told from the shop's by something else than their number. In memory the same holds for the
+ * component's tables (componentTables()). A table a suite makes itself is numbered as the suite makes it.
+ *
  * A RUN THAT STOPPED. start() drops every table an earlier run of the same word left (a run killed before its end) and
  * names them (swept), never a table of the shop's.
  *
@@ -220,8 +229,14 @@ final class IsolatedRun
     /** A table of a run, by its prefix: the run's word, six hex digits, _. */
     private const RUN_TABLE = '/^z[a-z]{2,10}[0-9a-f]{6}_/';
 
-    /** @var array{prefix: string, site: string, log: string}|null The run this process is on, null when none. */
+    /** The types of a number column that cannot hold the range's numbers (ITS NUMBERS). */
+    private const NARROW = ['tinyint', 'smallint', 'mediumint'];
+
+    /** @var array{prefix: string, site: string, log: string, base: int}|null The run this process is on, or none. */
     private static ?array $run = null;
+
+    /** @var int The first id of the run's range, on a site and in memory; 0 when no run is on. */
+    private static int $base = 0;
 
     /** @var string|null The prefix the run's folders are named by (folderOf()); null when no run is on. */
     private static ?string $folders = null;
@@ -355,6 +370,7 @@ final class IsolatedRun
 
         // Caching off and the run's cache in a folder of its own, as the seam keeps a process's.
         ProcessSeam::ownCache();
+        self::$base = ProcessSeam::range();
 
         // No process of the run reaches the mailer: every message is refused and kept in the run's log folder.
         MailOff::engage(record: $log . '/' . self::MAIL);
@@ -402,7 +418,8 @@ final class IsolatedRun
             }
 
             $columns = [];
-            // A column that numbers itself is SQLite's INTEGER PRIMARY KEY; its PRIMARY KEY line then goes.
+            // A column that numbers itself is SQLite's INTEGER PRIMARY KEY AUTOINCREMENT, which goes on from the number
+            // kept for its table (ownNumbers()); its PRIMARY KEY line then goes.
             $numbered = preg_match('/^\s*`(\w+)`[^\n]*AUTO_INCREMENT/m', $body, $own) === 1 ? $own[1] : null;
 
             foreach (explode("\n", $body) as $line) {
@@ -415,7 +432,7 @@ final class IsolatedRun
                 }
 
                 if ($numbered !== null && str_starts_with($line, '`' . $numbered . '`')) {
-                    $columns[] = '`' . $numbered . '` INTEGER PRIMARY KEY';
+                    $columns[] = '`' . $numbered . '` INTEGER PRIMARY KEY AUTOINCREMENT';
 
                     continue;
                 }
@@ -433,6 +450,40 @@ final class IsolatedRun
 
         if ($made === []) {
             self::fail('The install SQL ' . $installSql . ' makes no table.');
+        }
+
+        $this->ownNumbers($made);
+    }
+
+    /**
+     * The tables given number their next row from the run's range (ITS NUMBERS): the first one base() + 1. A table that
+     * numbers no row of its own is passed over, and on MySQL one whose number column is too small (NARROW).
+     *
+     * @param  list<string>  $tables  The run's tables, just laid, without the prefix.
+     */
+    private function ownNumbers(array $tables): void
+    {
+        $db = $this->db;
+        $prefix = $db->getPrefix();
+        $laid = array_flip(array_map(static fn (string $table): string => $prefix . $table, $tables));
+
+        if (!$this->onSite) {
+            foreach ($db->setQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE '% PRIMARY KEY AUTOINCREMENT%'")->loadColumn() ?: [] as $table) {
+                if (isset($laid[$table])) {
+                    $db->setQuery('INSERT INTO sqlite_sequence (name, seq) VALUES (' . $db->quote((string) $table) . ', ' . self::$base . ')')->execute();
+                }
+            }
+
+            return;
+        }
+
+        foreach ($db->setQuery(
+            'SELECT TABLE_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE ' . $db->quote(str_replace('_', '\\_', $prefix) . '%')
+            . " AND EXTRA LIKE '%auto_increment%'",
+        )->loadRowList() ?: [] as [$table, $type]) {
+            if (isset($laid[$table]) && !\in_array(strtolower((string) $type), self::NARROW, true)) {
+                $db->setQuery('ALTER TABLE ' . $db->quoteName((string) $table) . ' AUTO_INCREMENT = ' . (self::$base + 1))->execute();
+            }
         }
     }
 
@@ -477,8 +528,9 @@ final class IsolatedRun
 
         $prefix = $this->db->getPrefix();
         $tables = $this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: [];
+        $made = [];
 
-        self::own(function () use ($tables, $prefix): void {
+        self::own(function () use ($tables, $prefix, &$made): void {
             foreach ($tables as $table) {
                 $name = substr((string) $table, \strlen($this->sitePrefix));
 
@@ -488,9 +540,11 @@ final class IsolatedRun
                 }
 
                 $this->db->setQuery('CREATE TABLE ' . $this->db->quoteName($prefix . $name) . ' LIKE ' . $this->db->quoteName((string) $table))->execute();
+                $made[] = $name;
             }
         });
 
+        $this->ownNumbers($made);
         $this->ownFolders();
     }
 
@@ -703,6 +757,7 @@ final class IsolatedRun
         $this->ownFolders();
         $laid = array_map('strval', array_keys($rows));
         sort($laid);
+        $this->ownNumbers($laid);
 
         return $laid;
     }
@@ -735,7 +790,7 @@ final class IsolatedRun
     {
         $stated = json_decode((string) getenv(self::ENV), true);
 
-        if (!\is_array($stated) || !isset($stated['prefix'], $stated['site'], $stated['log'])) {
+        if (!\is_array($stated) || !isset($stated['prefix'], $stated['site'], $stated['log'], $stated['base'])) {
             return;
         }
 
@@ -750,7 +805,8 @@ final class IsolatedRun
         ProcessSeam::ownCache();
         MailOff::engage(record: (string) $stated['log'] . '/' . self::MAIL);
         $db = self::driver($container, (string) $stated['prefix']);
-        self::$run = ['prefix' => (string) $stated['prefix'], 'site' => (string) $stated['site'], 'log' => (string) $stated['log']];
+        self::$run = ['prefix' => (string) $stated['prefix'], 'site' => (string) $stated['site'], 'log' => (string) $stated['log'], 'base' => (int) $stated['base']];
+        self::$base = (int) $stated['base'];
         self::outsideOf($db);
     }
 
@@ -778,6 +834,15 @@ final class IsolatedRun
         }
 
         throw new \RuntimeException($process . ' booted on ' . ($stated === null ? 'the shop\'s tables' : 'another run\'s') . ', not on the run\'s: refused, so nothing it runs reaches them');
+    }
+
+    /**
+     * The first id of the run's range: every row a table of the run numbers is above it (ITS NUMBERS). 0 when no run is
+     * on.
+     */
+    public static function base(): int
+    {
+        return self::$base;
     }
 
     /**
@@ -1080,7 +1145,7 @@ final class IsolatedRun
         self::makeFolders(word: $word, prefix: $prefix);
 
         // From here on every statement of the run is guarded, in this process and in every process it starts.
-        self::$run = ['prefix' => $prefix, 'site' => $sitePrefix, 'log' => (string) $container->get('config')->get('log_path')];
+        self::$run = ['prefix' => $prefix, 'site' => $sitePrefix, 'log' => (string) $container->get('config')->get('log_path'), 'base' => self::$base];
         putenv(self::ENV . '=' . json_encode(self::$run));
         self::outsideOf($db);
 
@@ -1327,8 +1392,9 @@ final class IsolatedSqlite extends SqliteDriver
             ),
         );
 
+        // SQLite's own table, which keeps the numbers its tables go on from, is none of the run's.
         if ($sql === 'SHOW TABLES') {
-            return "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name";
+            return "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'sqlite_sequence' ORDER BY name";
         }
 
         // A pattern as MySQL takes it: _ and % its wildcards, a backslash before either for itself.

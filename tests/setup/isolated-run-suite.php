@@ -53,8 +53,6 @@
  *         level deep as the harness's helpers queue theirs, still finds the run's log folder; a process forked from
  *         the run's that ends with its shutdown functions leaves it; when the run's process ends it is gone (on a site
  *         the run's tables go by the same end)
- *
- * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run in
  *   [IR14] ★ the run's files: a run in memory (as on a site, ITS FILES) has its own upload folder and download store
  *         under the root it runs from, which the media code and the download store take (the store's guard files
  *         there), before and after the suite sets Joomla's components (IsolatedRun::components()); components set
@@ -83,8 +81,17 @@
  *   [IR18] ★ on a site's MySQL: a run whose extensions table is a suite's own, narrower than the shop's, holds the
  *         component's row with the columns both have, its settings naming the run's folders (build 87: translation-reads
  *         stopped there, a column the suite's table lacks)
+ *   [IR21] ★ no number a run gives is one the shop gives (IsolatedRun, ITS NUMBERS): every table of a run that numbers
+ *         its own rows starts at the run's range, in memory and on a site's MySQL, whichever way it was laid; the first
+ *         user, order and product of a run are numbered from it, a row with a number of its own keeps it, and a number
+ *         column too small for the range is left as it is. ★ A row of the shop's that names the number its next user,
+ *         order or product will have is not told as the run's (ProcessSeam::attribution()), and one that names the
+ *         run's is. A process of the run reads the same range; the seam's copies of the run's tables number from a
+ *         range above it
  *
- * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8, IR12, IR17, IR18 and IR19 run only on a site (SKIP elsewhere).
+ * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run
+ * in memory, and its worker on a site; IR11, IR13, IR14 and IR16 run a run in memory; IR21 runs one in memory and one
+ * on a site; IR4, IR5, IR8, IR12, IR17, IR18 and IR19 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -149,10 +156,12 @@ if (isset($options['early'])) {
 // [IR5]'s run boots the site as a suite does, for the workers it starts; every other part reaches Joomla through
 // bootstrap.php alone.
 $lock = isset($options['lock']);
+$numbers = (string) ($options['numbers'] ?? '');
+$framework = $lock || \in_array($numbers, ['site', 'process'], true);
 \define('_JEXEC', 1);
-\define('JPATH_BASE', $lock ? $docroot : $docroot . '/administrator');
+\define('JPATH_BASE', $framework ? $docroot : $docroot . '/administrator');
 
-if ($lock) {
+if ($framework) {
     $_SERVER['HTTP_HOST'] = 'localhost';
     $_SERVER['REQUEST_URI'] = '/';
     $_SERVER['SCRIPT_NAME'] = '/index.php';
@@ -273,6 +282,97 @@ if (isset($options['copied'])) {
     $copied->siteTables();
     ProcessSeam::engage($copied->db, 'languages');
     echo json_encode(['prefix' => $copied->db->getPrefix(), 'holds' => ProcessSeam::holds('languages')]) . "\n";
+    exit(0);
+}
+
+// [IR21]: a process a run started, which adopts the run before it reads the database, says the range it is on.
+if ($numbers === 'process') {
+    IsolatedRun::adopt();
+    echo json_encode(['base' => IsolatedRun::base()]) . "\n";
+    exit(0);
+}
+
+// [IR21]'s runs, each in a process of its own, one on a site and one in memory: the component's tables of a site as the
+// shop has them, and one of an install SQL of the suite's own whose number column is too small for the range; in memory
+// the component's tables from its install SQL. What its tables number is printed for the suite.
+if ($numbers !== '') {
+    $onSite = $numbers === 'site';
+    $numbered = IsolatedRun::start(docroot: $docroot, installed: $onSite, word: 'zirnumber', settings: []);
+    $ndb = $numbered->db;
+    $small = tempnam(sys_get_temp_dir(), 'zir');
+    file_put_contents($small, "CREATE TABLE IF NOT EXISTS `#__alfa_zir_small` (\n  `id` smallint NOT NULL AUTO_INCREMENT,\n  `n` int(11) NOT NULL,\n  PRIMARY KEY (`id`)\n);\n");
+
+    if ($onSite) {
+        $numbered->heldOrders();
+        $numbered->siteTables();
+        $numbered->componentTables(installSql: $small);
+    } else {
+        $numbered->componentTables(installSql: $installSql);
+    }
+
+    unlink($small);
+    $said = ['starts' => [], 'others' => [], 'made' => []];
+    // Where each table that numbers its own rows starts, before the run makes one: from the run's range, or not.
+    foreach ($ndb->getTableList() as $table) {
+        if ($onSite && !str_starts_with($table, $ndb->getPrefix())) {
+            continue;
+        }
+
+        $definition = (string) ($onSite ? $ndb->setQuery('SHOW CREATE TABLE ' . $ndb->quoteName($table))->loadRow()[1]
+            : $ndb->setQuery('SELECT sql FROM sqlite_master WHERE name = ' . $ndb->quote($table))->loadResult());
+
+        if (!str_contains($definition, $onSite ? ' AUTO_INCREMENT,' : ' AUTOINCREMENT')) {
+            continue;
+        }
+
+        $next = $onSite ? (preg_match('/\bAUTO_INCREMENT=(\d+)/', $definition, $number) === 1 ? (int) $number[1] : 1)
+            : 1 + (int) $ndb->setQuery('SELECT seq FROM sqlite_sequence WHERE name = ' . $ndb->quote($table))->loadResult();
+        $said[$next === IsolatedRun::base() + 1 ? 'starts' : 'others'][] = substr($table, \strlen($ndb->getPrefix()));
+    }
+
+    $moment = gmdate('Y-m-d H:i:s');
+    $rows = [
+        'alfa_orders' => ['id_currency' => 0, 'modified' => $moment, 'created' => $moment],
+        'alfa_items' => ['id_category_default' => 0, 'modified' => $moment],
+    ] + ($onSite ? ['users' => ['name' => 'Alfa test run numbers', 'username' => 'alfa-run-numbers', 'email' => 'alfa-run-numbers@example.invalid', 'registerDate' => $moment, 'params' => '{}']] : []);
+    $insert = static function (string $table, array $row) use ($ndb): int {
+        $object = (object) $row;
+        $ndb->insertObject('#__' . $table, $object);
+
+        return (int) $ndb->insertid();
+    };
+
+    foreach ($rows as $table => $row) {
+        $first = $insert($table, $row);
+        // A row with a number of its own, which no row of the shop's has, keeps it; the next one is of the range.
+        $stated = IsolatedRun::base() - 1;
+        $insert($table, ['id' => $stated] + array_merge($row, $table === 'users' ? ['username' => 'alfa-run-stated', 'email' => 'alfa-run-stated@example.invalid'] : []));
+        $second = $insert($table, array_merge($row, $table === 'users' ? ['username' => 'alfa-run-second', 'email' => 'alfa-run-second@example.invalid'] : []));
+        $said['made'][$table] = [$first, $second, (int) $ndb->setQuery('SELECT COUNT(*) FROM ' . $ndb->quoteName('#__' . $table) . ' WHERE id = ' . $stated)->loadResult()];
+        FixtureIds::id($table, $first);
+    }
+
+    if ($onSite) {
+        $said['small'] = [$insert('alfa_zir_small', ['n' => 1]), $ndb->setQuery("SHOW COLUMNS FROM `#__alfa_zir_small` WHERE Field = 'id'")->loadAssoc()['Type']];
+        // The shop's next numbers, read on the census's connection, and what a row of the shop's that names them is.
+        $census = BackgroundTables::second();
+        $site = (string) IsolatedRun::site();
+        $names = ['users' => 'user_id', 'alfa_orders' => 'id_order', 'alfa_items' => 'item_id'];
+        $next = static fn (string $table): int => preg_match('/\bAUTO_INCREMENT=(\d+)/', (string) $census->setQuery('SHOW CREATE TABLE ' . $census->quoteName($site . $table))->loadRow()[1], $number) === 1 ? (int) $number[1] : 1;
+        $said['shop names'] = array_map(static fn (string $table, string $column): ?string => ProcessSeam::attribution([$column => $next($table)]), array_keys($names), $names);
+        $said['run names'] = array_map(static fn (string $table): bool => ProcessSeam::attribution(['payload' => '{"about":' . $said['made'][$table][1] . '}']) !== null, array_keys($names));
+        $said['shop small'] = array_map(static fn (array $row): string => $row[0] . '.' . $row[1] . ' ' . $row[2], $census->setQuery(
+            'SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE ' . $census->quote(str_replace('_', '\\_', $site) . '%')
+            . " AND EXTRA LIKE '%auto_increment%' AND DATA_TYPE IN ('tinyint', 'smallint', 'mediumint') ORDER BY TABLE_NAME",
+        )->loadRowList() ?: []);
+        $process = ir_answer((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg('joomla=' . $docroot) . ' numbers=process 2>/dev/null'));
+        $said['process'] = ($process['base'] ?? null) === IsolatedRun::base();
+        // The seam's copies of the run's tables, made by this process on the run's driver.
+        ProcessSeam::engage($ndb, 'alfa_items');
+        $said['copy'] = [ProcessSeam::base() - IsolatedRun::base() >= 10_000, ProcessSeam::insert('alfa_items', $rows['alfa_items']) > ProcessSeam::base()];
+    }
+
+    echo json_encode(['base' => IsolatedRun::base()] + $said) . "\n";
     exit(0);
 }
 
@@ -986,6 +1086,45 @@ if ($site === null || !$site->onSite) {
         $copiedSaw['holds'] ?? null,
         $copiedPrefix !== '' ? array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => str_starts_with($table, $copiedPrefix))) : null,
     ], [true, []]);
+}
+
+// ── IR21 ────────────────────────────────────────────────────────────────────
+echo "IR21 the numbers a run gives\n";
+
+foreach (['memory' => !$noMemory('[IR21]'), 'site' => $site !== null && $site->onSite] as $where => $runs) {
+    if (!$runs) {
+        echo $where === 'site' ? "  SKIP [IR21] a run beside a shop is on a site: run the installed copy\n" : '';
+
+        continue;
+    }
+
+    $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'numbers=' . $where], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $numbersSaw = ir_answer($said);
+
+    if (!\is_array($numbersSaw)) {
+        echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
+        $numbersSaw = [];
+    }
+
+    $base = (int) ($numbersSaw['base'] ?? 0);
+    $tag = '[IR21] ★ ' . ($where === 'site' ? 'on the site: ' : 'in memory: ');
+    $check($tag . 'every table that numbers its own rows starts at the run\'s range, the number after its first id, but the one whose column is too small', [
+        $base >= 1_900_000_000, \count($numbersSaw['starts'] ?? []) > 60, $numbersSaw['others'] ?? null,
+    ], [true, true, $where === 'site' ? ['alfa_zir_small'] : []]);
+    $check($tag . 'the first rows of a run are numbered from its range, and a row with a number of its own keeps it',
+        $numbersSaw['made'] ?? null, array_fill_keys(['alfa_orders', 'alfa_items', ...($where === 'site' ? ['users'] : [])], [$base + 1, $base + 2, 1]));
+
+    if ($where === 'site') {
+        $check($tag . 'a row of the shop\'s naming its next user, order or product is not told as the run\'s; one naming the run\'s is', [$numbersSaw['shop names'] ?? null, $numbersSaw['run names'] ?? null], [[null, null, null], [true, true, true]]);
+        $check('[IR21] a number column too small for the range is not widened: its rows go on from the shop\'s count', $numbersSaw['small'] ?? null, [1, 'smallint(6)']);
+        echo '    number columns too small for the range among the site\'s own tables: ' . (isset($numbersSaw['shop small']) ? implode(', ', $numbersSaw['shop small']) ?: 'none' : 'not read') . "\n";
+        $check('[IR21] a process of the run is on its range, and the seam\'s copies of the run\'s tables number from one above it', [$numbersSaw['process'] ?? null, $numbersSaw['copy'] ?? null], [true, [true, true]]);
+    }
 }
 
 // ── IR18 ────────────────────────────────────────────────────────────────────

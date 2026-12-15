@@ -404,6 +404,10 @@ final class ProcessSeam
     /** The runner's slots, among them its gates. */
     private const SLOTS = 'alfa_task_slots';
 
+    /** The first id of the first range, far above any a shop numbers, and how many ids one holds (range()). */
+    private const RANGES = 1_900_000_000;
+    private const RANGE = 10_000;
+
     /** How many ids of a run's range are kept for groups; rows a copy numbers itself start above them. */
     private const GROUP_IDS = 5000;
 
@@ -532,7 +536,7 @@ final class ProcessSeam
                 throw new \LogicException('the seam is engaged outside a transaction only');
             }
 
-            $base = self::$base ?: 1_900_000_000 + random_int(0, 9_999) * 10_000;
+            $base = self::$base ?: self::range();
             $marker = $db->quoteName('#__alfa_process_seam');
             $db->setQuery('CREATE TEMPORARY TABLE ' . $marker . ' (run INT NOT NULL)')->execute();
             $db->setQuery('INSERT INTO ' . $marker . ' (run) VALUES (' . $base . ')')->execute();
@@ -1196,7 +1200,7 @@ final class ProcessSeam
         $table = self::name($table);
         $ours = array_filter(
             $row,
-            static fn ($value): bool => \is_int($value) && self::$base > 0 && $value > self::$base && $value < self::$base + 10_000,
+            static fn ($value): bool => \is_int($value) && self::$base > 0 && $value > self::$base && $value < self::$base + self::RANGE,
         );
 
         if ($row === [] || \array_key_exists(self::$serials[$table] ?? 'id', $row) || $ours === []) {
@@ -1437,7 +1441,7 @@ final class ProcessSeam
             if (\count($keys) === 1) {
                 $ours = (int) self::real()->setQuery(
                     'SELECT COUNT(*) FROM ' . self::real()->quoteName('#__' . $table) . ' WHERE ' . self::real()->quoteName($keys[0])
-                    . ' BETWEEN ' . self::$base . ' AND ' . (self::$base + 9_999),
+                    . ' BETWEEN ' . self::$base . ' AND ' . (self::$base + self::RANGE - 1),
                 )->loadResult();
 
                 if ($ours > 0) {
@@ -1679,6 +1683,31 @@ final class ProcessSeam
     public static function holds(string $table): bool
     {
         return isset(self::$tables[self::name($table)]);
+    }
+
+    /**
+     * The first id of a range for a run to number its rows from, one of 10,000 drawn at random: the one rule of it, for
+     * the seam's copies and for the tables of an IsolatedRun. Copies a process holds of a run's own tables take a range
+     * above the run's: a copy holds the run's rows, so its counter never goes below theirs, and from a range below it
+     * would number its own in the run's.
+     *
+     * @return int
+     *
+     * @since  3.0.0
+     */
+    public static function range(): int
+    {
+        $run = self::runBase();
+        $first = $run === 0 ? 0 : intdiv($run - self::RANGES, self::RANGE) + 1;
+
+        // The last of them is never a run's, so one is always above it.
+        return self::RANGES + random_int($first, $run === 0 ? 9_998 : 9_999) * self::RANGE;
+    }
+
+    /** The first id of the range of the IsolatedRun this process is on; 0 when it is on none. */
+    private static function runBase(): int
+    {
+        return class_exists('IsolatedRun', false) ? IsolatedRun::base() : 0;
     }
 
     /**
@@ -2193,7 +2222,8 @@ final class ProcessSeam
      * Whether a change of a real row is this run's, and why: the one rule untouched() counts a change of a table this
      * process holds by (the header), and ShopChanges a changed row by. The row names an id of this run's range in any
      * column, as a number or inside a text (a setting that names a group of the copy), or it names a record the run
-     * made or a user the run acted as or made (ShopChanges::namesRun()). A process that holds no copy has no range.
+     * made or a user the run acted as or made (ShopChanges::namesRun()). The range is the copies', or in a process
+     * that holds none the one its IsolatedRun numbers its tables from; a process on neither has none.
      *
      * @param array<string, mixed> $row The real row as it is now.
      *
@@ -2203,11 +2233,13 @@ final class ProcessSeam
      */
     public static function attribution(array $row): ?string
     {
-        if (self::$base > 0) {
+        $base = self::$base ?: self::runBase();
+
+        if ($base > 0) {
             foreach ($row as $column => $value) {
                 if (\is_scalar($value) && preg_match_all('/(?<!\d)\d{10}(?!\d)/', (string) $value, $numbers) > 0) {
                     foreach ($numbers[0] as $number) {
-                        if ((int) $number >= self::$base && (int) $number <= self::$base + 9_999) {
+                        if ((int) $number >= $base && (int) $number < $base + self::RANGE) {
                             return $column . ' names ' . $number . ', of this run\'s id range';
                         }
                     }
