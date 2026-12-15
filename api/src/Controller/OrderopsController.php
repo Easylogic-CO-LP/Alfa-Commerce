@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
@@ -980,9 +981,9 @@ class OrderopsController extends OrdersController
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
         }
 
-        // An order that names no currency is not moved. The transition
-        // refuses it too; asked here so the answer carries the refusal's own
-        // sentence, where a refused transition only says that it was refused.
+        // An order that names no currency is not moved, nor answered as it
+        // stands: asked before anything else is weighed. The transition
+        // refuses it too.
         OrderCurrency::of(orderId: $orderId);
 
         // Transition never validates the target. An unknown id writes a
@@ -1033,11 +1034,19 @@ class OrderopsController extends OrdersController
         }
 
         if (!$transition->save()) {
+            $refusal = $transition->refusal();
+
+            // Moved there by someone else between the read above and the transition's lock: as asked.
+            if ($refusal === null && AdminOrderModel::persistedStatus($orderId) === $toStatusId) {
+                return $this->displayItem($orderId);
+            }
+
             throw new Save(StaffWords::of(
                 'COM_ALFA_ORDER_STATUS_NOT_MOVED',
                 $orderId,
-                (string) (OrderStatusHelper::getById($fromStatusId)->name ?? $fromStatusId),
-                (string) (OrderStatusHelper::getById($toStatusId)->name ?? $toStatusId),
+                OrderStatusHelper::name($fromStatusId),
+                OrderStatusHelper::name($toStatusId),
+                StaffWords::reason(StaffWords::read($refusal ?? NotificationText::of('COM_ALFA_REFUSE_STATUS_LOG'))),
             ), 409);
         }
 

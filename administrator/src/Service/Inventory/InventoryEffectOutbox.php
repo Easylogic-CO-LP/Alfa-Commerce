@@ -17,7 +17,6 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
-use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Document\StockBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
@@ -338,8 +337,7 @@ final class InventoryEffectOutbox
      * 'refusalNotices', 'reservedFloorNotices' and 'failureNotices' carry the same
      * reasons as notification parameters (language keys and their values, never a
      * sentence translated in the request's language), for the notices a caller
-     * raises; 'failureNotices' only for a failure that has its own words (a unit
-     * held or without stock records), the others keep the service's message.
+     * raises and the order's history ({@see InventoryWords::failure()}).
      *
      * @param int $limit How many to take in one pass.
      * @param int|null $staleSeconds Reclaim window for claims whose worker died.
@@ -437,8 +435,8 @@ final class InventoryEffectOutbox
                 $summary['errors'][(int) $row->source_id] = ErrorText::of($e);
 
                 if ($status === self::STATUS_REFUSED) {
-                    $notice = self::refusalNotice(failure: $e);
-                    $reason = self::refusalReason(notice: $notice);
+                    $notice = InventoryWords::failure($e);
+                    $reason = InventoryWords::said($notice);
                     $byListener = InventoryRefusedException::in($e) !== null;
 
                     $summary['refused']++;
@@ -481,8 +479,8 @@ final class InventoryEffectOutbox
                         documentMessage: 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG',
                         terminal:        false,
                     );
-                } elseif ($e instanceof InventoryIntegrityException) {
-                    $summary['failureNotices'][(int) $row->source_id] = $e->noticeText();
+                } else {
+                    $summary['failureNotices'][(int) $row->source_id] = InventoryWords::failure($e);
                 }
 
                 // The last try the cap allows: the movement waits for staff from now on, and its notice says so.
@@ -493,7 +491,7 @@ final class InventoryEffectOutbox
 
                     self::announceRefusal(
                         row:             $row,
-                        reason:          $summary['reservedFloorNotices'][(int) $row->source_id] ?? $summary['failureNotices'][(int) $row->source_id] ?? ErrorText::of($e),
+                        reason:          $summary['reservedFloorNotices'][(int) $row->source_id] ?? $summary['failureNotices'][(int) $row->source_id],
                         orderMessage:    'COM_ALFA_NOTIFY_STOCK_ORDER_EXHAUSTED_MSG',
                         documentMessage: 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_EXHAUSTED_MSG',
                         terminal:        false,
@@ -742,44 +740,6 @@ final class InventoryEffectOutbox
     }
 
     /**
-     * A refusal as staff read it, in the request's language: the text of {@see self::refusalNotice()}.
-     *
-     * The administrator strings are loaded first because a drain runs from any
-     * request that moves an order, a storefront payment callback included.
-     *
-     * @param array|string $notice The refusal, as its notice keeps it.
-     *
-     *
-     * @since  2.0.0
-     */
-    private static function refusalReason(array|string $notice): string
-    {
-        StaffWords::load();
-
-        return NotificationText::readParameter($notice);
-    }
-
-    /**
-     * A refusal as its notice keeps it: a listener's sentence; one sentence per order line the inventory service
-     * refused, as its language key and its values ({@see InventoryLineUnresolvedException::noticeText()}), so every
-     * reader and the notice's snapshot say it in one language; else the service's own message, as written.
-     *
-     * @param Throwable $failure The refusal.
-     *
-     * @since  2.1.4
-     */
-    private static function refusalNotice(Throwable $failure): array|string
-    {
-        $listener = InventoryRefusedException::in($failure);
-
-        return match (true) {
-            $listener !== null => $listener->sentence(),
-            $failure instanceof InventoryLineUnresolvedException && $failure->lines !== [] => $failure->noticeText(),
-            default => ErrorText::of($failure),
-        };
-    }
-
-    /**
      * A document's movement a stock plugin refused waits for staff as a task of its order: written once, it fails at
      * its first run with the plugin's words, and stands in Background, where Run again tries the movement
      * ({@see OrderDocumentStock}). One task stands per document: while one waits (failed or held) the refusal is told
@@ -891,8 +851,8 @@ final class InventoryEffectOutbox
      *
      * @param object $row The outbox row.
      * @param mixed $reason The refusal as a notification parameter: language keys and
-     *                      their values ({@see self::refusalNotice()}), or the service's
-     *                      message as written; the screens escape it where they render it.
+     *                      their values, or words as written
+     *                      ({@see InventoryWords::failure()}); the screens escape it where they render it.
      * @param string $orderMessage Language key of an order's notice text; it takes one
      *                             value, the reason.
      * @param string $documentMessage Language key of a document's notice text; it takes
@@ -1090,8 +1050,7 @@ final class InventoryEffectOutbox
      *
      * @return array What the reconciliation reports.
      *
-     * @throws RuntimeException When a line would wait for stock with no reservation;
-     *                          its message is the operator's sentence.
+     * @throws InventoryClaimUnheldException When a line would wait for stock with no reservation.
      * @throws Throwable Whatever the reconciliation throws.
      *
      * @since  2.0.0
@@ -1118,7 +1077,7 @@ final class InventoryEffectOutbox
                 );
 
                 if ($unheld !== null) {
-                    throw new RuntimeException(message: $unheld);
+                    throw new InventoryClaimUnheldException(why: $unheld);
                 }
             }
 

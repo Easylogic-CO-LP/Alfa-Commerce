@@ -26,10 +26,10 @@
  *   [V5] the words: every word used exists in en-GB; the loader's name and the unreadable answer's sentence are on
  *        every Alfa page; every word a script reads with an English fallback is registered by a page of ours (or is
  *        Joomla's, registered by Joomla).
- *   [V6] ★ the ledgers (payments, disputes, shipments, the customer's credit), the documents and their REST answers
- *        refuse staff with a sentence of the language file; what they still say in English is listed with why no
- *        person of the shop reads it, and a listed method or sentence that is gone fails too. A reason that is put
- *        into another sentence begins with a small letter and has no full stop.
+ *   [V6] ★ the ledgers (payments, disputes, shipments, the customer's credit), the documents, an order's status changes
+ *        and stock movements, and their REST answers refuse staff with a sentence of the language file; what they still
+ *        say in English is listed with why no person of the shop reads it, and a listed method or sentence that is gone
+ *        fails too. A reason that is put into another sentence begins with a small letter and has no full stop.
  *   [V7] ★ the words around a reason and a list: a sentence that carries a reason ends with one full stop after it; a
  *        list whose items may hold commas takes its separator from the language file, never a ";" written into the
  *        code, which is the question mark in Greek.
@@ -86,7 +86,8 @@ const UNSEEN = [
 ];
 
 /**
- * The classes that refuse staff a payment, a refund, a dispute, a shipment, a customer's credit or a document.
+ * The classes that refuse staff a payment, a refund, a dispute, a shipment, a customer's credit, a document, an order's
+ * status or a stock movement.
  */
 const REFUSERS = [
     'administrator/src/Service/Order/PaymentLedger.php',
@@ -94,6 +95,8 @@ const REFUSERS = [
     'administrator/src/Service/Order/LedgerSupport.php',
     'administrator/src/Service/Order/OrderEvidence.php',
     'administrator/src/Service/Order/ShipmentLedger.php',
+    'administrator/src/Service/Order/Transition.php',
+    'administrator/src/Service/Order/InventoryBridge.php',
     'administrator/src/Service/Credit/CustomerCreditLedger.php',
     'administrator/src/Service/Credit/CreditNoteRefusedException.php',
     'api/src/Controller/OrderopsController.php',
@@ -113,7 +116,11 @@ const REFUSERS = [
     'administrator/src/Service/Document/PdfRenderer.php',
     'administrator/src/Service/Document/StockBridge.php',
     'administrator/src/Service/Document/VoidAndReplace.php',
+    'administrator/src/Service/Inventory/InventoryClaimUnheldException.php',
+    'administrator/src/Service/Inventory/InventoryEffectOutbox.php',
     'administrator/src/Service/Inventory/InventoryPhysicalFloorException.php',
+    'administrator/src/Service/Inventory/InventoryUnitException.php',
+    'administrator/src/Service/Inventory/InventoryWords.php',
     'api/src/Controller/DocumentsController.php',
 ];
 
@@ -175,6 +182,7 @@ const LEFT_IN_ENGLISH = [
         ],
         'OrderChargeLines.php' => ['shippingDiscountDetail', 'goodsMoneyLeft', 'creditLines', 'longDivision', 'shareBuckets'],
         'OrderItemLines.php' => ['buildSalesLines'],
+        'InventoryEffectOutbox.php' => ['apply'],
     ],
     'only a draft that a plugin or another program changed, or a row no code of ours writes, is refused with it' => [
         'CreditCalculator.php' => [
@@ -204,6 +212,9 @@ const LEFT_IN_ENGLISH = [
         'PdfRenderer.php' => ['pdfBytes: PdfRenderer: rendering produced no valid PDF', 'tmpDir'],
         'StockBridge.php' => ['SERVICE_CLOSING'],
         'InventoryPhysicalFloorException.php' => ['__construct'],
+        'InventoryUnitException.php' => ['__construct'],
+        'InventoryEffectOutbox.php' => ['drain', 'settleAbandoned'],
+        'Transition.php' => ['busy'],
     ],
     'no refusal: the text a row or the order\'s history keeps of what was done, or the answer that it is done' => [
         'PaymentLedger.php' => ['writeCreatedRowEntry', 'reevaluateAfterRefundEnded', 'logIdentified', 'logFactRow', 'logEditedRow', 'walletReturnPrefix', 'logReportResolved', 'reconcileReportedRefund', 'dismissReportedRefund'],
@@ -215,6 +226,7 @@ const LEFT_IN_ENGLISH = [
             'issueDraft: : shipping and fee choices recorded', 'voidDocument: Customer credit debit committed', 'voidDocument: Void of document #', 'replace: replaced by',
         ],
         'StockBridge.php' => ['applyFenced'],
+        'Transition.php' => ['reportStockDeferred', 'writeConsequences'],
     ],
     'the program that sent a REST request reads it: a field or a value that is not formed right' => [
         'PaymentLedger.php' => ['staffSettle'],
@@ -226,7 +238,11 @@ const LEFT_IN_ENGLISH = [
         ],
         'DocumentsController.php' => ['void', 'replace', 'html', 'requireDocument'],
     ],
-    'no sentence: the name of a font' => ['PdfRenderer.php' => ['pdfBytes: DejaVu Sans']],
+    'no sentence: the name of a font, or a piece of a query' => [
+        'PdfRenderer.php' => ['pdfBytes: DejaVu Sans'],
+        'InventoryEffectOutbox.php' => ['enqueue: INSERT IGNORE INTO', 'candidates: ASC LIMIT', 'strandedRows: ASC LIMIT'],
+        'InventoryUnitException.php' => ['variantValueIds'],
+    ],
 ];
 
 /**
@@ -592,7 +608,7 @@ foreach (REFUSERS as $file) {
     }
 }
 
-$check('[V6] ★ the ledgers, the documents and their REST answers refuse staff in words of the language file: no English sentence but those listed with why (' . \count(REFUSERS) . ' classes read)', $unlisted, []);
+$check('[V6] ★ the ledgers, the documents, an order\'s status changes and stock movements, and their REST answers refuse staff in words of the language file: no English sentence but those listed with why (' . \count(REFUSERS) . ' classes read)', $unlisted, []);
 $gone = [];
 
 foreach (LEFT_IN_ENGLISH as $files) {

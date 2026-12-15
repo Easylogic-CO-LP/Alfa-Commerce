@@ -28,6 +28,7 @@ use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryWords;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
@@ -597,7 +598,7 @@ final class DocumentIssuer
                             documentId: $documentId,
                             number:     (string) $numberFormatted,
                             reason:     (string) ($drained['errors'][$documentId] ?? 'unknown'),
-                            notice:     $drained['failureNotices'][$documentId] ?? null,
+                            notice:     $drained['failureNotices'][$documentId] ?? '',
                         );
                     }
                 } catch (Throwable $e) {
@@ -605,6 +606,7 @@ final class DocumentIssuer
                         documentId: $documentId,
                         number:     (string) $numberFormatted,
                         reason:     ErrorText::of($e),
+                        notice:     InventoryWords::failure($e),
                     );
                 }
             } else {
@@ -1079,7 +1081,7 @@ final class DocumentIssuer
             } catch (Throwable $e) {
                 $message = "document #{$documentId} put stock back when it was issued and that cannot be undone ("
                     . $e->getMessage() . '): the units may already be sold; correct stock manually, then void.';
-                $why = DocumentWords::stock($e);
+                $why = InventoryWords::refusal($e);
 
                 // The failure itself rides along, so a caller can tell the database's from a refusal.
                 throw $why === null
@@ -4103,13 +4105,13 @@ final class DocumentIssuer
      * @param int $documentId The issued document.
      * @param string $number Its formatted number, for the title.
      * @param string $reason Why the movement failed.
-     * @param mixed $notice The same reason as the notification's parameter, when it has its own words (language keys
-     *                      and their values); null for the reason as written.
+     * @param array|string $notice The same reason as staff read it, as the notification's parameter
+     *                             ({@see InventoryWords::failure()}).
      *
      *
      * @since  2.0.0
      */
-    private static function reportStockDeferred(int $documentId, string $number, string $reason, mixed $notice = null): void
+    private static function reportStockDeferred(int $documentId, string $number, string $reason, array|string $notice): void
     {
         self::logQuietly(
             entry:    "Document #{$documentId}: stock effect deferred: {$reason}"
@@ -4122,7 +4124,7 @@ final class DocumentIssuer
             NotificationHelper::push(
                 InventoryEffectOutbox::documentNoticeKey($documentId),
                 NotificationText::of('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', $number !== '' ? $number : '#' . $documentId),
-                InventoryEffectOutbox::noticeOptions(NotificationText::of('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $notice ?? $reason)),
+                InventoryEffectOutbox::noticeOptions(NotificationText::of('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $notice)),
             );
         } catch (Throwable) {
             // Advisory only: a failed notification never un-issues a document.

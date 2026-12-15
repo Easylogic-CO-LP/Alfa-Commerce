@@ -75,6 +75,24 @@ final class MysqlError
     }
 
     /**
+     * Whether the database stopped a work: a failure, or one it wraps, that carries a MySQL error number.
+     *
+     * @param Throwable $error The failure.
+     *
+     * @since  3.0.0
+     */
+    public static function stopped(Throwable $error): bool
+    {
+        for ($failure = $error; $failure !== null; $failure = $failure->getPrevious()) {
+            if (self::number(error: $failure) > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Whether a failure is another write holding the same rows at that moment: a deadlock (1213), which the server ended
      * by rolling the whole transaction back, or a lock wait that ran out (1205), on the failure or any it wraps. The
      * same work sent again a moment later finds the rows free.

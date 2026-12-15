@@ -33,6 +33,7 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
@@ -4951,21 +4952,15 @@ class OrderModel extends AlfaAdminModel
                 // A submitted 0 is not "leave it alone": it would persist a
                 // dangling reference that every later status lookup reads as
                 // "no status".
-                $reason = match (true) {
-                    $candidate <= 0 => 'no target status given',
-                    // Creation asks only the structural question: there is no
-                    // order yet for a payment gate to weigh.
-                    $isNew => Transition::isValidTarget($candidate)
-                        ? null
-                        : 'status ' . $candidate . ' does not exist or is not published',
-                    default => Transition::refusalReason((int) $pk, $candidate),
-                };
+                // Creation (no order id) asks only the status itself: there is no
+                // order yet for a payment gate to weigh.
+                $reason = Transition::refusalReason(orderId: $pk, toStatusId: $candidate);
 
                 if ($reason !== null) {
                     // Escaped once: the queue renders HTML, and a reason can name
-                    // a product or a variant.
+                    // a status, a product or a variant.
                     $app->enqueueMessage(
-                        Text::sprintf('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', htmlspecialchars(string: $reason, flags: ENT_QUOTES, encoding: 'UTF-8')),
+                        htmlspecialchars(string: StaffWords::carry('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', $reason), flags: ENT_QUOTES, encoding: 'UTF-8'),
                         'error',
                     );
 
@@ -5381,8 +5376,9 @@ class OrderModel extends AlfaAdminModel
         } elseif ($stockResult === null) {
             // Only reachable now that the transition really ran. A refused
             // effect is not retried: an order line has no stock identity to
-            // move against until the operator resolves it, so the message
-            // says that instead of promising an automatic retry. Any other
+            // move against until the operator resolves it, or a stock plugin
+            // refused it and staff decide, so the message says that instead of
+            // promising an automatic retry. Any other
             // miss is an obligation of this order and is retried until the
             // movement exists; telling the operator to reconcile by hand
             // would invite a double adjustment. A movement that waits for
@@ -5396,7 +5392,7 @@ class OrderModel extends AlfaAdminModel
             $app->enqueueMessage(
                 msg:  match (true) {
                     $refusal !== null => Text::sprintf(
-                        'COM_ALFA_ORDER_STOCK_REFUSED',
+                        $transition->stockRefusedByPlugin() ? 'COM_ALFA_ORDER_STOCK_PLUGIN_REFUSED' : 'COM_ALFA_ORDER_STOCK_REFUSED',
                         htmlspecialchars(string: $refusal, flags: ENT_QUOTES, encoding: 'UTF-8'),
                     ),
                     $reserved !== null => Text::sprintf(
@@ -5499,6 +5495,7 @@ class OrderModel extends AlfaAdminModel
         // The transition did not run. Report the row, not the intention.
         $persisted = self::persistedStatus($orderId);
         $atTarget = $persisted === $target;
+        $refusal = $transition->refusal();
 
         if ($atTarget) {
             $app->enqueueMessage(
@@ -5513,8 +5510,8 @@ class OrderModel extends AlfaAdminModel
                     $threw
                         ? 'COM_ALFA_ORDER_STATUS_PROCESSING_FAILED'
                         : 'COM_ALFA_ORDER_STATUS_NOT_CHANGED',
-                    htmlspecialchars($this->statusName($persisted), ENT_QUOTES, 'UTF-8'),
-                ),
+                    htmlspecialchars(OrderStatusHelper::name($persisted), ENT_QUOTES, 'UTF-8'),
+                ) . ($refusal === null ? '' : ' ' . htmlspecialchars(StaffWords::alone(StaffWords::read($refusal)), ENT_QUOTES, 'UTF-8')),
                 'error',
             );
         }
@@ -5534,10 +5531,10 @@ class OrderModel extends AlfaAdminModel
                 'order.status_followup_failed',
                 'The order reached status ' . $target . ', but the processing that follows it failed.',
                 [
+                    'text' => ['key' => 'COM_ALFA_ORDER_HISTORY_STATUS_FOLLOWUP_FAILED', 'args' => [['status' => $target]]],
                     'from' => $from,
                     'to' => $target,
                     'persisted' => $persisted,
-                    'reason' => 'status processing failed after the status was committed',
                 ],
             );
 
@@ -5569,25 +5566,10 @@ class OrderModel extends AlfaAdminModel
                 'from' => $from,
                 'to' => $target,
                 'persisted' => $persisted,
-                'reason' => $threw ? 'status processing failed' : 'the transition was refused',
+                'reason' => NotificationText::pack($refusal ?? NotificationText::of('COM_ALFA_REFUSE_STATUS_LOG')),
+                'actor' => 'user:' . (int) $this->getCurrentUser()->id,
             ],
         );
-    }
-
-    /**
-     * A status' name for an operator message, or its id when it has none.
-     *
-     * @param int $statusId The status to name.
-     *
-     * @return string Plain text, the name as it was typed: a message that names it escapes it.
-     *
-     * @since  2.0.0
-     */
-    protected function statusName(int $statusId): string
-    {
-        $status = OrderStatusHelper::getById($statusId);
-
-        return (string) ($status->name ?? '') !== '' ? (string) $status->name : '#' . $statusId;
     }
 
     /**

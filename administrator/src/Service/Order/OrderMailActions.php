@@ -14,8 +14,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Background\WorkState;
 use Alfa\Component\Alfa\Administrator\Helper\ActionLogHelper;
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
@@ -149,7 +149,7 @@ final class OrderMailActions
         }
 
         // The status's name in the request's language, read before the single runs: the e-mail loads the order's.
-        $statusName = (string) (AlfaHelper::getOrderStatuses()[$statusId]->name ?? '#' . $statusId);
+        $statusName = OrderStatusHelper::name($statusId);
         // An order with no customer address is still sent: the staff the status tells get theirs, and the caller says
         // the customer has none.
         $recipient = OrderIdentity::notificationEmail($order);

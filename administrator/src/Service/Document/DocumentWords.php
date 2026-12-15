@@ -15,11 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityException;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryLineUnresolvedException;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryPhysicalFloorException;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryRefusedException;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryReservedFloorException;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryWords;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Joomla\CMS\Log\Log;
 use Throwable;
@@ -110,7 +106,7 @@ final class DocumentWords
     {
         $refusal = self::refusal($failure);
 
-        if ($refusal !== null || !self::fromDatabase($failure)) {
+        if ($refusal !== null || !MysqlError::stopped($failure)) {
             return $refusal;
         }
 
@@ -137,54 +133,9 @@ final class DocumentWords
             return NotificationText::key($refused->key(), ...$refused->values());
         }
 
-        $stock = self::stock($failure);
+        $stock = InventoryWords::refusal($failure);
 
         return $stock === null ? null : NotificationText::key(NotificationText::SENTENCES, $stock);
-    }
-
-    /**
-     * The stock service's refusal in a failure's chain, in its words for staff: stock that reservations hold, a record
-     * that would go below zero, an order line whose goods are gone, a unit without stock records, or the sentence of a
-     * plugin that refused the movement. Null when the failure is none of these.
-     *
-     * @param Throwable $failure What was thrown.
-     *
-     * @return array<string, mixed>|string|null
-     *
-     * @since  3.0.0
-     */
-    public static function stock(Throwable $failure): array|string|null
-    {
-        for ($step = $failure; $step !== null; $step = $step->getPrevious()) {
-            if ($step instanceof InventoryRefusedException) {
-                return $step->sentence();
-            }
-
-            if ($step instanceof InventoryReservedFloorException || $step instanceof InventoryPhysicalFloorException
-                || $step instanceof InventoryIntegrityException || $step instanceof InventoryLineUnresolvedException) {
-                return $step->noticeText();
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Whether the database stopped it: a failure, or one it wraps, that carries a MySQL error number.
-     *
-     * @param Throwable $failure What was thrown.
-     *
-     * @since  3.0.0
-     */
-    public static function fromDatabase(Throwable $failure): bool
-    {
-        for ($step = $failure; $step !== null; $step = $step->getPrevious()) {
-            if (MysqlError::number($step) > 0) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**

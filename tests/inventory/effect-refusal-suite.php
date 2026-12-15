@@ -320,19 +320,25 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\StockBridge;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CommitmentRequest;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryClaimUnheldException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryLineUnresolvedException;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryPhysicalFloorException;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryReservedFloorException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryWords;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
@@ -1090,11 +1096,10 @@ try {
     )), InventoryEffectOutbox::STATUS_FAILED);
 
     // The refusal as the operator reads it: one translated sentence per line.
-    $refusalRead = static fn (\Throwable $refusal): string => (new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalReason'))
-        ->invoke(null, (new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalNotice'))->invoke(null, $refusal));
+    $refusalRead = static fn (\Throwable $refusal): string => InventoryWords::said(InventoryWords::refusal($refusal) ?? 'no refusal');
     $unitGone = new InventoryUnitException(itemId: 3, combinationId: 11, reason: InventoryUnitException::COMBINATION_GONE);
 
-    $check('[E1] the operator reads one translated sentence per unresolved line; a refusal naming no line keeps its message', [
+    $check('[E1] the operator reads one translated sentence per unresolved line, and a gone unit in its own sentence', [
         $refusalRead(new InventoryLineUnresolvedException(command: 'restore', lines: [
             ['line_id' => 7, 'item_id' => 3, 'combination_id' => 11, 'quantity' => 2.0],
             ['line_id' => 8, 'item_id' => 3, 'combination_id' => 0, 'quantity' => 1.0],
@@ -1104,7 +1109,7 @@ try {
             && Text::_('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT') !== 'COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT',
     ], [
         Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', 7, 11) . ' ' . Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT', 8, 3),
-        $unitGone->getMessage(),
+        Text::sprintf('COM_ALFA_INVENTORY_UNIT_REFUSED', InventoryUnitException::labelFor(itemId: 3, combinationId: 11), Text::_('COM_ALFA_COMBI_STOCK_REASON_GONE')),
         true,
     ]);
 } catch (\Throwable $e) {
@@ -1346,7 +1351,7 @@ try {
         str_contains($stockOutcome, '$refusal=$transition->getStockRefusal();'),
         // Re-authored 2026-10-09 (FROZEN-STACK fix pass, review F6): the refusal is escaped once, as its
         // two siblings are.
-        str_contains($stockOutcome, "\$refusal!==null=>Text::sprintf('COM_ALFA_ORDER_STOCK_REFUSED',htmlspecialchars(string:\$refusal,flags:ENT_QUOTES,encoding:'UTF-8'),),"),
+        str_contains($stockOutcome, "\$refusal!==null=>Text::sprintf(\$transition->stockRefusedByPlugin()?'COM_ALFA_ORDER_STOCK_PLUGIN_REFUSED':'COM_ALFA_ORDER_STOCK_REFUSED',htmlspecialchars(string:\$refusal,flags:ENT_QUOTES,encoding:'UTF-8'),),"),
         str_contains($stockOutcome, "default=>Text::_('COM_ALFA_ORDER_STOCK_DEFERRED'),"),
         Text::_('COM_ALFA_ORDER_STOCK_REFUSED') !== 'COM_ALFA_ORDER_STOCK_REFUSED',
     ], [true, true, true, true, true]);
@@ -1567,7 +1572,7 @@ try {
 
     (new \ReflectionMethod(DocumentIssuer::class, 'reportStockDeferred'))->invokeArgs(
         null,
-        ['documentId' => $ghost, 'number' => '', 'reason' => $serviceMessage],
+        ['documentId' => $ghost, 'number' => '', 'reason' => $serviceMessage, 'notice' => $serviceMessage],
     );
 
     $check('[E6c] precondition: a deferral raised after the refusal replaces the refused notice\'s text', [
@@ -1608,7 +1613,7 @@ try {
 
     (new \ReflectionMethod(DocumentIssuer::class, 'reportStockDeferred'))->invokeArgs(
         null,
-        ['documentId' => $ghost, 'number' => '', 'reason' => $floorMessage],
+        ['documentId' => $ghost, 'number' => '', 'reason' => $floorMessage, 'notice' => $floorMessage],
     );
 
     $check('[E6c] precondition: a deferral raised after the notice for stock other claims reserve replaces that notice\'s text too', [
@@ -1905,8 +1910,7 @@ try {
 echo "\n[E12] each kind of refused line reads as its own sentence; the obligation keeps the service's message\n";
 
 try {
-    $refusalRead = static fn (\Throwable $refusal): string => (new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalReason'))
-        ->invoke(null, (new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalNotice'))->invoke(null, $refusal));
+    $refusalRead = static fn (\Throwable $refusal): string => InventoryWords::said(InventoryWords::refusal($refusal) ?? 'no refusal');
     $refusal = new InventoryLineUnresolvedException(command: 'reserve', lines: [
         ['line_id' => 7, 'item_id' => 3, 'combination_id' => 11, 'quantity' => 2.0, 'reason' => InventoryLineUnresolvedException::REASON_IDENTITY_GONE],
         ['line_id' => 8, 'item_id' => 4, 'combination_id' => 0, 'quantity' => 1.0, 'reason' => InventoryLineUnresolvedException::REASON_IDENTITY_GONE],
@@ -2978,11 +2982,14 @@ try {
     )->loadObject();
     $context = $activity === null ? [] : (array) json_decode(json: (string) $activity->context, associative: true);
 
-    $check(label: '[E19a] the activity record keeps the service\'s text, says the order still owes the movement and does not call it refused for good', got: [
+    $check(label: '[E19a] the activity record keeps that sentence for each reader, as the notice does, says the order still owes the movement and does not call it refused for good', got: [
         $context['error'] ?? null,
         $context['refused'] ?? null,
         $activity !== null && str_contains(haystack: (string) $activity->summary, needle: 'the order still owes it'),
-    ], want: [$refusal->getMessage(), false, true]);
+    ], want: [NotificationText::pack(NotificationText::sentences($refusal->noticeText())), false, true]);
+    $check(label: '[E19a] the order\'s History reads that entry as the reason in the operator\'s words, both statuses by their names, and what brings the movement', got:
+        OrderHistoryHelper::line(entry: (object) ['event' => 'order.stock_failed', 'summary' => (string) $activity->summary, 'context' => (string) $activity->context], order: (object) ['items' => []]),
+    want: Text::sprintf('COM_ALFA_ORDER_HISTORY_STOCK_OWED', OrderStatusHelper::name($cancelling), OrderStatusHelper::name($deducting), $sentence));
 
     // The same refusal met by a drain alone, as the stock drain job meets it once
     // the wait of the obligation's first failed try has passed. The notice is
@@ -3750,7 +3757,7 @@ try {
     $owed = $obligation(sourceType: 'order_claim', sourceId: $orderId);
     $shown = Text::sprintf(
         'COM_ALFA_ORDER_STOCK_NOT_MOVED',
-        htmlspecialchars(string: $vetoWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
+        htmlspecialchars(string: $vetoWords . '.', flags: ENT_QUOTES, encoding: 'UTF-8'),
     );
 
     $check(label: '[E19h] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED (a resolved string), and nothing else; nothing moved; the stock claim stays owed, failed and claimable again, with the failure', got: [
@@ -3801,8 +3808,8 @@ try {
 // =============================================================================
 // [E19i] A status change whose stock movement is refused for good names the refusal, escaped once
 // =============================================================================
-// Added 2026-10-09 (FROZEN-STACK fix pass, review F6): a refusal is the inventory
-// service's own text; the admin status change queues it inside
+// A refusal that names no order line reaches the operator in the stock service's
+// sentence for its unit; the admin status change queues it inside
 // COM_ALFA_ORDER_STOCK_REFUSED escaped once, as it does the other two reasons.
 echo "\n[E19i] the admin status change names a stock movement refused for good, its words escaped once\n";
 
@@ -3811,7 +3818,7 @@ try {
     $pinPolicy();
 
     // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
-    $product = $variantProduct(labels: ['E19i plain'], columns: [['manage_stock' => 1]]);
+    $product = $variantProduct(labels: ['E19i <b>plain</b> & gone'], columns: [['manage_stock' => 1]]);
     $combination = $product['combinations'][0];
     $fx->receive(itemId: $product['item'], combinationId: $combination, quantity: 5.0);
     $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $combination, 'quantity' => 2]]);
@@ -3822,11 +3829,8 @@ try {
     $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
 
     // The inventory service refuses this order's stock for good (its unit is
-    // gone), in words that carry markup: a refusal that names no order line
-    // reaches the operator in the service's own words.
-    $refusedWords = 'E19i <b>refused</b> & gone';
+    // gone), and the unit's label carries markup.
     $refusal = new InventoryUnitException(itemId: $product['item'], combinationId: $combination, reason: InventoryUnitException::COMBINATION_GONE);
-    (new \ReflectionProperty(\Exception::class, 'message'))->setValue($refusal, $refusedWords);
     $veto = static function (\Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryBeforeCommitEvent $event) use ($orderId, $refusal): void {
         $request = $event->getRequest();
 
@@ -3848,7 +3852,7 @@ try {
     $settled = $obligation(sourceType: 'order_claim', sourceId: $orderId);
     $shown = Text::sprintf(
         'COM_ALFA_ORDER_STOCK_REFUSED',
-        htmlspecialchars(string: $refusedWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
+        htmlspecialchars(string: $refusal->operatorMessage(), flags: ENT_QUOTES, encoding: 'UTF-8'),
     );
 
     $check(label: '[E19i] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the refusal inside COM_ALFA_ORDER_STOCK_REFUSED (a resolved string), and nothing else; nothing moved; the stock claim is refused for good, with the refusal', got: [
@@ -3862,10 +3866,10 @@ try {
         $settled['status'] ?? null,
         $settled['last_error'] ?? null,
         Text::_('COM_ALFA_ORDER_STOCK_REFUSED') !== 'COM_ALFA_ORDER_STOCK_REFUSED',
-    ], want: [$deducting, [true], [$shown], [], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_REFUSED, $refusedWords, true]);
+    ], want: [$deducting, [true], [$shown], [], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_REFUSED, $refusal->getMessage(), true]);
     $check(label: '[E19i] the refusal\'s markup is in that warning escaped exactly once: no raw tag and no second escape', got: [
-        substr_count(haystack: $warnings[0] ?? '', needle: 'E19i &lt;b&gt;refused&lt;/b&gt; &amp; gone'),
-        str_contains(haystack: $warnings[0] ?? '', needle: '<b>refused</b>'),
+        substr_count(haystack: $warnings[0] ?? '', needle: 'E19i &lt;b&gt;plain&lt;/b&gt; &amp; gone'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '<b>plain</b>'),
         str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
         str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
     ], want: [1, false, false, false]);
@@ -3939,7 +3943,7 @@ try {
 
     $shown = Text::sprintf(
         'COM_ALFA_ORDER_STOCK_NOT_MOVED',
-        htmlspecialchars(string: $drainWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
+        htmlspecialchars(string: $drainWords . '.', flags: ENT_QUOTES, encoding: 'UTF-8'),
     );
 
     $check(label: '[E19j] the drain\'s claim fails once after the status committed: the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED, and nothing else; nothing moved', got: [
@@ -3970,6 +3974,88 @@ try {
     ], want: [1, InventoryEffectOutbox::STATUS_APPLIED, [[-2.0, 'deduct', $combination]], [3.0, 0.0]]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19j', e: $e);
+} finally {
+    $unpinPolicy();
+    $armClose();
+}
+
+// =============================================================================
+// [E19k] What staff read of every kind of movement that was not made
+// =============================================================================
+echo "\n[E19k] every kind of refusal and failure of a movement has its sentence for staff; a stock plugin's refusal is told as the plugin's, and staff decide\n";
+
+try {
+    $armOpen();
+    $pinPolicy();
+
+    $product = $variantProduct(labels: ['E19k plain'], columns: [['manage_stock' => 1]]);
+    $combination = $product['combinations'][0];
+    $fx->receive(itemId: $product['item'], combinationId: $combination, quantity: 5.0);
+    $untracked = new InventoryUnitException(itemId: $product['item'], combinationId: $combination, reason: InventoryUnitException::NOT_TRACKED);
+    $physical = new InventoryPhysicalFloorException(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation, onHand: 5.0, asked: 8.0);
+    $unheld = NotificationText::sentences(NotificationText::key('COM_ALFA_ORDER_CLAIM_UNHELD', 7, 'E19k unit', '2'));
+    $wrap = static fn (\Throwable $inner): \Throwable => new \RuntimeException('the stock work stopped', 0, $inner);
+    $words = static fn (\Throwable $failure): string => InventoryWords::said(InventoryWords::failure($failure));
+
+    $check(label: '[E19k] a unit that stopped tracking stock, a record that would go below zero, a line its status cannot reserve for, a stock plugin\'s own sentence: each in its words, also when another failure wraps it', got: [
+        $words($wrap($untracked)), $words($wrap($physical)), $words($wrap(new InventoryClaimUnheldException($unheld))),
+        $words($wrap(new InventoryRefusedException('the warehouse is closed'))),
+    ], want: [
+        $untracked->operatorMessage(), NotificationText::readParameter($physical->noticeText()), NotificationText::read($unheld), 'The warehouse is closed.',
+    ]);
+    $check(label: '[E19k] a failure of the database says so and sends to the log, with none of its own words; any other failure keeps its words, as a sentence', got: [
+        $words($wrap(new \Joomla\Database\Exception\ExecutionFailureException('UPDATE x', 'Unknown column in field list', 1054))),
+        $words(new \RuntimeException('the warehouse did not answer')),
+        InventoryWords::refusal(new \RuntimeException('the warehouse did not answer')),
+    ], want: [Text::_('COM_ALFA_INVENTORY_FAILED_DATABASE'), 'The warehouse did not answer.', null]);
+
+    $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $combination, 'quantity' => 2]]);
+    $orderId = $order['order_id'];
+    $setStatus(orderId: $orderId, statusId: $cancelling);
+    $stateCurrency(orderId: $orderId);
+    $orderKey = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
+    $raisedKeys[] = $orderKey;
+    $refuse = static function (\Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryBeforeCommitEvent $event) use ($orderId): void {
+        $request = $event->getRequest();
+
+        if ($request->sourceType === 'order' && $request->sourceId === $orderId) {
+            throw new InventoryRefusedException(message: 'E19k the warehouse is closed & locked');
+        }
+    };
+    $dispatcher = $app->getDispatcher();
+    $dispatcher->addListener('onInventoryBeforeCommit', $refuse);
+
+    try {
+        ['warnings' => $warnings, 'errors' => $errors] = $adminStatusChange(orderId: $orderId, target: $deducting);
+    } finally {
+        $dispatcher->removeListener('onInventoryBeforeCommit', $refuse);
+    }
+
+    $sentence = 'E19k the warehouse is closed & locked.';
+    $activity = $db->setQuery(
+        "SELECT summary, context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.stock_failed' ORDER BY id DESC",
+        0,
+        1,
+    )->loadObject();
+
+    $check(label: '[E19k] the order moved, its movement is refused for good; the admin status change says a stock plugin refused it, in the plugin\'s words, and sends nobody to the Inventory audit page', got: [
+        (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+        $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null,
+        $warnings,
+        $errors,
+        str_contains(haystack: $warnings[0] ?? '', needle: 'Inventory audit'),
+    ], want: [$deducting, InventoryEffectOutbox::STATUS_REFUSED, [
+        Text::sprintf('COM_ALFA_ORDER_STOCK_PLUGIN_REFUSED', htmlspecialchars(string: $sentence, flags: ENT_QUOTES, encoding: 'UTF-8')),
+    ], [], false]);
+    $check(label: '[E19k] the order\'s notice and its History say the same', got: [
+        $noticeOf(key: $orderKey)['message'] ?? null,
+        OrderHistoryHelper::line(entry: (object) ['event' => 'order.stock_failed', 'summary' => (string) ($activity->summary ?? ''), 'context' => (string) ($activity->context ?? '')], order: (object) ['items' => []]),
+    ], want: [
+        $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_LISTENER_REFUSED_MSG', $sentence),
+        Text::sprintf('COM_ALFA_ORDER_HISTORY_STOCK_PLUGIN_REFUSED', OrderStatusHelper::name($cancelling), OrderStatusHelper::name($deducting), $sentence),
+    ]);
+} catch (\Throwable $e) {
+    $armFailed(arm: 'E19k', e: $e);
 } finally {
     $unpinPolicy();
     $armClose();
@@ -4160,12 +4246,15 @@ $unheldSentence = static fn (int $lineId, int $itemId, int $combinationId, strin
     $quantity,
 );
 
-/** The refusals an order's timeline carries, oldest first, as [summary, reason]. */
+/** A refusal of a claim no reservation covers, as the operator reads it; null when there is none. */
+$unheldRead = static fn (?NotificationText $refusal): ?string => $refusal === null ? null : NotificationText::read($refusal);
+
+/** The refusals an order's timeline carries, oldest first, as [summary, the reason as a reader reads it]. */
 $refusedMoves = static function (int $orderId) use ($db, $p): array {
     return array_map(
         callback: static fn (object $row): array => [
             (string) $row->summary,
-            (string) (((array) json_decode(json: (string) $row->context, associative: true))['reason'] ?? ''),
+            NotificationText::read(NotificationText::unpack(((array) json_decode(json: (string) $row->context, associative: true))['reason'] ?? null)),
         ],
         array: $db->setQuery(
             query: "SELECT summary, context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}"
@@ -4251,7 +4340,7 @@ try {
     ], want: [false, $cancelling, $before, [5.0, 0.0], 1, [
         // Re-authored (copy-clean 2026-10-12, owner ruling): the timeline refusal reads 'Refused A -> B: ...'.
         mb_substr(string: 'Refused ' . $cancelling . ' -> ' . $reserving . ': ' . $reason, start: 0, length: 500),
-        $reason,
+        $sentence,
     ]]);
 
     // A status that deducts is still allowed: the line deducts as it was placed.
@@ -4315,7 +4404,7 @@ try {
         Transition::refusalReason(orderId: $partly['order'], toStatusId: $reserving),
         Transition::refusalReason(orderId: $partly['order'], toStatusId: $deducting),
         InventoryBridge::unheldClaimRefusal(orderId: $partly['order'], claim: StockPolicy::CLAIM_NONE, lock: false),
-        InventoryBridge::unheldClaimRefusal(orderId: $partly['order'], claim: StockPolicy::CLAIM_RESERVATION, lock: true),
+        $unheldRead(InventoryBridge::unheldClaimRefusal(orderId: $partly['order'], claim: StockPolicy::CLAIM_RESERVATION, lock: true)),
     ], want: [
         null,
         rtrim(string: $unheldSentence(lineId: $partly['line'], itemId: $partly['item'], combinationId: $partly['variant'], quantity: '2'), characters: '.'),
@@ -4605,12 +4694,12 @@ try {
             'OrderCurrency::of(orderId:$orderId);',
             'if(StockPolicy::claimFor(statusId:$toStatusId)===StockPolicy::CLAIM_RESERVATION){',
             '$unheld=InventoryBridge::unheldClaimRefusal(orderId:$orderId,claim:StockPolicy::CLAIM_RESERVATION,lock:$lockedFromStatusId!==null&&StockPolicy::claimFor(statusId:$lockedFromStatusId)!==StockPolicy::CLAIM_RESERVATION,);',
-            "if(\$unheld!==null){return\$refuse(why:StaffWords::reason(\$unheld));}",
+            'if($unheld!==null){return$answer($unheld);}',
             "if((int)(\$target->requires_paid??0)!==1){",
         ]) && substr_count(haystack: $code['inspectTarget'], needle: 'unheldClaimRefusal(') === 1,
         'gate, the screen\'s check' => str_contains(
             haystack: $code['refusalReason'],
-            needle: "returnself::inspectTarget(orderId:\$orderId,toStatusId:\$toStatusId,lockedFromStatusId:null)['reason'];",
+            needle: "\$why=self::inspectTarget(orderId:\$orderId,toStatusId:\$toStatusId,lockedFromStatusId:null)['reason'];return\$why===null?null:StaffWords::reason(StaffWords::read(\$why));",
         ),
         'gate, the locked window' => $inOrder(code: $code['save'], needles: [
             '$db->transactionStart(true);',
@@ -4622,7 +4711,7 @@ try {
             'TransactionState::commitLevel($db);',
         ]) && substr_count(haystack: $code['save'], needle: 'self::inspectTarget(') === 1,
         'reader' => $inOrder(code: $code['unheldClaimRefusal'], needles: [
-            'functionunheldClaimRefusal(int$orderId,string$claim,bool$lock):?string{if($claim!==StockPolicy::CLAIM_RESERVATION){returnnull;}',
+            'functionunheldClaimRefusal(int$orderId,string$claim,bool$lock):?NotificationText{if($claim!==StockPolicy::CLAIM_RESERVATION){returnnull;}',
             '$identities=$service->lineIdentities(lines:$lines,current:$lock);',
             "(\$identities[\$line['line_id']]['placed_tracked']??false)&&(\$identities[\$line['line_id']]['role']??'')===InventoryService::ROLE_CURRENT,",
             '$tracking=$lock?$service->lockedUnitTracking(units:',
@@ -4631,7 +4720,7 @@ try {
             "\$own=\$foreign===[]?[]:\$service->lineUnitNets(sourceType:'order',sourceId:\$orderId,lineIds:array_keys(array:\$foreign),current:\$lock);",
             "\$toCover=\$line['quantity']-self::stillOutOn(othersOn:\$foreign[\$line['line_id']]??[],ownUnits:\$own[\$line['line_id']]??[],unit:\$unitKey);",
             'if($toCover<=InventoryAvailabilityService::QUANTITY_TOLERANCE){continue;}',
-            "Text::sprintf('COM_ALFA_ORDER_CLAIM_UNHELD',",
+            "NotificationText::key('COM_ALFA_ORDER_CLAIM_UNHELD',",
         ]) && str_contains(
             haystack: $code['stillOutOn'],
             needle: "returnmax(0.0,(float)(\$othersOn[\$unit]??0.0)+self::givenBack(othersOn:array_intersect_key(\$othersOn,[\$unit=>true]),ownUnits:\$ownUnits,sells:null,));",
@@ -4642,7 +4731,7 @@ try {
                 '$db->transactionStart(asSavepoint:true);',
                 "'='.\$orderId.'FORUPDATE',)->loadResult();",
                 '$unheld=InventoryBridge::unheldClaimRefusal(orderId:$orderId,claim:StockPolicy::claimFor(statusId:$statusId),lock:true,);',
-                'if($unheld!==null){thrownew\RuntimeException(message:$unheld);}',
+                'if($unheld!==null){thrownewInventoryClaimUnheldException(why:$unheld);}',
                 '$applied=StockPolicy::reconcileOrderClaim(orderId:$orderId);',
                 'TransactionState::commitLevel(db:$db);',
                 $closed,
@@ -4656,7 +4745,7 @@ try {
         ]) && !str_contains(haystack: $code['genericPublish'], needle: 'InventoryBridge')
             && $inOrder(code: $code['untrashRefusal'], needles: [
                 'if($order===null||(int)($order->state??1)!==-2){returnnull;}',
-                'returnself::unheldClaimRefusal(orderId:$orderId,claim:StockPolicy::claimFor(statusId:(int)$order->id_order_status),lock:false,);',
+                '$refusal=self::unheldClaimRefusal(orderId:$orderId,claim:StockPolicy::claimFor(statusId:(int)$order->id_order_status),lock:false,);return$refusal===null?null:StaffWords::read($refusal);',
             ]),
         'rollbacks' => array_filter(array: [
             'the order bridge\'s reconciliation'  => str_contains(haystack: $code['syncOrderLines'], needle: 'TransactionState::commitLevel(db:$db);' . $closed),
@@ -4766,7 +4855,7 @@ try {
         'hold' => [
             ['applyOrderClaim' => str_replace(search: 'lock:true,', replace: 'lock:false,', subject: $code['applyOrderClaim'])],
             ['applyOrderClaim' => str_replace(
-                search: 'if($unheld!==null){thrownew\RuntimeException(message:$unheld);}',
+                search: 'if($unheld!==null){thrownewInventoryClaimUnheldException(why:$unheld);}',
                 replace: '',
                 subject: $code['applyOrderClaim'],
             )],
@@ -6011,7 +6100,7 @@ try {
             $lineOut(lineId: $untracked['line']),
             $untrackedSwitch['operation_id'] !== null,
             Transition::refusalReason(orderId: $untracked['order'], toStatusId: $reserving),
-            InventoryBridge::unheldClaimRefusal(orderId: $untracked['order'], claim: StockPolicy::CLAIM_RESERVATION, lock: true),
+            $unheldRead(InventoryBridge::unheldClaimRefusal(orderId: $untracked['order'], claim: StockPolicy::CLAIM_RESERVATION, lock: true)),
         ], want: [[[1, 1, 0, ''], 1], ['document' => 2.0, 'order' => -2.0], true, rtrim(string: $untrackedSentence, characters: '.'), $untrackedSentence]);
     }
 } catch (\Throwable $e) {

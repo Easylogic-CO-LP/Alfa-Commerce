@@ -479,7 +479,7 @@ final class AutoIssuePolicy
             return $refusal;
         }
 
-        if (DocumentWords::fromDatabase($failure)) {
+        if (MysqlError::stopped($failure)) {
             return NotificationText::key('COM_ALFA_NOTIFY_AUTOISSUE_FAILED_DATABASE');
         }
 
