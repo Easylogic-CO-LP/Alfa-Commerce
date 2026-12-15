@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaVersion;
 use Joomla\CMS\Component\ComponentHelper;
@@ -43,8 +44,9 @@ use Joomla\Database\DatabaseInterface;
  * Release is open; the environment, the PHP requirements, the Joomla
  * configuration and the installed extensions fold in native details elements,
  * closed until opened, so the tab stays short. The markup is the
- * administrator template's own vocabulary (cards, details, tables, badges);
- * the field ships no stylesheet.
+ * administrator template's own vocabulary (cards, details, tables, badges).
+ * The component's administrator stylesheet comes to the Options screen with
+ * this card: what the screen itself needs is in it, under com_config.
  *
  * The field stores nothing: it renders no input, so the form never receives
  * a value for it.
@@ -101,6 +103,11 @@ class AboutField extends FormField
      */
     protected function getInput()
     {
+        // The rules of the Options screen this card stands on (admin.css, under com_config).
+        $assets = WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.admin');
+
         $manifest = $this->manifest();
         $extensions = $this->installedExtensions();
         $installed = $manifest['version'];

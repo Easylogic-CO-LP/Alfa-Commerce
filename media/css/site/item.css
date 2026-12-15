@@ -415,6 +415,8 @@
 
 :where(.alfa-app) .variant-field-control {
     min-width: 12rem;
+    /* As wide as its longest choice, up to the column it stands in. */
+    max-width: 100%;
     padding: 0.4rem 0.6rem;
     /* It is a <select>: leave room for the drop-down arrow, whether the browser
        or the template draws it. */

@@ -504,6 +504,8 @@
     line-height: 1.35;
     color: var(--alfa-attention-ink);
     opacity: 0.75;
+    /* It may hold the reason a check failed: a word longer than the tile breaks inside it. */
+    overflow-wrap: anywhere;
 }
 
 /* The secondary action is a quiet link in the tile's own ink, as its lines are; the verb under it stays the tile's way

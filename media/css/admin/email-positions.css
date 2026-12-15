@@ -110,9 +110,10 @@
 :where(.alfa-app) .aec-chip span{font-size:.75rem;color:var(--muted)}
 :where(.alfa-app) .aec-vars-foot{font-size:.75rem;color:var(--muted);padding:8px 12px;border-top:1px solid var(--line);background:var(--slot)}
 
-:where(.alfa-app) .aec-toast{
+/* What was just copied or put in, said at the window's foot: the script adds it to the body, outside .alfa-app. */
+.aec-toast{
   position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(16px);opacity:0;
   background:#212529;color:#f8f9fa;font-size:.82rem;font-weight:600;
   padding:8px 15px;border-radius:2rem;transition:.22s;pointer-events:none;z-index:2000;
 }
-:where(.alfa-app) .aec-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.aec-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}

@@ -619,29 +619,97 @@
     padding: 1rem;
 }
 
-/* The administrator's main column may shrink below its content, so a wide list
-   scrolls inside its own .table-responsive box instead of moving the whole page
-   sideways (the template's column keeps the width of its widest content). */
-:where(.alfa-app) .com_alfa #wrapper > .container-main {
+/* The administrator's main column may shrink below its content, so a wide list scrolls inside its own .table-responsive
+   box instead of moving the whole page sideways (the template's column keeps the width of its widest content). The
+   column stands around .alfa-app, not inside it, so the rule is scoped by the component's class on the body. */
+.com_alfa #wrapper > .container-main {
     min-width: 0;
 }
 
-/* The box also holds what its cells position (the sort links' hidden captions),
-   so nothing in the table widens the page. */
-:where(.alfa-app) .com_alfa .table-responsive {
+/* The screen's title in the template's header, outside .alfa-app too: a title longer than its room ends in an ellipsis,
+   as the template means it to, instead of pushing the header's buttons out of the window. */
+.com_alfa .header-title,
+.com_alfa .header-title > *,
+.com_alfa .container-title {
+    min-width: 0;
+}
+
+/* The scrolling box every table of the administrator stands in. It also holds what its cells position (the sort links'
+   hidden captions), so nothing in the table widens the page. */
+:where(.alfa-app) .table-responsive {
     position: relative;
 }
 
-/* The Columns chooser Joomla puts above a list table sits inside that box: while
-   its menu is open the box shows the menu whole instead of cutting it off. */
-:where(.alfa-app) .com_alfa .table-responsive:has(> .dropdown .dropdown-menu.show) {
-    overflow: visible;
+/* The Columns chooser Joomla puts above a list table sits inside that box: while its menu is open the box shows the menu
+   whole below itself, and still cuts the table at its sides, so the page stays as wide as its window. */
+:where(.alfa-app) .table-responsive:has(> .dropdown > .dropdown-menu.show) {
+    overflow: clip visible;
 }
 
-/* A raw stored value (a path, a key, a transaction id, a SKU): it wraps inside its
-   cell at any character instead of widening the table and the page. */
-:where(.alfa-app) .com_alfa .raw-value {
+/* A cell of such a table is as wide as its content asks, up to a width: a longer text takes more lines, and one long
+   word (a code, an address, a name without a space) breaks at the cell's edge instead of widening the table. Words that
+   fit stay whole. The table hands the room it has left over to its columns, so a cell may be wider than this. */
+:where(.alfa-app .table-responsive > .table > tbody > tr) > :is(td, th) {
+    max-inline-size: min(20rem, 60vw);
+    overflow-wrap: break-word;
+}
+
+/* A raw stored value (a path, a key, a transaction id, a SKU): it wraps inside its cell at any character instead of
+   widening the table and the page. */
+:where(.alfa-app) .raw-value {
     overflow-wrap: anywhere;
+}
+
+/* Text anywhere on a screen of the component: a word longer than its line breaks at the line's end. */
+:where(.alfa-app) {
+    overflow-wrap: break-word;
+}
+
+/* The part of a row that takes the room left over, and a part of a row that wraps that is alone on its line: it may be
+   narrower than its longest word, which then breaks, instead of pushing the row out of the window. */
+:where(.alfa-app) .flex-grow-1,
+:where(.alfa-app .flex-wrap) > * {
+    min-width: 0;
+}
+
+/* A tick box's label and a form's note are as wide as the room they have, not as their longest word. */
+:where(.alfa-app) .form-check-label {
+    overflow-wrap: anywhere;
+}
+
+:where(.alfa-app) .control-group > .alert {
+    min-width: 0;
+}
+
+/* The page links under a list take as many lines as the window needs. */
+:where(.alfa-app) .pagination {
+    flex-wrap: wrap;
+}
+
+/* The shop's Options. Joomla's configuration screen draws them, so they stand in no .alfa-app and their body carries
+   com_config: the rules are scoped by that class, and this stylesheet comes to that screen with a field of the shop's
+   Options alone (AboutField). A setting, its note, its row of choices and its switch stay in the column they have, a
+   long word breaks, and a user group's permissions scroll inside their tab. */
+.com_config .options-form {
+    overflow-wrap: break-word;
+}
+
+.com_config .control-group,
+.com_config .control-group > .alert {
+    min-width: 0;
+}
+
+.com_config .switcher {
+    max-width: 100%;
+}
+
+.com_config .btn-group.radio {
+    flex-wrap: wrap;
+}
+
+.com_config #permissions-sliders > joomla-tab-element {
+    min-width: 0;
+    overflow-x: auto;
 }
 
 /* Tools > Reset to default: three columns of fixed widths, so a long stored value
@@ -696,6 +764,7 @@
         display: block;
         flex: 1 1 auto;
         min-width: 0;
+        max-inline-size: none;
         overflow-wrap: anywhere;
     }
 

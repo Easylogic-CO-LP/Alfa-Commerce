@@ -17,6 +17,11 @@
     gap: 0.35rem;
 }
 
+/* The value shown wraps inside its cell: one long word breaks there instead of widening the list. */
+:where(.alfa-app) .editable-display {
+    min-width: 0;
+}
+
 :where(.alfa-app) .edit-trigger {
     display: inline-flex;
     align-items: center;
