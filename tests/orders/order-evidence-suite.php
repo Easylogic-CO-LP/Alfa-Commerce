@@ -11,12 +11,12 @@
  * census reads the shop's tables on their own prefix, and no statement of the run may name one.
  *
  *   [OE1] ★ refused through the model and through REST (409), whatever the order's other rows: a manual payment that
- *         came in, with no document; a provider's payment that came in; one the provider holds (authorized); a captured
- *         authorization; a payment refunded in full; a refund not settled; a payment from the customer's credit, and
- *         credit the order holds with no payment saying so; a dispute won, lost (with its chargeback) and not decided;
- *         an unpaid order whose parcel was shipped, delivered or returned; a parcel of a status core does not write; a
- *         sales document, a voided one too. The sentence names the order and its records and says to cancel. Nothing is
- *         written: every table of the run reads the same before and after both.
+ *         came in, with no document; a provider's payment that came in; one authorized, at a provider or by hand; a
+ *         captured authorization; a payment refunded in full; a refund not settled; a payment from the customer's
+ *         credit, and credit the order holds with no payment saying so; a dispute won, lost (with its chargeback) and
+ *         not decided; an unpaid order whose parcel was shipped, delivered or returned; a parcel of a status core does
+ *         not write; a sales document, a voided one too. The sentence names the order and its records and says to
+ *         cancel. Nothing is written: every table of the run reads the same before and after both.
  *   [OE2] ★ deleted from the trash as before, its rows gone and its stock back as it was, reserved and deducted: an
  *         order with no payment, with a payment pending, failed or cancelled, with an authorization given back, with a
  *         refund that failed, with a parcel not sent, held or cancelled. Over REST: 204.
@@ -163,6 +163,7 @@ $cases = [
     'a manual payment that came in' => static fn (int $o): string => 'payment #' . $pay($o, 'completed') . ' (Completed)',
     'a provider\'s payment that came in' => static fn (int $o): string => 'payment #' . $pay($o, 'completed', $provider) . ' (Completed)',
     'a payment its provider holds' => static fn (int $o): string => 'payment #' . $pay($o, 'authorized', $provider) . ' (Authorized)',
+    'a payment recorded as authorized, its method with no plugin to ask' => static fn (int $o): string => 'payment #' . $pay($o, 'authorized') . ' (Authorized)',
     'an authorization that was captured' => static fn (int $o): string => 'payment #' . $pay($o, 'completed', $provider, 'authorization') . ' (Completed)',
     'a payment refunded in full' => static function (int $o) use ($pay, $k): string {
         $payment = $pay($o, 'completed');
