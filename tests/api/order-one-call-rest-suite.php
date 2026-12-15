@@ -90,6 +90,8 @@
  *          that applies, with its rate
  *   [OC21] ★ (changelog: a field refusal answers 422 at the field) an order operation's own check of a field: a payment
  *          without its amount answers 422 at /amount (400 before); nothing is added
+ *   [OC22] ★ (changelog: why an order does not enter a status) a create in a status that requires payment, with a line
+ *          or with none, is refused (400) naming the status and what to do; nothing is created
  *   [OC20] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read
  *          on a connection of the census's own under the shop's prefix, no table was made there, and the media
  *          folders and the download store hold the files they held; the run's column is gone from its customers'
@@ -557,6 +559,20 @@ try {
 
     $check('[OC5] ★ (changelog: an order placed in the currency its id_currency names) an id_currency unpublished, unknown or not an id answers 422 at /id_currency with the shop\'s sentence; nothing created', $currencies, [
         'unpublished' => [422, '/id_currency', true, 0], 'unknown' => [422, '/id_currency', true, 0], 'not an id' => [422, '/id_currency', true, 0],
+    ]);
+
+    // [OC22] A status a new order may not start in.
+    $q3 = OwnStatuses::make($db, $run . ' paid', ['requires_paid' => 1]);
+    $starts = [];
+
+    foreach (['with a line' => [['id_item' => $one, 'quantity' => 1]], 'with no line' => []] as $what => $lines) {
+        $note = $run . ' starts paid ' . $what;
+        $answer = $ask('POST', 'v1/alfa/orders', $order($note, ['id_order_status' => $q3, 'lines' => $lines]));
+        $starts[$what] = [$answer['status'], $says($title($answer), 'COM_ALFA_REFUSE_STATUS_UNPAID_NEW', [$run . ' paid']), $madeWith($note)];
+    }
+
+    $check('[OC22] ★ (changelog: why an order does not enter a status) an order created in a status that requires payment is refused, naming the status and what to do; nothing created', $starts, [
+        'with a line' => [400, true, 0], 'with no line' => [400, true, 0],
     ]);
 
     // [OC6] The external pair.

@@ -11,7 +11,8 @@
  *   [R2] ★ the same, met by the move itself once the order was saved: the message says the status was not changed, names
  *        the status the order is in, and adds the reason as a sentence of its own.
  *   [R3] ★ a status that is not published, one that no longer exists and none at all: each its own sentence, for an
- *        order and for an order that is being created.
+ *        order and for an order that is being created; that one may not start in a status that requires payment either,
+ *        and no order is made.
  *   [R4] ★ an order that is gone and one that is busy: the move keeps the reason for its caller.
  *   [R5] a move that has nothing to refuse (the order is in the status already) keeps no reason; a status that asks for
  *        nothing is entered, and no reason stays from the refusal before it.
@@ -212,10 +213,16 @@ try {
     $check('[R3] ★ one that is not published, one that no longer exists, none at all, asked of the order', [
         $save($order, $hidden), $save($order, $missing), $save($order, 0),
     ], array_map(static fn (string $why): array => [false, ['error: ' . $html('The order was not saved: ' . $why . '.')]], [$unpublished, $gone, $none]));
-    $check('[R3] ★ the same for an order that is being created, where a status that requires payment is no refusal: there is no order yet to owe anything', [
+    $unpaidNew = 'the status "' . $run . ' paid "first"" requires payment, and an order that is being created has none yet. Choose another status, and change it once the payment is recorded';
+    $check('[R3] ★ the same for an order that is being created, and one that requires payment: the order has none yet; one that asks for nothing is accepted', [
         Transition::refusalReason(orderId: 0, toStatusId: $hidden), Transition::refusalReason(orderId: 0, toStatusId: $missing),
-        Transition::refusalReason(orderId: 0, toStatusId: 0), Transition::refusalReason(orderId: 0, toStatusId: $paid),
-    ], [$unpublished, $gone, $none, null]);
+        Transition::refusalReason(orderId: 0, toStatusId: 0), Transition::refusalReason(orderId: 0, toStatusId: $paid), Transition::refusalReason(orderId: 0, toStatusId: $free),
+    ], [$unpublished, $gone, $none, $unpaidNew, null]);
+    $held = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders`")->loadResult();
+    $before = $held();
+    $check('[R3] ★ an order created on the order form in a status that requires payment: refused with that reason, and no order is made (over REST: order-one-call-rest-suite OC22)', [
+        $told(static fn (): bool => (bool) $model()->save(['id' => 0, 'id_order_status' => $paid])), $held() - $before,
+    ], [[false, ['error: ' . $html('The order was not saved: ' . $unpaidNew . '.')]], 0]);
     $check('[R3] a status is a valid target by the same rule', array_map(Transition::isValidTarget(...), [$open, $paid, $hidden, $missing, 0]), [true, true, false, false, false]);
     $refused = $api->request('POST', "v1/alfa/orders/{$order}/status", ['id_order_status' => $hidden], raw: true);
     $check('[R3] ★ over REST the one that is not published: 409 with the same reason', [(int) $refused['status'], ApiCall::errorTitle($refused)], [

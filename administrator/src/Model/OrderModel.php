@@ -4952,8 +4952,8 @@ class OrderModel extends AlfaAdminModel
                 // A submitted 0 is not "leave it alone": it would persist a
                 // dangling reference that every later status lookup reads as
                 // "no status".
-                // Creation (no order id) asks only the status itself: there is no
-                // order yet for a payment gate to weigh.
+                // Creation (no order id) asks whether an order may start in the
+                // status, the rule OrderCreator keeps.
                 $reason = Transition::refusalReason(orderId: $pk, toStatusId: $candidate);
 
                 if ($reason !== null) {

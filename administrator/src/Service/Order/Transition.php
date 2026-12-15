@@ -766,7 +766,7 @@ class Transition
      * this BEFORE writing. Refusing only inside save() leaves the row holding
      * a status whose side effects never ran.
      *
-     * @param int $orderId Order PK; 0 for an order that is being created, which has no payments and no lines to weigh.
+     * @param int $orderId Order PK; 0 for an order that is being created: whether it may start in the status.
      * @param int $toStatusId Candidate `#__alfa_orders_statuses` PK.
      *
      * @return string|null The reason in the request's language, to follow another sentence
@@ -793,7 +793,7 @@ class Transition
      * the stock-record locks of the order's units and holds until that
      * transaction ends; every other caller reads plainly.
      *
-     * @param int $orderId Order PK; 0 for an order that is being created: only the status itself is asked.
+     * @param int $orderId Order PK; 0 for an order that is being created: whether it may start in the status.
      * @param int $toStatusId Candidate status PK.
      * @param int|null $lockedFromStatusId The status the order is leaving, when the caller
      *                                     holds the order's row lock inside a transaction;
@@ -809,8 +809,14 @@ class Transition
         $target = self::loadTarget($toStatusId);
         $unusable = self::unusable(statusId: $toStatusId, target: $target);
 
-        if ($unusable !== null || $orderId <= 0) {
+        if ($unusable !== null) {
             return $answer($unusable);
+        }
+
+        // An order that is being created has no currency, no line and no payment yet: what is left to ask is whether an
+        // order may start in the status.
+        if ($orderId <= 0) {
+            return $answer(OrderCreator::mayCreateInto($toStatusId) ? null : NotificationText::of('COM_ALFA_REFUSE_STATUS_UNPAID_NEW', OrderStatusHelper::nameText($toStatusId)));
         }
 
         // An order that names no currency is not moved. Entering a status can
