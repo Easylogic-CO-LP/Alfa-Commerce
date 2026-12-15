@@ -11,6 +11,7 @@
 
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -102,7 +103,7 @@ $choose = $this->canDelete && !$this->isModal;
                                     <div class="small text-muted"><code class="raw-value"><?php echo $this->escape($item->item_sku); ?></code></div>
                                 <?php endif; ?>
                             </th>
-                            <td class="text-break"><?php echo str_replace('@', '@<wbr>', $this->escape((string) $item->email)); ?></td>
+                            <td><?php echo EmailAddress::forCell((string) $item->email); ?></td>
                             <td class="d-none d-md-table-cell">
                                 <?php if ((int) $item->id_user === 0) : ?>
                                     <span class="text-muted"><?php echo Text::_('COM_ALFA_STOCKALERTS_GUEST'); ?></span>

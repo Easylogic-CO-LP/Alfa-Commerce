@@ -27,6 +27,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Alfa\Component\Alfa\Administrator\Helper\OrderLabels;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Router\Route;
@@ -278,8 +279,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                         <div class="customer-name"><?php echo $this->escape($customer['name']); ?></div>
 									<?php endif; ?>
 									<?php if ($customer['email'] !== '') : ?>
-                                        <?php // A long address may break after its @, so the row still fits the window. ?>
-                                        <div class="customer-email"><?php echo str_replace('@', '@<wbr>', $this->escape($customer['email'])); ?></div>
+                                        <div class="customer-email"><?php echo EmailAddress::forCell($customer['email']); ?></div>
 									<?php endif; ?>
 									<?php if ($customer['name'] === '' && $customer['email'] === '') : ?>
                                         <span class="text-muted"><?php echo Text::_('COM_ALFA_GUEST'); ?></span>

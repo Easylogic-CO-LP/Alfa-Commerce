@@ -16,6 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 
 $wa = $this->getDocument()->getWebAssetManager();
@@ -106,7 +107,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                 </td>
 
                                 <td class="d-none d-md-table-cell">
-                                    <?php echo $this->escape($item->email); ?>
+                                    <?php echo EmailAddress::forCell((string) $item->email); ?>
                                 </td>
 
                                 <td class="d-none d-md-table-cell">
