@@ -69,17 +69,17 @@ final class StockPriceList
     public const STATES = '0, 1';
 
     /**
-     * One page of the list.
+     * One page of the list: rows, the units in key order; next, the key of the last one when the page is full (the next
+     * page starts after it); the currency of the prices; and priced, whether the prices were read. They were not while
+     * the price index is built after an update, or while the pricing context a guest reads in that currency is
+     * prepared: a unit whose price is new to it has none until then.
      *
      * @param int $limit At most this many units (1 to PAGE_MAX).
      * @param int $afterItem The page starts after this unit's key: its product.
      * @param int $afterCombination The page starts after this unit's key: its combination (0 for a product).
      * @param string|null $changedSince Only the units of products changed at or after this UTC time (CommerceChange::bound()).
      *
-     * @return array{rows: list<stdClass>, next: string|null, currency: string, priced: bool} The units in key order;
-     *                                                                                        the key of the last one when the page is full (the next page starts after it); the currency of the prices;
-     *                                                                                        whether the prices were read (false while the price index is built after an update, or when no pricing
-     *                                                                                        context is prepared).
+     * @return array{rows: list<stdClass>, next: string|null, currency: string, priced: bool}
      *
      * @since  3.0.0
      */
@@ -135,7 +135,7 @@ final class StockPriceList
             'rows' => $rows,
             'next' => \count($rows) === $limit && $last !== null ? (int) $last->item_id . ':' . (int) $last->combination_id : null,
             'currency' => $currency->getCode(),
-            'priced' => $context > 0,
+            'priced' => (bool) ($read['ready'] ?? false),
         ];
     }
 

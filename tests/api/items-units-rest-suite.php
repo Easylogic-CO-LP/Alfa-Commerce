@@ -48,7 +48,8 @@
  *   [IU7]  ★ GET v1/alfa/stockprices lists the run's rows (one per product without combinations, a trashed one left
  *          out) with sku, gtin, state, the stock figures and the selling price gross and net; page[after] from
  *          links.next continues after the last row, each row once; page[limit] up to 1,000, 1,001 400; a key that is
- *          not one 400; filter[changed_since] keeps the products changed since
+ *          not one 400; filter[changed_since] keeps the products changed since. While the prices a guest reads in the
+ *          shop's currency wait for their job, meta.prices says "not prepared"; once prepared, "read"
  *   [IU8]  ★ (changelog: deleting from the trash a product that holds stock answers 409) DELETE from the trash of a
  *          product holding stock answers 409 with the reason (the shop's sentence naming the product and its stock),
  *          not 500; the product stays
@@ -111,6 +112,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaFetch;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressGuard;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -404,9 +406,27 @@ try {
         \array_key_exists('commerce_changed_at', $listRow), $badBound['status'],
     ], [[$tracked], [], [$priced], [], true, 400]);
 
-    // [IU7] The stock and price list, from the key before the run's first product.
+    // [IU7] The stock and price list, from the key before the run's first product. Where the run's price is the first
+    // in the shop's currency and the shop has more products than a save prepares, the job prepares that currency's
+    // prices. On every shop they wait here, and are then prepared as the job does it, a chunk at a time.
     $start = ($tracked - 1) . ':9999999999';
+    $db->setQuery(
+        "UPDATE `{$p}alfa_price_contexts` SET is_live = NULL, prepared_at = NULL, prepared_through = 0, requested_at = UTC_TIMESTAMP()"
+        . " WHERE currency_id = {$defaultCurrency} AND user_id = 0 AND retired_at IS NULL",
+    )->execute();
+    [$waitingPage] = $stockprices('page[after]=' . rawurlencode($start) . '&page[limit]=1');
+    $index = new PriceIndexSyncService();
+
+    foreach (array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_price_contexts` WHERE prepared_at IS NULL AND retired_at IS NULL ORDER BY id")->loadColumn() ?: []) as $waiting) {
+        do {
+            $preparation = $index->prepareContextChunk(contextId: $waiting, limit: 200);
+        } while ($preparation['state'] === 'chunk');
+    }
+
     [$firstPage, $firstRows] = $stockprices('page[after]=' . rawurlencode($start) . '&page[limit]=1');
+    $check('[IU7] ★ while the shop still prepares the prices of its currency the list says so in meta.prices; once they are prepared it says they were read', [
+        $waitingPage['status'], $waitingPage['json']['meta']['prices'] ?? 'absent', $firstPage['json']['meta']['prices'] ?? 'absent',
+    ], [200, 'not prepared', 'read']);
     $row = $firstRows[$tracked . ':0'] ?? [];
     // links.next is the list's own address with the next page's query: the query is asked again as a client follows it.
     $next = (string) ($firstPage['json']['links']['next'] ?? '');

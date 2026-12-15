@@ -52,7 +52,8 @@ class JsonApiView extends BaseApiView
      * @param list<stdClass> $rows The units, in key order (StockPriceList::page()).
      * @param string|null $next The key the next page starts after; null on the last page.
      * @param string $currency The currency of the prices.
-     * @param bool $priced Whether the prices were read.
+     * @param bool $priced Whether the prices were read: meta.prices is "read", or "not prepared" while the shop still
+     *                     prepares them.
      *
      *
      * @since  3.0.0
