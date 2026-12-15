@@ -394,9 +394,11 @@ check('[AA4] ★ the storefront\'s wrapper prints the id and the class, the page
     str_contains($site, "\$class = trim('alfa-app ' . \$this->pageClass);"),
 ], [true, true]);
 
-foreach (['administrator/src/View/HtmlView.php', 'administrator/src/View/AlfaFormView.php'] as $file) {
-    check('[AA4] ★ the administrator\'s wrapper prints the id and the class: ' . basename(\dirname($file)) . '/' . basename($file), substr_count($read($file), '<div id="alfa-app" class="alfa-app" data-view="'), 1);
-}
+check('[AA4] ★ the administrator\'s wrapper prints the id and the class, in the one place its two base views draw it', [
+    substr_count($read('administrator/src/View/HtmlPage.php'), '<div id="alfa-app" class="alfa-app" data-view="'),
+    substr_count($read('administrator/src/View/HtmlView.php'), '$this->drawScreen('),
+    substr_count($read('administrator/src/View/AlfaFormView.php'), '$this->drawScreen('),
+], [1, 1, 1]);
 
 $roots = [
     'mod_alfa_cart' => 'mod-alfa-cart',
@@ -465,6 +467,9 @@ check('[AA6] its script reads no element by a fixed id and starts one search per
     str_contains($searchbar, "document.querySelectorAll('.alfasearch-wrapper').forEach("),
 ], [0, true]);
 
-echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+// The counts check() keeps.
+$passed = (int) $GLOBALS['pass'];
+$failed = (int) $GLOBALS['fail'];
+echo ($failed ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
 
-exit($fail ? 1 : 0);
+exit($failed ? 1 : 0);

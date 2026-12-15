@@ -79,7 +79,7 @@ $said = static fn (string $result): string => str_starts_with($result, 'COM_ALFA
                                     0 => ['publish', 'COM_ALFA_WEBHOOK_STATE_PAUSED', 'COM_ALFA_WEBHOOKS_TOGGLE_ENABLE', 'COM_ALFA_WEBHOOK_STATE_PAUSED', true, 'unpublish', 'unpublish'],
                                 ], $item->state, $i, 'webhooks.', $canChange); ?>
                             </td>
-                            <td>
+                            <td class="has-context">
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=webhook.edit&id=' . (int) $item->id); ?>"><strong><?php echo $this->escape($item->name); ?></strong></a>
                                 <?php else : ?>

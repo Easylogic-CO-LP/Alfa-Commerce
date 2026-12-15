@@ -99,6 +99,7 @@ if ($hasMoney) {
 			<!-- Totals table -->
 			<div class="card-body p-0">
 				<?php if ($hasMoney) : ?>
+					<div class="table-responsive">
 					<table class="table table-sm mb-0 fold">
 						<tbody>
 
@@ -255,6 +256,7 @@ if ($hasMoney) {
 
 						</tbody>
 					</table>
+					</div>
 				<?php else : ?>
 					<!-- Fallback when Money objects unavailable -->
 					<div class="p-3 text-muted">

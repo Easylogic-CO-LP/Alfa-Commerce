@@ -43,7 +43,9 @@ $listDirn  = $this->escape($this->state->get('list.direction'));
 // Plugin-contributed columns. No anchors are declared for this grid yet, so every
 // contribution folds into Columns::END and renders after the last core column.
 $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
-?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>                <table class="table table-striped" id="usergroupList">
+?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
+                <div class="table-responsive">
+                <table class="table table-striped" id="usergroupList">
                     <thead>
                     <tr>
                         <th class="w-1 text-center">
@@ -72,7 +74,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 								<?php echo HTMLHelper::_('grid.id', $i, $item->id); ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
 								<?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=usergroup.edit&id='.(int) $item->id); ?>">
 										<?php echo $this->escape($item->core_title); ?>
@@ -97,6 +99,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					<?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

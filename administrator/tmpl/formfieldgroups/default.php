@@ -57,6 +57,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php echo Text::_('COM_ALFA_FORMFIELDGROUPS_EMPTY'); ?>
                     </div>
                 <?php else: ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="formfieldgroupList">
                     <thead>
                         <tr>
@@ -115,7 +116,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                     <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'formfieldgroups.', $canChange, 'cb'); ?>
                                 </td>
 
-                                <td>
+                                <td class="has-context">
                                     <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
                                         <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'formfieldgroups.', AlfaHelper::canCheckin(section: 'formfieldgroups', holder: (int) $item->checked_out, user: $user)); ?>
                                     <?php endif; ?>
@@ -170,6 +171,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

@@ -91,7 +91,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                             <td>
                                 <?php echo DocumentHelper::typeLabel((string) $item->doc_type); ?>
                             </td>
-                            <td>
+                            <td class="has-context">
                                 <?php if ($canEdit) : ?>
                                 <a href="<?php echo Route::_('index.php?option=com_alfa&task=series.edit&id=' . (int) $item->id); ?>">
                                     <strong><?php echo $this->escape($item->code); ?></strong>

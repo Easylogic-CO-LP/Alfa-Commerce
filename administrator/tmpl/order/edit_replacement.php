@@ -180,6 +180,7 @@ $replacementBuyer = $this->replacementCredit ? array_filter([
 				<?php endif; ?>
 
                 <h4 class="h6 mt-3"><?php echo Text::_('COM_ALFA_REPLACEMENT_NEW'); ?></h4>
+                <div class="table-responsive">
                 <table class="table table-striped table-bordered fold">
                     <thead>
                     <tr>
@@ -213,8 +214,10 @@ $replacementBuyer = $this->replacementCredit ? array_filter([
                     </tr>
                     </tfoot>
                 </table>
+                </div>
 
 				<?php if (!empty($preview->tax_summary)) : ?>
+                    <div class="table-responsive">
                     <table class="table table-sm w-auto">
                         <tbody>
 						<?php foreach ($preview->tax_summary as $taxRow) : ?>
@@ -226,6 +229,7 @@ $replacementBuyer = $this->replacementCredit ? array_filter([
 						<?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
 				<?php endif; ?>
 
                 <p class="text-muted small"><?php echo Text::_($toCreditAccount ? 'COM_ALFA_REPLACEMENT_NOTE_CUSTOMER_CREDIT' : 'COM_ALFA_REPLACEMENT_NOTE'); ?></p>

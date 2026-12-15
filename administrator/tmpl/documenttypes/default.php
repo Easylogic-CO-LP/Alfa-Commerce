@@ -54,6 +54,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
                 <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="documentTypesList">
                     <thead>
                     <tr>
@@ -83,7 +84,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                             <td class="text-center">
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'documenttypes.', $canChange); ?>
                             </td>
-                            <td>
+                            <td class="has-context">
                                 <?php if ($canEdit) : ?>
                                 <a href="<?php echo Route::_('index.php?option=com_alfa&task=documenttype.edit&id=' . (int) $item->id); ?>">
                                     <strong><?php echo $this->escape($item->name !== null && $item->name !== '' ? $item->name : DocumentHelper::typeLabel((string) $item->alias)); ?></strong>
@@ -131,6 +132,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

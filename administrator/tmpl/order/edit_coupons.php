@@ -53,6 +53,7 @@ $action    = static fn (string $task): string => Route::_('index.php?option=com_
             <?php if ($held->coupons === []) : ?>
                 <p class="text-muted mb-3"><?php echo Text::_('COM_ALFA_ORDER_COUPONS_NONE'); ?></p>
             <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-sm mb-3 fold">
                     <tbody>
                     <?php foreach ($held->coupons as $coupon) : ?>
@@ -80,6 +81,7 @@ $action    = static fn (string $task): string => Route::_('index.php?option=com_
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
             <?php endif; ?>
 
             <?php if ($canChange) : ?>

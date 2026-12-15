@@ -48,6 +48,7 @@ $choose = $this->canDelete && !$this->isModal;
                         <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
                 <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="stockalertsList">
                     <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_STOCKALERTS_TITLE'); ?></caption>
                     <thead>
@@ -131,6 +132,7 @@ $choose = $this->canDelete && !$this->isModal;
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

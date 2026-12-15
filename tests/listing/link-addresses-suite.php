@@ -13,16 +13,19 @@
  *   [LA1] ★ with pretty addresses off, the links the models give, of a product, its buy form, a category and a
  *         manufacturer, are the addresses themselves.
  *   [LA2] ★ the product's card as the listing draws it, with its Notify me button, and the Catalog module's products,
- *         categories and manufacturers in its three presentations: every address printed has each ampersand escaped
- *         once, and read back it is the address the model gave.
+ *         categories and manufacturers in its three presentations, and Easy Articles' cards and View all links, to
+ *         the featured articles and to a category: every address printed has each ampersand escaped once, and read back
+ *         the product's is the address the model gave.
  *   [LA4] ★ the list answered as JSON: the links of its pages are the addresses themselves.
- *   [LA3] ★ the code: every address a site model or an Alfa module keeps is made plain, and every template prints a
- *         record's address escaped.
+ *   [LA3] ★ the code: every address a site model or a module keeps is made plain, and every template prints a
+ *         record's address escaped. The modules read are the ones the package ships, by its manifest (alfa.xml), each
+ *         named in the output: a module an earlier release left on the site is not the package's.
  *   [T1]  no row of the shop's changed.
  *
  * Fixtures: a manufacturer, a category and a published product of both, in this process's copies of their tables
  * (harness HeldCatalogue), the reads sealed. Pretty addresses are off in this process's configuration alone.
- * The module's arms need it installed.
+ * A module's arms need it installed. The article of Easy Articles' cards is an object of the suite's own; its category
+ * is the first the shop shows its visitors, read only.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/link-addresses-suite.php
  *
@@ -51,7 +54,9 @@ use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
 use Alfa\Component\Alfa\Site\View\Items\JsonView as ItemsJsonView;
 use Alfa\Module\AlfaCatalog\Site\Helper\AlfaCatalogHelper;
+use Easy\Module\EasyArticles\Site\Helper\EasyArticlesHelper;
 use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Categories\Categories;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Pagination\Pagination;
@@ -78,6 +83,7 @@ $app->loadLanguage();
 $app->createExtensionNamespaceMap();
 $app->loadDocument();
 $app->getLanguage()->load('mod_alfa_catalog', JPATH_SITE);
+$app->getLanguage()->load('mod_easy_articles', JPATH_SITE);
 $app->getLanguage()->load('com_alfa', JPATH_SITE);
 
 $db = $container->get(DatabaseInterface::class);
@@ -125,6 +131,7 @@ $printed = static function (string $html): array {
 $wrong = static fn (array $addresses): array => array_values(array_filter($addresses, static fn (string $address): bool => preg_match('/&(?!amp;)|&amp;amp;/', $address) === 1));
 $given = [];
 $drawn = [];
+$viewAll = [];
 
 try {
     $maker = ProcessSeam::insert('alfa_manufacturers', ['state' => 1, 'modified' => $now]);
@@ -172,6 +179,20 @@ try {
             }
         }
     }
+
+    if (is_file(JPATH_SITE . '/modules/mod_easy_articles/mod_easy_articles.xml')) {
+        $shown = array_map(static fn (object $one): int => (int) $one->id, Categories::getInstance('Content')->get('root')->getChildren());
+        $article = (object) ['id' => 7, 'alias' => 'la-article-' . $run, 'catid' => $shown[0] ?? 2, 'language' => '*', 'title' => 'LA article ' . $run, 'publish_up' => $now];
+        $params = new Registry(['tabs' => [
+            ['source' => 'featured', 'show_link' => 1],
+            ['source' => 'latest', 'categories' => \array_slice($shown, 0, 1), 'show_link' => 1],
+        ]]);
+
+        foreach ((new ReflectionMethod(EasyArticlesHelper::class, 'groupDefinitions'))->invoke(null, $params) as $group) {
+            $drawn["Easy Articles, {$group['source']}"] = EasyArticlesHelper::renderGroup((object) ['id' => 0, 'title' => 'Articles'], $params, $group + ['items' => [$article], 'lazy' => false, 'first' => false]);
+            $viewAll["Easy Articles, {$group['source']}"] = $group['link'];
+        }
+    }
 } catch (Throwable $e) {
     $check('the run went through', $e::class . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 } finally {
@@ -189,6 +210,14 @@ echo "\nthe pages\n";
 foreach ($drawn as $what => $html) {
     $addresses = $printed($html);
     $check("[LA2] ★ {$what}: addresses printed, each ampersand escaped once", [$addresses !== [], $wrong($addresses)], [true, []]);
+}
+
+if ($viewAll !== []) {
+    $check('[LA2] ★ Easy Articles: each View all link read back is the address the module made, its ampersands plain', array_map(
+        static fn (string $address, string $what): bool => str_contains($address, '&') && !str_contains($address, '&amp;') && \in_array($address, array_map(static fn (string $one): string => html_entity_decode($one, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $printed($drawn[$what])), true),
+        $viewAll,
+        array_keys($viewAll),
+    ), array_fill(0, \count($viewAll), true));
 }
 
 $product = $given['the product'] ?? '';
@@ -214,16 +243,22 @@ $check('[LA4] ★ the pages of the list as JSON: each link is the address itself
 echo "\nthe code\n";
 $kept = [];
 $raw = [];
-$folders = [JPATH_SITE . '/components/com_alfa/src/Model', JPATH_SITE . '/components/com_alfa/tmpl', JPATH_SITE . '/components/com_alfa/layouts', ...(glob(JPATH_SITE . '/modules/mod_alfa_*', GLOB_ONLYDIR) ?: [])];
+$manifest = simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/alfa.xml');
+$shipped = array_map(static fn (SimpleXMLElement $module): string => (string) $module['module'], $manifest instanceof SimpleXMLElement ? $manifest->xpath('/extension/modules/module') ?: [] : []);
+$folders = ['components/com_alfa/src/Model', 'components/com_alfa/tmpl', 'components/com_alfa/layouts', ...array_map(static fn (string $module): string => 'modules/' . $module, $shipped)];
+$absent = array_values(array_filter($folders, static fn (string $folder): bool => !is_dir(JPATH_SITE . '/' . $folder)));
+echo '  read: ', implode(', ', array_diff($folders, $absent)), "\n";
+$check('[LA3] the package\'s manifest names its modules, and every folder to read is on the site', [$shipped !== [], $absent], [true, []]);
 
-foreach ($folders as $folder) {
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+foreach (array_diff($folders, $absent) as $folder) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(JPATH_SITE . '/' . $folder, FilesystemIterator::SKIP_DOTS)) as $file) {
         if ($file->getExtension() !== 'php') {
             continue;
         }
 
         $code = (string) file_get_contents($file->getPathname());
-        preg_match_all('~(?:(?:->|\[\')\w*(?:link|Url|Action)(?:\'\])?\s*=|\'link\'\s*=>|\breturn\b)\s*[^;]*?Route::_\((?:[^()]|\([^()]*\))*\)~', $code, $made);
+        // The address's own brackets in pairs, however deep: a route helper's call inside Route::_().
+        preg_match_all('~(?:(?:->|\[\')\w*(?:link|Url|Action)(?:\'\])?\s*=|\'link\'\s*=>|\breturn\b)\s*[^;]*?Route::_(\((?:[^()]++|(?1))*\))~', $code, $made);
 
         foreach ($made[0] as $one) {
             if (preg_match('~,\s*(?:false|xhtml:\s*false),?\s*\)$~', $one) !== 1) {

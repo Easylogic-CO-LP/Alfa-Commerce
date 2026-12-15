@@ -41,6 +41,7 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                 <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
             </div>
         <?php else : ?>
+            <div class="table-responsive">
             <table class="table table-sm">
                 <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_CATEGORIES_SELECT_A_CATEGORY'); ?></caption>
                 <thead>
@@ -87,6 +88,7 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                     <?php endforeach; ?>
                 </tbody>
             </table>
+            </div>
 
             <?php echo $this->pagination->getListFooter(); ?>
         <?php endif; ?>

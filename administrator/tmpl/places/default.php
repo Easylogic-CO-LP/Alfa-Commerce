@@ -61,7 +61,9 @@ if ($saveOrder && !empty($this->items)) {
 // Plugin-contributed columns. No anchors are declared for this grid yet, so every
 // contribution folds into Columns::END and renders after the last core column.
 $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
-?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>				<table class="table table-striped" id="placeList">
+?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
+				<div class="table-responsive">
+				<table class="table table-striped" id="placeList">
 					<thead>
 					<tr>
 						<th class="w-1 text-center">
@@ -135,7 +137,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 							</td>
 							
 							<?php // In the tree order a place sits under its parent, one step in a level; in any other, or found by a search or a filter, its trail says where it is. ?>
-							<td<?php echo $treeOrder && (int) $item->depth > 0 ? ' style="padding-inline-start: ' . (0.5 + 1.5 * min(8, (int) $item->depth)) . 'rem;"' : ''; ?> data-places-depth="<?php echo (int) $item->depth; ?>">
+							<td class="has-context"<?php echo $treeOrder && (int) $item->depth > 0 ? ' style="padding-inline-start: ' . (0.5 + 1.5 * min(8, (int) $item->depth)) . 'rem;"' : ''; ?> data-places-depth="<?php echo (int) $item->depth; ?>">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
 									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'places.', AlfaHelper::canCheckin(section: 'places', holder: (int) $item->checked_out, user: $user)); ?>
 								<?php endif; ?>
@@ -181,6 +183,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					<?php endforeach; ?>
 					</tbody>
 				</table>
+				</div>
 
 				<?php echo $this->pagination->getListFooter(); ?>
 				<?php endif; ?>

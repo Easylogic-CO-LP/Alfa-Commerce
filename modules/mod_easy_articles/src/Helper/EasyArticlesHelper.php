@@ -275,11 +275,11 @@ final class EasyArticlesHelper
         if (\count($categoryIds) === 1) {
             $category = Categories::getInstance('Content')->get((int) $categoryIds[0]);
 
-            return $category ? Route::_(RouteHelper::getCategoryRoute((int) $category->id, $category->language)) : '';
+            return $category ? Route::_(RouteHelper::getCategoryRoute((int) $category->id, $category->language), false) : '';
         }
 
         if ($categoryIds === [] && $source === self::SOURCE_FEATURED) {
-            return Route::_('index.php?option=com_content&view=featured');
+            return Route::_('index.php?option=com_content&view=featured', false);
         }
 
         return '';
@@ -778,7 +778,7 @@ final class EasyArticlesHelper
 
         return [
             'title' => (string) $article->title,
-            'link' => Route::_(RouteHelper::getArticleRoute($article->id . ':' . $article->alias, (int) $article->catid, $article->language)),
+            'link' => Route::_(RouteHelper::getArticleRoute($article->id . ':' . $article->alias, (int) $article->catid, $article->language), false),
             'image' => $image,
             'date' => $card['date'] && $published !== ''
                 ? ['iso' => HTMLHelper::_('date', $published, 'c'), 'text' => HTMLHelper::_('date', $published, Text::_('DATE_FORMAT_LC3'))]

@@ -40,7 +40,7 @@ $item = $this->currentItem;
 
             <!-- Row 1: Method + carrier + status -->
             <div class="d-flex justify-content-between align-items-start mb-1">
-                <div>
+                <div class="flex-grow-1">
                     <span class="text-muted" style="font-size:0.82em">#<?php echo (int) $os->id; ?></span>
                     <strong class="ms-1"><?php echo $this->escape($os->shipment_method_name ?? '-'); ?></strong>
                     <?php if (!empty($os->carrier_name)) : ?>
@@ -53,7 +53,7 @@ $item = $this->currentItem;
             </div>
 
             <!-- Row 2: Cost + tracking -->
-            <div class="d-flex gap-3 text-muted" style="font-size:0.9em">
+            <div class="d-flex flex-wrap gap-3 text-muted" style="font-size:0.9em">
                 <span>
                     <?php echo Text::_('COM_ALFA_COST'); ?>:
                     <strong class="text-body-emphasis">

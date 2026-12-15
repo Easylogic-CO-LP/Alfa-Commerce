@@ -57,7 +57,7 @@ $skuCell = static fn (object $combination): string => $skuLayout->render([
                 <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT'); ?></th>
                 <th class="w-15"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></th>
                 <?php foreach ($window->locations as $location) : ?>
-                    <th class="text-end">
+                    <th class="has-context text-wrap text-end">
                         <?php echo $this->escape($location['title']); ?>
                         <?php if (!$location['enabled']) : ?>
                             <span class="badge bg-secondary fw-normal"><?php echo Text::_('COM_ALFA_LOCATION_BADGE_DISABLED'); ?></span>

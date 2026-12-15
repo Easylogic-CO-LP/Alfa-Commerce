@@ -114,7 +114,7 @@ class DocumentChargesField extends FormField
             $orderCurrency = OrderCurrency::of(orderId: $orderId);
             $html[] = '<div class="issue-charges-group" data-corrects="0" hidden>';
             $html[] = '<p class="small text-muted mb-1">' . Text::_('COM_ALFA_DOCUMENTS_MODAL_CHARGES_HINT') . '</p>';
-            $html[] = '<table class="table table-sm align-middle"><tbody>';
+            $html[] = '<div class="table-responsive"><table class="table table-sm align-middle"><tbody>';
 
             foreach ([['shipping', $orderCharges->shipping], ['fees', $orderCharges->fees]] as [$kind, $rows]) {
                 foreach ($rows as $charge) {
@@ -157,7 +157,7 @@ class DocumentChargesField extends FormField
                 }
             }
 
-            $html[] = '</tbody></table></div>';
+            $html[] = '</tbody></table></div></div>';
         }
 
         foreach ($correctable as $doc) {
@@ -178,7 +178,7 @@ class DocumentChargesField extends FormField
             // Each shipping and fee row states what the document charged, what
             // credits already gave back and what is left, as context for the
             // operator's choice; a discount row states only what is left.
-            $html[] = '<table class="table table-sm align-middle"><thead><tr>'
+            $html[] = '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr>'
                 . '<th class="w-1"></th>'
                 . '<th>' . Text::_('COM_ALFA_DOCUMENTS_MODAL_CHARGE_COL_CHARGE') . '</th>'
                 . '<th class="text-end">' . Text::_('COM_ALFA_DOCUMENTS_MODAL_CHARGE_COL_CHARGED') . '</th>'
@@ -240,7 +240,7 @@ class DocumentChargesField extends FormField
                 );
             }
 
-            $html[] = '</tbody></table></div>';
+            $html[] = '</tbody></table></div></div>';
         }
 
         $html[] = '</div>';

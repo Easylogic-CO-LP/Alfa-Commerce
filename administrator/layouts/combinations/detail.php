@@ -391,6 +391,7 @@ try {
                         ]);
                         ?>
                         <?php if ($hasBreakdown) : ?>
+                            <div class="table-responsive">
                             <table class="table table-sm mt-2 mb-1">
                                 <thead><tr>
                                     <th><?php echo Text::_('COM_ALFA_INVENTORY_HEADING_LOCATION'); ?></th>
@@ -425,6 +426,7 @@ try {
                                 <?php endforeach; ?>
                                 </tbody>
                             </table>
+                            </div>
                             <div class="form-text">
                                 <?php echo $tracksStock
                                     ? Text::_('COM_ALFA_INVENTORY_STOCK_BREAKDOWN_HINT')
@@ -580,6 +582,7 @@ try {
             <?php if (!$ownDownloads) : ?>
                 <p class="text-muted"><?php echo Text::_('COM_ALFA_DOWNLOADS_NONE'); ?></p>
             <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-sm align-middle">
                     <thead><tr>
                         <th><?php echo Text::_('COM_ALFA_DOWNLOADS_COL_TITLE'); ?></th>
@@ -622,6 +625,7 @@ try {
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
             <?php endif; ?>
 
             <div class="row g-2 align-items-end mt-1">

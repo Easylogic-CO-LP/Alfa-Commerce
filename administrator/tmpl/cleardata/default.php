@@ -140,6 +140,7 @@ $statusLine = function (array $extension): string {
         <div class="card-body">
             <h3 class="h6"><?php echo Text::sprintf('COM_ALFA_CLEAR_TABLES', \count($preview['tables']), (int) $preview['rows']); ?></h3>
             <div class="mb-3" style="max-height: 20rem; overflow: auto;">
+                <div class="table-responsive">
                 <table class="table table-sm">
                     <thead><tr><th scope="col"><?php echo Text::_('COM_ALFA_CLEAR_TABLE'); ?></th><th scope="col" class="text-end"><?php echo Text::_('COM_ALFA_CLEAR_ROWS'); ?></th></tr></thead>
                     <tbody>
@@ -148,6 +149,7 @@ $statusLine = function (array $extension): string {
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
             </div>
 
             <?php $store = $preview['store']; ?>

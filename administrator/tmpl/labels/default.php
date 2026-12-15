@@ -54,6 +54,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                         <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
                 <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="labelList">
                     <thead>
                     <tr>
@@ -127,7 +128,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                             <td class="text-center">
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'labels.', $canChange, 'cb', $item->publish_up, $item->publish_down); ?>
                             </td>
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
                                     <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'labels.', AlfaHelper::canCheckin(section: 'labels', holder: (int) $item->checked_out, user: $user)); ?>
                                 <?php endif; ?>
@@ -174,6 +175,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

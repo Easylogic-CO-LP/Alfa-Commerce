@@ -57,7 +57,9 @@ if ($saveOrder && !empty($this->items)) {
 // Plugin-contributed columns, grouped by the core column they anchor after. Empty when no
 // alfa* platform plugin contributed any, in which case every helper below emits nothing.
 $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name', 'code', 'id']);
-?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>				<table class="table table-striped" id="currencyList">
+?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
+				<div class="table-responsive">
+				<table class="table table-striped" id="currencyList">
 
 					<thead>
 					<tr>
@@ -125,7 +127,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name'
 								<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'currencies.', $canChange, 'cb'); ?>
 							</td><?php echo Columns::cells($columnsByAnchor, 'state', $item); ?>
 							
-							<td>
+							<td class="has-context">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
 									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'currencies.', AlfaHelper::canCheckin(section: 'currencies', holder: (int) $item->checked_out, user: $user)); ?>
 								<?php endif; ?>
@@ -151,6 +153,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name'
 					<?php endforeach; ?>
 					</tbody>
 				</table>
+				</div>
 
 				<?php echo $this->pagination->getListFooter(); ?>
 				<?php endif; ?>

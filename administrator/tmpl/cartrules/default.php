@@ -57,6 +57,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
 						<?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
 				<?php else : ?>
+                    <div class="table-responsive">
                     <table class="table table-striped" id="cartruleList">
                         <thead>
                         <tr>
@@ -95,7 +96,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
 									<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'cartrules.', $canChange, 'cb'); ?>
                                 </td>
 
-                                <td>
+                                <td class="has-context">
 									<?php if (isset($item->checked_out) && $item->checked_out) : ?>
 										<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'cartrules.', AlfaHelper::canCheckin(section: 'cartrules', holder: (int) $item->checked_out, user: $user)); ?>
 									<?php endif; ?>
@@ -162,6 +163,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
 						<?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
 
                     <?php echo $this->pagination->getListFooter(); ?>
 				<?php endif; ?>

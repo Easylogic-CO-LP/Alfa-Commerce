@@ -141,7 +141,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'itemfields.', $canChange, 'cb'); ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
                                     <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'itemfields.', AlfaHelper::canCheckin(section: 'itemfields', holder: (int) $item->checked_out, user: $user)); ?>
                                 <?php endif; ?>

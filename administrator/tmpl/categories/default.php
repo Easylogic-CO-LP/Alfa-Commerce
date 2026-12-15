@@ -73,6 +73,7 @@
                 		<?php echo \Joomla\CMS\Language\Text::_("JGLOBAL_NO_MATCHING_RESULTS"); ?>
                 	</div>
                 <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="categoryList">
                     <thead>
                     <tr>
@@ -154,7 +155,7 @@
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'categories.', $canChange, 'cb'); ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
                                     <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'categories.', AlfaHelper::canCheckin(section: 'categories', holder: (int) $item->checked_out, user: $user)); ?>
                                 <?php endif; ?>
@@ -206,6 +207,7 @@
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

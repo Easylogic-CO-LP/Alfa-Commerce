@@ -298,6 +298,7 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
                         <?php endif; ?>
                     </p>
                 <?php endif; ?>
+                <div class="table-responsive">
                 <table class="table table-striped mb-0" id="inventory-audit-<?php echo $this->escape(var: $category); ?>">
                     <thead>
                     <tr>
@@ -605,6 +606,7 @@ $holdLines = static function (array $detail) use ($figure, $reference, $detailLa
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
                 <?php if ($open && (int) $pageOf['total'] > (int) $pageOf['limit']) : ?>
                     <?php // The pager of the section walked: Joomla's, over the stored rows, by limitstart.?>
                     <div class="p-3 border-top">
