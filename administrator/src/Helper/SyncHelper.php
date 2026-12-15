@@ -311,7 +311,8 @@ final class SyncHelper
 
     /**
      * Bulk-inserts all Joomla usergroups that are missing from
-     * #__alfa_usergroups.
+     * #__alfa_usergroups. The rows of groups Joomla no longer has are
+     * {@see self::removeGoneUsergroups()}'s.
      *
      * The prices_display JSON for every new row is built from $sourceParams
      * (pass $this->defaultParams from script.php) or from the live component
@@ -363,6 +364,31 @@ final class SyncHelper
         }
 
         return $inserted;
+    }
+
+    /**
+     * Remove the price display of every customer group Joomla no longer has: each #__alfa_usergroups row whose group
+     * is not there. Joomla deletes the groups under a group with it and names only that one, so the rows are told by
+     * what is missing, never by an id. Run when a group is deleted (the system plugin), and by every sync of the
+     * groups (the installation, an update, Clear everything, Tools > Users & groups), for a group deleted while the
+     * plugin did not hear it.
+     *
+     * @param DatabaseInterface $db The connection.
+     *
+     * @return int The rows removed.
+     *
+     * @since  3.0.0
+     */
+    public static function removeGoneUsergroups(DatabaseInterface $db): int
+    {
+        $there = $db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName('#__usergroups'));
+        $db->setQuery(
+            $db->getQuery(true)
+                ->delete($db->quoteName('#__alfa_usergroups'))
+                ->where($db->quoteName('usergroup_id') . ' NOT IN (' . $there . ')'),
+        )->execute();
+
+        return (int) $db->getAffectedRows();
     }
 
     // ID discovery helpers

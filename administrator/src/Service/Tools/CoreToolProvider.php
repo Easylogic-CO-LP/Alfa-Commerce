@@ -1401,7 +1401,8 @@ final class CoreToolProvider
     }
 
     /**
-     * Catch Joomla users and usergroups up into the component's own tables.
+     * Catch Joomla users and usergroups up into the component's own tables, and remove the rows of the usergroups
+     * Joomla no longer has.
      *
      * @param ExecuteToolActionEvent $event The execution event.
      *
@@ -1414,9 +1415,10 @@ final class CoreToolProvider
             $db = Factory::getContainer()->get('DatabaseDriver');
 
             $users = SyncHelper::bulkSyncUsers($db);
+            $gone = SyncHelper::removeGoneUsergroups($db);
             $groups = SyncHelper::bulkSyncUsergroups($db);
 
-            $event->setMessage(Text::sprintf('COM_ALFA_SYNC_USERS_DONE', $users, $groups));
+            $event->setMessage(Text::sprintf('COM_ALFA_SYNC_USERS_DONE', $users, $groups, $gone));
         } catch (Throwable $e) {
             $event->setError(ErrorText::of($e));
         }
