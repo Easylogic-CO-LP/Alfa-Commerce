@@ -13,7 +13,6 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
@@ -160,7 +159,7 @@ final class VoidAndReplace
             $frozenBuyer = DocumentIssuer::buyerBlock(self::replacementBuyer($source, $buyer));
         } catch (RuntimeException $e) {
             $frozenBuyer = DocumentIssuer::buyerBlock([]);
-            $noBuyer = ErrorText::of($e);
+            $noBuyer = DocumentWords::said($e);
         }
 
         // An external issuer owns the documents: com_alfa voids and issues none.
@@ -184,8 +183,8 @@ final class VoidAndReplace
 
         $shortfall = self::walletShortfall($source);
 
-        if ($shortfall !== '') {
-            return self::refused(self::REASON_WALLET_SPENT, $shortfall, $source, $frozenBuyer);
+        if ($shortfall !== null) {
+            return self::refused(self::REASON_WALLET_SPENT, Text::sprintf('COM_ALFA_CORRECTION_DETAIL_WALLET', ...$shortfall), $source, $frozenBuyer);
         }
 
         if ($noBuyer !== '') {
@@ -204,26 +203,15 @@ final class VoidAndReplace
                 static fn (): ?array => self::buildDraft($source, $buyer),
             );
         } catch (Throwable $e) {
-            // A refusal the issuer can put in the operator's words is shown in
-            // them; its technical message stays the exception's.
-            return self::refused(self::REASON_ISSUER_REFUSED, DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), $source, $frozenBuyer);
+            return self::refused(self::REASON_ISSUER_REFUSED, DocumentWords::said($e), $source, $frozenBuyer);
         }
 
         if ($built->draft === null) {
             return self::refused(self::REASON_NO_REPLACEMENT_TARGET, '', $source, $frozenBuyer);
         }
 
-        // The same for a preview the issuer refused: its operator words when
-        // the refusal carries them, else its own.
         if (!$built->preview->valid) {
-            return self::refused(
-                self::REASON_ISSUER_REFUSED,
-                $built->preview->refusal_key !== ''
-                    ? Text::sprintf($built->preview->refusal_key, ...$built->preview->refusal_values)
-                    : $built->preview->reason,
-                $source,
-                $built->preview->buyer,
-            );
+            return self::refused(self::REASON_ISSUER_REFUSED, DocumentWords::previewed($built->preview), $source, $built->preview->buyer);
         }
 
         // The stock bar on the replacement's side. A source that carried no goods moved
@@ -231,7 +219,7 @@ final class VoidAndReplace
         // a type that moves them is refused by the issuer after the fact, so
         // it is not offered here.
         if (self::draftMovesStock($built->draft)) {
-            return self::refused(CorrectionStrategies::REASON_STOCK_MOVING, (string) $source->doc_type, $source, $built->preview->buyer);
+            return self::refused(CorrectionStrategies::REASON_STOCK_MOVING, Text::sprintf('COM_ALFA_CORRECTION_DETAIL_TYPE', DocumentHelper::typeLabel((string) $source->doc_type)), $source, $built->preview->buyer);
         }
 
         return (object) [
@@ -282,27 +270,29 @@ final class VoidAndReplace
         $user ??= Factory::getApplication()->getIdentity();
 
         if (!DocumentHelper::isIssuerEnabled()) {
-            throw new RuntimeException(
-                'Void & Replace is unavailable: documents are issued by an external system (documents_issuer), so nothing is voided or issued here.',
+            throw new DocumentRefusedException(
+                message: 'Void & Replace is unavailable: documents are issued by an external system (documents_issuer), so nothing is voided or issued here.',
+                key:     'COM_ALFA_CORRECTION_REASON_ISSUER_EXTERNAL',
             );
         }
 
         if (!AlfaHelper::can(section: 'documents', action: CorrectionStrategies::CAPABILITY_REPLACE, user: $user)) {
-            throw new RuntimeException(
-                'Void & Replace requires the Void & Replace Sales Documents permission; the rights to issue or to void do not include it.',
+            throw new DocumentRefusedException(
+                message: 'Void & Replace requires the Void & Replace Sales Documents permission; the rights to issue or to void do not include it.',
+                key:     'COM_ALFA_REPLACEMENT_REFUSED_PERMISSION',
             );
         }
 
         $source = DocumentHelper::getById($sourceId);
 
         if (!$source) {
-            throw new RuntimeException("Document #{$sourceId} does not exist.");
+            throw DocumentRefusedException::gone(documentId: $sourceId);
         }
 
         $badEmail = self::invalidEmailEdit($source, $buyer);
 
         if ($badEmail !== '') {
-            throw new RuntimeException($badEmail);
+            throw new DocumentRefusedException(message: "buyer_email '{$badEmail}' is not an email address.", key: 'COM_ALFA_REPLACEMENT_REFUSED_EMAIL', values: [$badEmail]);
         }
 
         return DocumentIssuer::replace(
@@ -381,7 +371,7 @@ final class VoidAndReplace
         $seriesId = (int) DocumentHelper::defaultSeriesId($docType);
 
         if ($seriesId <= 0) {
-            throw new RuntimeException("no default numbering series exists for '{$docType}', so a replacement has nowhere to be numbered.");
+            throw DocumentIssuer::noSeries(docType: $docType);
         }
 
         $picks = [];
@@ -522,7 +512,7 @@ final class VoidAndReplace
     }
 
     /**
-     * The wallet can no longer give back what this note put in, or '' when it can.
+     * What the wallet can no longer give back of what this note put in; null when it can.
      *
      * The void claws the note's wallet credit back through the wallet ledger
      * and refuses when the balance is short. Asked by the screen before the
@@ -532,21 +522,21 @@ final class VoidAndReplace
      *
      * @param object $source The source document row.
      *
-     * @return string What the note credited and what the account still holds, in the
-     *                order's money, as staff read it under the refusal, or ''.
+     * @return array{string, string}|null What the note credited and what the account
+     *                                    still holds, each formatted in the order's money; null when it can.
      *
      * @since   2.0.0
      */
-    public static function walletShortfall(object $source): string
+    public static function walletShortfall(object $source): ?array
     {
         if (!\in_array((string) $source->doc_type, DocumentHelper::creditTypes(), true)) {
-            return '';
+            return null;
         }
 
         $net = CustomerCreditLedger::creditNoteNetMoney((int) $source->id);
 
         if (!$net->isPositive()) {
-            return '';
+            return null;
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -572,18 +562,17 @@ final class VoidAndReplace
         $balance = CustomerCreditLedger::balance($userId);
 
         if (!Money::of($balance, $net->getCurrency())->lessThan($net)) {
-            return '';
+            return null;
         }
 
         // Both figures in the order's currency at the scale it froze, as every
         // other amount staff read about the order.
         $currency = OrderCurrency::of(orderId: (int) $source->id_order);
 
-        return sprintf(
-            '%s credited, %s left in the customer\'s credit account',
+        return [
             Money::of($net->getAmount(), $currency)->format(),
             Money::of($balance, $currency)->format(),
-        );
+        ];
     }
 
     /**
@@ -648,10 +637,13 @@ final class VoidAndReplace
         $corrected = $correctsId > 0 ? DocumentHelper::getById($correctsId) : null;
 
         if ($corrected === null) {
-            throw new RuntimeException(sprintf(
-                'credit note %s names no document it corrects, so there is no buyer to make its replacement out to.',
-                (string) ($source->number_formatted ?? ''),
-            ));
+            $number = (string) ($source->number_formatted ?? '');
+
+            throw new DocumentRefusedException(
+                message: "credit note {$number} names no document it corrects, so there is no buyer to make its replacement out to.",
+                key:     'COM_ALFA_REPLACEMENT_REFUSED_NO_CORRECTED',
+                values:  [$number],
+            );
         }
 
         return DocumentIssuer::frozenBuyer($corrected);
@@ -671,7 +663,8 @@ final class VoidAndReplace
     }
 
     /**
-     * Why an EDITED buyer email is not an email address, or '' when it is, or when it was not edited.
+     * An EDITED buyer email that is not an email address, as it was typed, or '' when it is one, or when it was not
+     * edited.
      *
      * Only an edit is asked: an email carried unchanged from the source is a
      * frozen fact and is never re-validated, whatever a browser would make of
@@ -700,7 +693,7 @@ final class VoidAndReplace
 
         return MailHelper::isEmailAddress(PunycodeHelper::emailToPunycode($email))
             ? ''
-            : "buyer_email '{$email}' is not an email address.";
+            : $email;
     }
 
     /**

@@ -207,7 +207,7 @@ final class OrderDocumentIssue
                 . ' FROM ' . $db->quoteName('#__alfa_orders')
                 . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId . ' FOR UPDATE',
             );
-            $order = $db->loadObject() ?? throw new RuntimeException("order #{$orderId} not found.");
+            $order = $db->loadObject() ?? throw DocumentIssuer::orderGone(orderId: $orderId);
 
             $result = CreditCalculator::calculate(input: $creditInput);
 
@@ -505,8 +505,7 @@ final class OrderDocumentIssue
      * @param object $preview The replacement's preview.
      *
      *
-     * @throws DocumentRefusedException When the account cannot take the replacement.
-     * @throws RuntimeException When the order is gone.
+     * @throws DocumentRefusedException When the account cannot take the replacement, or the order is gone.
      *
      * @since   2.0.0
      */
@@ -523,7 +522,7 @@ final class OrderDocumentIssue
             . ' FROM ' . $db->quoteName('#__alfa_orders')
             . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId,
         );
-        $order = $db->loadObject() ?? throw new RuntimeException("order #{$orderId} not found.");
+        $order = $db->loadObject() ?? throw DocumentIssuer::orderGone(orderId: $orderId);
 
         self::assertAccountTakesCredit(
             orderId:      $orderId,

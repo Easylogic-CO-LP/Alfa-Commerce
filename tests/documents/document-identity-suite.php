@@ -89,6 +89,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Document\SystemActor;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
@@ -101,6 +102,7 @@ use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
@@ -1143,6 +1145,65 @@ try {
 
     $check('[G-control] a credit of a line its invoice froze carries that frozen identity',
         $creditOf($orderG2, $invoiceG2), [$itemId, $comboA, 2.0]);
+
+    // ══ 8. [W] THE VOID OF A CREDIT WHOSE GOODS WERE SOLD SINCE ════════════
+    // The order's two units leave on a delivery note, one comes back on a credit note, and the shelf is then emptied.
+    // The void would have to take that unit out again, and the shop allows no stock below zero.
+    echo "\n[W] What staff read when a credit note's stock cannot be taken out again\n";
+
+    $orderW = $makeOrder('VoidStock', 2, $comboB);
+    $linesOf = static fn (string $docType, int $quantity): array => OrderItemLines::buildSalesLines(
+        orderId:  $orderW['order'],
+        docType:  $docType,
+        picks:    [$orderW['line'] => ['selected' => 1, 'quantity' => $quantity]],
+        language: $language,
+    );
+    DocumentIssuer::issue([
+        'doc_type'         => DocumentHelper::TYPE_DELIVERY_NOTE,
+        'id_order'         => $orderW['order'],
+        'id_series'        => $seriesIds[DocumentHelper::TYPE_DELIVERY_NOTE],
+        'buyer_name'       => 'Document Identity Void ' . $run,
+        'created_by'       => 0,
+        'movement_purpose' => 'Document identity fixture',
+        'lines'            => $linesOf(DocumentHelper::TYPE_DELIVERY_NOTE, 2),
+    ], actor: $issuer);
+    $invoiceW = $invoiceFor($orderW);
+    $creditW = DocumentIssuer::issue([
+        'doc_type'    => DocumentHelper::TYPE_CREDIT_INVOICE,
+        'id_order'    => $orderW['order'],
+        'id_series'   => $seriesIds[DocumentHelper::TYPE_CREDIT_INVOICE],
+        'id_corrects' => $invoiceW,
+        'created_by'  => 0,
+        'lines'       => OrderItemLines::buildCreditLines(correctsId: $invoiceW, picks: [$orderW['line'] => ['selected' => 1, 'quantity' => 1]]),
+    ] + DocumentIssuer::frozenBuyer(DocumentHelper::getById($invoiceW)), actor: $issuer);
+    $returned = $ledger('document', (int) $creditW->id);
+    $service->adjust(itemId: $itemId, combinationId: $comboB, quantityDelta: -$shelf($comboB), sourceType: 'manual', sourceId: 0);
+
+    try {
+        // A void names the account that voids, which needs the permission: a super user of the run's own.
+        DocumentIssuer::void((int) $creditW->id, 'document identity suite', OwnShop::superUser($db, 'document-identity'));
+        $refusedW = null;
+    } catch (\Throwable $e) {
+        $refusedW = $e;
+    }
+
+    $locationW = (string) $observer->setQuery("SELECT title FROM `{$p}alfa_inventory_locations` ORDER BY is_default DESC, id", 0, 1)->loadResult();
+
+    $check('[W] ★ the void is refused whole, and staff read which goods, at which location, what it holds and what the void would take, with what to do; the log keeps the technical words', [
+        \count($returned),
+        $shelf($comboB),
+        (int) DocumentHelper::getById((int) $creditW->id)->status,
+        $refusedW === null ? 'voided' : DocumentWords::said($refusedW),
+        $refusedW !== null && str_contains($refusedW->getMessage(), 'Inventory: 0.00 physical at location #'),
+    ], [
+        1,
+        0.0,
+        DocumentHelper::STATUS_ISSUED,
+        $creditW->number_formatted . ' was not voided: it put goods back in stock when it was issued, and they cannot be taken out again. Stock of '
+            . '#' . $itemId . ' (#' . $comboB . ') at ' . $locationW . ' was not changed: it holds 0 and this would take 1, and stock below zero is not allowed (see Options > Inventory).'
+            . ' Correct the stock, then void it.',
+        true,
+    ]);
 } catch (\Throwable $e) {
     // A throw that reaches here is a red result, not a crash: the tally still
     // prints, the census below still runs, and the exit code is still 1.

@@ -323,6 +323,7 @@ use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\StockBridge;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CommitmentRequest;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
@@ -1089,15 +1090,16 @@ try {
     )), InventoryEffectOutbox::STATUS_FAILED);
 
     // The refusal as the operator reads it: one translated sentence per line.
-    $refusalReason = new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalReason');
+    $refusalRead = static fn (\Throwable $refusal): string => (new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalReason'))
+        ->invoke(null, (new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalNotice'))->invoke(null, $refusal));
     $unitGone = new InventoryUnitException(itemId: 3, combinationId: 11, reason: InventoryUnitException::COMBINATION_GONE);
 
     $check('[E1] the operator reads one translated sentence per unresolved line; a refusal naming no line keeps its message', [
-        $refusalReason->invoke(null, new InventoryLineUnresolvedException(command: 'restore', lines: [
+        $refusalRead(new InventoryLineUnresolvedException(command: 'restore', lines: [
             ['line_id' => 7, 'item_id' => 3, 'combination_id' => 11, 'quantity' => 2.0],
             ['line_id' => 8, 'item_id' => 3, 'combination_id' => 0, 'quantity' => 1.0],
         ])),
-        $refusalReason->invoke(null, $unitGone),
+        $refusalRead($unitGone),
         Text::_('COM_ALFA_INVENTORY_LINE_UNRESOLVED') !== 'COM_ALFA_INVENTORY_LINE_UNRESOLVED'
             && Text::_('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT') !== 'COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT',
     ], [
@@ -1190,10 +1192,16 @@ try {
         $refusal = $threw($validate);
         $named = 'line #' . $sold['line'] . ' refers to combination #' . $sold['combination'] . ' of item #' . $sold['item'];
 
-        $check('[E3] the ' . $restoreType . ' dry run throws a RuntimeException naming the line and the combination', [
-            $refusal === null ? 'none' : \get_class($refusal),
+        $check('[E3] the ' . $restoreType . ' dry run is refused: the log names the line and the combination, and staff read why and where its stock identity is recorded', [
             $refusal !== null && str_contains($refusal->getMessage(), $named),
-        ], [\RuntimeException::class, true]);
+            $refusal instanceof DocumentRefusedException ? $refusal->operatorText() : null,
+        ], [
+            true,
+            Text::sprintf('COM_ALFA_DOCUMENTS_REFUSED_STOCK', Text::sprintf(
+                'COM_ALFA_DOCUMENTS_REFUSED_STOCK_IDENTITY',
+                Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $sold['line'], $sold['combination']),
+            )),
+        ]);
         $check('[E3] no document exists for the order',
             (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE id_order = {$sold['order']}"), 0);
     }
@@ -1870,7 +1878,8 @@ try {
 echo "\n[E12] each kind of refused line reads as its own sentence; the obligation keeps the service's message\n";
 
 try {
-    $refusalReason = new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalReason');
+    $refusalRead = static fn (\Throwable $refusal): string => (new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalReason'))
+        ->invoke(null, (new \ReflectionMethod(InventoryEffectOutbox::class, 'refusalNotice'))->invoke(null, $refusal));
     $refusal = new InventoryLineUnresolvedException(command: 'reserve', lines: [
         ['line_id' => 7, 'item_id' => 3, 'combination_id' => 11, 'quantity' => 2.0, 'reason' => InventoryLineUnresolvedException::REASON_IDENTITY_GONE],
         ['line_id' => 8, 'item_id' => 4, 'combination_id' => 0, 'quantity' => 1.0, 'reason' => InventoryLineUnresolvedException::REASON_IDENTITY_GONE],
@@ -1885,7 +1894,7 @@ try {
     ];
 
     $check('[E12] a gone combination, a gone product and a combination or product that can no longer be sold: one sentence each, in line order',
-        $refusalReason->invoke(null, $refusal), implode(' ', $sentences));
+        $refusalRead($refusal), implode(' ', $sentences));
     $check('[E12] the four sentences are distinct resolved strings, none of them the service\'s English', [
         \count(array_unique($sentences)),
         array_values(array_filter($sentences, static fn (string $sentence): bool => str_contains($sentence, 'COM_ALFA_'))),
@@ -3147,18 +3156,24 @@ try {
         $floorClause = 'combination #' . $held['combination'] . ' of item #' . $held['item'] . ' at location #' . $defaultLocation
             . ' holds 5 on hand with 3 reserved by active reservations; commit would leave 2, below the 3 those reservations need';
 
-        $check(label: '[E19d] a draft wrong in another way keeps the dry run\'s own error and words; one wrong in both ways lists both as clauses of one refusal, the service\'s prefix said once and no sentence closed inside the list', got: [
-            $other === null ? 'none' : \get_class($other),
+        $check(label: '[E19d] a draft wrong in another way keeps the dry run\'s own words in the log; one wrong in both ways lists both as clauses of one refusal, the service\'s prefix said once and no sentence closed inside the list', got: [
             $other?->getMessage(),
-            $mixed === null ? 'none' : \get_class($mixed),
             $mixed?->getMessage(),
             $refusal->getMessage(),
         ], want: [
-            \RuntimeException::class,
             'Inventory: ' . $overText,
-            \RuntimeException::class,
             'Inventory: ' . $floorClause . '; ' . $overText,
             'Inventory: ' . $floorClause . '. Nothing was changed.',
+        ]);
+
+        $overSentence = Text::sprintf('COM_ALFA_DOCUMENTS_REFUSED_STOCK_OVER', $freeLine, '1');
+
+        $check(label: '[E19d] ★ staff read each of them in words of the language file: the line and what to do about it, beside the reserved stock\'s own sentence', got: [
+            $other instanceof DocumentRefusedException ? $other->operatorText() : null,
+            $mixed instanceof DocumentRefusedException ? $mixed->operatorText() : null,
+        ], want: [
+            Text::sprintf('COM_ALFA_DOCUMENTS_REFUSED_STOCK', $overSentence),
+            Text::sprintf('COM_ALFA_DOCUMENTS_REFUSED_STOCK', $sentence . ' ' . $overSentence),
         ]);
 
         // After issue: the document exists and its stock effect is owed. Staged as
@@ -3498,13 +3513,11 @@ try {
         ),
         'document bridge' => !str_contains(haystack: $code['validateForIssue'], needle: '->validateCommitment(')
             && $inOrder(code: $code['validateForIssue'], needles: [
-                "\$judged=\$service->commitmentProblems(request:newCommitmentRequest(sourceType:'document',sourceId:0,lines:\$requestLines),);",
+                "\$problems=\$service->commitmentProblems(request:newCommitmentRequest(sourceType:'document',sourceId:0,lines:\$requestLines),);",
                 "(\$problem['code']??'')==='reserved_floor'&&(\$problem['refusal']??null)instanceofInventoryReservedFloorException,",
-                "if(\$reserved!==[]&&\\count(\$reserved)===\\count(\$judged)){throw\$reserved[0]['refusal'];}",
-                "\$problems=array_map(callback:staticfn(array\$problem):string=>self::clause(text:(string)(\$problem['text']??'')),array:\$judged,);",
-                // Re-authored 2026-10-09 (final gate, Lane DEMO): the reader spells an imported global class
-                // \RuntimeException (see $methodCode), so the bridge's imported RuntimeException reads qualified.
-                "thrownew\\RuntimeException(self::SERVICE_PREFIX.implode(';',\$problems));",
+                "if(\$reserved!==[]&&\\count(\$reserved)===\\count(\$problems)){throw\$reserved[0]['refusal'];}",
+                "\$clauses=array_map(staticfn(array\$problem):string=>self::clause(text:\$problem['text']),\$problems);",
+                "thrownewDocumentRefusedException(message:self::SERVICE_PREFIX.implode(';',\$clauses),key:'COM_ALFA_DOCUMENTS_REFUSED_STOCK',",
             ]),
         'order bridge' => $inOrder(code: $code['claimRefusal'], needles: [
             'functionclaimRefusal(int$lineId,int$itemId,?int$combinationId,bool$keepsPlacement,bool$beforeCommit):?string{',
@@ -4565,7 +4578,7 @@ try {
             'OrderCurrency::of(orderId:$orderId);',
             'if(StockPolicy::claimFor(statusId:$toStatusId)===StockPolicy::CLAIM_RESERVATION){',
             '$unheld=InventoryBridge::unheldClaimRefusal(orderId:$orderId,claim:StockPolicy::CLAIM_RESERVATION,lock:$lockedFromStatusId!==null&&StockPolicy::claimFor(statusId:$lockedFromStatusId)!==StockPolicy::CLAIM_RESERVATION,);',
-            "if(\$unheld!==null){return\$refuse(why:rtrim(string:\$unheld,characters:'.'));}",
+            "if(\$unheld!==null){return\$refuse(why:StaffWords::reason(\$unheld));}",
             "if((int)(\$target->requires_paid??0)!==1){",
         ]) && substr_count(haystack: $code['inspectTarget'], needle: 'unheldClaimRefusal(') === 1,
         'gate, the screen\'s check' => str_contains(

@@ -256,11 +256,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 			      // own is named with its cause, never corrected with money. ?>
 			<?php if (!empty($proposal->blocked_discounts)) : ?>
                 <p class="small text-warning" data-correction-blocked-discounts>
-					<?php echo Text::sprintf('COM_ALFA_CORRECTION_BLOCKED_DISCOUNTS', implode(', ', array_map(
-						fn (object $discount): string => $this->escape($discount->label) . ' - '
-							. Text::_('COM_ALFA_CORRECTION_DISCOUNT_' . strtoupper($discount->reason)),
-						$proposal->blocked_discounts,
-					))); ?>
+					<?php echo Text::sprintf('COM_ALFA_CORRECTION_BLOCKED_DISCOUNTS', $this->escape(IncrementalCorrection::blockedDiscounts($proposal->blocked_discounts))); ?>
                 </p>
 			<?php endif; ?>
 

@@ -1484,11 +1484,13 @@ final class InventoryService
      *
      * Codes:
      *   identity_gone   the line's identity is gone with no recorded resolution
-     *                   while it still has quantity to deduct;
+     *                   while it still has quantity to deduct (`item_id` and
+     *                   `combination_id`: what it was sold as);
      *   over_shipment   the line asks beyond the ordered quantity under the strict
-     *                   over-shipment policy;
+     *                   over-shipment policy (`beyond`: by how much);
      *   physical_floor  the stock present does not cover the line (only while
-     *                   negative physical stock is not permitted);
+     *                   negative physical stock is not permitted; `needed` and
+     *                   `present`: what it needs and what is there);
      *   reserved_floor  the unreserved remainder of a line placed as a stock claim
      *                   would take stock that reservations still standing on a
      *                   record hold. The entry carries, as `refusal`, the
@@ -1516,8 +1518,17 @@ final class InventoryService
      *
      * @param CommitmentRequest $request The fulfilment ask.
      *
-     * @return list<array{line_id: ?int, code: string, text: string, refusal?: InventoryReservedFloorException}>
-     *                                                                                                           Empty = would apply.
+     * @return list<array{
+     *     line_id: ?int,
+     *     code: string,
+     *     text: string,
+     *     refusal?: InventoryReservedFloorException,
+     *     item_id?: int,
+     *     combination_id?: int,
+     *     beyond?: float,
+     *     needed?: float,
+     *     present?: float
+     * }> Empty = would apply.
      *
      * @since  2.0.0
      */
@@ -1569,6 +1580,8 @@ final class InventoryService
                     'line_id' => $lineId,
                     'code' => 'identity_gone',
                     'text' => $this->unresolvedProblem(lineId: $lineId, unit: $identity['frozen']),
+                    'item_id' => $identity['frozen']['item'],
+                    'combination_id' => $identity['frozen']['combination'],
                 ];
                 continue;
             }
@@ -1582,6 +1595,7 @@ final class InventoryService
                         $lineId ?? '-',
                         $plan['beyond'],
                     ),
+                    'beyond' => $plan['beyond'],
                 ];
                 continue;
             }
@@ -1654,8 +1668,8 @@ final class InventoryService
             // reservations, each at its own location, and deducts no remainder:
             // only those conversions answer to the physical floor.
             if (!$tracked) {
-                foreach ($this->reservedFloorProblems(lineId: $lineId, unit: $unit, effective: $needed) as $text) {
-                    $found[$key][] = ['line_id' => $lineId, 'code' => 'physical_floor', 'text' => $text];
+                foreach ($this->reservedFloorProblems(lineId: $lineId, unit: $unit, effective: $needed) as $short) {
+                    $found[$key][] = ['line_id' => $lineId, 'code' => 'physical_floor'] + $short;
                 }
 
                 continue;
@@ -1685,6 +1699,8 @@ final class InventoryService
                         $needed,
                         max(0.0, $physical),
                     ),
+                    'needed' => $needed,
+                    'present' => max(0.0, $physical),
                 ];
             }
         }
@@ -1787,7 +1803,9 @@ final class InventoryService
      * @param array $unit The line's acting identity: item, combination.
      * @param float $effective The quantity the command would deduct for the line.
      *
-     * @return string[] One problem per location whose record would go below zero.
+     * @return list<array{text: string, needed: float, present: float}> One problem per location whose record would go
+     *                                                                  below zero: its log text, what the line needs
+     *                                                                  there and what is there.
      *
      * @since  2.0.0
      */
@@ -1837,13 +1855,17 @@ final class InventoryService
             )->loadResult();
 
             if ($physical - $take < -self::EPS) {
-                $problems[] = sprintf(
-                    'line #%d needs %.2f reserved at location #%d but %.2f physical is present (negative physical stock is not permitted)',
-                    $lineId,
-                    $take,
-                    $locationId,
-                    max(0.0, $physical),
-                );
+                $problems[] = [
+                    'text' => sprintf(
+                        'line #%d needs %.2f reserved at location #%d but %.2f physical is present (negative physical stock is not permitted)',
+                        $lineId,
+                        $take,
+                        $locationId,
+                        max(0.0, $physical),
+                    ),
+                    'needed' => $take,
+                    'present' => max(0.0, $physical),
+                ];
             }
         }
 
@@ -2903,6 +2925,7 @@ final class InventoryService
      * @throws InventoryLineUnresolvedException When a restored identity is gone with no recorded resolution.
      * @throws InventoryIntegrityException When a unit's figures claim stock its records do not hold.
      * @throws InventoryReservedFloorException When a record would go below its reservations.
+     * @throws InventoryPhysicalFloorException When a record would go below zero and the shop does not allow it.
      *
      * @since  2.0.0
      */
@@ -5046,6 +5069,8 @@ final class InventoryService
      * combination, the bare item of a product with combinations, a recorded
      * resolution) restores and raises no problem.
      *
+     * These are the texts of {@see self::restoreProblems()}, the typed form.
+     *
      * @param string $sourceType The restoring domain.
      * @param array $lines Arrays: item_id, combination_id, quantity, line_id.
      *
@@ -5054,6 +5079,23 @@ final class InventoryService
      * @since  2.0.0
      */
     public function validateRestore(string $sourceType, array $lines): array
+    {
+        return array_column($this->restoreProblems(sourceType: $sourceType, lines: $lines), 'text');
+    }
+
+    /**
+     * READ-ONLY dry run of restore()'s pre-flight, typed: one entry per problem of {@see self::validateRestore()}, in
+     * the shape of {@see self::commitmentProblems()}' entries, with its line and the identity it was sold as. A restore
+     * has one problem only, identity_gone. None: the restore would apply.
+     *
+     * @param string $sourceType The restoring domain.
+     * @param array $lines Arrays: item_id, combination_id, quantity, line_id.
+     *
+     * @return list<array{line_id: ?int, code: string, text: string, item_id: int, combination_id: int}>
+     *
+     * @since  3.0.0
+     */
+    public function restoreProblems(string $sourceType, array $lines): array
     {
         $problems = [];
 
@@ -5066,10 +5108,14 @@ final class InventoryService
             $unit = ['item' => $identity['item'], 'combination' => $identity['combination']];
 
             if ($this->planRestoreLine(sourceType: $sourceType, line: $line, unit: $unit) > self::EPS) {
-                $problems[] = $this->unresolvedProblem(
-                    lineId: isset($line['line_id']) ? (int) $line['line_id'] : null,
-                    unit: $identity['frozen'],
-                );
+                $lineId = isset($line['line_id']) ? (int) $line['line_id'] : null;
+                $problems[] = [
+                    'line_id' => $lineId,
+                    'code' => 'identity_gone',
+                    'text' => $this->unresolvedProblem(lineId: $lineId, unit: $identity['frozen']),
+                    'item_id' => $identity['frozen']['item'],
+                    'combination_id' => $identity['frozen']['combination'],
+                ];
             }
         }
 
@@ -10173,7 +10219,7 @@ final class InventoryService
      * floor alone for the reservations it converts, and draws a line's unreserved
      * remainder through unreservedTake(), which applies both floors.
      *
-     * @throws RuntimeException When the deduction would breach the floor.
+     * @throws InventoryPhysicalFloorException When the deduction would breach the floor.
      *
      * @since  2.0.0
      */
@@ -10184,12 +10230,13 @@ final class InventoryService
         }
 
         if ((float) $stock->quantity - $deduction < -self::EPS) {
-            throw new RuntimeException(sprintf(
-                'Inventory: %.2f physical at location #%d, %.2f asked; negative physical stock is not permitted.',
-                (float) $stock->quantity,
-                (int) $stock->location_id,
-                $deduction,
-            ));
+            throw new InventoryPhysicalFloorException(
+                itemId:        (int) $stock->item_id,
+                combinationId: (int) $stock->combination_id,
+                locationId:    (int) $stock->location_id,
+                onHand:        (float) $stock->quantity,
+                asked:         $deduction,
+            );
         }
     }
 

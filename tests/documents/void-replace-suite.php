@@ -27,7 +27,8 @@
  * THE FOLLOW-UP RULINGS OF 2026-09-24:
  *   BUYER — defaulted from the frozen source [R22], edited, previewed and
  *   persisted exactly [R23], an unpreviewed buyer refused [R24], the issuer's
- *   own validation (tax id [R25], column widths [R26]), a subscriber cannot
+ *   own validation (tax id [R25], column widths [R26]), what staff read of a
+ *   refused draft and of a failure [SW1] [SW2], a subscriber cannot
  *   rewrite it mid-act [R27], the current order never leaks in [R28], and the
  *   modal round trip through the real controller and view [R29a–d]; an
  *   abandoned edit never comes back [R29e], an untouched field posts back what
@@ -225,6 +226,7 @@ use Alfa\Component\Alfa\Administrator\Service\Document\CreditInput;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentDraft;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderChargeLines;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
@@ -1563,6 +1565,7 @@ try {
 
     // ── [R25] a type that requires a tax id: clearing the VAT is refused ───
     $taxMessage = 'requires buyer_name and, per configuration, buyer_vat_number (tax ID)';
+    $taxSentence = "needs more of the buyer's details. Missing: Tax/VAT number. Nothing was issued or changed.";
     [$orderK5, $lineK5] = $makeOrder('k5', 2);
     $sourceK5 = $issueWithBuyer($orderK5, $lineK5, 2, $taxAlias, $taxSeries,
         ['buyer_name' => 'Tax Buyer ' . $run, 'buyer_vat_number' => 'EL555666777']);
@@ -1577,10 +1580,10 @@ try {
         $state['documents'][] = FixtureIds::id('alfa_documents', (int) $madeK5->id);
     }
 
-    $check('[R25] ★ on a type that REQUIRES a tax id, clearing the VAT makes the preview invalid in the issuer\'s own words and execute is refused the same way — nothing changes',
+    $check('[R25] ★ on a type that REQUIRES a tax id, clearing the VAT makes the preview invalid in staff\'s words, naming the field by its label, and execute is refused for the same, and nothing changes',
         [
             'non_vacuous' => [DocumentHelper::requiresBuyerVat($taxAlias), (int) DocumentHelper::defaultSeriesId($taxAlias) === $taxSeries, $keepsVat->available],
-            'preview'     => [$clearedVat->available, $clearedVat->reason, str_contains((string) $clearedVat->detail, $taxMessage)],
+            'preview'     => [$clearedVat->available, $clearedVat->reason, str_contains((string) $clearedVat->detail, $taxSentence)],
             'execute'     => str_contains($clearedRefusal, $taxMessage),
             'source'      => $status((int) $sourceK5->id),
             'successors'  => $successorsOf((int) $sourceK5->id),
@@ -1630,12 +1633,12 @@ try {
     $sourceK6b = $issueWithBuyer($orderK6b, $lineK6b, 1, $salesAlias, $salesSeries, $fullBuyer);
     $tooLongVr = VoidAndReplace::propose((int) $sourceK6b->id, $super, ['buyer_vat_number' => $longVat]);
 
-    $check('[R26] ★ every buyer width is the issuer\'s validation: at the column width a draft previews, one character over it is refused in the PREVIEW, and issue() refuses it in the same words instead of a raw SQL error',
+    $check('[R26] ★ every buyer width is the issuer\'s validation: at the column width a draft previews, one character over it is refused in the PREVIEW in staff\'s words, and issue() refuses it too instead of a raw SQL error',
         [
             'widths'      => $widthAnswers,
             'issue'       => [str_contains($issuedLong, 'buyer_vat_number'), str_contains($issuedLong, 'Data too long')],
             'issued'      => $afterLong,
-            'replacement' => [$tooLongVr->available, $tooLongVr->reason, str_contains((string) $tooLongVr->detail, 'buyer_vat_number')],
+            'replacement' => [$tooLongVr->available, $tooLongVr->reason, (string) $tooLongVr->detail],
         ],
         [
             'widths'      => [
@@ -1644,7 +1647,109 @@ try {
             ],
             'issue'       => [true, false],
             'issued'      => [0, $nextK6],
-            'replacement' => [false, VoidAndReplace::REASON_ISSUER_REFUSED, true],
+            'replacement' => [
+                false,
+                VoidAndReplace::REASON_ISSUER_REFUSED,
+                "The buyer's field Tax/VAT number has 21 characters, and a document holds at most 20 there. Nothing was issued or changed. Shorten it, then try again.",
+            ],
+        ]);
+
+    // ── [SW1] what staff read of a draft the issuer refuses ─────────────────
+    [$orderSw, $lineSw] = $makeOrder('sw', 2);
+    [$otherSw] = $makeOrder('sw2', 1);
+    $sourceSw = $issueWithBuyer($orderSw, $lineSw, 1, $salesAlias, $salesSeries, $fullBuyer);
+    $voidedSw = $issueWithBuyer($orderSw, $lineSw, 1, $salesAlias, $salesSeries, $fullBuyer);
+    DocumentIssuer::void((int) $voidedSw->id, 'void replace suite: [SW1]', $superId);
+    $saleSw = [
+        'doc_type' => $salesAlias, 'id_order' => $orderSw, 'id_series' => $salesSeries, 'language' => $language,
+        'lines' => OrderItemLines::buildSalesLines(orderId: $orderSw, docType: $salesAlias,
+            picks: [$lineSw => ['selected' => 1, 'quantity' => 1]], language: $language),
+    ] + $fullBuyer;
+    $creditSw = [
+        'doc_type' => $creditAlias, 'id_order' => $orderSw, 'id_series' => $creditSeries, 'language' => $language,
+        'id_corrects' => (int) $sourceSw->id,
+        'lines' => OrderItemLines::buildCreditLines(correctsId: (int) $sourceSw->id, picks: [$lineSw => ['selected' => 1, 'quantity' => 1]]),
+    ] + DocumentIssuer::frozenBuyer($sourceSw);
+    $goneSw = 2000000011;
+
+    // The draft, the sentence staff read, and whether a preview meets it too: a series is judged only when a number is
+    // about to be drawn.
+    $refusedSw = [
+        'a type not in use'            => [['doc_type' => 'voidreplace.none'] + $saleSw, ['COM_ALFA_DOCUMENTS_REFUSED_TYPE', DocumentHelper::typeLabel('voidreplace.none')], true],
+        'nothing selected'             => [['lines' => []] + $saleSw, ['COM_ALFA_DOCUMENTS_REFUSED_NO_LINES'], true],
+        'an order that is gone'        => [['id_order' => $goneSw] + $saleSw, ['COM_ALFA_DOCUMENTS_REFUSED_ORDER_GONE', $goneSw], true],
+        'goods without a purpose'      => [['is_combined' => true] + $saleSw, ['COM_ALFA_DOCUMENTS_REFUSED_MOVEMENT'], true],
+        'a series that is gone'        => [['id_series' => $goneSw] + $saleSw, ['COM_ALFA_DOCUMENTS_REFUSED_SERIES'], false],
+        'a series of another type'     => [['id_series' => $creditSeries] + $saleSw, [
+            'COM_ALFA_DOCUMENTS_REFUSED_SERIES_TYPE', 'VRC' . substr($run, 0, 4), DocumentHelper::typeLabel($creditAlias), DocumentHelper::typeLabel($salesAlias),
+        ], false],
+        'a credit of a voided document' => [['id_corrects' => (int) $voidedSw->id] + $creditSw, ['COM_ALFA_DOCUMENTS_REFUSED_CORRECTS_VOIDED', (string) $voidedSw->number_formatted], true],
+        // Without the source's order line, which the issuer refuses on another order before it reads the source.
+        'a credit of another order'    => [['id_order' => $otherSw, 'lines' => [['id_order_item' => null] + $creditSw['lines'][0]]] + $creditSw, ['COM_ALFA_DOCUMENTS_REFUSED_CORRECTS_ORDER', (string) $sourceSw->number_formatted, $orderSw], true],
+        'a credit of nothing'          => [['id_corrects' => 0] + $creditSw, ['COM_ALFA_DOCUMENTS_CORRECTS_REQUIRED'], true],
+        'a credit of a document gone'  => [['id_corrects' => $goneSw] + $creditSw, ['COM_ALFA_DOCUMENTS_NOT_FOUND'], true],
+    ];
+    $standingSw = [$documentsOf($orderSw), $documentsOf($otherSw), $seriesNext($salesSeries), $seriesNext($creditSeries)];
+    $readSw = [];
+    $wantSw = [];
+
+    foreach ($refusedSw as $case => [$draft, $said, $previewed]) {
+        try {
+            $state['documents'][] = FixtureIds::id('alfa_documents', (int) DocumentIssuer::issue($draft, true, false)->id);
+            $issuedSw = 'issued';
+        } catch (\Throwable $e) {
+            $issuedSw = DocumentWords::said($e);
+        }
+
+        $sentenceSw = \count($said) === 1 ? Text::_($said[0]) : Text::sprintf(...$said);
+        $readSw[$case] = [$issuedSw, $previewed ? DocumentWords::previewed(DocumentIssuer::preview($draft)) : null];
+        $wantSw[$case] = [$sentenceSw, $previewed ? $sentenceSw : null];
+    }
+
+    $check('[SW1] ★ a draft the issuer refuses is refused in staff\'s words, the same on the preview and at issue: each case in its own sentence, and nothing is issued or numbered',
+        [$readSw, array_filter(array_column($wantSw, 0), static fn (string $sentence): bool => str_contains($sentence, 'COM_ALFA_')), [$documentsOf($orderSw), $documentsOf($otherSw), $seriesNext($salesSeries), $seriesNext($creditSeries)]],
+        [$wantSw, [], $standingSw]);
+
+    // ── [SW2] a failure that is no refusal of ours ──────────────────────────
+    $vetoSw = static function (): void {
+        throw new RuntimeException('The shop\'s accounting plugin does not take this document.');
+    };
+    $app->getDispatcher()->addListener('onDocumentBeforeIssue', $vetoSw);
+    $state['listeners'][] = ['onDocumentBeforeIssue', $vetoSw];
+    $proposalSw = VoidAndReplace::propose((int) $sourceSw->id, $super);
+    $ownSw = [];
+
+    foreach ([
+        static fn () => DocumentIssuer::issue($saleSw, true, false),
+        static fn () => VoidAndReplace::execute((int) $sourceSw->id, 'void replace suite: [SW2]', $proposalSw->fingerprint, $super),
+    ] as $act) {
+        try {
+            $act();
+            $ownSw[] = 'done';
+        } catch (\Throwable $e) {
+            $ownSw[] = DocumentWords::said($e);
+        }
+    }
+
+    $app->getDispatcher()->removeListener('onDocumentBeforeIssue', $vetoSw);
+
+    try {
+        $db->setQuery("SELECT nothing FROM `{$p}alfa_documents`")->loadResult();
+        $brokenSw = null;
+    } catch (\Throwable $e) {
+        $brokenSw = $e;
+    }
+
+    $check('[SW2] ★ a plugin\'s veto is read in its own words, without what the issuer puts before them; a database failure in one sentence that names no table or column; a failure without words says where it is written',
+        [
+            'plugin'   => $ownSw,
+            'database' => $brokenSw === null ? 'no failure' : DocumentWords::said(new RuntimeException('DocumentIssuer: issue failed: ' . $brokenSw->getMessage(), 0, $brokenSw)),
+            'nothing'  => DocumentWords::said(new RuntimeException('')),
+        ],
+        [
+            'plugin'   => array_fill(0, 2, 'The shop\'s accounting plugin does not take this document.'),
+            'database' => Text::_('COM_ALFA_DOCUMENTS_FAILED_DATABASE'),
+            'nothing'  => Text::_('COM_ALFA_DOCUMENTS_FAILED_UNKNOWN'),
         ]);
 
     // ── [R27] a subscriber rewriting the buyer DURING the act is refused ────
@@ -2013,7 +2118,7 @@ try {
 
     $check('[R29d] a preview the issuer REFUSES for the buyer still renders the buyer fields bound to the operator\'s values, so an invalid buyer can be corrected — and offers no commit',
         [
-            'reason_shown' => str_contains($refusedPage['html'], $taxMessage),
+            'reason_shown' => str_contains(html_entity_decode($refusedPage['html'], ENT_QUOTES, 'UTF-8'), $taxSentence),
             'fields'       => [$fieldValue($refusedPage['html'], 'buyer_name'), $fieldValue($refusedPage['html'], 'buyer_vat_number')],
             'commit'       => str_contains($refusedPage['html'], 'order.replaceDocument'),
             'preview'      => str_contains($refusedPage['html'], 'order.previewReplacement'),
@@ -2321,7 +2426,7 @@ try {
             'issue_button' => str_contains($pageQ, 'task="order.issueCorrection"'),
         ],
         [
-            'proposal'     => [false, IncrementalCorrection::REASON_BUYER_INSUFFICIENT, 'buyer_vat_number', IncrementalCorrection::DIRECTION_POSITIVE],
+            'proposal'     => [false, IncrementalCorrection::REASON_BUYER_INSUFFICIENT, 'Missing: Tax/VAT number', IncrementalCorrection::DIRECTION_POSITIVE],
             'alert'        => true,
             'strategy_row' => ['says_why' => true, 'available' => false],
             'issue_button' => false,
@@ -2471,14 +2576,14 @@ try {
         [
             'odd'       => \Joomla\CMS\Mail\MailHelper::isEmailAddress($frozenOdd),
             'preview'   => [
-                str_contains($badText, "buyer_email 'not-an-email' is not an email address"),
+                preg_match('~' . preg_quote(Text::_('COM_ALFA_CORRECTION_REASON_INVALID_BUYER_EMAIL'), '~') . '\s*<div class="small text-muted mt-1">not-an-email</div>~', $badText) === 1,
                 $fieldValue($badPage['html'], 'buyer_email'),
                 str_contains($badPage['html'], 'order.replaceDocument'),
                 str_contains($badPage['html'], 'order.previewReplacement'),
             ],
             'confirm'   => [
                 $badConfirm['thrown'],
-                (bool) array_filter($badConfirm['errors'], static fn (string $m): bool => str_contains($m, 'is not an email address')),
+                (bool) array_filter($badConfirm['errors'], static fn (string $m): bool => html_entity_decode($m, ENT_QUOTES, 'UTF-8') === '"not-an-email" is not an email address. Nothing was voided or issued. Correct the buyer\'s email, then press Preview.'),
             ],
             'service'   => str_contains($serviceK17, "buyer_email 'not-an-email' is not an email address"),
             'written'   => [$status((int) $sourceK17->id), $successorsOf((int) $sourceK17->id)],
@@ -3524,8 +3629,8 @@ try {
             ],
             [
                 'non_vacuous' => [true, null, DocumentHelper::STOCK_EFFECT_NONE],
-                'build'       => \RuntimeException::class . ': ' . $namedN0,
-                'screen'      => [false, VoidAndReplace::REASON_BUYER_UNAVAILABLE, $namedN0],
+                'build'       => DocumentRefusedException::class . ': ' . $namedN0,
+                'screen'      => [false, VoidAndReplace::REASON_BUYER_UNAVAILABLE, Text::sprintf('COM_ALFA_REPLACEMENT_REFUSED_NO_CORRECTED', $noteN0->number_formatted)],
                 'act'         => \RuntimeException::class . ': DocumentIssuer: void and replace failed: ' . $namedN0,
                 'written'     => [DocumentHelper::STATUS_ISSUED, 0, $documentsN0, $creditNextN0],
             ]);
@@ -4022,7 +4127,7 @@ try {
             [
                 'non_vacuous' => [
                     null,
-                    \RuntimeException::class . ': ' . sprintf(
+                    DocumentRefusedException::class . ': ' . sprintf(
                         'credit note %s names no document it corrects, so there is no buyer to make its replacement out to.',
                         (string) $noteX->number_formatted,
                     ),

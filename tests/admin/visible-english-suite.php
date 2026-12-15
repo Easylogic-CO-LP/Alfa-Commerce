@@ -26,10 +26,10 @@
  *   [V5] the words: every word used exists in en-GB; the loader's name and the unreadable answer's sentence are on
  *        every Alfa page; every word a script reads with an English fallback is registered by a page of ours (or is
  *        Joomla's, registered by Joomla).
- *   [V6] ★ the ledgers (payments, disputes, shipments, the customer's credit) and the order's REST answers refuse
- *        staff with a sentence of the language file; what they still say in English is listed with why no person of the
- *        shop reads it, and a listed method or sentence that is gone fails too. A reason that is put into another
- *        sentence begins with a small letter and has no full stop.
+ *   [V6] ★ the ledgers (payments, disputes, shipments, the customer's credit), the documents and their REST answers
+ *        refuse staff with a sentence of the language file; what they still say in English is listed with why no
+ *        person of the shop reads it, and a listed method or sentence that is gone fails too. A reason that is put
+ *        into another sentence begins with a small letter and has no full stop.
  *   [V7] ★ the words around a reason and a list: a sentence that carries a reason ends with one full stop after it; a
  *        list whose items may hold commas takes its separator from the language file, never a ";" written into the
  *        code, which is the question mark in Greek.
@@ -68,8 +68,8 @@ const FOUND = [
     ['administrator/src/Controller/MediaController.php', '"HTTP {$httpResponse->getStatusCode()}"', "Text::sprintf('COM_ALFA_MEDIA_URL_STATUS', \$httpResponse->getStatusCode())"],
     ['administrator/src/Controller/MediaController.php', "'Connection failed: ' . ErrorText::of(\$e)", "Text::sprintf('COM_ALFA_MEDIA_URL_UNREACHABLE', ErrorText::of(\$e))"],
     ['administrator/src/Controller/MediaController.php', "'URL is accessible'", "\$response['message'] = \$valid ? '' :"],
-    ['administrator/src/Controller/DocumentsController.php', 'throw new RuntimeException("Document #{$id} does not exist.", 404);', "throw new RuntimeException(Text::_('COM_ALFA_DOCUMENTS_NOT_FOUND'), 404);"],
-    ['administrator/src/Controller/DocumentsController.php', 'throw new RuntimeException($e->getMessage()', 'throw new RuntimeException(ErrorText::of($e), 404);'],
+    ['administrator/src/Controller/DocumentsController.php', 'throw new RuntimeException("Document #{$id} does not exist.", 404);', 'throw DocumentRefusedException::gone(documentId: $id);'],
+    ['administrator/src/Controller/DocumentsController.php', 'throw new RuntimeException($e->getMessage()', 'throw new RuntimeException(DocumentWords::said($e), 404);'],
     ['administrator/src/Controller/ItemController.php', 'throw new RuntimeException("Item field #{$fieldId} not found.");', "throw new RuntimeException(Text::_('COM_ALFA_ITEMFIELD_NOT_FOUND'));"],
 ];
 
@@ -85,9 +85,9 @@ const UNSEEN = [
 ];
 
 /**
- * The classes that refuse staff a payment, a refund, a dispute, a shipment or a customer's credit.
+ * The classes that refuse staff a payment, a refund, a dispute, a shipment, a customer's credit or a document.
  */
-const LEDGERS = [
+const REFUSERS = [
     'administrator/src/Service/Order/PaymentLedger.php',
     'administrator/src/Service/Order/DisputeLedger.php',
     'administrator/src/Service/Order/LedgerSupport.php',
@@ -96,6 +96,24 @@ const LEDGERS = [
     'administrator/src/Service/Credit/CustomerCreditLedger.php',
     'administrator/src/Service/Credit/CreditNoteRefusedException.php',
     'api/src/Controller/OrderopsController.php',
+    'administrator/src/Service/Document/AutoIssuePolicy.php',
+    'administrator/src/Service/Document/CorrectionStrategies.php',
+    'administrator/src/Service/Document/CreditCalculator.php',
+    'administrator/src/Service/Document/CreditExclusionList.php',
+    'administrator/src/Service/Document/DocumentDraft.php',
+    'administrator/src/Service/Document/DocumentIssuer.php',
+    'administrator/src/Service/Document/DocumentRenderer.php',
+    'administrator/src/Service/Document/DocumentWords.php',
+    'administrator/src/Service/Document/IncrementalCorrection.php',
+    'administrator/src/Service/Document/OrderChargeLines.php',
+    'administrator/src/Service/Document/OrderDocumentIssue.php',
+    'administrator/src/Service/Document/OrderItemLines.php',
+    'administrator/src/Service/Document/PdfLibraryMissingException.php',
+    'administrator/src/Service/Document/PdfRenderer.php',
+    'administrator/src/Service/Document/StockBridge.php',
+    'administrator/src/Service/Document/VoidAndReplace.php',
+    'administrator/src/Service/Inventory/InventoryPhysicalFloorException.php',
+    'api/src/Controller/DocumentsController.php',
 ];
 
 /**
@@ -146,21 +164,56 @@ const LEFT_IN_ENGLISH = [
         'CustomerCreditLedger.php' => [
             'walletMoney', 'write: CustomerCreditLedger: a credit entry needs', 'write: CustomerCreditLedger: a manual entry requires a reason.',
         ],
+        'CreditCalculator.php' => ['decisionRecord: does not exist, so no charge record', 'zeroOutcome'],
+        'DocumentIssuer.php' => [
+            'issueDraft: DocumentIssuer: id_replaces is written only by', 'issueDraft: a document cannot be issued as a replacement of #', 'issueDraft: from anywhere else.',
+            'guardShape: DocumentIssuer: a draft needs id_order.', 'envelope', 'guardReplacement',
+            'validateDraft: buyer_country is', 'validateDraft: characters long; a document holds a two-letter country code',
+            'validateDraft: needs a resolved name.', 'validateDraft: needs a positive quantity.', 'validateDraft: needs explicit unit prices',
+            'guardQuantities: credit_charges is set on', "guardQuantities: ', which is not a credit document.", 'beforeIssue',
+        ],
+        'OrderChargeLines.php' => ['shippingDiscountDetail', 'goodsMoneyLeft', 'creditLines', 'longDivision', 'shareBuckets'],
+        'OrderItemLines.php' => ['buildSalesLines'],
+    ],
+    'only a draft that a plugin or another program changed, or a row no code of ours writes, is refused with it' => [
+        'CreditCalculator.php' => [
+            "decisionRecord: the credit's", 'decisionRecord: line names #', 'decisionRecord: , which is not a selected', 'decisionRecord: with money left to credit.',
+            'decisionRecord: is selected, but', 'decisionRecord: has nothing of it left to credit.', 'decisionRecord: states no',
+        ],
+        'DocumentIssuer.php' => [
+            'guardQuantities: : order line #', 'guardQuantities: does not belong to order #', 'guardQuantities: the buyer of this credit differs', 'statedTotal',
+            'guardCharges', 'guardCreditCharges', 'normalizeLines', 'answeredDraft', 'verifyCreditCharges',
+        ],
+        'OrderChargeLines.php' => ['unrecordedCreditNotes', 'shippingDiscountAllocation', 'parcelParts'],
     ],
     'the log takes it; staff read a sentence of the language file beside it' => [
         'PaymentLedger.php' => ['askGateway', 'rejectMovedAttempt', 'refundDocumentRefusal', 'refundPayment: Payment #%d: money moved under report', 'reportProblem', 'surfaceUnbookedReport', 'surfaceBeyondDecision', 'markUnreconciledSettle', 'updateWrite'],
         'LedgerSupport.php' => ['writeRow'],
         'DisputeLedger.php' => ['writeActionLog'],
         'CustomerCreditLedger.php' => [
-            'creditNoteRefusal', 'write: could not create the credit account row.', 'write: CustomerCreditLedger: write failed',
+            'write: could not create the credit account row.', 'write: CustomerCreditLedger: write failed',
             'spendOnOrder: the payments ledger refused the ', 'spendOnOrder: CustomerCreditLedger: ', 'spendOnOrder: the debit ',
         ],
+        'CreditCalculator.php' => ['calculate', 'judged'],
+        'DocumentIssuer.php' => [
+            'issueDraft: DocumentIssuer: issue failed:', 'voidDocument: DocumentIssuer: void failed:', 'replace: DocumentIssuer: void and replace failed:', 'verifyReplacement',
+            'voidDocument: put stock back when it was issued', 'voidDocument: ): the units may already be sold', 'guardQuantities: (this draft claims', 'guardQuantities: in total for that line)',
+        ],
+        'PdfLibraryMissingException.php' => ['__construct'],
+        'PdfRenderer.php' => ['pdfBytes: PdfRenderer: rendering produced no valid PDF', 'tmpDir'],
+        'StockBridge.php' => ['SERVICE_CLOSING'],
+        'InventoryPhysicalFloorException.php' => ['__construct'],
     ],
     'no refusal: the text a row or the order\'s history keeps of what was done, or the answer that it is done' => [
         'PaymentLedger.php' => ['writeCreatedRowEntry', 'reevaluateAfterRefundEnded', 'logIdentified', 'logFactRow', 'logEditedRow', 'walletReturnPrefix', 'logReportResolved', 'reconcileReportedRefund', 'dismissReportedRefund'],
         'DisputeLedger.php' => ['plan: Dispute #%d is already as asked', 'write: Dispute #%d is written'],
         'ShipmentLedger.php' => ['create: Added shipment', 'writeConsequences', 'delete'],
         'CustomerCreditLedger.php' => ['applyCreditNote: Credit note', 'reverseCreditNote', 'spendOnOrder: Customer credit', 'spendOnOrder: Reversal: '],
+        'AutoIssuePolicy.php' => ['issueFor'],
+        'DocumentIssuer.php' => [
+            'issueDraft: : shipping and fee choices recorded', 'voidDocument: Customer credit debit committed', 'voidDocument: Void of document #', 'replace: replaced by',
+        ],
+        'StockBridge.php' => ['applyFenced'],
     ],
     'the program that sent a REST request reads it: a field or a value that is not formed right' => [
         'PaymentLedger.php' => ['staffSettle'],
@@ -170,7 +223,9 @@ const LEFT_IN_ENGLISH = [
             'utcField', 'documentLines', 'documentCharges', 'runRowAction', 'refundAmount', 'parcelCost', 'newLineData', 'changedLineData',
             'refundPayment: refund_type is derived from the amount',
         ],
+        'DocumentsController.php' => ['void', 'replace', 'html', 'requireDocument'],
     ],
+    'no sentence: the name of a font' => ['PdfRenderer.php' => ['pdfBytes: DejaVu Sans']],
 ];
 
 /**
@@ -455,7 +510,7 @@ foreach ($scripts as $file => $code) {
 $check('[V5] every word a script reads with an English fallback is registered by a page of ours, or by Joomla', array_values(array_unique($unregistered)), []);
 
 // ── V6 ──────────────────────────────────────────────────────────────────────
-echo "V6 the ledgers\n";
+echo "V6 the ledgers and the documents\n";
 
 /**
  * The English sentences of a class: [the method or constant it is in, its words]. Left out: a query, a line or a label of
@@ -488,10 +543,10 @@ $sentencesOf = static function (string $code): array {
             continue;
         }
 
-        $words = trim($token[0] === T_CONSTANT_ENCAPSED_STRING ? substr($token[1], 1, -1) : $token[1]);
+        $words = trim(strip_tags($token[0] === T_CONSTANT_ENCAPSED_STRING ? substr($token[1], 1, -1) : $token[1]));
 
         if (preg_match('~[A-Za-z]{2,} [A-Za-z]{2,}|^; [a-z]~', $words) !== 1
-            || preg_match('~\b(SELECT|JOIN|WHERE|FROM|AND|GROUP BY|ORDER BY|UPDATE|LOCK|NOT IN|IS NULL|IS NOT NULL|CASE WHEN|COLLATE|SET SESSION)\b~', $words) === 1) {
+            || preg_match('~\b(SELECT|JOIN|WHERE|FROM|AND|GROUP BY|ORDER BY|UPDATE|AS|LOCK|NOT IN|IS NULL|IS NOT NULL|CASE WHEN|COLLATE|SET SESSION)\b~', $words) === 1) {
             continue;
         }
 
@@ -508,7 +563,7 @@ $sentencesOf = static function (string $code): array {
         preg_match_all('~(?<![:\w])(\w+) : (?!:)|\'(\w+)\' =>~', $before . ' ', $names, PREG_SET_ORDER);
         $name = $names === [] ? '' : (end($names)[2] ?? end($names)[1]);
         $logged = preg_match('~\bLog :: add \(~', $before) === 1 || \in_array($name, ['entry', 'detail', 'log', 'label'], true)
-            || ($name === 'message' && str_contains($before . $after, 'shown :'));
+            || ($name === 'message' && preg_match('~\b(shown|key) :|\'key\' =>~', $before . $after) === 1);
         $programming = preg_match('~throw new \\\\?(InvalidArgumentException|LogicException|ValueException) \(~', $before) === 1;
 
         if (!$logged && !$programming) {
@@ -522,7 +577,7 @@ $sentencesOf = static function (string $code): array {
 $unlisted = [];
 $met = [];
 
-foreach (LEDGERS as $file) {
+foreach (REFUSERS as $file) {
     $left = array_merge(...array_map(static fn (array $files): array => $files[basename($file)] ?? [], array_values(LEFT_IN_ENGLISH)));
 
     foreach ($sentencesOf($read($file)) as [$within, $words]) {
@@ -536,7 +591,7 @@ foreach (LEDGERS as $file) {
     }
 }
 
-$check('[V6] ★ the ledgers and the order\'s REST answers refuse staff in words of the language file: no English sentence but those listed with why (' . \count(LEDGERS) . ' classes read)', $unlisted, []);
+$check('[V6] ★ the ledgers, the documents and their REST answers refuse staff in words of the language file: no English sentence but those listed with why (' . \count(REFUSERS) . ' classes read)', $unlisted, []);
 $gone = [];
 
 foreach (LEFT_IN_ENGLISH as $files) {

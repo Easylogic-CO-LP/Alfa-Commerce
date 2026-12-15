@@ -12,12 +12,12 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRenderer;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfLibraryMissingException;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Joomla\CMS\Language\Text;
@@ -118,12 +118,9 @@ class DocumentsController extends BaseController
             );
         } catch (Throwable $e) {
             // Kept for the redisplay, so the operator corrects rather than
-            // retypes it. Escaped: the refusal's words are not ours,
-            // and the message queue renders HTML. A refusal the issuer
-            // can put in the operator's words is shown in them; its technical
-            // message stays the exception's and the log's.
+            // retypes it. Escaped: the message queue renders HTML.
             $app->setUserState($stateKey, ['reason' => $reason]);
-            $app->enqueueMessage(htmlspecialchars(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(DocumentWords::said($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $returnUrl : $formUrl . '&kept=1', false));
@@ -178,9 +175,8 @@ class DocumentsController extends BaseController
         try {
             $html = DocumentRenderer::render(documentId: $id);
         } catch (Throwable $e) {
-            // Joomla's error page shows the reason: its sanitised form, never the raw text (a database error names the
-            // site's database user, host and schema).
-            throw new RuntimeException(ErrorText::of($e), 404);
+            // Joomla's error page shows the reason in staff's words.
+            throw new RuntimeException(DocumentWords::said($e), 404);
         }
 
         // Raw standalone page: bypass the admin template entirely.
@@ -221,20 +217,18 @@ class DocumentsController extends BaseController
             $document = $db->loadObject();
 
             if ($document === null) {
-                throw new RuntimeException(Text::_('COM_ALFA_DOCUMENTS_NOT_FOUND'), 404);
+                throw DocumentRefusedException::gone(documentId: $id);
             }
 
             $bytes = PdfRenderer::pdfBytes(documentId: $id);
-        } catch (PdfLibraryMissingException) {
-            $this->setRedirect(Route::_('index.php?option=com_alfa&view=documents', false), Text::_('COM_ALFA_DOCUMENT_PDF_LIBRARY_MISSING'), 'error');
+        } catch (PdfLibraryMissingException $e) {
+            $this->setRedirect(Route::_('index.php?option=com_alfa&view=documents', false), PdfRenderer::refusalText($e), 'error');
 
             return;
-        } catch (RuntimeException $e) {
-            // Its own refusal (the document is gone) keeps its status; any other failure is the site's (500). Joomla's
-            // error page shows the reason in its sanitised form, never the raw text.
-            throw new RuntimeException(ErrorText::of($e), $e->getCode() === 404 ? 404 : 500);
         } catch (Throwable $e) {
-            throw new RuntimeException(ErrorText::of($e), 500);
+            // A document that is gone answers 404; any other failure is the site's (500). Joomla's error page shows the
+            // reason in staff's words.
+            throw new RuntimeException(PdfRenderer::refusalText($e), DocumentRefusedException::in($e) !== null ? 404 : 500);
         }
 
         $app->setHeader('Content-Type', 'application/pdf', true);

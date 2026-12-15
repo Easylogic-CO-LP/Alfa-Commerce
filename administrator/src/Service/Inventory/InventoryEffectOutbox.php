@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Document\StockBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
@@ -28,7 +29,6 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\ParameterType;
 use RuntimeException;
@@ -437,8 +437,8 @@ final class InventoryEffectOutbox
                 $summary['errors'][(int) $row->source_id] = ErrorText::of($e);
 
                 if ($status === self::STATUS_REFUSED) {
-                    $reason = self::refusalReason(failure: $e);
                     $notice = self::refusalNotice(failure: $e);
+                    $reason = self::refusalReason(notice: $notice);
                     $byListener = InventoryRefusedException::in($e) !== null;
 
                     $summary['refused']++;
@@ -742,116 +742,41 @@ final class InventoryEffectOutbox
     }
 
     /**
-     * A refusal as the operator reads it: one translated sentence per order line
-     * the inventory service refused, by the line's reason. A line whose
-     * combination is gone, a line whose product is gone, and a line on an
-     * identity that can no longer be sold or reserved each read differently. A
-     * refusal that names no order line keeps the service's own message.
+     * A refusal as staff read it, in the request's language: the text of {@see self::refusalNotice()}.
      *
-     * The administrator strings are loaded here because a drain runs from any
+     * The administrator strings are loaded first because a drain runs from any
      * request that moves an order, a storefront payment callback included.
      *
-     * @param Throwable $failure The refusal.
+     * @param array|string $notice The refusal, as its notice keeps it.
      *
      *
      * @since  2.0.0
      */
-    private static function refusalReason(Throwable $failure): string
+    private static function refusalReason(array|string $notice): string
     {
-        $listener = InventoryRefusedException::in($failure);
+        StaffWords::load();
 
-        if ($listener !== null) {
-            return $listener->sentence();
-        }
-
-        if (!$failure instanceof InventoryLineUnresolvedException || $failure->lines === []) {
-            return ErrorText::of($failure);
-        }
-
-        try {
-            Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
-        } catch (Throwable $e) {
-            Log::add(
-                entry:    'Stock-effect refusal: the administrator strings could not be loaded: ' . ErrorText::of($e),
-                priority: Log::WARNING,
-                category: 'com_alfa.inventory',
-            );
-        }
-
-        $sentences = [];
-
-        foreach ($failure->lines as $line) {
-            $lineId = (int) ($line['line_id'] ?? 0);
-            $itemId = (int) ($line['item_id'] ?? 0);
-            $combinationId = (int) ($line['combination_id'] ?? 0);
-
-            if (InventoryLineUnresolvedException::lineReason(line: $line) === InventoryLineUnresolvedException::REASON_NOT_CURRENT) {
-                $sentences[] = Text::sprintf(
-                    'COM_ALFA_INVENTORY_LINE_NOT_SELLABLE',
-                    $lineId,
-                    $combinationId > 0
-                        ? Text::sprintf('COM_ALFA_INVENTORY_LINE_UNIT_COMBINATION', $combinationId, $itemId)
-                        : Text::sprintf('COM_ALFA_INVENTORY_LINE_UNIT_ITEM', $itemId),
-                );
-
-                continue;
-            }
-
-            $sentences[] = $combinationId > 0
-                ? Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $lineId, $combinationId)
-                : Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT', $lineId, $itemId);
-        }
-
-        return implode(' ', $sentences);
+        return NotificationText::readParameter($notice);
     }
 
     /**
-     * The same refusal as a notification's parameter: for an order line refusal,
-     * each line's sentence as a language key and its values, joined, so every reader
-     * and the notice's snapshot say it in one language ({@see self::refusalReason()},
-     * whose sentences these are); else the service's own message, as written.
+     * A refusal as its notice keeps it: a listener's sentence; one sentence per order line the inventory service
+     * refused, as its language key and its values ({@see InventoryLineUnresolvedException::noticeText()}), so every
+     * reader and the notice's snapshot say it in one language; else the service's own message, as written.
      *
      * @param Throwable $failure The refusal.
      *
      * @since  2.1.4
      */
-    private static function refusalNotice(Throwable $failure): mixed
+    private static function refusalNotice(Throwable $failure): array|string
     {
         $listener = InventoryRefusedException::in($failure);
 
-        if ($listener !== null) {
-            return $listener->sentence();
-        }
-
-        if (!$failure instanceof InventoryLineUnresolvedException || $failure->lines === []) {
-            return ErrorText::of($failure);
-        }
-
-        $sentences = [];
-
-        foreach ($failure->lines as $line) {
-            $lineId = (int) ($line['line_id'] ?? 0);
-            $itemId = (int) ($line['item_id'] ?? 0);
-            $combinationId = (int) ($line['combination_id'] ?? 0);
-
-            if (InventoryLineUnresolvedException::lineReason(line: $line) === InventoryLineUnresolvedException::REASON_NOT_CURRENT) {
-                $sentences[] = NotificationText::key(
-                    'COM_ALFA_INVENTORY_LINE_NOT_SELLABLE',
-                    $lineId,
-                    $combinationId > 0
-                        ? NotificationText::key('COM_ALFA_INVENTORY_LINE_UNIT_COMBINATION', $combinationId, $itemId)
-                        : NotificationText::key('COM_ALFA_INVENTORY_LINE_UNIT_ITEM', $itemId),
-                );
-
-                continue;
-            }
-
-            $sentences[] = $combinationId > 0
-                ? NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $lineId, $combinationId)
-                : NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT', $lineId, $itemId);
-        }
-
-        return NotificationText::join(items: $sentences, separator: ' ');
+        return match (true) {
+            $listener !== null => $listener->sentence(),
+            $failure instanceof InventoryLineUnresolvedException && $failure->lines !== [] => $failure->noticeText(),
+            default => ErrorText::of($failure),
+        };
     }
 
     /**

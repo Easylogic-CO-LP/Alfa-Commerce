@@ -45,7 +45,7 @@ use Alfa\Component\Alfa\Administrator\Service\Document\CreditExclusionList;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditOutcome;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditResult;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentMoney;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderChargeLines;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
@@ -1767,10 +1767,7 @@ class OrderController extends FormController
         } catch (Throwable $e) {
             // Escaped, as every sibling task escapes: the issuer's words can
             // carry a charge's name, and a refused amount is quoted as typed.
-            // A refusal the issuer can put in the operator's words is shown
-            // in them; its technical message stays the exception's.
-            $refusal = DocumentRefusedException::in($e);
-            $app->enqueueMessage(htmlspecialchars($refusal?->operatorText() ?? ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(DocumentWords::said($e), ENT_QUOTES, 'UTF-8'), 'error');
 
             // A refusal keeps the draft for the redisplay; a throw that came
             // after a document landed keeps nothing and goes where a success
@@ -2306,7 +2303,7 @@ class OrderController extends FormController
                 'success',
             );
         } catch (Throwable $e) {
-            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(DocumentWords::said($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $returnUrl : $formUrl, false));
@@ -2423,11 +2420,9 @@ class OrderController extends FormController
             }
         } catch (Throwable $e) {
             // Kept, so the redisplayed modal previews what was typed afresh.
-            // A refusal the issuer can put in the operator's words is shown in
-            // them; its technical message stays the exception's and the log's.
             // Escaped: the issuer's words can carry a buyer's or a line's name.
             $app->setUserState($stateKey, ['buyer' => $buyer, 'reason' => $reason]);
-            $app->enqueueMessage(htmlspecialchars(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(DocumentWords::said($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $returnUrl : $formUrl . '&kept=1', false));

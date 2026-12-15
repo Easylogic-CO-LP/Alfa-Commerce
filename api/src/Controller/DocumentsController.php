@@ -12,13 +12,12 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\CorrectionStrategies;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRenderer;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfLibraryMissingException;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
@@ -180,9 +179,7 @@ class DocumentsController extends ApiController
         try {
             DocumentIssuer::void($documentId, $reason, (int) $this->app->getIdentity()->id);
         } catch (RuntimeException $e) {
-            // A refusal the issuer can put in the operator's words is answered
-            // in them; any other keeps the issuer's own.
-            throw new Save(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), 409, $e);
+            throw new Save(DocumentWords::said($e), 409, $e);
         }
 
         return $this->displayItem($documentId);
@@ -295,7 +292,7 @@ class DocumentsController extends ApiController
                 beforeNumbering: OrderDocumentIssue::accountTakesReplacement(...),
             );
         } catch (RuntimeException $e) {
-            throw new Save(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), 409, $e);
+            throw new Save(DocumentWords::said($e), 409, $e);
         }
 
         $paidIn = ($replacement->credit_destination ?? null) === CustomerCreditLedger::CREDIT_NOTE_DESTINATION
@@ -361,10 +358,8 @@ class DocumentsController extends ApiController
 
         try {
             $bytes = PdfRenderer::pdfBytes((int) $document->id);
-        } catch (PdfLibraryMissingException $e) {
-            throw new Save(Text::_('COM_ALFA_DOCUMENT_PDF_LIBRARY_MISSING'), 503, $e);
         } catch (Throwable $e) {
-            throw new Save('The document could not be rendered: ' . ErrorText::of($e), 500);
+            throw new Save(PdfRenderer::refusalText($e), $e instanceof PdfLibraryMissingException ? 503 : 500, $e);
         }
 
         $this->app->setHeader('Content-Type', 'application/pdf', true);

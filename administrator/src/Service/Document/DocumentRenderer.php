@@ -17,7 +17,6 @@ use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Layout\LayoutHelper;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -59,7 +58,7 @@ final class DocumentRenderer
      *
      * @return string Full HTML (doctype -> </html>).
      *
-     * @throws RuntimeException When the document does not exist.
+     * @throws DocumentRefusedException When the document does not exist.
      *
      * @since  2.0.0
      */
@@ -76,7 +75,7 @@ final class DocumentRenderer
         $document = $db->loadObject();
 
         if ($document === null) {
-            throw new RuntimeException("DocumentRenderer: document #{$documentId} does not exist.");
+            throw DocumentRefusedException::gone(documentId: $documentId);
         }
 
         // Labels print in the DOCUMENT's language: that language's com_alfa

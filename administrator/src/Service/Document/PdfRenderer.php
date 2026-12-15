@@ -13,7 +13,9 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Setup\BundledLibraries;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use RuntimeException;
+use Throwable;
 
 /**
  * PdfRenderer: on-demand PDF rendering for sales documents.
@@ -83,6 +85,30 @@ final class PdfRenderer
         }
 
         return $bytes;
+    }
+
+    /**
+     * What staff read of a PDF that was not made, on the screens and over the REST API: the PDF library is missing, the
+     * document's own refusal (it is gone), or that it failed. A failure goes to the documents log, where the sentence
+     * sends staff: its text names the library's files and the server's folders.
+     *
+     * @param Throwable $failure What {@see self::pdfBytes()} threw.
+     *
+     * @since  3.0.0
+     */
+    public static function refusalText(Throwable $failure): string
+    {
+        if ($failure instanceof PdfLibraryMissingException) {
+            return Text::_('COM_ALFA_DOCUMENT_PDF_LIBRARY_MISSING');
+        }
+
+        $refused = DocumentRefusedException::in($failure);
+
+        if ($refused === null) {
+            DocumentWords::log($failure);
+        }
+
+        return $refused?->operatorText() ?? Text::_('COM_ALFA_DOCUMENT_PDF_FAILED');
     }
 
     /**

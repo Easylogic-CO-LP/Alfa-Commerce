@@ -846,7 +846,7 @@ try {
 
     $check('[DP10] (pin) a credit type that needs a buyer tax number the corrected document did not freeze is refused as before: the buyer is corrected by Void & Replace first',
         [$proposalT->available, $proposalT->reason, $proposalT->detail],
-        [false, IncrementalCorrection::REASON_BUYER_INSUFFICIENT, 'buyer_vat_number']);
+        [false, IncrementalCorrection::REASON_BUYER_INSUFFICIENT, 'Missing: Tax/VAT number']);
 
     // ══ [DP19] the only paired credit type is disabled: named ═════════════
     [$orderW, , $saleW] = $creditCase('w', $sW, $series[$sW]);
@@ -883,7 +883,7 @@ try {
             ],
         ],
         [
-            'proposal' => [false, 'no_series', 'Credit S', $cS],
+            'proposal' => [false, 'no_series', 'Document type: Credit S', $cS],
             'numbered' => true,
             'sentence' => [true, true],
         ]);

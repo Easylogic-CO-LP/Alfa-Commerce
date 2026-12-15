@@ -11,7 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 
 \defined('_JEXEC') or die;
 
-use Joomla\CMS\Language\Text;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 
 /**
  * What the credit calculator answers: one result every entrance reads.
@@ -78,6 +78,6 @@ final class CreditResult
      */
     public function operatorText(): string
     {
-        return $this->reasonKey !== '' ? Text::sprintf($this->reasonKey, ...$this->reasonValues) : $this->detail;
+        return $this->reasonKey !== '' ? StaffWords::of($this->reasonKey, ...$this->reasonValues) : $this->detail;
     }
 }

@@ -16,8 +16,8 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
-use Joomla\Database\ParameterType;
 
 /**
  * Which reconciliation strategies are valid for a document, and why the others are not.
@@ -222,12 +222,15 @@ final class CorrectionStrategies
         }
 
         $docType = (string) $document->doc_type;
+        // What a refusal about the document's type names, beside its reason.
+        $type = Text::sprintf('COM_ALFA_CORRECTION_DETAIL_TYPE', DocumentHelper::typeLabel($docType));
         $isVoided = (int) $document->status === DocumentHelper::STATUS_VOIDED;
 
         // A document that already has non-voided corrective documents naming it
         // cannot be voided: the issuer refuses, and a strategy screen must say
-        // so before the operator commits rather than after.
-        $activeCorrectives = self::activeCorrectiveCount($documentId);
+        // so before the operator commits rather than after, naming them.
+        $correctives = DocumentHelper::activeCorrectives(documentId: $documentId);
+        $standing = $correctives === [] ? '' : Text::sprintf('COM_ALFA_CORRECTION_DETAIL_CORRECTIVES', implode(', ', $correctives));
 
         // An order that names no currency is issued nothing and voided
         // nothing: the issuer refuses each of the three, so none is offered.
@@ -238,12 +241,9 @@ final class CorrectionStrategies
         $void = match (true) {
             $isVoided => self::refused(self::REASON_ALREADY_VOIDED, ''),
             $noCurrency => self::refused(self::REASON_ORDER_CURRENCY_MISSING, ''),
-            $activeCorrectives > 0 => self::refused(
-                self::REASON_ACTIVE_CORRECTIVES,
-                (string) $activeCorrectives,
-            ),
+            $standing !== '' => self::refused(self::REASON_ACTIVE_CORRECTIVES, $standing),
             !AlfaHelper::can(section: 'documents', action: 'edit.state', user: $user)
-                                    => self::refused(self::REASON_NO_PERMISSION, 'documents.edit.state'),
+                                    => self::refused(self::REASON_NO_PERMISSION, self::permissionsDetail('documents.edit.state')),
             default => self::available(),
         };
 
@@ -264,16 +264,13 @@ final class CorrectionStrategies
         $replace = match (true) {
             $isVoided => self::refused(self::REASON_ALREADY_VOIDED, ''),
             $noCurrency => self::refused(self::REASON_ORDER_CURRENCY_MISSING, ''),
-            $activeCorrectives > 0 => self::refused(
-                self::REASON_ACTIVE_CORRECTIVES,
-                (string) $activeCorrectives,
-            ),
+            $standing !== '' => self::refused(self::REASON_ACTIVE_CORRECTIVES, $standing),
             !AlfaHelper::can(section: 'documents', action: self::CAPABILITY_REPLACE, user: $user)
-                                   => self::refused(self::REASON_NO_PERMISSION, 'documents.replace'),
+                                   => self::refused(self::REASON_NO_PERMISSION, self::permissionsDetail('documents.replace')),
             self::chainAnomalies($documentId) !== ''
                                    => self::refused(self::REASON_CORRUPT_CHAIN, self::chainAnomalies($documentId)),
             DocumentHelper::movesStock($document)
-                                   => self::refused(self::REASON_STOCK_MOVING, $docType),
+                                   => self::refused(self::REASON_STOCK_MOVING, $type),
             // Replacing a credit note issues a credit, unavailable while another
             // note of the order carries a charge amount nothing still active on
             // its invoice accounts for. It is asked with this note released,
@@ -301,8 +298,8 @@ final class CorrectionStrategies
             // A credit note is not itself a source to correct incrementally:
             // the correction axis runs from a SALES document.
             !\in_array($docType, DocumentHelper::salesTypes(), true)
-                      => self::refused(self::REASON_NOT_A_SOURCE, $docType),
-            !$mayIssue => self::refused(self::REASON_NO_PERMISSION, 'orders.edit + documents.create'),
+                      => self::refused(self::REASON_NOT_A_SOURCE, $type),
+            !$mayIssue => self::refused(self::REASON_NO_PERMISSION, self::permissionsDetail('orders.edit', 'documents.create')),
             default => self::available(),
         };
 
@@ -311,6 +308,21 @@ final class CorrectionStrategies
             self::VOID_AND_REPLACE => $replace,
             self::VOID => $void,
         ];
+    }
+
+    /**
+     * The permissions a refusal says are needed, by the names the permissions screen gives them.
+     *
+     * @param string ...$permissions Each as section.action ('documents.edit.state').
+     *
+     * @since   3.0.0
+     */
+    public static function permissionsDetail(string ...$permissions): string
+    {
+        return Text::sprintf('COM_ALFA_CORRECTION_DETAIL_PERMISSIONS', implode(', ', array_map(
+            static fn (string $permission): string => Text::_('COM_ALFA_ACCESS_' . strtoupper(strtr($permission, '.', '_'))),
+            $permissions,
+        )));
     }
 
     /**
@@ -406,35 +418,6 @@ final class CorrectionStrategies
         }
 
         return self::$ordersWithoutCurrency[$orderId] = $none;
-    }
-
-    /**
-     * How many non-voided documents name this one as the document they correct.
-     *
-     * The same question DocumentIssuer::void() asks before it refuses, asked
-     * here so a screen can say it first.
-     *
-     * @param int $documentId The source document.
-     *
-     *
-     * @since   2.0.0
-     */
-    private static function activeCorrectiveCount(int $documentId): int
-    {
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $voided = DocumentHelper::STATUS_VOIDED;
-
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_documents'))
-                ->where($db->quoteName('id_corrects') . ' = :documentId')
-                ->where($db->quoteName('status') . ' <> :voided')
-                ->bind(':documentId', $documentId, ParameterType::INTEGER)
-                ->bind(':voided', $voided, ParameterType::INTEGER),
-        );
-
-        return (int) $db->loadResult();
     }
 
     /**

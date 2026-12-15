@@ -24,7 +24,7 @@ use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Rule\DecimalRule;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
@@ -1513,7 +1513,7 @@ class OrderopsController extends OrdersController
                     actorId:    (int) $this->app->getIdentity()->id,
                 );
             } catch (RuntimeException $e) {
-                throw new Save(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), 409, $e);
+                throw new Save(DocumentWords::said($e), 409, $e);
             }
 
             $this->answerIssued(orderId: $orderId, document: $issued->document, payIn: $issued->toCredit);
@@ -1591,7 +1591,7 @@ class OrderopsController extends OrdersController
             try {
                 $result = IncrementalCorrection::issue($orderId, (int) ($body['id_source'] ?? 0), $body['fingerprint'], $this->app->getIdentity());
             } catch (RuntimeException $e) {
-                throw new Save(DocumentRefusedException::in($e)?->operatorText() ?? ErrorText::of($e), 409, $e);
+                throw new Save(DocumentWords::said($e), 409, $e);
             }
 
             if ($result->issued === null) {
