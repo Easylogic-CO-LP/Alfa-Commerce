@@ -624,7 +624,7 @@ foreach ([
 }
 
 $one = $write('alfa_order_payments', $pay($id, 'pending', amount: 5.0), 'payment_type', '');
-$expect('no type', 'payment', $one, "Payment #{$one} was not deleted: it has no type, so it is not known whether it is a payment or a refund. Choose its type and save it, then delete it.");
+$expect('no type', 'payment', $one, "Payment #{$one} was not deleted: it has no type, so it is not known whether it is a payment or a refund. Choose its type and save it.");
 $typed = ['id' => $one, 'id_order' => $id, 'payment_type' => 'payment'];
 $k->check('[OE10] a payment with no type takes one in the payment window', $model()->saveOrderPayment($typed), true);
 $expect('no type, its type chosen', 'payment', $one, '');
