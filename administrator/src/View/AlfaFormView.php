@@ -45,9 +45,7 @@ abstract class AlfaFormView extends FormView
     use HtmlPage;
 
     /**
-     * Render the edit screen wrapped in the shared <div id="alfa-app" class="alfa-app"> container, as every other
-     * screen of the component is: the id names the component's screen, the class is the root every administrator
-     * rule is scoped under (:where(.alfa-app)), tagged with the lower-cased view name.
+     * Render the edit screen in the component's wrapper, as every screen of it is ({@see HtmlPage::drawScreen()}).
      *
      * @param string|null $tpl The name of the template file to parse
      *
@@ -57,11 +55,7 @@ abstract class AlfaFormView extends FormView
      */
     public function display($tpl = null)
     {
-        echo '<div id="alfa-app" class="alfa-app" data-view="' . htmlspecialchars(strtolower($this->getName())) . '">';
-
-        parent::display($tpl);
-
-        echo '</div>';
+        $this->drawScreen(fn () => parent::display($tpl));
     }
 
     /**

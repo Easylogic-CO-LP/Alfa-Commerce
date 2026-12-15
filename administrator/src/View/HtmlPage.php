@@ -15,7 +15,7 @@ use Joomla\CMS\Document\HtmlDocument;
 use LogicException;
 
 /**
- * The HTML page an HtmlView of ours is drawn into.
+ * The HTML page an HtmlView of ours is drawn into, and the component's wrapper around the screen in it.
  *
  * Joomla picks an HtmlView for a request of format html and serves that request with an HtmlDocument, which holds what
  * the view adds to the page: the toolbar, the head's tags. getDocument() hands it over as any Document could be; the
@@ -42,5 +42,27 @@ trait HtmlPage
         }
 
         return $document;
+    }
+
+    /**
+     * Draw the screen in the wrapper every screen of the component stands in, <div id="alfa-app" class="alfa-app">:
+     * the id names the component's screen for a script that means the screen itself, the class is the root every
+     * administrator rule of a screen's own parts is scoped under (:where(.alfa-app)), tagged with the lower-cased view
+     * name for the scripts to hook into. The stylesheet those rules are in comes with it, so no screen can be drawn
+     * without them.
+     *
+     * @param callable(): void $draw What prints the screen.
+     *
+     * @since  3.0.0
+     */
+    protected function drawScreen(callable $draw): void
+    {
+        $this->getDocument()->getWebAssetManager()->useStyle('com_alfa.admin');
+
+        echo '<div id="alfa-app" class="alfa-app" data-view="' . htmlspecialchars(strtolower($this->getName())) . '">';
+
+        $draw();
+
+        echo '</div>';
     }
 }

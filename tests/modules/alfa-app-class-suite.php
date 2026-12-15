@@ -394,9 +394,11 @@ check('[AA4] ★ the storefront\'s wrapper prints the id and the class, the page
     str_contains($site, "\$class = trim('alfa-app ' . \$this->pageClass);"),
 ], [true, true]);
 
-foreach (['administrator/src/View/HtmlView.php', 'administrator/src/View/AlfaFormView.php'] as $file) {
-    check('[AA4] ★ the administrator\'s wrapper prints the id and the class: ' . basename(\dirname($file)) . '/' . basename($file), substr_count($read($file), '<div id="alfa-app" class="alfa-app" data-view="'), 1);
-}
+check('[AA4] ★ the administrator\'s wrapper prints the id and the class, in the one place its two base views draw it', [
+    substr_count($read('administrator/src/View/HtmlPage.php'), '<div id="alfa-app" class="alfa-app" data-view="'),
+    substr_count($read('administrator/src/View/HtmlView.php'), '$this->drawScreen('),
+    substr_count($read('administrator/src/View/AlfaFormView.php'), '$this->drawScreen('),
+], [1, 1, 1]);
 
 $roots = [
     'mod_alfa_cart' => 'mod-alfa-cart',
