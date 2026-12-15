@@ -15,7 +15,7 @@
  *         captured authorization; a payment refunded in full; a refund not settled; a payment from the customer's
  *         credit, and credit the order holds with no payment saying so; a dispute won, lost (with its chargeback) and
  *         not decided; an unpaid order whose parcel was shipped, delivered or returned; a parcel of a status core does
- *         not write; a sales document, a voided one too. The sentence names the order and its records and says to
+ *         not write, or of none; a document, a voided one too. The sentence names the order and its records and says to
  *         cancel. Nothing is written: every table of the run reads the same before and after both.
  *   [OE2] ★ deleted from the trash as before, its rows gone and its stock back as it was, reserved and deducted: an
  *         order with no payment, with a payment pending, failed or cancelled, with an authorization given back, with a
@@ -33,6 +33,10 @@
  *   [OE7] a manual payment is judged by its present status: typed as completed by mistake and set cancelled, it is
  *         deleted, and so is its order.
  *   [OE8] ★ staff do not move a payment or a parcel to another order.
+ *   [OE9] ★ each refusal of a payment's, a refund's or a parcel's delete is a sentence of the language file: what
+ *         stands in the way, and what to do where there is something to do. A parcel of a status core does not write is
+ *         not said to have left, and one cancelled already is not told to be cancelled. A refund not completed is
+ *         deleted once it is set failed, and a parcel of an unknown status once it is set cancelled.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * Fixtures: the kit's customer, its product with stock of the run's own, its Standard method and carrier, a method of a
@@ -115,8 +119,8 @@ $parcel = static function (int $order, string $status = 'pending') use ($k): int
 };
 
 /** A dispute of a payment, then what the bank said. */
-$dispute = static function (int $payment, ?callable $decided = null) use ($k): int {
-    $id = (int) (DisputeLedger::for(paymentId: $payment, reference: '', writer: $k->staff())->open()->amount(amount: '100.00', currency: $k->code())->save()->disputeId);
+$dispute = static function (int $payment, ?callable $decided = null, string $amount = '100.00') use ($k): int {
+    $id = (int) (DisputeLedger::for(paymentId: $payment, reference: '', writer: $k->staff())->open()->amount(amount: $amount, currency: $k->code())->save()->disputeId);
 
     if ($decided !== null) {
         $decided(DisputeLedger::load(disputeId: $id, writer: $k->staff()))->save();
@@ -148,7 +152,7 @@ $ask = static function (string $path) use ($api): array {
     return [(int) $answer['status'], (string) ($answer['json']['errors'][0]['title'] ?? '')];
 };
 
-$rule = 'An order with a sales document, a payment that came in or that the payment provider holds, a refund, a dispute or a shipment that left the shop is kept on record.';
+$rule = 'An order with a document, a payment that came in or that the payment provider holds, a refund (unless it failed or was cancelled), a chargeback, a dispute or a shipment that left the shop is kept on record.';
 $kept = static fn (int $order, string $records): string => 'This order cannot be deleted. Order #' . $order . ' has ' . $records . '. ' . $rule . ' Cancel the order instead.';
 
 /** The stock of the kit's product: on hand, reserved and for sale. */
@@ -218,15 +222,21 @@ $cases = [
 
         return 'shipment #' . $id . ' (status lost_at_sea, which Alfa Commerce does not know)';
     },
-    'a sales document issued' => static function (int $o) use ($db, $k): string {
+    'a parcel with no status' => static function (int $o) use ($parcel, $db, $p): string {
+        $id = $parcel($o);
+        $db->setQuery("UPDATE `{$p}alfa_order_shipments` SET status = '' WHERE id = {$id}")->execute();
+
+        return 'shipment #' . $id . ' (no status)';
+    },
+    'a document issued' => static function (int $o) use ($db, $k): string {
         AccountColumns::plant($db, 'alfa_documents', ['id_order' => $o, 'doc_type' => 'invoice', 'status' => DocumentHelper::STATUS_ISSUED, 'number_formatted' => 'EV-<b>' . $o . '</b>', 'id_currency' => (int) $k->currency->getId()]);
 
-        return 'sales document EV-<b>' . $o . '</b>';
+        return 'document EV-<b>' . $o . '</b>';
     },
-    'a sales document voided, with no number' => static function (int $o) use ($db, $k): string {
+    'a document voided, with no number' => static function (int $o) use ($db, $k): string {
         $where = AccountColumns::plant($db, 'alfa_documents', ['id_order' => $o, 'doc_type' => 'invoice', 'status' => DocumentHelper::STATUS_VOIDED, 'number_formatted' => '', 'id_currency' => (int) $k->currency->getId()]);
 
-        return 'sales document #' . (int) preg_replace('/\D+/', '', $where);
+        return 'document #' . (int) preg_replace('/\D+/', '', $where);
     },
 ];
 
@@ -392,5 +402,92 @@ $k->check('[OE8] ★ a payment and a parcel posted under another order stay on t
     'Payment #' . $payment . ' belongs to order #' . $own . ' and stays there. Nothing was saved.',
     'Shipment #' . $sent . ' belongs to order #' . $own . ' and stays there. Nothing was saved.',
 ], $own, $own]);
+
+// [OE9]
+/** What staff read when they delete a payment or a parcel of an order: the one refusal, or '' when it went. */
+$told = static function (string $of, int $order, int $id) use ($app, $model): string {
+    $app->getMessageQueue(true);
+    $done = $of === 'payment' ? $model()->deleteOrderPayment($id, $order) : $model()->deleteOrderShipment($id, $order);
+    $said = array_column($app->getMessageQueue(true), 'message');
+
+    return $done && $said === [] ? '' : html_entity_decode(implode(' | ', $said), ENT_QUOTES, 'UTF-8');
+};
+$write = static function (string $table, int $id, string $column, string $value) use ($db, $p): int {
+    $db->setQuery("UPDATE `{$p}{$table}` SET {$column} = " . $db->quote($value) . " WHERE id = {$id}")->execute();
+
+    return $id;
+};
+$back = static fn (int $payment, string $amount): int => (int) (PaymentLedger::refundPayment(paymentId: $payment, amount: $k->money($amount), options: ['reason' => 'part'])['refund_id'] ?? 0);
+$id = $order($taking);
+$asked = [];
+$kinds = [];
+$expect = static function (string $what, string $of, int $row, string $sentence) use (&$asked, &$kinds, $told, $id): void {
+    $asked[$what] = $told($of, $id, $row);
+    $kinds[$what] = $sentence;
+};
+
+// The order's 100.00 in parts: the ledger takes no payment beyond what is owed.
+$collected = $pay($id, 'completed', amount: 10.0);
+$expect('collected', 'payment', $collected, "Payment #{$collected} was not deleted: its money came in, so it stays on the order. If the money goes back to the customer, refund it. If it was recorded by mistake, set its status to Cancelled.");
+$given = $write('alfa_order_payments', $pay($id, 'completed', amount: 5.0), 'transaction_status', 'refunded');
+$expect('refunded', 'payment', $given, "Payment #{$given} was not deleted: its money came in and was refunded, so it stays on the order.");
+
+// Before the provider's payments: while its plugin is not installed no refund of the order starts.
+$payment = $pay($id, 'completed', amount: 20.0);
+$refund = $back($payment, '10.00');
+$expect('has a refund', 'payment', $payment, "Payment #{$payment} was not deleted: it has a refund (#{$refund}), so it stays on the order while the refund stands. If the refund did not go through, set its status to Failed or Cancelled first.");
+$expect('refund settled', 'payment', $refund, "Refund #{$refund} was not deleted: its money went back to the customer, so it stays on the order. If the payment provider reports that it failed, use its action Record failed refund.");
+PaymentLedger::recordReversal(rowId: $refund, options: ['transaction_id' => 'ev_back_' . $k->run]);
+$expect('refund reversed', 'payment', $refund, "Refund #{$refund} was not deleted: the payment provider reported that it failed after it was completed, and both records stay on the order.");
+$reversal = (int) $scalar("SELECT id FROM `{$p}alfa_order_payments` WHERE id_reversed_payment = {$refund}");
+$expect('reversal', 'payment', $reversal, "Reversal #{$reversal} was not deleted: it records money that came back to the shop, so it stays on the order.");
+
+$held = $pay($id, 'authorized', $provider, amount: 5.0);
+$expect('authorized', 'payment', $held, "Payment #{$held} was not deleted: the payment provider holds its money. Release the money with the payment's own actions; then the payment can be deleted.");
+$once = $pay($id, 'completed', $provider, amount: 5.0);
+PaymentLedger::update($once, ['id_order' => $id, 'transaction_status' => 'cancelled'], staff: true);
+$expect('once', 'payment', $once, "Payment #{$once} was not deleted: its money came in before its status was changed (now: Cancelled), so it stays on the order.");
+
+$typed = $pay($id, 'completed', $provider, 'refund', 5.0);
+PaymentLedger::update($typed, ['id_order' => $id, 'transaction_status' => 'failed']);
+$expect('refund once', 'payment', $typed, "Refund #{$typed} was not deleted: its money went back to the customer before its status was changed (now: Failed), so it stays on the order.");
+
+$open = (int) PaymentLedger::create([
+    'id_order' => $id, 'payment_type' => 'refund', 'transaction_status' => 'pending', 'amount' => 5.0, 'id_payment_method' => $standard, 'id_refunded_payment' => $collected,
+]);
+$expect('refund open', 'payment', $open, "Refund #{$open} was not deleted: it is not completed yet, and its amount is kept for it. If it will not be completed, set its status to Failed or Cancelled; then it can be deleted.");
+PaymentLedger::update($open, ['id_order' => $id, 'transaction_status' => 'failed'], staff: true);
+$expect('refund open, set failed', 'payment', $open, '');
+$reported = (int) PaymentLedger::create([
+    'id_order' => $id, 'payment_type' => 'refund', 'transaction_status' => 'pending', 'amount' => 5.0, 'id_payment_method' => $standard, 'id_refunded_payment' => $collected,
+]);
+AccountColumns::plant($db, 'alfa_order_activity_log', ['id_order' => $id, 'event' => PaymentLedger::EVENT_REFUND_UNRECONCILED, 'entity_id' => $reported, 'context' => '{}']);
+$expect('refund reported', 'payment', $reported, "Refund #{$reported} was not deleted: a provider refund report about it is still open. Settle the report in the order's payments; it decides what becomes of the refund.");
+
+$disputed = $pay($id, 'completed', amount: 20.0);
+$case = $dispute($disputed, static fn (DisputeLedger $d): DisputeLedger => $d->lost(), '20.00');
+$taken = (int) $scalar("SELECT id FROM `{$p}alfa_order_payments` WHERE id_refunded_payment = {$disputed} AND payment_type = 'chargeback'");
+$expect('chargeback', 'payment', $taken, "Chargeback #{$taken} was not deleted: it records money the customer's bank took back, so it stays on the order. If the bank decides for the shop, record that on the dispute.");
+$expect('disputed', 'payment', $disputed, "Payment #{$disputed} was not deleted: it is disputed (dispute #{$case}), so it stays on the order as the record of the case.");
+$db->setQuery("DELETE FROM `{$p}alfa_order_disputes` WHERE id = {$case}")->execute();
+$expect('charged back', 'payment', $disputed, "Payment #{$disputed} was not deleted: the customer's bank took money of it back (chargeback), so it stays on the order.");
+
+$sent = $parcel($id, 'shipped');
+ShipmentLedger::update($sent, ['id_order' => $id, 'status' => 'on_hold'], entered: true);
+$expect('parcel that left', 'shipment', $sent, "Shipment #{$sent} was not deleted: it left the shop, so it stays on the order (its status now: On Hold). If it was recorded by mistake, set its status to Cancelled.");
+ShipmentLedger::update($sent, ['id_order' => $id, 'status' => 'cancelled'], entered: true);
+$expect('parcel that left, cancelled', 'shipment', $sent, "Shipment #{$sent} was not deleted: it was recorded as having left the shop before it was cancelled, so it stays on the order.");
+$none = $write('alfa_order_shipments', $parcel($id), 'status', '');
+$expect('parcel with no status', 'shipment', $none, "Shipment #{$none} was not deleted: it has no status, so it is not known whether it left the shop. If it did not, set its status to Cancelled, then delete it.");
+$strange = $write('alfa_order_shipments', $parcel($id), 'status', 'lost_at_sea');
+$expect('parcel of an unknown status', 'shipment', $strange, "Shipment #{$strange} was not deleted: Alfa Commerce does not know its status (lost_at_sea), so it is not known whether it left the shop. If it did not, set its status to Cancelled, then delete it.");
+ShipmentLedger::update($strange, ['id_order' => $id, 'status' => 'cancelled'], entered: true);
+$expect('parcel of an unknown status, set cancelled', 'shipment', $strange, '');
+$k->check('[OE9] ★ what staff read when a payment, a refund or a parcel is not deleted, each in its own sentence of the language file', $asked, $kinds);
+
+$app->getMessageQueue(true);
+$k->check('[OE9] ★ a payment that is not there any more: not deleted, and said so', [PaymentLedger::delete($strange + 900000, $id, writer: 'standard'), array_column($app->getMessageQueue(true), 'message')], [
+    false, ['Payment #' . ($strange + 900000) . ' was not deleted: it no longer exists. Open the order again to see its payments.'],
+]);
 
 $k->finish();

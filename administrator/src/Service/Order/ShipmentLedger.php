@@ -2820,8 +2820,8 @@ final class ShipmentLedger
      * Delete a shipment row.
      *
      * A parcel that left (shipped, delivered or returned), whatever its status was changed to since, stays on its
-     * order as its record ({@see OrderEvidence::parcelStays()}), judged under the order's lock. One recorded by mistake
-     * is set to cancelled.
+     * order as its record ({@see self::deleteRefusal()}), judged under the order's lock. One recorded by mistake is set
+     * to cancelled.
      *
      * @param int $id Shipment row PK
      * @param int $orderId Order PK (for activity log)
@@ -2862,13 +2862,11 @@ final class ShipmentLedger
             // under that lock.
             self::lockOrderRow(orderId: (int) ($shipment->id_order ?? $orderId));
             $shipment = self::getRaw($id);
+            $refusal = $shipment !== null ? self::deleteRefusal(parcel: $shipment) : null;
 
-            if ($shipment !== null && OrderEvidence::parcelStays(parcel: $shipment)) {
+            if ($refusal !== null) {
                 TransactionState::rollBackLevel($db);
-                self::warn(
-                    message: Text::sprintf('COM_ALFA_SHIPMENT_DELETE_LEFT', $id, OrderEvidence::statusName(status: (string) $shipment->status)),
-                    context: 'delete()',
-                );
+                self::warn(message: $refusal, context: 'delete()');
 
                 return false;
             }
@@ -2913,6 +2911,35 @@ final class ShipmentLedger
         TransactionState::commitLevel($db);
 
         return true;
+    }
+
+    /**
+     * Why a parcel is not deleted, in the reader's language, or null when it may be
+     * ({@see OrderEvidence::parcelStays()}). Read under the order's lock.
+     *
+     * What to do is said only where it helps: a parcel recorded by mistake is set to cancelled, which one cancelled
+     * already is, and a status this ledger does not write does not say whether the parcel left.
+     *
+     * @param object $parcel The row as it stands.
+     *
+     * @since  3.0.0
+     */
+    private static function deleteRefusal(object $parcel): ?string
+    {
+        if (!OrderEvidence::parcelStays(parcel: $parcel)) {
+            return null;
+        }
+
+        $id = (int) $parcel->id;
+        $status = (string) ($parcel->status ?? '');
+
+        return match ($status) {
+            self::STATUS_SHIPPED, self::STATUS_DELIVERED, self::STATUS_RETURNED,
+            self::STATUS_PENDING, self::STATUS_ON_HOLD => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_LEFT', $id, OrderEvidence::statusName(status: $status)),
+            self::STATUS_CANCELLED => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_LEFT_CANCELLED', $id),
+            '' => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_STATUS_NONE', $id),
+            default => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_STATUS_UNKNOWN', $id, $status),
+        };
     }
 
     //  Static read API

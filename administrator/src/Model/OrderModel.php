@@ -5856,8 +5856,8 @@ class OrderModel extends AlfaAdminModel
     private array $deleteRefusals = [];
 
     /**
-     * Delete the selected orders. An order that is evidence (a sales document,
-     * a payment that came in or that a provider holds, a refund, a dispute, a
+     * Delete the selected orders. An order that is evidence (a document, a
+     * payment that came in or that a provider holds, a refund, a dispute, a
      * parcel that left: {@see OrderEvidence}) is never deleted and holds back
      * the whole selection: answered before any plugin is asked, and decided
      * again under the order lock. Each order's payment and shipment plugins get
@@ -6242,7 +6242,7 @@ class OrderModel extends AlfaAdminModel
     /**
      * Remove all rows belonging to the given orders: items, payments, shipments,
      * activity log, and the guest (id_user = 0) delivery/invoice user_info records.
-     * No sales document, no money that moved and no dispute is among them, and
+     * No document, no money that moved and no dispute is among them, and
      * the customer's credit holds nothing for them: the caller holds the
      * orders' lock and has refused every order that is evidence
      * ({@see OrderEvidence}).

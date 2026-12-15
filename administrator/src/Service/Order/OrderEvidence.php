@@ -22,7 +22,7 @@ use Joomla\Database\DatabaseDriver;
  *
  * An order is evidence when it has any of these:
  *
- *   a sales document   issued or voided: it holds its number in the series either way;
+ *   a document         of any type, issued or voided: it holds its number in the series either way;
  *   a payment          that came in (completed, or refunded since; the customer's credit and manual payments too), or
  *                      whose money a provider holds (authorized);
  *   a refund           that moved money or may still move it: every one not failed or cancelled;
@@ -342,7 +342,7 @@ final class OrderEvidence
     }
 
     /**
-     * A status in the reader's language; one the ledgers do not write is named as stored.
+     * A status in the reader's language; one the ledgers do not write is named as stored, and an empty one as none.
      *
      * @param string $status The stored status.
      *
@@ -352,9 +352,11 @@ final class OrderEvidence
     {
         $known = [PaymentLedger::STATUS_AUTHORIZED, ...self::PAYMENT_WITHOUT_MONEY, ...self::MONEY_MOVED, ...self::PARCEL_IN_THE_SHOP, ...self::PARCEL_LEFT];
 
-        return \in_array($status, $known, true)
-            ? Text::_('COM_ALFA_STATUS_' . strtoupper($status))
-            : Text::sprintf('COM_ALFA_ORDER_KEPT_STATUS_UNKNOWN', $status);
+        return match (true) {
+            \in_array($status, $known, true) => Text::_('COM_ALFA_STATUS_' . strtoupper($status)),
+            $status === '' => Text::_('COM_ALFA_ORDER_KEPT_STATUS_NONE'),
+            default => Text::sprintf('COM_ALFA_ORDER_KEPT_STATUS_UNKNOWN', $status),
+        };
     }
 
     /**

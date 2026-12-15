@@ -13473,7 +13473,7 @@ final class PaymentLedger
         OrderCurrency::of(orderId: (int) ($payment->id_order ?? $orderId));
 
         if ($payment === null && $writer !== '') {
-            self::warn(sprintf('delete(): payment #%d does not exist', $id));
+            self::warn(message: Text::sprintf('COM_ALFA_PAYMENT_KEPT_GONE', $id), context: 'delete()');
 
             return false;
         }
@@ -13493,11 +13493,11 @@ final class PaymentLedger
                 }
 
                 $payment = self::getRaw($id);
-                $refusal = $payment === null ? sprintf('payment #%d does not exist', $id) : self::deleteRefusal(payment: $payment, writer: $writer);
+                $refusal = $payment === null ? Text::sprintf('COM_ALFA_PAYMENT_KEPT_GONE', $id) : self::deleteRefusal(payment: $payment, writer: $writer);
 
                 if ($refusal !== null) {
                     TransactionState::rollBackLevel($db);
-                    self::warn('delete(): ' . $refusal);
+                    self::warn(message: $refusal, context: 'delete()');
 
                     return false;
                 }
@@ -13544,7 +13544,8 @@ final class PaymentLedger
     }
 
     /**
-     * Why a payment row is not deleted, or null when it may be. Read under the order's lock.
+     * Why a payment row is not deleted, in the reader's language, or null when it may be. Read under the order's lock.
+     * The refusal of another plugin's row is the only one in plain English: a plugin's own call alone meets it.
      *
      * Refused for a 'payment' row that a refund names which is not failed or
      * cancelled (settled, or pending or authorized: a reservation, a held or
@@ -13575,7 +13576,7 @@ final class PaymentLedger
         // A PROVIDER FACT IS HISTORY. A reversal or a chargeback is never
         // deleted, and neither is a row one of them names.
         if (\in_array($type, self::FACT_TYPES, true)) {
-            return sprintf('row #%d is a %s recorded from the provider; it is history and cannot be deleted', $id, $type);
+            return Text::sprintf($type === self::TYPE_REVERSAL ? 'COM_ALFA_PAYMENT_KEPT_REVERSAL' : 'COM_ALFA_PAYMENT_KEPT_CHARGEBACK', $id);
         }
 
         // A refund of a payment that is not settled reserves its amount: a gateway's request in flight, a
@@ -13583,29 +13584,29 @@ final class PaymentLedger
         // Deleting it would give that amount back with no trace and, for moved money, lift the refund block.
         // It is released by setting it failed or cancelled (audited; refused for moved money), or through its
         // report's way out; never by deleting it.
-        if ($type === self::TYPE_REFUND
-            && \in_array($status, self::REFUND_RESERVING_STATUSES, true)
-            && ((int) ($payment->id_refunded_payment ?? 0) > 0 || isset(self::unreconciledMarks(orderId: (int) $payment->id_order)[$id]))) {
-            return sprintf(
-                'row #%d is a refund not settled yet and reserves its amount; it is released by setting it failed or cancelled, or through its report, never deleted',
-                $id,
-            );
+        if ($type === self::TYPE_REFUND && \in_array($status, self::REFUND_RESERVING_STATUSES, true)) {
+            if (isset(self::unreconciledMarks(orderId: (int) $payment->id_order)[$id])) {
+                return Text::sprintf('COM_ALFA_PAYMENT_KEPT_REFUND_REPORTED', $id);
+            }
+
+            if ((int) ($payment->id_refunded_payment ?? 0) > 0) {
+                return Text::sprintf('COM_ALFA_PAYMENT_KEPT_REFUND_OPEN', $id);
+            }
         }
 
-        if (self::countFactsNaming(column: 'id_reversed_payment', rowId: $id, type: self::TYPE_REVERSAL) > 0
-            || self::countFactsNaming(column: 'id_refunded_payment', rowId: $id, type: self::TYPE_CHARGEBACK) > 0) {
-            return sprintf('row #%d is named by a recorded reversal or chargeback; it is history and cannot be deleted', $id);
+        if (self::countFactsNaming(column: 'id_reversed_payment', rowId: $id, type: self::TYPE_REVERSAL) > 0) {
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_REFUND_REVERSED', $id);
         }
 
         // A disputed payment is the record of its case, decided or not.
         $disputes = $type === self::TYPE_PAYMENT ? self::disputeIds(paymentId: $id) : [];
 
         if ($disputes !== []) {
-            return sprintf(
-                'payment #%d is named by dispute #%s; a disputed payment is the record of its case and cannot be deleted',
-                $id,
-                implode(', #', $disputes),
-            );
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_DISPUTED', $id, '#' . implode(', #', $disputes));
+        }
+
+        if (self::countFactsNaming(column: 'id_refunded_payment', rowId: $id, type: self::TYPE_CHARGEBACK) > 0) {
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_CHARGED_BACK', $id);
         }
 
         // A payment a live refund names (settled, reserved, held or unreconciled) is history for that refund,
@@ -13615,11 +13616,7 @@ final class PaymentLedger
         $naming = $type === self::TYPE_PAYMENT ? self::liveRefundsOf(paymentId: $id) : [];
 
         if ($naming !== []) {
-            return sprintf(
-                'payment #%d is named by refund row(s) #%s that are not failed or cancelled; it cannot be deleted while they stand',
-                $id,
-                implode(', #', $naming),
-            );
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_HAS_REFUND', $id, '#' . implode(', #', $naming));
         }
 
         // A ROW WHOSE MONEY MOVED IS HISTORY, NOT A DRAFT.
@@ -13654,17 +13651,16 @@ final class PaymentLedger
             return null;
         }
 
-        return match (true) {
-            $type === self::TYPE_REFUND => sprintf(
-                'row #%d is a settled refund; deleting it would un-return money that was given back'
-                . ' and re-open the refundable pool. Record the reversal instead.',
+        $refund = $type === self::TYPE_REFUND;
+
+        return match ($status) {
+            self::STATUS_AUTHORIZED => Text::sprintf('COM_ALFA_PAYMENT_KEPT_AUTHORIZED', $id),
+            self::STATUS_COMPLETED => Text::sprintf($refund ? 'COM_ALFA_PAYMENT_KEPT_REFUND_SETTLED' : 'COM_ALFA_PAYMENT_KEPT_COLLECTED', $id),
+            self::STATUS_REFUNDED => Text::sprintf($refund ? 'COM_ALFA_PAYMENT_KEPT_REFUND_SETTLED' : 'COM_ALFA_PAYMENT_KEPT_REFUNDED', $id),
+            default => Text::sprintf(
+                $refund ? 'COM_ALFA_PAYMENT_KEPT_REFUND_ONCE' : 'COM_ALFA_PAYMENT_KEPT_ONCE',
                 $id,
-            ),
-            $status === self::STATUS_AUTHORIZED => sprintf('payment #%d is money the payment provider holds; void it instead of deleting it.', $id),
-            default => sprintf(
-                'payment #%d has collected money; deleting it would un-collect it while the money'
-                . ' stays collected. Refund or void it instead.',
-                $id,
+                OrderEvidence::statusName(status: $status),
             ),
         };
     }
