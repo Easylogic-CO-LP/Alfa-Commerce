@@ -202,6 +202,9 @@ const CUTS = <<<'JS'
     (async () => {
         const rest = (time) => new Promise((done) => setTimeout(done, time));
         const box = document.querySelector('.alfa-app .table-responsive');
+        if (box === null) {
+            return ['the table stands in no box'];
+        }
         const body = box.querySelector('tbody');
         const rows = [...body.children];
         const cut = [];
@@ -459,6 +462,11 @@ foreach ($languages as $language) {
                 $one['over'][$width] = [(int) ($over[0] ?? -1), ($over[0] ?? 0) > 0 ? (string) $tab->evaluate(PAST . '(' . json_encode((string) $over[1]) . ')') : ''];
 
                 $one['cells'][$width] = (array) $tab->evaluate(CELLS);
+
+                if ($width === 1410 && \in_array($name, CUT, true)) {
+                    $cut = $tab->evaluate(CUTS);
+                    $one['cut'] = \is_array($cut) ? $cut : ['the list could not be read'];
+                }
             }
 
             $one['app'] = $tab->evaluate('document.querySelectorAll(".alfa-app, body.com_config").length > 0');
@@ -466,12 +474,6 @@ foreach ($languages as $language) {
             // Joomla's calendar draws its months as a table in a picker of its own.
             $one['boxless'] = $tab->evaluate('[...document.querySelectorAll(".alfa-app table.table")].filter((table) => !table.closest(".table-responsive, .calendar-container")).map((table) => table.className)');
             $one['rules'] = (array) $tab->evaluate(SCOPED);
-
-            if (\in_array($name, CUT, true)) {
-                $size(1410);
-                $tab->wait(200);
-                $one['cut'] = (array) $tab->evaluate(CUTS);
-            }
 
             $seen[$name] = $one;
         }
@@ -506,7 +508,7 @@ foreach ($languages as $language) {
             $cutOff[] = $language . ' ' . $name . ' ' . $cut;
         }
 
-        foreach ($one['boxless'] ?? [] as $class) {
+        foreach ($one['boxless'] ?? ['the screen could not be read'] as $class) {
             $drawn[$name . ': ' . $class] = true;
         }
 
