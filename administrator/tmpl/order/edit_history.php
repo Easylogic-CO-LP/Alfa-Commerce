@@ -182,10 +182,8 @@ $actionColors = [
                                             </thead>
                                             <tbody>
 											<?php foreach ($changes as $field => $diff) :
-												$fromDisplay = $diff['from_name'] ?? $diff['from'] ?? '-';
-												$toDisplay   = $diff['to_name'] ?? $diff['to'] ?? '-';
-												if (is_array($fromDisplay)) $fromDisplay = json_encode($fromDisplay);
-												if (is_array($toDisplay)) $toDisplay = json_encode($toDisplay);
+												$fromDisplay = OrderHistoryHelper::fieldValue((string) $field, $diff['from_name'] ?? $diff['from'] ?? '-', (string) $entry->event);
+												$toDisplay   = OrderHistoryHelper::fieldValue((string) $field, $diff['to_name'] ?? $diff['to'] ?? '-', (string) $entry->event);
 												?>
                                                 <tr>
                                                     <td class="fw-bold"><?php echo $this->escape(OrderHistoryHelper::fieldLabel(name: (string) $field)); ?></td>
@@ -261,7 +259,7 @@ $actionColors = [
                                         <!-- Generic: key-value list, read by OrderHistoryHelper::details() (the sentence's record and the
                                              handler left out, the task, the recipients and a gateway said in words, each field by its label) -->
                                         <div class="mt-2 p-2 bg-body-tertiary rounded" style="font-size:.85em;">
-											<?php foreach (OrderHistoryHelper::details($context) as [$key, $val]) : ?>
+											<?php foreach (OrderHistoryHelper::details($context, (string) $entry->event) as [$key, $val]) : ?>
                                                 <div class="d-flex justify-content-between py-1 border-bottom">
                                                     <span class="fw-bold"><?php echo $this->escape($key); ?></span>
                                                     <span class="text-muted"><?php echo $this->escape($val); ?></span>

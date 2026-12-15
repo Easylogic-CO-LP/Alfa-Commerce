@@ -12,7 +12,6 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
-use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -90,6 +89,24 @@ final class OrderHistoryHelper
         'id_shipment_method' => 'COM_ALFA_ORDER_HISTORY_FIELD_SHIPMENT_METHOD_NAME',
         'id_document' => 'COM_ALFA_ORDER_HISTORY_ENTITY_DOCUMENT',
     ];
+
+    /**
+     * The facts stored as 1 or 0.
+     *
+     * @var list<string>
+     *
+     * @since  3.0.0
+     */
+    private const FLAGS = ['again', 'amount_known', 'booked', 'held', 'identified', 'staff_decides'];
+
+    /**
+     * The facts of an entry about the order itself (order.*) that name one of the shop's order statuses by its number.
+     *
+     * @var list<string>
+     *
+     * @since  3.0.0
+     */
+    private const STATUS_NUMBERS = ['from', 'initial_status', 'new_status', 'old_status', 'persisted', 'status', 'to'];
 
     /**
      * The field names core writes into an order's history record (its own fields and the activity
@@ -306,10 +323,8 @@ final class OrderHistoryHelper
             'custom_unit_price_tax_incl' => self::unit(price: $value, order: $order, exact: true),
             'unit_price_tax_incl', 'unit_price_tax_excl' => self::unit(price: $value, order: $order),
             'tax_rate', 'shipping_tax_rate', 'manual_discount_percent' => is_numeric($value) ? AlfaHelper::percentDisplay(value: $value) : $value,
-            'manual_discount_scope' => Text::_($value === ManualDiscountScope::ApplyToCustomPrice->value ? 'JYES' : 'JNO'),
+            'manual_discount_scope', 'payment_type', 'refund_type' => OrderLabels::historyFact(fact: $field, value: $value),
             'transaction_status', 'status' => OrderEvidence::statusName(status: $value),
-            'payment_type' => self::paymentType(type: $value),
-            'refund_type' => OrderLabels::refundType(type: $value),
             'id_payment_method' => (string) (AlfaHelper::getPaymentMethods()[(int) $value]->name ?? '#' . $value),
             'id_shipment_method' => (string) (AlfaHelper::getShipmentMethods()[(int) $value]->name ?? '#' . $value),
             'id_document' => trim(implode(' ', self::documentOf(id: $value))) ?: '#' . $value,
@@ -318,20 +333,6 @@ final class OrderHistoryHelper
             'name', 'email', 'payment_method', 'shipment_method_name', 'carrier_name', 'tracking_number', 'transaction_id', 'refund_reason', 'note' => $value,
             default => null,
         };
-    }
-
-    /**
-     * A payment row's type by its label.
-     *
-     * @param string $type The stored type.
-     *
-     * @since  3.0.0
-     */
-    private static function paymentType(string $type): string
-    {
-        $key = 'COM_ALFA_PAYMENT_TYPE_' . strtoupper($type);
-
-        return Factory::getApplication()->getLanguage()->hasKey($key) ? Text::_($key) : $type;
     }
 
     /**
@@ -1038,18 +1039,17 @@ final class OrderHistoryHelper
 
     /**
      * The fields of an entry's stored context as its Details box lists them, in its order: the record of the line's
-     * sentence and the handler's name left out (the line above is their reading), the task by its number, the
-     * recipients through the line's own phrases, a gateway by the name Extensions: Plugins shows, a text kept for its
-     * readers ({@see NotificationText::pack()}) in the reader's language; any other field as stored. Each field is
-     * named by its label ({@see self::fieldLabel()}).
+     * sentence and the handler's name left out (the line above is their reading). Each field is named by its label
+     * ({@see self::fieldLabel()}) and says its value ({@see self::fieldValue()}).
      *
      * @param array $context The entry's context.
+     * @param string $event The entry's event.
      *
      * @return list<array{0: string, 1: string}> Each field's label and what it says.
      *
      * @since  2.2.0
      */
-    public static function details(array $context): array
+    public static function details(array $context, string $event = ''): array
     {
         $fields = [];
 
@@ -1060,18 +1060,49 @@ final class OrderHistoryHelper
                 continue;
             }
 
-            $fields[] = [self::fieldLabel(name: $name), match (true) {
-                \is_bool($value) => Text::_($value ? 'JYES' : 'JNO'),
-                $name === 'task' && is_numeric($value) => Text::sprintf('COM_ALFA_ORDER_HISTORY_DETAIL_TASK', (int) $value),
-                $name === 'sent' && \is_array($value) => self::recipients(sent: $value),
-                \is_array($value) && isset($value['nt']) => NotificationText::read(NotificationText::unpack($value)),
-                $name === 'gateway' && \is_string($value) && preg_match('/^[a-z0-9_-]+$/', $value) === 1 => AlfaPluginHelper::get()->name(PluginId::from('alfa-payments', $value)),
-                \is_array($value) => (string) json_encode($value),
-                default => (string) $value,
-            }];
+            $fields[] = [self::fieldLabel(name: $name), self::fieldValue(name: $name, value: $value, event: $event)];
         }
 
         return $fields;
+    }
+
+    /**
+     * What a field of an entry's stored context says in the Details box and in the table of an edit's changes: a code
+     * of core by its label ({@see OrderLabels::historyFact()}), an order status, a document's type, a payment plugin
+     * and who wrote it by name, the task by its number, the recipients through the line's own phrases, a text kept for
+     * its readers ({@see NotificationText::pack()}) in the reader's language; any other value as stored.
+     *
+     * @param string $name The field's name in the stored context.
+     * @param mixed $value The stored value.
+     * @param string $event The entry's event: an order's own names a status by its number, and a product is added at
+     *                      today's price where an edit leaves its price.
+     *
+     * @since  3.0.0
+     */
+    public static function fieldValue(string $name, mixed $value, string $event = ''): string
+    {
+        if (\is_array($value)) {
+            return match (true) {
+                $name === 'sent' => self::recipients(sent: $value),
+                $name === 'keys' && array_filter($value, \is_string(...)) === $value => StaffWords::items(items: array_map(self::fieldLabel(...), $value)),
+                isset($value['nt']) => NotificationText::read(NotificationText::unpack($value)),
+                default => (string) json_encode($value),
+            };
+        }
+
+        $stored = (string) $value;
+
+        return match (true) {
+            \is_bool($value), \in_array($name, self::FLAGS, true) && \in_array($stored, ['0', '1'], true) => Text::_((bool) $value ? 'JYES' : 'JNO'),
+            $name === 'task' && is_numeric($value) => Text::sprintf('COM_ALFA_ORDER_HISTORY_DETAIL_TASK', (int) $value),
+            $name === 'actor', $name === 'writer' => self::actor(actor: $value, entry: (object) []) ?? $stored,
+            $name === 'doc_type' && $stored !== '' => DocumentHelper::typeLabel($stored),
+            $name === 'gateway' && preg_match('/^[a-z0-9_-]+$/', $stored) === 1 => AlfaPluginHelper::get()->name(PluginId::from('alfa-payments', $stored)),
+            str_starts_with($event, 'order.') && \in_array($name, self::STATUS_NUMBERS, true) => self::statusName(id: $value) ?? $stored,
+            // A product is added at today's price where an edit leaves the price as it is.
+            $event === 'item.added' && $name === 'price_command' && $stored === 'leave' => Text::_('COM_ALFA_ORDER_ITEM_PRICE_LEAVE_NEW'),
+            default => OrderLabels::historyFact(fact: $name, value: $stored),
+        };
     }
 
     /**

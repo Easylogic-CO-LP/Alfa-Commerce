@@ -18,6 +18,10 @@
  *   [E5] ★ every fact those entries keep has a label for the Details box.
  *   [E6] ★ every fact a line is said from is named in the files that write its event: no line rests on a fact that no
  *        writer knows.
+ *   [E7] ★ a code of core is read in the Details box, and in the table of an edit's changes, by the label the product
+ *        has for it: every value core can store of each, but the few named here that no screen has words for; an order
+ *        status, a document's type and who wrote the entry by name; a fact stored as 1 or 0 as Yes or No. Of every
+ *        entry here, no fact but those few is shown as its bare code.
  *   [O1] ★ an entry of an earlier version, which lacks a fact a later writer stores, reads from the facts it has (the
  *        price of one as the order's row held it, a product by the order's own name, a refund without its reason), or
  *        keeps its stored words (no name of the product at hand).
@@ -72,14 +76,20 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderLabels;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
+use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceAction;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingChargeBasis;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -228,7 +238,7 @@ try {
     $product = OwnProduct::make($db, $run);
     $orderId = (int) OrderCreator::create(draft: [
         'id_user' => 0, 'customer_name' => $run, 'customer_email' => 'test@easylogic.gr', 'customer_is_guest' => 1, 'id_order_status' => $open,
-        'id_address_delivery' => 0, 'id_address_invoice' => 0, 'source' => 'backend', 'created_by' => $operator, 'actor_name' => $run,
+        'id_address_delivery' => 0, 'id_address_invoice' => 0, 'source' => 'admin', 'created_by' => $operator, 'actor_name' => $run,
         'allow_empty' => true, 'lines' => [],
     ])->orderId;
     $api->request('POST', "v1/alfa/orders/{$orderId}/lines", ['id_item' => $product, 'quantity' => 2, 'custom_unit_price_tax_incl' => '12.40'], raw: true);
@@ -279,8 +289,8 @@ try {
     /** @var array<string, list<array{0: array<string, mixed>, 1: string, 2?: int}>> $events */
     $events = [
         'order.created' => [
-            [['source' => 'frontend', 'initial_status' => $open, 'actor_name' => 'System', 'taken_over' => false], "Order created in the status {$run} open"],
-            [['source' => 'backend', 'initial_status' => $open, 'actor_name' => $run, 'taken_over' => true], "Order created in the status {$run} open from a customer's cart that staff took over"],
+            [['source' => 'storefront', 'initial_status' => $open, 'actor_name' => 'System', 'taken_over' => false], "Order created in the status {$run} open"],
+            [['source' => 'admin', 'initial_status' => $open, 'actor_name' => $run, 'taken_over' => true], "Order created in the status {$run} open from a customer's cart that staff took over"],
         ],
         'order.unpaid_exception' => [
             [['status' => $sent], "Order created unpaid in the status {$run} sent, which requires payment"],
@@ -333,7 +343,7 @@ try {
         ],
         'item.edited' => [
             [['quantity' => $change(2, 3), 'unit_price_tax_incl' => $change('10.00', '9.00'), 'unit_price_tax_excl' => $change('8.06', '7.26'), 'total_price_tax_incl' => $change('20.00', '27.00'),
-                'custom_unit_price_tax_incl' => $change(null, '10.125'), 'manual_discount_percent' => $change('0', '10.00'), 'manual_discount_scope' => $change('ignore_with_custom_price', 'apply_to_custom_price'),
+                'custom_unit_price_tax_incl' => $change(null, '10.125'), 'manual_discount_percent' => $change('0', '10.00'), 'manual_discount_scope' => $change('exclude_custom_price', 'apply_to_custom_price'),
                 'product' => 'As stored', 'price_command' => 'set', 'reconfigured' => false] + $totals,
                 "Product {$coat} edited: Quantity from 2 to 3; Product total with tax from {$money('20.00')} to {$money('27.00')}; Custom unit price with tax from None to "
                 . $currency->formatStored('10.125', auto: true) . '; Manual discount (%) from 0% to 10%; Manual discount on the custom price from No to Yes', $line],
@@ -354,7 +364,7 @@ try {
 
         'document.issued' => [[['id_document' => $first, 'doc_type' => 'invoice', 'number' => $run . '-1'], "{$invoice} {$run}-1 issued"]],
         'document.voided' => [[['id_document' => $first, 'reason' => 'Wrong buyer'], "{$invoice} {$run}-1 voided: Wrong buyer"]],
-        'document.replaced' => [[['id_document' => $second, 'replaces' => $first, 'strategy' => 'void', 'reason' => 'Wrong buyer', 'previewed' => false], "{$invoice} {$run}-1 replaced by {$run}-2: Wrong buyer"]],
+        'document.replaced' => [[['id_document' => $second, 'replaces' => $first, 'strategy' => 'void_and_replace', 'reason' => 'Wrong buyer', 'previewed' => false], "{$invoice} {$run}-1 replaced by {$run}-2: Wrong buyer"]],
         'document.credit_charges' => [[['id_document' => $second, 'number' => $run . '-2', 'id_corrects' => $first, 'corrected' => $run . '-1', 'currency' => $code, 'scale' => 2, 'entries' => [], 'shipping_discounts' => []],
             "Shipping and fee choices on {$run}-2 (corrects {$run}-1)"]],
 
@@ -421,7 +431,7 @@ try {
             "Refund re_1 ({$money('20.00')}) reported by the payment provider, resolved as a duplicate or invalid report: Sent twice"]],
 
         'shipment.added' => [[
-            ['shipping_cost_tax_incl' => 3.0, 'shipping_cost_tax_excl' => 2.42, 'shipping_tax_rate' => '24', 'shipping_charge_basis' => 'gross', 'shipping_tax_chain' => '', 'shipping_tax_mode' => '', 'shipping_tax_parts' => '',
+            ['shipping_cost_tax_incl' => 3.0, 'shipping_cost_tax_excl' => 2.42, 'shipping_tax_rate' => '24', 'shipping_charge_basis' => 'tax_included', 'shipping_tax_chain' => '', 'shipping_tax_mode' => '', 'shipping_tax_parts' => '',
                 'shipment_method_name' => $run . ' courier', 'tracking_number' => '', 'assigned_items' => [$line => 2]],
             "Shipment added: {$money('3.00')} ({$run} courier): {$coat} x2", 11,
         ]],
@@ -459,16 +469,20 @@ try {
     foreach ($roots as $root) {
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
             if ($file->getExtension() === 'php') {
-                $files[substr((string) $file, \strlen(JPATH_ROOT) + 1)] = codeOf((string) $file);
+                $files[] = substr((string) $file, \strlen(JPATH_ROOT) + 1);
             }
         }
     }
 
-    // A writer is a file that calls one of WRITERS, or whose class hands its event to the one it extends.
+    // A writer is a file that calls one of WRITERS, or whose class hands its event to the one it extends. Only a file
+    // whose text names one is read as code, one at a time: the code of all of them does not fit a suite's memory.
+    $naming = static fn (string $pattern): array => array_filter($files, static fn (string $name): bool => preg_match($pattern, (string) file_get_contents(JPATH_ROOT . '/' . $name)) === 1);
     $calls = [];
     $parents = [];
 
-    foreach ($files as $name => $code) {
+    foreach ($naming('/\b(?:' . implode('|', WRITERS) . ')\s*\(/') as $name) {
+        $code = codeOf(JPATH_ROOT . '/' . $name);
+
         foreach ($code as $at => [$kind, $word]) {
             if ($kind === T_STRING && \in_array($word, WRITERS, true) && ($code[$at + 1][1] ?? '') === '(' && ($code[$at - 1][1] ?? '') !== 'function') {
                 $calls[$name][] = argumentsAt(code: $code, at: $at + 1);
@@ -479,7 +493,9 @@ try {
 
     $family = $calls;
 
-    foreach ($files as $name => $code) {
+    foreach ($naming('/\bextends\s+[\w\\\\]*\b(?:' . implode('|', array_keys($parents)) . ')\b/') as $name) {
+        $code = codeOf(JPATH_ROOT . '/' . $name);
+
         foreach ($code as $at => [$kind, $word]) {
             if ($kind === T_EXTENDS && isset($parents[ltrim(strrchr('\\' . $code[$at + 1][1], '\\') ?: '', '\\')])) {
                 $family[$name] ??= [];
@@ -492,7 +508,7 @@ try {
     $unread = [];
 
     foreach (array_keys($family) as $name) {
-        $code = $files[$name];
+        $code = codeOf(JPATH_ROOT . '/' . $name);
         $constants = [];
         $literals = [];
 
@@ -610,6 +626,86 @@ try {
         array_values(array_filter(OrderHistoryHelper::FIELDS, static fn (string $field): bool => !$was->hasKey('COM_ALFA_ORDER_HISTORY_FIELD_' . strtoupper($field)))),
     ], [[], []]);
 
+    // ── E7 ──────────────────────────────────────────────────────────────────
+    echo "E7 the codes of the Details box\n";
+    $constantsOf = static fn (string $class, string $pattern): array => array_values(array_filter(
+        (new ReflectionClass($class))->getConstants(),
+        static fn (string $name): bool => preg_match($pattern, $name) === 1,
+        ARRAY_FILTER_USE_KEY,
+    ));
+    $valuesOf = static fn (array $cases): array => array_column($cases, 'value');
+    $payments = $constantsOf(PaymentLedger::class, '/^STATUS_/');
+    $parcels = $constantsOf(ShipmentLedger::class, '/^STATUS_/');
+    $storable = [
+        'discount_class' => array_map(
+            static fn (SimpleXMLElement $option): string => (string) $option['value'],
+            simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/cartrule.xml')->xpath('//field[@name="discount_class"]/option'),
+        ),
+        'kind' => [PaymentLedger::REPORT_STATUS_SETTLED, PaymentLedger::REPORT_STATUS_PENDING, PaymentLedger::STATUS_FAILED, PaymentLedger::STATUS_CANCELLED],
+        'manual_discount_scope' => $valuesOf(ManualDiscountScope::cases()),
+        'outcome' => [DisputeLedger::STATE_WON, DisputeLedger::STATE_LOST],
+        'payment_type' => $constantsOf(PaymentLedger::class, '/^TYPE_/'),
+        'price_command' => array_map(static fn (CustomPriceAction $one): string => strtolower($one->name), CustomPriceAction::cases()),
+        'refund_status' => $payments,
+        'refund_type' => [PaymentLedger::REFUND_FULL, PaymentLedger::REFUND_PARTIAL],
+        'resolution' => [PaymentLedger::REPORT_RECORDED, PaymentLedger::REPORT_RECONCILED, PaymentLedger::REPORT_DISMISSED],
+        'shipping_charge_basis' => $valuesOf(ShippingChargeBasis::cases()),
+        'shipping_tax_mode' => $valuesOf(ShippingTaxMode::cases()),
+        'source' => [...OrderSource::CORE, OrderSource::API],
+        'state_after' => DisputeLedger::STATES,
+        'state_before' => DisputeLedger::STATES,
+        'status' => [...$payments, ...$parcels],
+        'strategy' => ['void_and_replace'],
+        'transaction_status' => $payments,
+    ];
+    $bare = [];
+
+    foreach ($storable as $field => $codes) {
+        foreach ($codes as $one) {
+            if (OrderHistoryHelper::fieldValue(name: $field, value: $one) === $one) {
+                $bare[$field][] = $one;
+            }
+        }
+    }
+
+    $wordless = ['kind' => ['settled'], 'shipping_charge_basis' => ['carrier_stated'], 'source' => ['storefront', 'admin', 'renewal', 'api']];
+    $check('[E7] ★ every code core can store has its label (' . \count(array_merge(...array_values($storable))) . ' codes of ' . \count($storable) . ' facts), but those no screen has words for', $bare, $wordless);
+
+    $coded = [];
+
+    foreach ($events as $event => $cases) {
+        foreach ($cases as $case) {
+            foreach ($case[0] as $field => $value) {
+                $one = \is_array($value) && \array_key_exists('to', $value) ? $value['to'] : $value;
+
+                if (\is_string($one) && preg_match('/^[a-z]+(_[a-z]+)*$/', $one) === 1 && !\in_array($one, $wordless[$field] ?? [], true) && OrderHistoryHelper::fieldValue(name: $field, value: $one, event: $event) === $one) {
+                    $coded[] = $event . ': ' . $field . ' ' . $one;
+                }
+            }
+        }
+    }
+
+    $check('[E7] ★ no other fact of the entries here is shown as a bare code', $coded, []);
+    $box = static fn (string $event, array $context): array => array_column(OrderHistoryHelper::details(context: $context, event: $event), 1);
+    $check('[E7] ★ a coupon\'s discount in the words of the discount rules, a price change in those of the product\'s form: today\'s price where the product is new', [
+        $box('coupon.added', ['discount_class' => 'product']), $box('coupon.added', ['discount_class' => 'order']), $box('coupon.deleted', ['discount_class' => 'shipping']),
+        $box('item.added', ['price_command' => 'leave']), $box('item.edited', ['price_command' => 'leave']), $box('item.edited', ['price_command' => 'set']),
+    ], [
+        ['Line items (the matching items)'], ['Order subtotal'], ['Shipping cost'],
+        ["Today's price"], ["Leave unchanged: keep this line's own prices"], ['Set a custom unit price'],
+    ]);
+    $check('[E7] ★ an order\'s status, the document\'s type and who wrote it by name, a 1 or a 0 as Yes or No, the names of details not kept by their labels', [
+        $box('order.transition_refused', ['from' => $open, 'to' => $sent, 'persisted' => $open, 'actor' => 'user:' . $operator]),
+        $box('document.issued', ['doc_type' => 'invoice']), $box('dispute.recorded', ['writer' => 'user:' . $operator]),
+        $box('payment.refund_beyond_decision', ['booked' => 0]), $box('payment.refund_unreconciled', ['held' => 1]),
+        $box('item.edited', ['keys' => ['quantity', 'tax_rate']]),
+    ], [
+        [$run . ' open', $run . ' sent', $run . ' open', $actor], [$invoice], [$actor], ['No'], ['Yes'], ['Quantity; Tax rate'],
+    ]);
+    $check('[E7] a number that a plugin keeps under the same name, a code it made and a value that is no code stay as stored', [
+        $box('shipment.tracking_updated', ['from' => $open, 'status' => 'in_transit', 'quantity' => 1]),
+    ], [[(string) $open, 'in_transit', '1']]);
+
     // The words of a file, and of the class that hands it its facts: the one an order's task extends, and the one that
     // makes the record of a credit's charges.
     $services = 'administrator/components/com_alfa/src/Service/';
@@ -618,10 +714,14 @@ try {
         $event === 'document.credit_charges' => [$services . 'Document/CreditCalculator.php'],
         default => [],
     };
-    $named = static fn (string $name): array => array_map(
-        static fn (array $token): string => substr($token[1], 1, -1),
-        array_filter($files[$name], static fn (array $token): bool => $token[0] === T_CONSTANT_ENCAPSED_STRING),
-    );
+    $named = static function (string $name): array {
+        static $words = [];
+
+        return $words[$name] ??= array_values(array_unique(array_map(
+            static fn (array $token): string => substr($token[1], 1, -1),
+            array_filter(codeOf(JPATH_ROOT . '/' . $name), static fn (array $token): bool => $token[0] === T_CONSTANT_ENCAPSED_STRING),
+        )));
+    };
     $foreign = [];
 
     foreach ($events as $event => $cases) {

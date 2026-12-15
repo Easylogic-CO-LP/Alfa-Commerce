@@ -9,8 +9,12 @@
 
 namespace Alfa\Component\Alfa\Administrator\Helper;
 
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingChargeBasis;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
 use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
@@ -81,6 +85,77 @@ final class OrderLabels
     private const REFUND_TYPE = [
         PaymentLedger::REFUND_FULL => 'COM_ALFA_REFUND_TYPE_FULL',
         PaymentLedger::REFUND_PARTIAL => 'COM_ALFA_REFUND_TYPE_PARTIAL',
+    ];
+
+    /**
+     * A dispute's state.
+     *
+     * @var array<string, string>
+     *
+     * @since  3.0.0
+     */
+    private const DISPUTE_STATE = [
+        DisputeLedger::STATE_INQUIRY => 'COM_ALFA_DISPUTE_STATE_INQUIRY',
+        DisputeLedger::STATE_OPEN => 'COM_ALFA_DISPUTE_STATE_OPEN',
+        DisputeLedger::STATE_UNDER_REVIEW => 'COM_ALFA_DISPUTE_STATE_UNDER_REVIEW',
+        DisputeLedger::STATE_WON => 'COM_ALFA_DISPUTE_STATE_WON',
+        DisputeLedger::STATE_LOST => 'COM_ALFA_DISPUTE_STATE_LOST',
+        DisputeLedger::STATE_CLOSED => 'COM_ALFA_DISPUTE_STATE_CLOSED',
+    ];
+
+    /**
+     * The facts of an order history entry that core stores as a code, by the fact's name, each with the labels the
+     * screen it is chosen or shown on has for it.
+     *
+     * @var array<string, array<string, string>>
+     *
+     * @since  3.0.0
+     */
+    private const HISTORY_FACT = [
+        'discount_class' => [
+            'product' => 'COM_ALFA_CARTRULE_CLASS_PRODUCT',
+            'order' => 'COM_ALFA_CARTRULE_CLASS_ORDER',
+            'shipping' => 'COM_ALFA_CARTRULE_CLASS_SHIPPING',
+        ],
+        'kind' => self::TRANSACTION_STATUS,
+        'manual_discount_scope' => [
+            ManualDiscountScope::ApplyToCustomPrice->value => 'JYES',
+            ManualDiscountScope::ExcludeCustomPrice->value => 'JNO',
+        ],
+        'outcome' => self::DISPUTE_STATE,
+        'payment_type' => [
+            PaymentLedger::TYPE_PAYMENT => 'COM_ALFA_PAYMENT_TYPE_PAYMENT',
+            PaymentLedger::TYPE_REFUND => 'COM_ALFA_PAYMENT_TYPE_REFUND',
+            PaymentLedger::TYPE_AUTHORIZATION => 'COM_ALFA_PAYMENT_TYPE_AUTHORIZATION',
+            PaymentLedger::TYPE_REVERSAL => 'COM_ALFA_PAYMENT_TYPE_REVERSAL',
+            PaymentLedger::TYPE_CHARGEBACK => 'COM_ALFA_PAYMENT_TYPE_CHARGEBACK',
+        ],
+        'price_command' => [
+            'leave' => 'COM_ALFA_ORDER_ITEM_PRICE_LEAVE',
+            'set' => 'COM_ALFA_ORDER_ITEM_PRICE_SET',
+            'clear' => 'COM_ALFA_ORDER_ITEM_PRICE_CLEAR',
+        ],
+        'refund_status' => self::TRANSACTION_STATUS,
+        'refund_type' => self::REFUND_TYPE,
+        'resolution' => [
+            PaymentLedger::REPORT_RECORDED => 'COM_ALFA_ORDER_HISTORY_ACTION_RECORDED',
+            PaymentLedger::REPORT_RECONCILED => 'COM_ALFA_ORDER_HISTORY_ACTION_RECONCILED',
+            PaymentLedger::REPORT_DISMISSED => 'COM_ALFA_REPORT_OUTCOME_DISMISSED',
+        ],
+        'shipping_charge_basis' => [
+            ShippingChargeBasis::TaxIncluded->value => 'COM_ALFA_SHIPMENT_PRICE_ENTRY_MODE_INCLUDED',
+            ShippingChargeBasis::TaxExcluded->value => 'COM_ALFA_SHIPMENT_PRICE_ENTRY_MODE_EXCLUDED',
+        ],
+        'shipping_tax_mode' => [
+            ShippingTaxMode::Fixed->value => 'COM_ALFA_SHIPMENT_TAX_MODE_FIXED',
+            ShippingTaxMode::Proportional->value => 'COM_ALFA_SHIPMENT_TAX_MODE_PROPORTIONAL',
+            ShippingTaxMode::Highest->value => 'COM_ALFA_SHIPMENT_TAX_MODE_HIGHEST',
+        ],
+        'state_after' => self::DISPUTE_STATE,
+        'state_before' => self::DISPUTE_STATE,
+        'status' => self::TRANSACTION_STATUS + self::SHIPMENT_STATUS,
+        'strategy' => ['void_and_replace' => 'COM_ALFA_STRATEGY_VOID_AND_REPLACE'],
+        'transaction_status' => self::TRANSACTION_STATUS,
     ];
 
     /**
@@ -232,6 +307,21 @@ final class OrderLabels
     public static function refundType(string $type): string
     {
         return self::label(value: $type, keys: self::REFUND_TYPE);
+    }
+
+    /**
+     * The label of a fact an order history entry keeps as a code.
+     *
+     * @param string $fact The fact's name in the entry.
+     * @param string $value The stored value.
+     *
+     * @return string The label, or the value as stored when the fact is no code of core or the value is not known.
+     *
+     * @since  3.0.0
+     */
+    public static function historyFact(string $fact, string $value): string
+    {
+        return self::label(value: $value, keys: self::HISTORY_FACT[$fact] ?? []);
     }
 
     /**
