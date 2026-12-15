@@ -80,7 +80,7 @@ class DocumentLinesField extends FormField
         $keptCorrects = $kept !== null && $isCredit ? (int) $this->form->getValue('id_corrects') : 0;
         $keptSales = $kept !== null && !$isCredit ? $kept : null;
 
-        $html = ['<div id="issue_lines_block" class="table-responsive">'];
+        $html = ['<div id="issue_lines_block">'];
         $lines = $this->orderLines($orderId);
 
         if ($lines === []) {
@@ -102,7 +102,7 @@ class DocumentLinesField extends FormField
             // Each unit by the one unit rule, at the order's frozen scale.
             $lineCurrency = OrderItemLines::orderCurrency(orderId: $orderId);
 
-            $html[] = '<table class="table table-sm align-middle issue-lines-group" id="' . $this->id . '" data-corrects="0"'
+            $html[] = '<div class="table-responsive"><table class="table table-sm align-middle issue-lines-group" id="' . $this->id . '" data-corrects="0"'
                 . ' data-remaining="' . $escape(json_encode($remaining, JSON_THROW_ON_ERROR)) . '"'
                 . ($keptSales !== null ? ' data-kept="1"' : '')
                 . ($isCredit ? ' hidden' : '') . '>';
@@ -138,7 +138,7 @@ class DocumentLinesField extends FormField
                 $html[] = '</tr>';
             }
 
-            $html[] = '</tbody></table>';
+            $html[] = '</tbody></table></div>';
         }
 
         // An order on which a credit note carries a charge line nothing active
@@ -176,7 +176,7 @@ class DocumentLinesField extends FormField
         $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
         $unitOf = DocumentMoney::unitFormatter(document: $doc);
 
-        $html = ['<table class="table table-sm align-middle issue-lines-group" data-corrects="' . (int) $doc->id . '"'
+        $html = ['<div class="table-responsive"><table class="table table-sm align-middle issue-lines-group" data-corrects="' . (int) $doc->id . '"'
             . ($kept !== null ? ' data-kept="1"' : '') . ' hidden>'];
         $html[] = $this->tableHead();
 
@@ -210,7 +210,7 @@ class DocumentLinesField extends FormField
             $html[] = '</tr>';
         }
 
-        $html[] = '</tbody></table>';
+        $html[] = '</tbody></table></div>';
 
         return implode('', $html);
     }
