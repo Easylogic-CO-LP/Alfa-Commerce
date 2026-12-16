@@ -63,7 +63,7 @@ $item = $this->currentItem;
         $statusBadge = match ($txnStatus) {
             'completed'  => 'bg-success',
             'pending'    => 'bg-warning text-dark',
-            'authorized' => 'bg-info text-dark',
+            'authorized' => 'text-bg-info',
             'failed'     => 'bg-danger',
             'cancelled'  => 'bg-secondary',
             'refunded'   => 'bg-purple',
@@ -72,7 +72,7 @@ $item = $this->currentItem;
 
         $typeBadge = match ($opType) {
             'refund'        => 'bg-danger',
-            'authorization' => 'bg-info text-dark',
+            'authorization' => 'text-bg-info',
             'reversal'      => 'bg-success',
             'chargeback'    => 'bg-dark',
             default         => 'bg-primary',
@@ -91,7 +91,7 @@ $item = $this->currentItem;
 
             <!-- Row 1: Identity + transaction status -->
             <div class="d-flex justify-content-between align-items-start mb-1">
-                <div>
+                <div class="flex-grow-1">
                     <!-- #ID + method name -->
                     <span class="text-muted" style="font-size:0.82em">#<?php echo (int) $op->id; ?></span>
                     <strong class="ms-1"><?php echo $this->escape($op->payment_method ?? '-'); ?></strong>
@@ -126,7 +126,7 @@ $item = $this->currentItem;
 
                 <!-- Amount: "-" for money out, "+" for money back -->
                 <span class="<?php echo $isOut ? 'text-danger-emphasis fw-bold' : ($isBack ? 'text-success fw-bold' : 'fw-bold'); ?>">
-                    <?php echo $isOut ? '−' : ($isBack ? '+' : ''); ?>
+                    <?php echo $isOut ? "\u{2212}" : ($isBack ? '+' : ''); ?>
                     <?php // The model formats these; a hard-coded € fallback
                           // would have quietly mislabelled every non-EUR shop. ?>
                     <?php echo $this->escape($op->amount_formatted ?? ''); ?>

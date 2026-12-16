@@ -11,14 +11,9 @@ namespace Easy\Module\EasyArticles\Site\Field;
 
 use Easy\Module\EasyArticles\Site\Helper\CardLook;
 use Easy\Module\EasyArticles\Site\Helper\EasyArticlesHelper;
-use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
-use Joomla\Database\DatabaseInterface;
-use Joomla\Database\ParameterType;
-use Joomla\Registry\Registry;
-use Throwable;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;
@@ -27,8 +22,8 @@ use Throwable;
 /**
  * The card settings of one level (the module, or a tab) as one editor: the
  * settings in groups, and a device switch that sets any of them again for one
- * breakpoint. The form submits a single value, the level as CardLook reads it
- * (`{"base": {...}, "bp": {"<breakpoint>": {...}}}`), holding only what is set.
+ * screen. The form submits a single value, the level as CardLook reads it
+ * (`{"base": {...}, "bp": {"<screen>": {...}}}`), holding only what is set.
  *
  *     <field name="card" type="cardlook" level="module"/>
  *     <field name="card" type="cardlook" level="tab"/>
@@ -138,12 +133,6 @@ class CardlookField extends FormField
     ];
 
     /**
-     * @var Registry|null The stored parameters of the module being edited, read once per request.
-     * @since  1.0.0
-     */
-    private static ?Registry $stored = null;
-
-    /**
      * Render the editor of this level.
      *
      * @return string
@@ -159,7 +148,7 @@ class CardlookField extends FormField
         return self::editor(
             id:     (string) $this->id,
             name:   (string) $this->name,
-            value:  self::withBefore(value: \is_string($this->value) ? trim($this->value) : '', level: $level, name: (string) $this->name),
+            value:  $this->value,
             level:  $level,
             groups: $groups,
         );
@@ -179,7 +168,7 @@ class CardlookField extends FormField
      */
     public static function editor(string $id, string $name, mixed $value, string $level, array $groups): string
     {
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $wa = EasyArticlesHelper::webApplication()->getDocument()->getWebAssetManager();
 
         // The module manager does not load this module's registry.
         $wa->getRegistry()->addExtensionRegistryFile('mod_easy_articles');
@@ -198,7 +187,6 @@ class CardlookField extends FormField
 
             return $out;
         };
-        $breakpoints = self::breakpoints();
         $inherit = Text::_('MOD_EASY_ARTICLES_LOOK_INHERIT_' . strtoupper($level));
 
         return (new FileLayout('field.cardlook', JPATH_ROOT . '/modules/mod_easy_articles/layouts'))->render([
@@ -207,7 +195,6 @@ class CardlookField extends FormField
             'level' => $level,
             'groups' => $groups,
             'controls' => self::controls($level),
-            'breakpoints' => $breakpoints,
             'inherit' => $inherit,
             'value' => json_encode(['base' => (object) $forEditor($stored['base']), 'bp' => (object) array_filter(array_map($forEditor, $stored['bp']))]),
             'config' => [
@@ -218,15 +205,14 @@ class CardlookField extends FormField
                 'texts' => CardLook::TEXTS,
                 'baseOnly' => CardLook::BASE_ONLY,
                 'perDevice' => CardLook::PER_DEVICE,
-                'groups' => CardLook::GROUPS,
                 'when' => CardLook::WHEN,
-                'breakpoints' => $breakpoints,
-                'live' => false,
                 'labels' => [
                     'inherit' => $inherit,
                     'wider' => Text::_('MOD_EASY_ARTICLES_LOOK_INHERIT_WIDER'),
+                    'narrower' => Text::_('MOD_EASY_ARTICLES_LOOK_INHERIT_NARROWER'),
                     'everyScreen' => Text::_('MOD_EASY_ARTICLES_LOOK_NOTE_EVERY_SCREEN'),
                     'upTo' => Text::_('MOD_EASY_ARTICLES_LOOK_NOTE_UP_TO'),
+                    'from' => Text::_('MOD_EASY_ARTICLES_LOOK_NOTE_FROM'),
                     'fixed' => Text::_('MOD_EASY_ARTICLES_LOOK_FIXED'),
                 ],
             ],
@@ -290,103 +276,5 @@ class CardlookField extends FormField
         }
 
         return $controls;
-    }
-
-    /**
-     * The field's value with what the level was stored in before it became one value,
-     * a form field per setting, read from the stored module (CardLook::level), so
-     * opening the form and saving it keeps them. On the module's own level, where those
-     * fields stored every setting, a value that is the default anyway is left out.
-     *
-     * @param string $value The field's value.
-     * @param string $level module | tab.
-     * @param string $name The field's name: a tab's carries its row's position (`...[tabs][tabs0][card]`).
-     *
-     * @return string JSON, or '' while the level sets nothing.
-     *
-     * @since  1.0.0
-     */
-    private static function withBefore(string $value, string $level, string $name): string
-    {
-        $stored = self::stored()->toArray();
-
-        if ($level === 'tab') {
-            // The form renders the stored rows in their order under fresh names (tabs0, tabs1...):
-            // the row's number is its position, not a key of the stored list.
-            $rows = array_values((array) ($stored['tabs'] ?? []));
-            $stored = preg_match('/\[tabs(\d+)\]\[[a-z_]+\]$/', $name, $match) ? (array) ($rows[(int) $match[1]] ?? []) : [];
-        }
-
-        $held = CardLook::fromValue($value);
-        $all = CardLook::level(['card' => $value] + $stored);
-
-        if ($level === 'module') {
-            foreach ($all['base'] as $key => $setting) {
-                if (!\array_key_exists($key, $held['base']) && $setting === CardLook::DEFAULTS[$key]) {
-                    unset($all['base'][$key]);
-                }
-            }
-
-            foreach (array_column(self::breakpoints(), 'max', 'key') as $key => $max) {
-                foreach (CardLook::PER_DEVICE as $setting) {
-                    if (!isset($held['bp'][$key][$setting]) && ($all['bp'][$key][$setting] ?? null) === CardLook::deviceDefault(key: $setting, max: (int) $max)) {
-                        unset($all['bp'][$key][$setting]);
-                    }
-                }
-            }
-
-            $all['bp'] = array_filter($all['bp']);
-        }
-
-        return $all['base'] === [] && $all['bp'] === [] ? '' : (string) json_encode($all);
-    }
-
-    /**
-     * The module's breakpoints, as the editor lists them: its two fixed widths.
-     *
-     * @return array<int, array{key: string, label: string, max: int}>
-     *
-     * @since  1.0.0
-     */
-    private static function breakpoints(): array
-    {
-        return array_map(
-            static fn (array $breakpoint): array => $breakpoint + ['label' => Text::_('MOD_EASY_ARTICLES_LOOK_DEVICE_' . strtoupper($breakpoint['key']))],
-            EasyArticlesHelper::BREAKPOINTS,
-        );
-    }
-
-    /**
-     * The stored parameters of the module being edited (none for a new one).
-     *
-     *
-     * @since  1.0.0
-     */
-    private static function stored(): Registry
-    {
-        if (self::$stored !== null) {
-            return self::$stored;
-        }
-
-        self::$stored = new Registry();
-
-        try {
-            $id = Factory::getApplication()->getInput()->getInt('id', 0);
-
-            if ($id > 0) {
-                $db = Factory::getContainer()->get(DatabaseInterface::class);
-                $query = $db->getQuery(true)
-                    ->select($db->quoteName('params'))
-                    ->from($db->quoteName('#__modules'))
-                    ->where($db->quoteName('id') . ' = :id')
-                    ->where($db->quoteName('module') . ' = ' . $db->quote('mod_easy_articles'))
-                    ->bind(':id', $id, ParameterType::INTEGER);
-                self::$stored = new Registry((string) $db->setQuery($query)->loadResult());
-            }
-        } catch (Throwable $e) {
-            // A new module: nothing stored.
-        }
-
-        return self::$stored;
     }
 }

@@ -22,7 +22,6 @@ use Joomla\CMS\Language\Text;
             <span class="icon-trash" aria-hidden="true"></span>
         </div>
         <div>
-            <h4 class="text-danger mb-2"><?php echo Text::_('COM_ALFA_TOOLSMEDIA_DELETE_HEADER'); ?></h4>
             <p class="mb-0"><?php echo Text::_(($this->mode ?? 'rows') === 'files'
                 ? 'COM_ALFA_TOOLSMEDIA_DELETE_FILES_CONFIRM'
                 : 'COM_ALFA_TOOLSMEDIA_DELETE_CONFIRM'); ?></p>

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+    <fields name="filter">
+        <field
+                name="search"
+                type="text"
+                inputmode="search"
+                label="COM_ALFA_FILTER_SEARCH_LABEL"
+                description="COM_ALFA_STOCKALERTS_FILTER_SEARCH_DESC"
+                hint="COM_ALFA_STOCKALERTS_SEARCH_PLACEHOLDER"
+        />
+
+        <field
+                name="item_id"
+                type="stockalertproduct"
+                label="COM_ALFA_STOCKALERTS_HEADING_PRODUCT"
+                onchange="this.form.submit();"
+                filter="integer"
+        />
+
+        <field
+                name="state"
+                type="list"
+                label="JSTATUS"
+                onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_STOCKALERTS_FILTER_STATE</option>
+            <option value="waiting">COM_ALFA_STOCKALERTS_STATE_WAITING</option>
+            <option value="sent">COM_ALFA_STOCKALERTS_STATE_SENT</option>
+            <option value="not_sent">COM_ALFA_STOCKALERTS_STATE_NOT_SENT</option>
+        </field>
+    </fields>
+
+    <fields name="list">
+        <field
+                name="fullordering"
+                type="list"
+                label="JGLOBAL_SORT_BY"
+                description="COM_ALFA_LIST_FULL_ORDERING_DESC"
+                onchange="this.form.submit();"
+                default="a.id DESC"
+                validate="options"
+        >
+            <option value="">JGLOBAL_SORT_BY</option>
+            <option value="a.id ASC">JGRID_HEADING_ID_ASC</option>
+            <option value="a.id DESC">JGRID_HEADING_ID_DESC</option>
+            <option value="a.created ASC">JDATE_ASC</option>
+            <option value="a.created DESC">JDATE_DESC</option>
+            <option value="name ASC">JGLOBAL_NAME_ASC</option>
+            <option value="name DESC">JGLOBAL_NAME_DESC</option>
+            <option value="a.language ASC">JGRID_HEADING_LANGUAGE_ASC</option>
+            <option value="a.language DESC">JGRID_HEADING_LANGUAGE_DESC</option>
+            <option value="a.notified ASC">JSTATUS_ASC</option>
+            <option value="a.notified DESC">JSTATUS_DESC</option>
+        </field>
+
+        <field
+                name="limit"
+                type="limitbox"
+                label="JGLOBAL_LIST_LIMIT"
+                description="COM_ALFA_LIST_LIMIT_DESC"
+                default="25"
+                onchange="this.form.submit();"
+        />
+    </fields>
+</form>

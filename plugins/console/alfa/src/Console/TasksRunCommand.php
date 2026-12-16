@@ -11,6 +11,7 @@ namespace Alfa\Plugin\Console\Alfa\Console;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
@@ -23,7 +24,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Throwable;
 
 /**
- * alfa:tasks:run, the server cron's trigger (design 2.7): ticks as the system actor for 25 s or until nothing is due,
+ * alfa:tasks:run, the server cron's trigger: ticks as the system actor for 25 s or until nothing is due,
  * whichever comes first. A tick that could do nothing (the work is another tick's, or waits for its time) ends the
  * run: the next cron run comes soon. Exit codes: 0 when the work ran or none was due, 1 when the runner refused
  * (maintenance, the update's pause), 2 when it failed.
@@ -87,7 +88,7 @@ class TasksRunCommand extends AbstractCommand
             }
         } catch (Throwable $e) {
             // The cause goes to the Alfa Commerce log, as the line printed says.
-            Tasks::log(entry: 'alfa:tasks:run could not run: ' . $e::class . ': ' . $e->getMessage(), priority: Log::ERROR);
+            Tasks::log(entry: 'alfa:tasks:run could not run: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR);
             $io->getErrorStyle()->error(message: Text::sprintf('PLG_CONSOLE_ALFA_TASKS_ERROR', $e::class));
 
             return 2;

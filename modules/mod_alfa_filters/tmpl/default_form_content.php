@@ -1,5 +1,12 @@
 <?php
 
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 \defined('_JEXEC') or die;
 
 use Alfa\Module\AlfaFilters\Site\Section\FilterSections;
@@ -18,6 +25,7 @@ $minimum_price ??= 0;
 $maximum_price ??= 0;
 $form_fields ??= [];
 $dynamic_filtering ??= false;
+$resultCount ??= 0;
 
 // THE PANEL IS A SEQUENCE OF SECTIONS, AND THE SEQUENCE IS RESOLVED UPSTREAM: item-field
 // ordering from the backend, with this module's optional override reconciled on top. A
@@ -31,12 +39,12 @@ ob_start();
 require ModuleHelper::getLayoutPath('mod_alfa_filters', 'default_arrow');
 $arrowSvg = ob_get_clean();
 
-// The catalogue sections (categories, manufacturers, one per item field) are all drawn by
-// default_filters, so the resolved order is first collapsed into BLOCKS: each is either a
+// The catalogue sections (categories, manufacturers, labels, discount rules, one per item field) are
+// all drawn by default_filters, so the resolved order is first collapsed into BLOCKS: each is either a
 // consecutive run of catalogue sections, handed over in one pass, or a single built-in
 // section rendered here. Collapsing up front rather than flushing a buffer mid-loop is
 // what keeps the require in this template's own variable scope, where the layout data is.
-$isCatalogueSection = static fn (string $key): bool => \in_array($key, ['category', 'manufacturer'], true)
+$isCatalogueSection = static fn (string $key): bool => \in_array($key, ['category', 'manufacturer', 'label', 'discount'], true)
     || str_starts_with($key, FilterSections::FIELD_PREFIX);
 
 $blocks = [];
@@ -81,7 +89,7 @@ foreach ($sectionOrder as $sectionKey) {
                 <legend class="visually-hidden"><?= Text::_('MOD_ALFAFILTERS_FILTER_PRICE') ?></legend>
                 <div class="af-price-header">
                     <span><?= Text::_('MOD_ALFAFILTERS_FILTER_PRICE') ?></span>
-                    <button type="button" class="af-price-reset">
+                    <button type="button" class="af-price-reset" aria-label="<?= htmlspecialchars(Text::sprintf('MOD_ALFAFILTERS_FILTER_RESET_OF', Text::_('MOD_ALFAFILTERS_FILTER_PRICE')), ENT_QUOTES, 'UTF-8') ?>">
                         <?= Text::_('MOD_ALFAFILTERS_FILTER_RESET_BTN'); ?>
                     </button>
                 </div>
@@ -110,7 +118,7 @@ foreach ($sectionOrder as $sectionKey) {
                                    min="<?= $minimum_price ?>"
                                    max="<?= $maximum_price ?>"
                                    value="<?= $alfa_active_filters['price_min'] ?? $minimum_price ?>"
-                                   step="0.01">
+                                   step="any" inputmode="decimal">
                         </div>
                         <div class="af-price-box">
                             <label class="af-price-label" for="af-<?= $moduleId ?>-price-max">
@@ -121,7 +129,7 @@ foreach ($sectionOrder as $sectionKey) {
                                    min="<?= $minimum_price ?>"
                                    max="<?= $maximum_price ?>"
                                    value="<?= $alfa_active_filters['price_max'] ?? $maximum_price ?>"
-                                   step="0.01">
+                                   step="any" inputmode="decimal">
                         </div>
 
                         <?php if ($dynamic_filtering) : ?>
@@ -180,10 +188,8 @@ foreach ($sectionOrder as $sectionKey) {
                                 value="<?= $stockValue ?>"
                                 <?= \in_array($stockValue, $stockActive, true) ? 'checked' : '' ?>
                             >
-                            <label class="af-label" for="<?= $inputId ?>"><?= Text::_($stockLabel) ?></label>
-                            <?php if (isset($stockCounts[$stockValue])): ?>
-                                <span class="af-count">(<?= (int) $stockCounts[$stockValue] ?>)</span>
-                            <?php endif; ?>
+                            <?php // The count inside the label, so a screen reader reads it with the name.?>
+                            <label class="af-label" for="<?= $inputId ?>"><?= Text::_($stockLabel) ?><?php if (isset($stockCounts[$stockValue])): ?> <span class="af-count">(<?= (int) $stockCounts[$stockValue] ?>)</span><?php endif; ?></label>
                         </div>
                     </li>
                 <?php endforeach; ?>
@@ -194,6 +200,14 @@ foreach ($sectionOrder as $sectionKey) {
         <div class="af-onsale">
             <span><?= Text::_('MOD_ALFAFILTERS_FILTER_ON_SALE_LABEL') ?></span>
             <?= $form_fields['on_sale']; ?>
+        </div>
+        <?php break; ?>
+
+    <?php case 'new': ?>
+        <?php // New arrivals: the shop's days decide (NewProducts); the same two-way radio as On sale.?>
+        <div class="af-onsale af-new">
+            <span><?= Text::_('MOD_ALFAFILTERS_FILTER_NEW_LABEL') ?></span>
+            <?= $form_fields['new']; ?>
         </div>
         <?php break; ?>
 
@@ -234,8 +248,16 @@ foreach ($sectionOrder as $sectionKey) {
 <?php endforeach; ?>
 </div>
 
-<?php // The submit button ends the form whatever order the sections are in; it is the
-      // form's control, not one of the sections a merchant arranges.?>
-<?php if (!$dynamic_filtering): ?>
-    <button type="submit"><?= Text::_('MOD_ALFAFILTERS_FILTER_SUBMIT_BTN') ?></button>
-<?php endif; ?>
+<?php // THE PANEL'S FOOT: the shopper's next step, at the bottom of the panel and always in
+      // view (it stays at the foot while the panel scrolls). It ends the form whatever order the
+      // sections are in, and every refresh redraws it with the products the ticks leave. Applied
+      // live, the results are already in place behind the panel, so the button closes it;
+      // applied on submit, the button is the submit. Clear all clears every filter.?>
+<div class="af-foot" data-af-applies="<?= $dynamic_filtering ? 'live' : 'submit' ?>">
+    <button type="button" class="af-reset-all"><?= Text::_('MOD_ALFAFILTERS_FILTER_RESET_ALL_BTN') ?></button>
+    <?php if ($dynamic_filtering): ?>
+        <button type="button" class="af-show-results" data-af-show-results><?= Text::plural('MOD_ALFAFILTERS_SHOW_RESULTS', (int) $resultCount) ?></button>
+    <?php else: ?>
+        <button type="submit" class="af-show-results"><?= Text::plural('MOD_ALFAFILTERS_SHOW_RESULTS', (int) $resultCount) ?></button>
+    <?php endif; ?>
+</div>

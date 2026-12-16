@@ -49,7 +49,7 @@
                 <?php // Identity leads, like the combination Studio. The columns are
                       // CSS, so a fourth code added to the fieldset needs no change
                       // here. ?>
-                <div class="alfa-identity-grid">
+                <div class="identity-grid">
                     <?php echo $this->form->renderFieldset('identity'); ?>
                 </div>
 
@@ -66,6 +66,7 @@
 
             <?php echo $this->form->renderField('manufacturers'); ?>
             <?php echo $this->form->renderField('state'); ?>
+            <?php echo $this->form->renderField('featured'); ?>
             <?php if ($this->state->params->get('save_history', 1)) : ?>
                 <div class="control-group">
                     <div class="control-label"><?php echo $this->form->getLabel('version_note'); ?></div>
@@ -77,39 +78,23 @@
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'logistics', Text::_('COM_ALFA_TAB_ITEM_LOGISTICS')); ?>
-    <?php // Where this product's stock came from and where it went. Both are links
-          // into grids that already page, sort and filter; nothing is queried here,
-          // and no count is shown, because a count is a query per page load. ?>
+    <?php // Where this product's stock came from and where it went, and who waits for it:
+          // links into grids that already page, sort and filter. The one count shown is
+          // of the requests waiting for the product (one read on the table's key, in the
+          // view); its button is drawn only when somebody waits. ?>
     <?php if ((int) $this->item->id > 0) : ?>
         <?php
             $alfaRoot = \Joomla\CMS\Uri\Uri::root(true);
-            $alfaPanels = [
-                [
-                    'id'   => 'alfaItemMovementsModal',
-                    'icon' => 'inventory.svg',
-                    'text' => 'COM_ALFA_ITEM_SHOW_MOVEMENTS',
-                    'desc' => 'COM_ALFA_ITEM_SHOW_MOVEMENTS_DESC',
-                    'url'  => 'index.php?option=com_alfa&view=inventorymovements&tmpl=component&modal=1'
-                        . '&filter[search]=id:' . (int) $this->item->id,
-                ],
-                [
-                    'id'   => 'alfaItemOrdersModal',
-                    'icon' => 'orders.svg',
-                    'text' => 'COM_ALFA_ITEM_SHOW_ORDERS',
-                    'desc' => 'COM_ALFA_ITEM_SHOW_ORDERS_DESC',
-                    'url'  => 'index.php?option=com_alfa&view=orders&tmpl=component&modal=1'
-                        . '&filter[item_id]=' . (int) $this->item->id,
-                ],
-            ];
+            $alfaPanels = $this::logisticsPanels(itemId: (int) $this->item->id, waiting: $this->stockAlertsWaiting);
         ?>
         <div class="d-flex flex-wrap gap-2 mb-3">
             <?php foreach ($alfaPanels as $alfaPanel) : ?>
                 <button type="button" class="btn btn-sm btn-outline-secondary"
                         data-bs-toggle="modal" data-bs-target="#<?php echo $alfaPanel['id']; ?>"
                         title="<?php echo $this->escape(Text::_($alfaPanel['desc'])); ?>">
-                    <span class="alfa-icon" aria-hidden="true"
+                    <span class="icon" aria-hidden="true"
                           style="--alfa-icon:url('<?php echo $alfaRoot; ?>/media/com_alfa/images/admin/menu/<?php echo $alfaPanel['icon']; ?>')"></span>
-                    <?php echo Text::_($alfaPanel['text']); ?>
+                    <?php echo $this->escape($alfaPanel['text']); ?>
                 </button>
             <?php endforeach; ?>
         </div>
@@ -118,7 +103,7 @@
               // grid behind each button is queried when it is asked for, never on page load. ?>
         <?php foreach ($alfaPanels as $alfaPanel) : ?>
             <?php echo HTMLHelper::_('bootstrap.renderModal', $alfaPanel['id'], [
-                'title'      => Text::_($alfaPanel['text']),
+                'title'      => $this->escape($alfaPanel['text']),
                 'url'        => Route::_($alfaPanel['url']),
                 'height'     => '100%',
                 'width'      => '100%',
@@ -143,6 +128,7 @@
         <div class="col-12">
             <fieldset id="fieldset-pricedata" class="options-form">
                 <legend><?php echo Text::_('COM_ALFA_FORM_FIELDSET_PRICE'); ?></legend>
+                <?php echo $this->form->renderField('discount_rules'); ?>
                 <?php echo $this->form->renderField('prices'); ?>
             </fieldset>
         </div>
@@ -158,6 +144,34 @@
 
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'downloads', Text::_('COM_ALFA_TAB_ITEM_DOWNLOADS', true)); ?>
     <?php echo $this->loadTemplate('downloads'); ?>
+    <?php echo HTMLHelper::_('uitab.endTab'); ?>
+
+    <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'related', Text::_('COM_ALFA_TAB_ITEM_RELATED', true)); ?>
+    <div class="row">
+        <div class="col-lg-12">
+            <?php echo $this->form->renderFieldset('related'); ?>
+        </div>
+    </div>
+    <?php echo HTMLHelper::_('uitab.endTab'); ?>
+
+    <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'labels', Text::_('COM_ALFA_TAB_ITEM_LABELS', true)); ?>
+    <div class="row">
+        <div class="col-lg-12">
+            <?php echo $this->form->renderFieldset('labels'); ?>
+        </div>
+    </div>
+    <?php echo HTMLHelper::_('uitab.endTab'); ?>
+
+    <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'sections', Text::_('COM_ALFA_TAB_ITEM_SECTIONS', true)); ?>
+    <div class="row">
+        <div class="col-lg-12">
+            <?php // Joomla's vertical form, as the General tab draws the description: the label of the rows and of each
+                  // row's fields on top, the field under it at the full width, the editor too. ?>
+            <div class="form-vertical">
+                <?php echo $this->form->renderFieldset('sections'); ?>
+            </div>
+        </div>
+    </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'publishing', Text::_('JGLOBAL_FIELDSET_PUBLISHING')); ?>
@@ -190,7 +204,7 @@
                             'focusKeyword'            => $this->item->focus_keyword ?? '',
                             'contentField'            => 'short_desc',
                             'additionalContentFields' => ['full_desc' => 'full_desc'],
-                        ]);
+                        ], null, ['component' => 'com_alfa', 'client' => 1]);
                     ?>
 
                 </div>
@@ -206,7 +220,7 @@
     // form's loading raises too (Form XML with a new <fieldset>), gets a
     // tab here with zero template changes. Same convention as the itemfield,
     // formfield, payment and shipment edit screens.
-    $coreFieldsets = ['general', 'identity', 'inventory', 'prices', 'Images', 'publish', 'meta'];
+    $coreFieldsets = ['general', 'identity', 'inventory', 'prices', 'Images', 'publish', 'meta', 'related', 'labels', 'sections'];
 
     foreach ($this->form->getFieldsets() as $fieldsetName => $fieldset) {
         if (in_array($fieldsetName, $coreFieldsets, true)) {
@@ -232,5 +246,6 @@
     <?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
     <?php echo $this->form->renderControlFields(); ?>
+    <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>

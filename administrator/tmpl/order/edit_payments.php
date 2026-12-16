@@ -38,7 +38,9 @@ use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\OrderLabels;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -128,7 +130,7 @@ $conditionalColumns = [
 $statusBadges = [
 	'completed'  => 'bg-success',
 	'pending'    => 'bg-warning text-dark',
-	'authorized' => 'bg-info text-dark',
+	'authorized' => 'text-bg-info',
 	'failed'     => 'bg-danger',
 	'cancelled'  => 'bg-secondary',
 	'refunded'   => 'bg-purple',
@@ -137,7 +139,7 @@ $statusBadges = [
 $typeBadges = [
 	'payment'       => 'bg-primary',
 	'refund'        => 'bg-danger',
-	'authorization' => 'bg-info text-dark',
+	'authorization' => 'text-bg-info',
 	'reversal'      => 'bg-success',
 	'chargeback'    => 'bg-dark',
 ];
@@ -161,7 +163,7 @@ $renderMap = [
 		$isOut    = \in_array($type, ['refund', 'chargeback'], true);
 		$isBack   = $type === 'reversal';
 		$class    = $isOut ? 'text-danger fw-bold' : ($isBack ? 'text-success fw-bold' : 'fw-bold');
-		$prefix   = $isOut ? '−' : ($isBack ? '+' : '');
+		$prefix   = $isOut ? "\u{2212}" : ($isBack ? '+' : '');
 
 		if (is_object($value) && method_exists($value, 'format')) {
 			return '<span class="' . $class . '">' . $prefix . $value->format() . '</span>';
@@ -359,7 +361,8 @@ foreach ($conditionalColumns as $primary => $checkCallback) {
 echo LayoutHelper::render(
 	'order.unbooked_refunds',
 	['unbooked' => PaymentLedger::unbookedProviderRefunds(orderId: (int) $this->order->id), 'currency' => $this->order->currency],
-	JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'
+	null,
+	['component' => 'com_alfa', 'client' => 1]
 );
 
 // A refunded payment set back to completed because its refund became failed or
@@ -367,15 +370,18 @@ echo LayoutHelper::render(
 echo LayoutHelper::render(
 	'order.refund_reevaluations',
 	['reevaluated' => PaymentLedger::refundReevaluations(orderId: (int) $this->order->id)],
-	JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'
+	null,
+	['component' => 'com_alfa', 'client' => 1]
 );
 ?>
 
 <!--  PAYMENTS TABLE                                                -->
-<?php // Below 480 px a row folds (alfa-fold, 2.2.1 A4): its cells wrap, each named by its column, the actions on a line
+<?php // Below 480 px a row folds (fold): its cells wrap, each named by its column, the actions on a line
       // of their own. ?>
 <?php if (!empty($payments)): ?>
-    <table class="table table-striped table-bordered alfa-fold">
+    <?php // Wider than the screen (from 480 px up, where it no longer folds), it scrolls in its own box. ?>
+    <div class="table-responsive">
+    <table class="table table-striped table-bordered fold">
 
         <!-- Table header -->
         <!-- Auto-generated from XML fields.                        -->
@@ -426,7 +432,7 @@ echo LayoutHelper::render(
 			// fact: never edited, so it has no Edit popup.
 			$isFact = \in_array((string) ($payment->payment_type ?? ''), PaymentLedger::FACT_TYPES, true);
 			?>
-            <tr class="<?php echo $isRefund ? 'alfa-row-refund' : ''; ?>">
+            <tr class="<?php echo $isRefund ? 'row-refund' : ''; ?>">
 
 				<?php foreach ($payments_subform->getGroup('') as $field): ?>
 					<?php
@@ -441,7 +447,7 @@ echo LayoutHelper::render(
 					// Get the field value from the payment object
 					$value = $payment->{$fieldName} ?? '';
 					?>
-                    <td data-alfa-label="<?php echo $this->escape(Text::_((string) $field->getAttribute('label'))); ?>">
+                    <td data-cell-label="<?php echo $this->escape(Text::_((string) $field->getAttribute('label'))); ?>">
 						<?php
 						// STEP 1: Render the primary field
 						// Check renderMap for custom rendering, otherwise
@@ -481,7 +487,7 @@ echo LayoutHelper::render(
 				<?php endforeach; ?>
 
                 <!-- Actions cell -->
-                <td class="alfa-fold-line">
+                <td class="fold-line">
                     <!-- Edit button (icon-only to save space) -->
                     <?php if ($canEditOrder && !$isFact) : ?>
                     <div class="btn-group me-1" role="group">
@@ -511,10 +517,10 @@ echo LayoutHelper::render(
 							endforeach; ?>
                         </div>
 					<?php endif; ?>
-					<?php // Where its buttons would be: why this payment's plugin offers none (UX-35). ?>
+					<?php // Where its buttons would be: why this payment's plugin offers none. ?>
 					<?php $refusal = $canEditOrder ? ActionRegistry::refusal($payment, 'alfa-payments') : ''; ?>
 					<?php if ($refusal !== '') : ?>
-                        <p class="small text-muted mt-1 mb-0" data-alfa-plugin-refusal><?php echo $this->escape($refusal); ?></p>
+                        <p class="small text-muted mt-1 mb-0" data-plugin-refusal><?php echo $this->escape($refusal); ?></p>
 					<?php endif; ?>
 
                     <!-- Bootstrap modal for the Edit popup (iframe-based) -->
@@ -536,6 +542,7 @@ echo LayoutHelper::render(
 		<?php endforeach; ?>
         </tbody>
     </table>
+    </div>
 <?php else: ?>
     <div class="alert alert-info">
 		<?php echo Text::_('COM_ALFA_NO_PAYMENTS_YET'); ?>
@@ -662,6 +669,27 @@ echo HTMLHelper::_(
 </script>
 
 <?php
+// Send payment link: Pay now, the link to this order's payment step, e-mailed to the customer while the order may be
+// paid again (PayAgain, the rule the confirmation page and the order e-mail read) and the customer has an address. The
+// button posts the sibling form at order.sendPaymentLink (nested <form> is invalid HTML; the token rides).
+$payLinkTo = $canEditOrder && PayAgain::verdict(orderId: (int) $this->order->id) === PayAgain::OPEN
+    ? OrderIdentity::notificationEmail($this->order)
+    : '';
+
+if ($payLinkTo !== '') : ?>
+<div class="card mt-3" style="max-width: 30rem;">
+    <div class="card-body">
+        <h6 class="card-title"><?php echo Text::_('COM_ALFA_ORDER_PAYMENT_LINK_TITLE'); ?></h6>
+        <p class="small text-muted mb-2"><?php echo Text::sprintf('COM_ALFA_ORDER_PAYMENT_LINK_HINT', $this->escape($payLinkTo)); ?></p>
+        <button type="submit" class="btn btn-primary btn-sm" form="order-credit-form"
+                formaction="<?php echo Route::_('index.php?option=com_alfa', false); ?>&task=order.sendPaymentLink&id_order=<?php echo (int) $this->order->id; ?>">
+            <?php echo Text::_('COM_ALFA_ORDER_PAYMENT_LINK_BUTTON'); ?>
+        </button>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php
 // Pay from customer credit: the order-side wallet SPEND
 // Shown only when the order belongs to a real account holding balance and
 // money is still outstanding. The button repoints the order adminForm at
@@ -719,9 +747,9 @@ if ($creditSpendUser > 0 && $canEditOrder) {
             <input type="number" step="<?php echo $creditStep; ?>" min="<?php echo $creditStep; ?>"
                    max="<?php echo number_format($creditSuggest, $creditWallet->getDecimalPlaces(), '.', ''); ?>"
                    class="form-control form-control-sm" style="max-width: 9rem;"
-                   name="credit_spend_amount" form="alfa-order-credit-form"
+                   name="credit_spend_amount" form="order-credit-form"
                    value="<?php echo number_format($creditSuggest, $creditWallet->getDecimalPlaces(), '.', ''); ?>"/>
-            <button type="submit" class="btn btn-success btn-sm" form="alfa-order-credit-form"
+            <button type="submit" class="btn btn-success btn-sm" form="order-credit-form"
                     formaction="<?php echo Route::_('index.php?option=com_alfa', false); ?>&task=order.payFromCredit&id_order=<?php echo (int) $this->order->id; ?>">
                 <?php echo Text::_('COM_ALFA_ORDER_CREDIT_PAY_BUTTON'); ?>
             </button>
@@ -745,6 +773,23 @@ if ($creditMovements !== []) : ?>
 <div class="mt-3">
     <h5><?php echo Text::_('COM_ALFA_ORDER_CREDIT_MOVEMENTS'); ?></h5>
     <p class="small text-muted mb-1"><?php echo Text::_('COM_ALFA_ORDER_CREDIT_MOVEMENTS_HINT'); ?></p>
+    <?php // A movement on the credit account of a deleted customer: the account is kept for the books and reads as such. ?>
+    <?php foreach (array_unique(array_map(static fn (object $movement): int => (int) $movement->id_user, $creditMovements)) as $creditHolderId) :
+        $creditHolder = \Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger::holder($creditHolderId);
+
+        if ($creditHolder['kind'] !== 'deleted') {
+            continue;
+        } ?>
+        <p class="small mb-1">
+            <span class="badge bg-secondary"><?php echo Text::_('COM_ALFA_CUSTOMER_KIND_DELETED'); ?></span>
+            <?php echo Text::sprintf(
+                'COM_ALFA_ORDER_CREDIT_HOLDER_DELETED',
+                $this->escape(trim(($creditHolder['name'] !== '' ? $creditHolder['name'] : '#' . $creditHolderId) . ($creditHolder['email'] !== '' ? ' (' . $creditHolder['email'] . ')' : ''))),
+                \Alfa\Component\Alfa\Site\Service\Pricing\Currency::getDefault()->format(\Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger::balance($creditHolderId), false),
+            ); ?>
+        </p>
+    <?php endforeach; ?>
+    <div class="table-responsive">
     <table class="table table-sm align-middle" style="max-width: 46rem;">
         <tbody>
         <?php foreach ($creditMovements as $movement) : ?>
@@ -762,5 +807,6 @@ if ($creditMovements !== []) : ?>
         <?php endforeach; ?>
         </tbody>
     </table>
+    </div>
 </div>
 <?php endif; ?>

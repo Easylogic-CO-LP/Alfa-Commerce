@@ -15,10 +15,8 @@
                 label="COM_ALFA_MENU_ITEMS_CATEGORY_LABEL">
             <field
                     name="category_id"
-                    type="model"
-                    model="categories"
-                    column_value="id"
-                    column_text="name"
+                    type="categories"
+                    showPath="true"
                     label="COM_ALFA_MENU_ITEMS_CATEGORY_LABEL"
                     description="COM_ALFA_MENU_ITEMS_CATEGORY_DESC">
                 <option value="">JGLOBAL_SELECT_AN_OPTION</option>
@@ -38,21 +36,21 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_CONFIG_SHOW_ITEMS_FILTERS"
-                    description="COM_ALFA_CONFIG_SHOW_ITEMS_FILTERS_DESC"
+                    description="COM_ALFA_MENU_SHOW_ITEMS_FILTERS_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>
                 <option value="0">JNO</option>
             </field>
 
-            <!-- Bar on, facets off: the usual shape when mod_alfa_filters already
+            <!-- Bar on, facets off: the usual shape when a filters module already
                  shows the facets in a sidebar and the inline bar would repeat them. -->
             <field
                     name="show_items_field_facets"
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_CONFIG_SHOW_ITEMS_FIELD_FACETS"
-                    description="COM_ALFA_CONFIG_SHOW_ITEMS_FIELD_FACETS_DESC"
+                    description="COM_ALFA_MENU_SHOW_ITEMS_FIELD_FACETS_DESC"
                     showon="show_items_filters:1"
                     validate="options"
             >
@@ -68,7 +66,7 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_CONFIG_COLLAPSE_ITEMS_FILTERS_WHEN_FILTERED"
-                    description="COM_ALFA_CONFIG_COLLAPSE_ITEMS_FILTERS_WHEN_FILTERED_DESC"
+                    description="COM_ALFA_MENU_COLLAPSE_ITEMS_FILTERS_WHEN_FILTERED_DESC"
                     showon="show_items_filters:1"
                     validate="options"
             >
@@ -83,7 +81,7 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_CONFIG_HIDE_CATEGORIES_WHEN_FILTERED"
-                    description="COM_ALFA_CONFIG_HIDE_CATEGORIES_WHEN_FILTERED_DESC"
+                    description="COM_ALFA_MENU_HIDE_CATEGORIES_WHEN_FILTERED_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>
@@ -96,7 +94,7 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_CONFIG_SHOW_CATEGORY_TITLE"
-                    description="COM_ALFA_CONFIG_SHOW_CATEGORY_TITLE_DESC"
+                    description="COM_ALFA_MENU_SHOW_CATEGORY_TITLE_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>
@@ -108,7 +106,7 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_CONFIG_SHOW_CATEGORY_DESCRIPTION"
-                    description="COM_ALFA_CONFIG_SHOW_CATEGORY_DESCRIPTION_DESC"
+                    description="COM_ALFA_MENU_SHOW_CATEGORY_DESCRIPTION_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>
@@ -120,7 +118,7 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_CONFIG_INCLUDE_SUBCATEGORIES"
-                    description="COM_ALFA_CONFIG_INCLUDE_SUBCATEGORIES_DESC"
+                    description="COM_ALFA_MENU_INCLUDE_SUBCATEGORIES_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>
@@ -135,7 +133,7 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_MEDIA_CONFIG_PLACEHOLDER_ITEMS_LABEL"
-                    description="COM_ALFA_MEDIA_CONFIG_PLACEHOLDER_ITEMS_DESC"
+                    description="COM_ALFA_MENU_MEDIA_PLACEHOLDER_ITEMS_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>
@@ -147,7 +145,7 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_MEDIA_CONFIG_PLACEHOLDER_CATEGORIES_LABEL"
-                    description="COM_ALFA_MEDIA_CONFIG_PLACEHOLDER_CATEGORIES_DESC"
+                    description="COM_ALFA_MENU_MEDIA_PLACEHOLDER_CATEGORIES_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>
@@ -265,6 +263,16 @@
                     inheritlabel="JGLOBAL_USE_GLOBAL"
                     label="COM_ALFA_LAYOUT_ITEMS_CATEGORIES_LABEL"
             />
+        </fieldset>
+
+        <!-- The product page opened through this menu item, when a product's address goes through it: the same
+             settings as the single product menu item and the Options, read by the product page's own chain. The
+             list's cards read none of them. -->
+        <fieldset
+                name="product_page"
+                label="COM_ALFA_MENU_FIELDSET_PRODUCT_PAGE"
+                description="COM_ALFA_MENU_FIELDSET_PRODUCT_PAGE_DESC"
+                addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
             <field
                     name="item_layout"
@@ -313,6 +321,28 @@
                     slot="categories"
                     inheritlabel="JGLOBAL_USE_GLOBAL"
                     label="COM_ALFA_LAYOUT_ITEM_CATEGORIES_LABEL"
+            />
+
+            <field
+                    name="item_sections"
+                    type="list"
+                    label="COM_ALFA_LAYOUT_ITEM_SECTIONS"
+                    description="COM_ALFA_LAYOUT_ITEM_SECTIONS_DESC"
+                    validate="options"
+            >
+                <option value="">JGLOBAL_USE_GLOBAL</option>
+                <option value="stacked">COM_ALFA_LAYOUT_ITEM_SECTIONS_STACKED</option>
+                <option value="tabs">COM_ALFA_LAYOUT_ITEM_SECTIONS_TABS</option>
+                <option value="accordion">COM_ALFA_LAYOUT_ITEM_SECTIONS_ACCORDION</option>
+            </field>
+
+            <field
+                    name="item_related_layout"
+                    type="subtemplate"
+                    view="item"
+                    slot="related"
+                    inheritlabel="JGLOBAL_USE_GLOBAL"
+                    label="COM_ALFA_LAYOUT_ITEM_RELATED_LABEL"
             />
         </fieldset>
     </fields>

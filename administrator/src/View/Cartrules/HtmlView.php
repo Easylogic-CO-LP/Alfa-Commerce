@@ -11,9 +11,14 @@ namespace Alfa\Component\Alfa\Administrator\View\Cartrules;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\CartrulesModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Language\Text;
@@ -62,7 +67,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), CartrulesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -92,7 +97,8 @@ class HtmlView extends BaseHtmlView
         $user = $this->getCurrentUser();
         $canEdit = AlfaHelper::can(section: 'cartrules', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'cartrules', action: 'edit.state', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $isTrashed = (string) $this->state->get('filter.state') === (string) AlfaComponent::CONDITION_TRASHED;
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_CARTRULES'), 'generic');
 
@@ -114,18 +120,21 @@ class HtmlView extends BaseHtmlView
             if ($canChange) {
                 $childBar->publish('cartrules.publish')->listCheck(true);
                 $childBar->unpublish('cartrules.unpublish')->listCheck(true);
+
+                // A rule in the trash applies to no cart; orders placed with it keep the shares it gave them.
+                if (!$isTrashed) {
+                    ListActions::moveToTrash(menu: $childBar, task: 'cartrules.trash');
+                }
             }
 
             if ($canEdit) {
-                $childBar->checkin('cartrules.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'cartrules.checkin');
             }
         }
 
-        if (AlfaHelper::can(section: 'cartrules', action: 'delete', user: $user)) {
-            $toolbar->delete('cartrules.delete')
-                ->text('JTOOLBAR_DELETE')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+        // A rule is deleted from the trash only: emptying it is a delete and needs the delete permission alone.
+        if ($isTrashed && AlfaHelper::can(section: 'cartrules', action: 'delete', user: $user)) {
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'cartrules.delete', asks: 'COM_ALFA_DELETE_ASKS_CARTRULES', says: 'COM_ALFA_DELETE_SAYS_CARTRULES');
         }
 
         // Options opens com_config, which itself requires core.admin.

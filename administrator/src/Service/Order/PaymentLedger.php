@@ -120,14 +120,18 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
+use Alfa\Component\Alfa\Administrator\Model\PaymentModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -137,7 +141,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDocuments;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderEntitlements;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentAutomation;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentRefundFlip;
-use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Service\Data\ValueException;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -147,6 +150,7 @@ use Closure;
 use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\ParameterType;
@@ -154,9 +158,10 @@ use LogicException;
 use RuntimeException;
 use Throwable;
 
-class PaymentLedger
+final class PaymentLedger
 {
     use LedgerSupport;
+    use LedgerPluginData;
 
     //  CONSTANTS: Transaction Status
     //
@@ -801,223 +806,223 @@ class PaymentLedger
      */
     public const OUTCOME_REFUSED = 'refused';
 
-    //  CONSTANTS: the kinds and codes of a payment write's verdict (2.2.2)
-    //  A value never changes and is never reused in 2.x; a later 2.x release may add codes, never kinds.
+    //  CONSTANTS: the kinds and codes of a payment write's verdict
+    //  A value never changes and is never reused within the major version; a later release may add codes, never kinds.
 
     /**
      * @var string The row is written, or already exactly as asked, or found by its reference.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const VERDICT_WRITTEN = 'written';
 
     /**
      * @var string A money or business rule refused it; permanent for the order as it stands.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const VERDICT_REFUSED = 'refused';
 
     /**
      * @var string Another operation on the order held its lock; nothing was written.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const VERDICT_LOCK_NOT_TAKEN = 'lock_not_taken';
 
     /**
      * @var string The database refused the row, or a failure was caught; nothing was written.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const VERDICT_WRITE_FAILED = 'write_failed';
 
     /**
      * @var string The row left the expected status first (an update with an expected status, a claim).
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const VERDICT_RACED = 'raced';
 
     /**
      * @var string The write names no order.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_NO_ORDER = 'no_order';
 
     /**
      * @var string The order does not exist or names no currency.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_ORDER_UNREADABLE = 'order_unreadable';
 
     /**
      * @var string The amount is money of another currency than the order's.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_AMOUNT_CURRENCY = 'amount_currency';
 
     /**
      * @var string The amount is finer than the order's money.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_AMOUNT_SCALE = 'amount_scale';
 
     /**
      * @var string The amount is not an amount.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_AMOUNT_INVALID = 'amount_invalid';
 
     /**
      * @var string The amount is negative (the direction is the row's type).
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_AMOUNT_NEGATIVE = 'amount_negative';
 
     /**
      * @var string The payment does not fit the order's total even without its open attempts: covered, stop.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_OVER_TOTAL = 'over_total';
 
     /**
      * @var string The payment would fit if the order's open attempts (its pending payment rows) were not counted.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_OPEN_ATTEMPT = 'open_attempt';
 
     /**
      * @var string The row names a currency other than the order's.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_CURRENCY_MISMATCH = 'currency_mismatch';
 
     /**
      * @var string No method of this plugin, a method or a row of another plugin, or another plugin's money.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_NOT_WRITER = 'not_writer';
 
     /**
      * @var string The customer-credit rules of a wallet spend.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_WALLET = 'wallet';
 
     /**
      * @var string A reversal or chargeback through a write that does not record them, or a reversed row named by another type.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_FACT_TYPE = 'fact_type';
 
     /**
      * @var string The create's reference is on another row.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_REFERENCE_TAKEN = 'reference_taken';
 
     /**
      * @var string The row addressed, or its order, is gone.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_ROW_MISSING = 'row_missing';
 
     /**
      * @var string The row is history the ledger may not rewrite.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_HISTORY_LOCKED = 'history_locked';
 
     /**
      * @var string The payment keeps its method while refunds or facts name it.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_METHOD_FIXED = 'method_fixed';
 
     /**
      * @var string A settled refund is never set back to pending or authorized.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_SETTLED_REFUND = 'settled_refund';
 
     /**
      * @var string A wallet spend or a linked refund keeps the classification the ledger gave it.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_CLASSIFICATION = 'classification';
 
     /**
      * @var string The refund names a payment that is missing, not a payment, or of another order.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_REFUND_SOURCE = 'refund_source';
 
     /**
      * @var string The provider's refund reference is already booked on this payment.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_REFUND_DUPLICATE = 'refund_duplicate';
 
     /**
      * @var string The refund is more than the payment still gives back.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_REFUND_PAST_PAYMENT = 'refund_past_payment';
 
     /**
      * @var string The refund is more than the order still gives back.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_REFUND_PAST_ORDER = 'refund_past_order';
 
     /**
      * @var string The refund block or the reservations of the order's provider refunds hold it.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_REFUND_START = 'refund_start';
 
     /**
      * @var string The document it names is voided, of another order, or past its credit note.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const REFUSAL_REFUND_DOCUMENT = 'refund_document';
 
     /**
-     * @var string The message of a verdict whose lock was not taken (2.2.2): for the plugin's log only.
+     * @var string The message of a verdict whose lock was not taken: for the plugin's log only.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private const LOCK_NOT_TAKEN_SENTENCE = 'Another operation on this order was in progress; nothing was written.';
 
     /**
-     * @var string The message of a verdict whose write failed (2.2.2): for the plugin's log only.
+     * @var string The message of a verdict whose write failed: for the plugin's log only.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private const WRITE_FAILED_SENTENCE = 'The payment record could not be written; nothing was written. The reason is in the orders log.';
 
@@ -1122,7 +1127,7 @@ class PaymentLedger
      *             (REPORT_RESERVATION_PREFIX and the row id), which holds the refund block
      *             ({@see self::refundStartRefusal()}) until it goes through the way out: Record this refund,
      *             reconcile to an existing refund, or a duplicate or invalid report (the provider's own failure
-     *             report, releaseRefund(), is added to that report since round 8; it no longer ends the row).
+     *             report, releaseRefund(), is added to that report; it does not end the row).
      *             Staff cannot fail, cancel, re-amount or delete it by hand.
      *
      * @since  2.1.0
@@ -1143,7 +1148,7 @@ class PaymentLedger
 
     /**
      * @var string The order activity event of a refund row that took the provider's refund id it had none of: the
-     *             request's ONE refund with no provider id (kept, main's N8-2, or booked, main's decision of round 8d),
+     *             request's ONE refund with no provider id (kept, or booked),
      *             named by the provider with its id at its figure. Written on the row (entity_id) with the id
      *             (provider_refund_id) and the request's key (request_key), so a later word under that key still
      *             finds its one refund ({@see self::keyRows()}).
@@ -1195,13 +1200,35 @@ class PaymentLedger
     /** @var string Database table */
     private const TABLE = '#__alfa_order_payments';
 
+    /**
+     * The disputes table: read here for the refund block and the guards, written by DisputeLedger only.
+     *
+     * @since  3.0.0
+     */
+    private const DISPUTES_TABLE = '#__alfa_order_disputes';
+
+    /**
+     * The dispute states in which the bank has not decided yet.
+     *
+     * @since  3.0.0
+     */
+    private const DISPUTE_UNDECIDED_STATES = ['inquiry', 'open', 'under_review'];
+
+    /**
+     * The dispute states that hold the refund block: a chargeback the shop answers or the bank decides. An inquiry
+     * does not: a refund is a usual answer to one.
+     *
+     * @since  3.0.0
+     */
+    private const DISPUTE_BLOCKING_STATES = ['open', 'under_review'];
+
     /** @var string Primary key column */
     private const PK = 'id';
 
     /**
      * Nullable integer columns: form sends '', MySQL rejects for int.
      */
-    private const NULLABLE_INT_COLUMNS = ['id_refunded_payment', 'id_reversed_payment', 'id_document', 'id_credit_transaction', 'id_employee'];
+    private const NULLABLE_INT_COLUMNS = ['id_refunded_payment', 'id_reversed_payment', 'id_dispute', 'id_document', 'id_credit_transaction', 'id_employee'];
 
     /**
      * Nullable datetime columns: empty/zero -> null.
@@ -1218,7 +1245,7 @@ class PaymentLedger
     /** @var array Data accumulator for create/update */
     protected array $data = [];
 
-    /** @var object|null Order context (null in update mode) */
+    /** @var Order|null Order context (null in update mode) */
     protected ?Order $order = null;
 
     /** @var string 'create' or 'update': determines save() behaviour */
@@ -1614,7 +1641,7 @@ class PaymentLedger
     }
 
     /**
-     * The payment plugin writing this new row (2.2.0): PaymentsPlugin::payment() names it, a gateway never does. The
+     * The payment plugin writing this new row: PaymentsPlugin::payment() names it, a gateway never does. The
      * row then records that plugin's element as its payment_method_type, never the live type of a method row, which an
      * edit can change; the create refuses a method that is not one of the writer's own, and a refund or chargeback of
      * another gateway's money. Named once: another element afterwards is refused.
@@ -1716,7 +1743,7 @@ class PaymentLedger
      * when the write settles a linked refund whose settled refunds now cover
      * its payment, that PAYMENT's flip to refunded with its own status
      * automation (status_on_refunded, once): the payment reached that phase
-     * whichever door settled the refund (since 2.1.0).
+     * whichever door settled the refund.
      *
      * SKIPPED:
      *   - the status automation (the payment.automation single, run by
@@ -1770,7 +1797,7 @@ class PaymentLedger
      * With ->expectStatus() armed, update mode routes through updateIfStatus()
      * and returns false for both the raced and the failed outcome.
      *
-     * To learn why a write did not write (a rule, a lock, a failed write), see {@see self::saveWithVerdict()} (2.2.2).
+     * To learn why a write did not write (a rule, a lock, a failed write), see {@see self::saveWithVerdict()}.
      *
      * @return int|false Payment row ID on success, false on failure
      *
@@ -1811,7 +1838,7 @@ class PaymentLedger
      * writes none of them. A verdict the row still matches but that changes
      * nothing, such as a redelivered payload already stored, is WRITE_OK.
      *
-     * WRITE_FAILED stands for every write that did not write; {@see self::saveWithVerdict()} says which (2.2.2).
+     * WRITE_FAILED stands for every write that did not write; {@see self::saveWithVerdict()} says which.
      *
      * @return int WRITE_OK | WRITE_RACED | WRITE_FAILED
      *
@@ -1835,7 +1862,7 @@ class PaymentLedger
     }
 
     /**
-     * Persist and answer what the write did, and why when it did not write (2.2.2).
+     * Persist and answer what the write did, and why when it did not write.
      *
      * The same write {@see self::save()} makes, create and update mode alike, answered as a {@see PaymentWriteVerdict}:
      * its kind (written, refused, lock_not_taken, write_failed, raced), the refusal's code, a sentence for the
@@ -1871,7 +1898,7 @@ class PaymentLedger
      * @throws RuntimeException The builder used wrongly: create mode without a status, update mode without a row.
      * @throws Throwable A failure that ended a database transaction the caller holds open.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public function saveWithVerdict(): PaymentWriteVerdict
     {
@@ -1894,11 +1921,11 @@ class PaymentLedger
     }
 
     /**
-     * A create needs its status (since 1.0.0; shared by save() and saveWithVerdict() since 2.2.2).
+     * A create needs its status (shared by save() and saveWithVerdict()).
      *
      * @throws RuntimeException When no status was set.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private function assertCreatable(): void
     {
@@ -2132,14 +2159,9 @@ class PaymentLedger
     }
 
     /**
-     * Resolve payment amount from the order's grand total.
-     *
-     * total_paid_tax_incl is always correct regardless of context:
-     *   - Checkout: overridden by OrderPlacement from the placement cart
-     *   - Admin/API: computed by OrderModel::getItem() from items + shipping - discounts
-     *
-     * Falls back to OrderTotalHelper if total_paid_tax_incl is not set
-     * (defensive: shouldn't happen in normal flow).
+     * Resolve payment amount: what is still to collect on the order
+     * (amountToCollectMoney(): the grand total minus what the shop still holds
+     * of it, clamped at zero).
      *
      * Called automatically by doBuilderCreate() when ->amount() was not called.
      * The amount is the order's Money, so the storage door writes its digits.
@@ -2187,9 +2209,11 @@ class PaymentLedger
      *                          order may still refund once the pending provider
      *                          refunds are reserved ({@see self::refundableNow()}).
      *                          False for money already moved, which the books'
-     *                          caps alone judge (since 2.1.0).
+     *                          caps alone judge.
      * @param string $writer The element of the payment plugin writing the row ({@see self::writtenBy()}); '' for
-     *                       core's own rows, which keep their own classification (since 2.2.0).
+     *                       core's own rows, which keep their own classification.
+     * @param bool $byHand True for a row a person wrote, on the payment form or over the REST API: the timeline's
+     *                     entry tells it ({@see self::byHand()}).
      *
      * @return int|false New payment row ID, or false on failure
      *
@@ -2197,24 +2221,24 @@ class PaymentLedger
      *
      * @since  1.0.0
      */
-    public static function create(array $data, Money|float $grandTotalHint = 0.0, bool $refundStart = false, string $writer = ''): int|false
+    public static function create(array $data, Money|float $grandTotalHint = 0.0, bool $refundStart = false, string $writer = '', bool $byHand = false): int|false
     {
         self::$writeDepth++;
 
         try {
-            return self::createWrite($data, $grandTotalHint, $refundStart, $writer);
+            return self::createWrite($data, $grandTotalHint, $refundStart, $writer, $byHand);
         } finally {
             self::$writeDepth--;
         }
     }
 
     /**
-     * The body of {@see self::create()}, run one write level deeper (2.2.2): a ledger write nested in it, and
+     * The body of {@see self::create()}, run one write level deeper: a ledger write nested in it, and
      * the verdict of the write a verdict method wraps, are told apart by that level ({@see self::noteVerdict()}).
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
-    private static function createWrite(array $data, Money|float $grandTotalHint, bool $refundStart, string $writer): int|false
+    private static function createWrite(array $data, Money|float $grandTotalHint, bool $refundStart, string $writer, bool $byHand): int|false
     {
         $orderId = (int) ($data['id_order'] ?? 0);
 
@@ -2289,7 +2313,7 @@ class PaymentLedger
                 return false;
             }
 
-            // A row the idempotent create found by its reference (2.2.2): nothing of this write exists, so nothing more
+            // A row the idempotent create found by its reference: nothing of this write exists, so nothing more
             // is written (no wallet leg, no timeline entry, no flip); its level closes empty.
             if (self::$foundByReference > 0 && self::$foundByReference === $newId) {
                 self::$foundByReference = 0;
@@ -2305,12 +2329,12 @@ class PaymentLedger
             // credit payment or a refund of one.
             $walletEntries = self::settleWalletForPayment($newId, $orderId, failClosed: true);
 
-            // The row's timeline entry commits with it (2.2.0), as a status change's records do.
-            self::logCreatedRow($newId, $orderId);
+            // The row's timeline entry commits with it, as a status change's records do.
+            self::logCreatedRow($newId, $orderId, $byHand);
 
             // A linked refund born settled (a plugin's builder ->refund()->...->completed()->save(), or a part split off
-            // a reservation): its payment is refunded once its settled refunds cover it, as on every settle path (since
-            // 2.1.0). Owed as a single of this transaction, so a request that ends after the commit cannot lose it (2.2.0).
+            // a reservation): its payment is refunded once its settled refunds cover it, as on every settle path.
+            // Owed as a single of this transaction, so a request that ends after the commit cannot lose it.
             if ((string) ($data['payment_type'] ?? '') === self::TYPE_REFUND
                 && \in_array((string) ($data['transaction_status'] ?? ''), self::REFUND_SETTLED_STATUSES, true)
                 && (int) ($data['id_refunded_payment'] ?? 0) > 0) {
@@ -2325,7 +2349,7 @@ class PaymentLedger
         TransactionState::commitLevel($db);
 
         // The wallet rows' committed lines, once they are committed and never on
-        // a rollback path: through PostCommit (2.1.4), so a call nested in a
+        // a rollback path: through PostCommit, so a call nested in a
         // caller's transaction (spendOnOrder, or any caller holding one), whose
         // commit only released a SAVEPOINT, logs them at the caller's
         // outermost commit, not before it.
@@ -2356,8 +2380,8 @@ class PaymentLedger
      * @param bool $ledgerFact True only from recordReversal() and
      *                         recordChargeback(): the one door a reversal
      *                         or a chargeback row is written through.
-     * @param bool $refundStart See create() (since 2.1.0).
-     * @param string $writer See create() (since 2.2.0).
+     * @param bool $refundStart See create().
+     * @param string $writer See create().
      *
      * @return int|false New payment row ID, or false if a guard refused
      *
@@ -2376,7 +2400,7 @@ class PaymentLedger
 
         $data['amount'] = $stored;
 
-        // The idempotent create of a verdict (2.2.2): a payment plugin's attempt whose reference is already on a
+        // The idempotent create of a verdict: a payment plugin's attempt whose reference is already on a
         // row is answered with that row, or refused, before any rule counts it a second time ({@see self::rowOfReference()}).
         if ($writer !== '' && self::$idempotentDepth > 0 && self::$idempotentDepth === self::$writeDepth
             && \in_array((string) ($data['payment_type'] ?? self::TYPE_PAYMENT), [self::TYPE_PAYMENT, self::TYPE_AUTHORIZATION], true)) {
@@ -2405,6 +2429,12 @@ class PaymentLedger
             return false;
         }
 
+        if (!$ledgerFact && (int) ($data['id_dispute'] ?? 0) > 0) {
+            self::refuse(detail: 'create(): only a chargeback or a reversal its dispute books names the dispute', orderId: $orderId, code: self::REFUSAL_FACT_TYPE);
+
+            return false;
+        }
+
         // Money guards
         // Ledger rows are BORN here: plugins, the admin form and CLI all
         // insert through create(), so the caps sit here: a payment is
@@ -2427,9 +2457,7 @@ class PaymentLedger
 
         // Sign
         // Direction is carried by payment_type, never by the sign: a refund
-        // is a positive row of type 'refund', and all 462 rows on the demo
-        // agree; the column comment claiming "negative for refunds" is
-        // older than the design and has been corrected.
+        // is a positive row of type 'refund'.
         //
         // Nothing enforced that. A refund of -5.00 inserted cleanly, and
         // afterwards the books disagreed with themselves: the readers that
@@ -2441,7 +2469,7 @@ class PaymentLedger
         //
         // abs() is deliberately NOT applied: silently turning -5.00 into
         // 5.00 would record money the caller never asked to move.
-        if ((float) ($data['amount'] ?? 0) < 0.0) {
+        if ((float) $data['amount'] < 0.0) {
             self::refuse(detail: sprintf(
                 'create(): amount %.2f is negative; direction is carried by payment_type, not by the sign',
                 (float) $data['amount'],
@@ -2455,7 +2483,7 @@ class PaymentLedger
         // not a collection.
         if (!$bornVoided && ($data['payment_type'] ?? self::TYPE_PAYMENT) === self::TYPE_PAYMENT) {
             $thisPayment = self::money($data['amount'], $orderId)->abs();
-            // What the order still holds against its total (2.2.1): a lost dispute or a partial refund makes its money
+            // What the order still holds against its total: a lost dispute or a partial refund makes its money
             // owed again, as amountToCollect() says, so a new payment for it is admitted.
             $alreadyRecorded = self::heldAgainstTotal($orderId);
 
@@ -2828,7 +2856,7 @@ class PaymentLedger
             );
         }
 
-        // The writer's identity (2.2.0). A row a payment plugin writes records that plugin's element, compared byte for
+        // The writer's identity. A row a payment plugin writes records that plugin's element, compared byte for
         // byte with the method row's type, never stamped from a type an edit could have changed: a method that is not
         // one of the writer's own, or a refund or chargeback of another gateway's money, is a contract error, and
         // nothing is written.
@@ -2912,7 +2940,7 @@ class PaymentLedger
         //
         // array_key_exists, NOT empty(): scale 0 is falsy, and a caller that
         // legitimately states zero decimals must not have it silently
-        // re-derived. NULL stays NULL: a pre-v1 order cannot lend a scale it
+        // re-derived. NULL stays NULL: a legacy order cannot lend a scale it
         // never recorded, and 0 is a real zero-decimal scale.
         if (!\array_key_exists('currency_scale', $data) && $orderId > 0) {
             try {
@@ -2936,39 +2964,29 @@ class PaymentLedger
         }
 
         // Persist to database. A failure is a refusal like the others: its
-        // detail, a driver's message included, goes to the log only (2.2.1).
+        // detail, a driver's message included, goes to the log only.
         self::withoutReferenceHash($data);
         $failure = self::writeRow($data);
 
         if ($failure !== null) {
-            self::failWrite(detail: 'create(): ' . $failure['detail'], orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
+            self::failWrite(detail: 'create(): ' . $failure, orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
 
             return false;
         }
 
         $newId = (int) $data[self::PK];
 
-        // Domain rule: an order created without a payment method (admin
-        // shell orders) adopts the method of its first real payment: the
-        // order's frozen method name is the display source for email
-        // tokens and documents. Never overwrites an existing choice.
-        if (
-            !empty($data['id_payment_method'])
-            && ($data['payment_type'] ?? 'payment') === 'payment'
-            && ($data['payment_method'] ?? '') !== ''
-        ) {
-            self::adoptMethodOnOrderIfEmpty(
-                orderId:    $orderId,
-                methodId:   (int) $data['id_payment_method'],
-                methodName: (string) $data['payment_method'],
-            );
+        // The order's payment method follows its latest live payment (OrderMethods): the order's method is the
+        // display source for e-mail tokens and documents. Under the order's lock, in this write's transaction.
+        if (($data['payment_type'] ?? self::TYPE_PAYMENT) === self::TYPE_PAYMENT) {
+            OrderMethods::followPayments(orderId: $orderId);
         }
 
         // The wallet leg is settled by create(), which owns the transaction and
         // so logs the rows it wrote once they are committed.
         //
         // The timeline entry is written by create(), in its transaction after
-        // this body returned (2.2.0; see logCreatedRow()).
+        // this body returned (see logCreatedRow()).
 
         return $newId;
     }
@@ -2977,26 +2995,27 @@ class PaymentLedger
      * Write the timeline entry for a payment row create() wrote.
      *
      * Called inside create()'s transaction, before its commit, so the entry
-     * commits with the row (2.2.0): a refund row is money going out and must
+     * commits with the row: a refund row is money going out and must
      * read as 'payment.refunded', never as an incoming 'payment.added'; one
      * that is not settled yet (pending or authorized, a reservation) reads as
-     * 'payment.refund_reserved' (since 2.1.0).
+     * 'payment.refund_reserved'.
      * Non-fatal by contract, as a status change's records: an entry that cannot
      * be written is logged (OrderModel::logOrderActivity() also raises the
      * critical staff notice) and never refuses the row, except a failure that
      * ended the transaction (a deadlock), which reaches create() and its caller
-     * with nothing written (since 2.1.1).
+     * with nothing written.
      *
      * @param int $paymentId Payment row PK, written in the open transaction.
      * @param int $orderId Order PK.
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()}).
      *
      *
      * @since  2.0.0
      */
-    private static function logCreatedRow(int $paymentId, int $orderId): void
+    private static function logCreatedRow(int $paymentId, int $orderId, bool $byHand): void
     {
         try {
-            self::writeCreatedRowEntry($paymentId, $orderId);
+            self::writeCreatedRowEntry($paymentId, $orderId, $byHand);
         } catch (Throwable $e) {
             // The row stands without its entry, unless the failure ended the caller's transaction (a deadlock inside a
             // provider word's frame): then nothing stands and the caller must not go on.
@@ -3007,7 +3026,7 @@ class PaymentLedger
             try {
                 self::ensureLogger();
                 Log::add(
-                    sprintf('Payment #%d of order #%d is recorded, but its timeline entry was not written: %s', $paymentId, $orderId, $e->getMessage()),
+                    sprintf('Payment #%d of order #%d is recorded, but its timeline entry was not written: %s', $paymentId, $orderId, ErrorText::of($e)),
                     Log::WARNING,
                     'com_alfa.payments',
                 );
@@ -3022,11 +3041,12 @@ class PaymentLedger
      *
      * @param int $paymentId Payment row PK.
      * @param int $orderId Order PK.
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()}).
      *
      *
      * @since  2.0.0
      */
-    private static function writeCreatedRowEntry(int $paymentId, int $orderId): void
+    private static function writeCreatedRowEntry(int $paymentId, int $orderId, bool $byHand): void
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
 
@@ -3065,6 +3085,7 @@ class PaymentLedger
                 'id_refunded_payment' => $row->id_refunded_payment ?? null,
             ],
             $paymentId,
+            byHand: $byHand,
         );
     }
 
@@ -3087,8 +3108,8 @@ class PaymentLedger
      *                               ->pluginData().
      * @param bool $staff The write of a staff entry point (the payment form's save, the REST settle verb): held to
      *                    the staff guard under the lock ({@see self::staffWriteRefusal()}). Never set by a payment
-     *                    plugin or by the ledger's own writes (since 2.1.0).
-     * @param string $writer The payment plugin updating through its builder (2.2.0, PaymentsPlugin::paymentUpdate()):
+     *                    plugin or by the ledger's own writes.
+     * @param string $writer The payment plugin updating through its builder (PaymentsPlugin::paymentUpdate()):
      *                       only a row recorded as its own, moved only to another method of its own, and its recorded
      *                       plugin stays ({@see self::writerRefusal()}).
      *
@@ -3110,10 +3131,10 @@ class PaymentLedger
     }
 
     /**
-     * The body of {@see self::update()}, run one write level deeper (2.2.2): a ledger write nested in it, and
+     * The body of {@see self::update()}, run one write level deeper: a ledger write nested in it, and
      * the verdict of the write a verdict method wraps, are told apart by that level ({@see self::noteVerdict()}).
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function updateWrite(int $id, array $data, bool $bookkeeping, ?Closure $payloadMerge, bool $staff, string $writer): bool
     {
@@ -3156,9 +3177,9 @@ class PaymentLedger
         // so both have to be held. Unlocked read, used only to choose the
         // rows to lock; the authoritative snapshot is taken under them.
         $before = self::getRaw($id);
-        $previousOrderId = (int) ($before?->id_order ?? 0);
+        $previousOrderId = (int) ($before->id_order ?? 0);
 
-        // A gateway's write on an attempt staff moved to Standard (2.2.0): refused before anything is locked, recorded
+        // A gateway's write on an attempt staff moved to Standard: refused before anything is locked, recorded
         // and raised; the check under the lock below still refuses one that moved meanwhile.
         if ($writer !== '' && $before !== null && $writer !== self::STANDARD_METHOD && (string) ($before->payment_method_type ?? '') === self::STANDARD_METHOD) {
             self::refuse(detail: 'update(): ' . (self::writerRefusal(stored: $before, data: $data, writer: $writer) ?? 'payment #' . $id . ' is not money of the ' . $writer . ' plugin'), orderId: $orderId, code: self::REFUSAL_NOT_WRITER);
@@ -3213,7 +3234,7 @@ class PaymentLedger
                 return false;
             }
 
-            // A payment that live refunds or provider facts name keeps its method (since 2.1.0).
+            // A payment that live refunds or provider facts name keeps its method.
             $methodFixed = $oldSnapshot ? self::methodNamedRefusal(stored: $oldSnapshot, data: $data) : null;
 
             if ($methodFixed !== null) {
@@ -3223,7 +3244,7 @@ class PaymentLedger
                 return false;
             }
 
-            // The staff guard, for the write of a staff entry point only (since 2.1.0).
+            // The staff guard, for the write of a staff entry point only.
             $staffRefused = $staff && $oldSnapshot ? self::staffWriteRefusal(stored: $oldSnapshot, data: $data) : null;
 
             if ($staffRefused !== null) {
@@ -3233,7 +3254,7 @@ class PaymentLedger
                 return false;
             }
 
-            // A payment plugin's update (the writer named, 2.2.0): its own rows only, moved only to its own methods.
+            // A payment plugin's update (the writer named): its own rows only, moved only to its own methods.
             $notTheirs = $writer !== '' && $oldSnapshot ? self::writerRefusal(stored: $oldSnapshot, data: $data, writer: $writer) : null;
 
             if ($notTheirs !== null) {
@@ -3312,8 +3333,8 @@ class PaymentLedger
                 }
 
                 // The type records the plugin that took the money: it moves with the id only (or fills a row that
-                // records none), never with a later edit of the method's own type (since 2.1.0). A payment plugin's
-                // update (the writer named, 2.2.0) never changes it: writerRefusal() let through only a move to
+                // records none), never with a later edit of the method's own type. A payment plugin's
+                // update (the writer named) never changes it: writerRefusal() let through only a move to
                 // another method of its own.
                 if ($writer === '' && ($movedFrom !== $movedTo || (string) ($oldSnapshot->payment_method_type ?? '') === '')) {
                     $data['payment_method_type'] = self::resolveMethodType('Payment', $movedTo);
@@ -3333,12 +3354,12 @@ class PaymentLedger
 
             self::withoutReferenceHash($data);
             // A failure is a refusal like the others: its detail, a driver's
-            // message included, goes to the log only (2.2.1).
+            // message included, goes to the log only.
             $failure = self::writeRow($data);
             $success = $failure === null;
 
             if (!$success) {
-                self::failWrite(detail: 'update(): ' . $failure['detail'], orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
+                self::failWrite(detail: 'update(): ' . $failure, orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
             }
 
             // INSIDE the transaction, before the commit: a wallet movement
@@ -3357,11 +3378,11 @@ class PaymentLedger
 
                 $walletEntries = self::settleWalletForPayment($id, $orderId, failClosed: false);
 
-                // What the write owes commits with it (2.2.0): its timeline row and its singles. The status
+                // What the write owes commits with it: its timeline row and its singles. The status
                 // automation and the refund flip run from their singles once the outermost transaction committed and
                 // Alfa's named locks are released, so plugin code never runs inside this transaction.
                 if ($oldSnapshot) {
-                    self::writeConsequences(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, bookkeeping: $bookkeeping);
+                    self::writeConsequences(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, bookkeeping: $bookkeeping, byHand: !$bookkeeping && self::byHand(staff: $staff, writer: $writer));
                 }
             }
         } catch (Throwable $e) {
@@ -3373,7 +3394,7 @@ class PaymentLedger
         TransactionState::commitLevel($db);
 
         // The wallet rows' committed lines, once they are committed; the rollback
-        // path above rethrows before reaching them. Through PostCommit (2.1.4):
+        // path above rethrows before reaching them. Through PostCommit:
         // nested in a caller's transaction they wait for its outermost commit.
         foreach ($walletEntries as $entry) {
             PostCommit::defer(
@@ -3420,7 +3441,7 @@ class PaymentLedger
      * Owe a payment's flip to refunded once its settled refunds cover it: the payment.refund_flip single, written in
      * the open transaction of the write that settled a linked refund, run once the outermost transaction committed and
      * Alfa's named locks are released ({@see PaymentRefundFlip}). It decides again under the order's lock, from the
-     * books as they are then (2.2.0).
+     * books as they are then.
      *
      * @param int $paymentId The payment.
      * @param int $orderId Its order.
@@ -3429,72 +3450,47 @@ class PaymentLedger
      */
     private static function oweRefundFlip(int $paymentId, int $orderId): void
     {
-        Tasks::single(handler: PaymentRefundFlip::NAME, subjectType: 'order', subjectId: $orderId, payload: ['payment' => $paymentId]);
+        BackgroundWork::core()->task(PaymentRefundFlip::NAME)->about('order', $orderId)->with(['payment' => $paymentId])->enqueue();
     }
 
     /**
-     * Lock one or more order rows FOR UPDATE, in a canonical order.
+     * Run ledger work whose wait for an order's lock is bounded: inside $work, each lock the ledger takes on an order
+     * waits at most $seconds, then the write answers as for any lock it could not take (a verdict write
+     * VERDICT_LOCK_NOT_TAKEN, nothing written). Outside it, a lock waits the server's own limit
+     * (innodb_lock_wait_timeout, 50 seconds by default), longer than a provider waits for a notification's answer.
      *
-     * Ascending by id, de-duplicated: when a write touches two orders, two
-     * concurrent writes touching the same pair must take them in the same
-     * sequence or they deadlock on each other instead of queueing.
+     * For a provider's notification handler that must answer within the provider's window: past the bound it answers
+     * "not accepted" and the provider delivers again. A bound inside a bound keeps the shorter. The session's own
+     * limit is set for each lock statement and given back right after it, so nothing else in the work, and nothing
+     * after it, waits differently.
      *
-     * A missing row is refused rather than skipped: FOR UPDATE on an absent
-     * id takes a GAP lock, and two writers aiming at the same absent id
-     * deadlock rather than order.
+     * @param int $seconds The bound, 1 to 30.
+     * @param Closure $work The ledger work; its answer is returned.
      *
-     * @param object $db Database driver (already inside a transaction)
-     * @param int ...$orderIds Order PKs; zero and duplicates are ignored
+     * @return mixed What $work returns.
      *
-     * @return bool False if any named order does not exist, or if the row
-     *              cannot be locked (another writer holds it)
+     * @throws InvalidArgumentException When the bound is outside 1 to 30; $work is not run.
      *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private static function lockOrders(object $db, int ...$orderIds): bool
+    public static function withLockWait(int $seconds, Closure $work): mixed
     {
-        $ids = array_values(array_unique(array_filter($orderIds, static fn (int $id): bool => $id > 0)));
-        sort($ids);
-
-        foreach ($ids as $id) {
-            $db->setQuery(
-                'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_orders')
-                . ' WHERE ' . $db->quoteName('id') . ' = ' . $id . ' FOR UPDATE',
-            );
-
-            try {
-                $locked = (int) $db->loadResult();
-            } catch (Throwable $e) {
-                // ONLY a lock-wait timeout (1205) is an ordinary refusal: it
-                // rolls back the statement, leaving the caller's transaction
-                // intact to be refused cleanly. A deadlock (1213) rolls back
-                // the whole transaction server-side, so reporting it as "busy"
-                // would let the caller commit a transaction the server has
-                // already discarded, and every other error is a real fault.
-                // Both must keep throwing.
-                if (MysqlError::number($e) !== 1205) {
-                    throw $e;
-                }
-
-                self::warnFailure(message: "lockOrders(): order #{$id} is held by another writer", failure: $e);
-                self::noteVerdict(kind: self::VERDICT_LOCK_NOT_TAKEN, code: '', orderId: $id);
-
-                return false;
-            }
-
-            if ($locked !== $id) {
-                self::warn("lockOrders(): order #{$id} does not exist");
-                self::noteVerdict(kind: self::VERDICT_REFUSED, code: 'order_missing', orderId: $id);
-
-                return false;
-            }
+        if ($seconds < 1 || $seconds > 30) {
+            throw new InvalidArgumentException('withLockWait(): the bound is 1 to 30 seconds; got ' . $seconds . '.');
         }
 
-        return true;
+        $outer = self::$lockWait;
+        self::$lockWait = $outer === null ? $seconds : min($outer, $seconds);
+
+        try {
+            return $work();
+        } finally {
+            self::$lockWait = $outer;
+        }
     }
 
     /**
-     * Claim a gateway's pending attempt for a provider reference: the one path for it (2.2.0). A payment plugin reaches
+     * Claim a gateway's pending attempt for a provider reference: the one path for it. A payment plugin reaches
      * it through PaymentsPlugin::claimPendingAttempt() and never writes the payment table itself.
      *
      * One compare-and-set inside the ledger's own transaction and under the order's row lock, as every ledger write: the
@@ -3586,8 +3582,8 @@ class PaymentLedger
     }
 
     /**
-     * A gateway's callback for an attempt staff moved to Standard (2.2.0, design 2.15.5; the 2.1.0 rule:
-     * a pending attempt with no provider id may be moved): the write was already refused, so the Standard row is never
+     * A gateway's callback for an attempt staff moved to Standard (staff may move
+     * a pending attempt with no provider id): the write was already refused, so the Standard row is never
      * settled or changed and nothing is moved back. The rejection is written to the order's history and raised as one
      * staff alert naming the order, the attempt, the original gateway and the provider's reference, one per attempt and
      * provider event, so a repeated callback adds no alert. The gateway's own answer to its provider is untouched.
@@ -3624,7 +3620,7 @@ class PaymentLedger
                 [
                     'severity' => 'danger',
                     'group' => NotificationHelper::GROUP_PAYMENTS,
-                    // The plugin by the name Extensions: Plugins shows (UX-25, UX-29).
+                    // The plugin by the name Extensions: Plugins shows.
                     'message' => NotificationText::of('COM_ALFA_NOTIFY_MOVED_CALLBACK_MESSAGE', $orderId, $attempt, AlfaPluginHelper::get()->name(PluginId::from('alfa-payments', $gateway)), $shown),
                     'url' => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
                     'view' => ['action' => 'alfa.payments.view', 'asset' => 'com_alfa'],
@@ -3636,7 +3632,7 @@ class PaymentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'the rejected callback of ' . $gateway . ' for attempt #' . $attempt . ' could not be recorded', failure: $e, context: 'rejectMovedAttempt()');
+            self::warnFailure(message: 'the rejected callback of ' . $gateway . ' for attempt #' . $attempt . ' could not be recorded', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'), context: 'rejectMovedAttempt()');
         }
     }
 
@@ -3690,8 +3686,8 @@ class PaymentLedger
      *                               written and the answer is WRITE_RACED.
      * @param bool $staff The write of a staff entry point (the REST settle verb writes a payment row through this
      *                    door): held to the staff guard under the lock ({@see self::staffWriteRefusal()}). Never
-     *                    set by a payment plugin or by the ledger's own writes (since 2.1.0).
-     * @param string $writer The payment plugin writing through this door (2.2.0: its builder's ->expectStatus(),
+     *                    set by a payment plugin or by the ledger's own writes.
+     * @param string $writer The payment plugin writing through this door (its builder's ->expectStatus(),
      *                       settleAttempt(), supersedeAttempt()): held to the plain update's rule under the lock
      *                       ({@see self::writerRefusal()}). '' for staff and for the ledger's own writes.
      *
@@ -3725,10 +3721,10 @@ class PaymentLedger
     }
 
     /**
-     * The body of {@see self::updateIfStatus()}, run one write level deeper (2.2.2): a ledger write nested in it, and
+     * The body of {@see self::updateIfStatus()}, run one write level deeper: a ledger write nested in it, and
      * the verdict of the write a verdict method wraps, are told apart by that level ({@see self::noteVerdict()}).
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function updateIfStatusWrite(
         int $id,
@@ -3762,7 +3758,7 @@ class PaymentLedger
 
         // See update(): the row may be re-pointed at another order, so the
         // pool it is leaving is locked alongside the one it is joining.
-        $previousOrderId = (int) (self::getRaw($id)?->id_order ?? 0);
+        $previousOrderId = (int) (self::getRaw($id)->id_order ?? 0);
 
         // THE COMPARE-AND-SET IS NOT THE POOL LOCK. The conditional UPDATE
         // below makes the flip of THIS row exactly-once, which is all it ever
@@ -3828,8 +3824,8 @@ class PaymentLedger
                 self::reevaluateAfterRefundEnded(db: $db, stored: $oldSnapshot, data: $data, orderId: $orderId);
                 $walletEntries = self::settleWalletForPayment($id, $orderId, failClosed: false);
 
-                // What the write owes commits with it, as in update() (2.2.0).
-                self::writeConsequences(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, bookkeeping: $bookkeeping);
+                // What the write owes commits with it, as in update().
+                self::writeConsequences(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, bookkeeping: $bookkeeping, byHand: !$bookkeeping && self::byHand(staff: $staff, writer: $writer));
 
                 // The provider's settle the ledger would have refused: written, and marked for staff with it.
                 if ($unreconciled !== null) {
@@ -3844,7 +3840,7 @@ class PaymentLedger
 
         TransactionState::commitLevel($db);
 
-        // Once committed, as in update(): through PostCommit (2.1.4).
+        // Once committed, as in update(): through PostCommit.
         foreach ($walletEntries as $entry) {
             PostCommit::defer(
                 db:    $db,
@@ -3896,7 +3892,7 @@ class PaymentLedger
      * @param ?array $unreconciled Set to the document refusal of a settle the
      *                             provider confirmed, which is written
      *                             anyway; null otherwise
-     * @param bool $staff The write of a staff entry point: the staff guard is asked (since 2.1.0)
+     * @param bool $staff The write of a staff entry point: the staff guard is asked
      *
      * @return int Affected rows, or -1 when a guard refused the write
      *
@@ -3944,7 +3940,7 @@ class PaymentLedger
             return -1;
         }
 
-        // Same staff guard as update(), for the write of a staff entry point only (since 2.1.0).
+        // Same staff guard as update(), for the write of a staff entry point only.
         $staffRefused = $staff ? self::staffWriteRefusal(stored: $oldSnapshot, data: $data) : null;
 
         if ($staffRefused !== null) {
@@ -3953,7 +3949,7 @@ class PaymentLedger
             return -1;
         }
 
-        // Same writer rule as update(), for a payment plugin's compare-and-set (2.2.0).
+        // Same writer rule as update(), for a payment plugin's compare-and-set.
         $notTheirs = $writer !== '' ? self::writerRefusal(stored: $oldSnapshot, data: $data, writer: $writer) : null;
 
         if ($notTheirs !== null) {
@@ -4088,15 +4084,22 @@ class PaymentLedger
         try {
             $db->setQuery($query);
             $db->execute();
+            $changed = (int) $db->getAffectedRows();
 
-            return (int) $db->getAffectedRows();
+            // A payment's status moved: the order's reconciliation facts may have; the kept check is out of date once
+            // this commits.
+            if ($changed > 0) {
+                ReconciliationStore::changed(db: $db);
+            }
+
+            return $changed;
         } catch (Exception $e) {
             if (TransactionState::endedBy($db, $e)) {
                 throw $e;
             }
 
             // The driver's text can name a table: it goes to the log only.
-            self::failWrite(detail: 'updateIfStatus() failed: ' . $e->getMessage(), orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
+            self::failWrite(detail: 'updateIfStatus() failed: ' . ErrorText::of($e), orderId: $orderId, kind: self::VERDICT_WRITE_FAILED);
 
             return -1;
         }
@@ -4288,7 +4291,7 @@ class PaymentLedger
      *   7. a refund that records a provider refund report, or that a report
      *      was reconciled to, keeps its amount, type, link and order: the
      *      report's outcome stands on it. Its status moves only to failed or
-     *      cancelled (since 2.1.0): the one correction a settled refund takes
+     *      cancelled: the one correction a settled refund takes
      *      (a settled refund is never set back to pending or authorized), for a
      *      refund the provider later reports failed; its payment is then
      *      re-evaluated. The kept outcome stays, so the report is
@@ -4323,6 +4326,11 @@ class PaymentLedger
         if (\array_key_exists('id_reversed_payment', $data)
             && (int) $data['id_reversed_payment'] !== (int) ($stored->id_reversed_payment ?? 0)) {
             return sprintf('the reversal link of row #%d is written once, by the reversal itself', $rowId);
+        }
+
+        if (\array_key_exists('id_dispute', $data)
+            && (int) $data['id_dispute'] !== (int) ($stored->id_dispute ?? 0)) {
+            return sprintf('the dispute link of row #%d is written once, by the dispute that booked it', $rowId);
         }
 
         // "Changed" as recheckCapsOnUpdate() reads it: money by minor units at
@@ -4372,6 +4380,13 @@ class PaymentLedger
             return sprintf('payment #%d has a recorded chargeback: its amount, type and order are fixed and it stays collected', $rowId);
         }
 
+        // A disputed payment keeps what its dispute is about: the amount, the type and the order.
+        if ($storedType === self::TYPE_PAYMENT
+            && ($amountMoves || $typeMoves || $orderMoves)
+            && self::disputesNaming(paymentId: $rowId) > 0) {
+            return sprintf('payment #%d is disputed: its amount, type and order are fixed while a dispute names it', $rowId);
+        }
+
         // 6. Every transition into a money-counting refund state runs the
         // duplicate-reference invariant createLocked() runs for a new row.
         $referenceMoves = \array_key_exists('transaction_id', $data)
@@ -4408,7 +4423,7 @@ class PaymentLedger
      * provider's transaction id once it has one: its gateway finds it by that id and by that type, and the method
      * lock ({@see self::gatewayMethodRefusal()}) reads it. Staff may still set the payment pending or cancelled. A clause
      * of the staff guard ({@see self::staffWriteRefusal()}): asked for the write of a staff entry point only, through
-     * update() or the compare-and-set, never for a payment plugin's write (since 2.1.0).
+     * update() or the compare-and-set, never for a payment plugin's write.
      *
      * @param object $stored The row as read under the order lock (id, payment_type, payment_method_type, transaction_id).
      * @param array $data The write.
@@ -4455,7 +4470,7 @@ class PaymentLedger
      * and so the payment plugin its payment_method_type names: that plugin settles its refunds (it acts only on its
      * own payments), and a refund of a gateway payment keeps its amount and reference for staff while the provider
      * may complete it. Re-methoding the payment would lift both. Asked by update() and updateIfStatus() for every
-     * write (since 2.1.0).
+     * write.
      *
      * @param object $stored The row as read under the order lock (id, payment_type, id_payment_method, its wallet link).
      * @param array $data The write.
@@ -4481,16 +4496,16 @@ class PaymentLedger
                 ->order($db->quoteName('id') . ' ASC'),
         )->loadColumn() ?: []);
 
-        return $naming !== [] ? Text::sprintf('COM_ALFA_PAYMENT_METHOD_FIXED', $paymentId, '#' . implode(', #', $naming)) : null;
+        return $naming !== [] ? Text::sprintf('COM_ALFA_PAYMENT_METHOD_FIXED', $paymentId, '#' . StaffWords::few($naming, ', #')) : null;
     }
 
     /**
-     * Why a staff write may not change a payment's method, or null (main's rule 1): a payment its gateway collected
+     * Why a staff write may not change a payment's method, or null: a payment its gateway collected
      * (its recorded payment_method_type is a gateway's: not empty, not the customer's credit, not the Standard method;
      * and it is completed or refunded, or carries the provider's transaction id) keeps its method at any time: the
      * gateway finds its payments by that type, so a refund the provider makes later still reaches the books. A pending
      * checkout attempt with no provider id may still change its method. A clause of the staff guard
-     * ({@see self::staffWriteRefusal()}), since 2.1.0. A payment refunds or provider facts name is answered with
+     * ({@see self::staffWriteRefusal()}). A payment refunds or provider facts name is answered with
      * {@see self::methodNamedRefusal()}'s sentence, which names them (that rule holds for every write).
      *
      * @param object $stored The row as read (id, payment_type, id_payment_method, payment_method_type, transaction_status, transaction_id).
@@ -4660,7 +4675,13 @@ class PaymentLedger
                 ->where($db->quoteName('transaction_status') . ' = ' . $db->quote(self::STATUS_REFUNDED)),
         )->execute();
 
-        return (int) $db->getAffectedRows() === 1 ? $payment : null;
+        if ((int) $db->getAffectedRows() !== 1) {
+            return null;
+        }
+
+        ReconciliationStore::changed(db: $db);
+
+        return $payment;
     }
 
     /**
@@ -4781,7 +4802,7 @@ class PaymentLedger
      *
      * @param int $paymentId Pending attempt row PK
      * @param string $reason Why it was abandoned; stamped into the row's note
-     * @param string $writer The payment plugin closing its own attempt (2.2.0, PaymentsPlugin::supersedeAttempt()):
+     * @param string $writer The payment plugin closing its own attempt (PaymentsPlugin::supersedeAttempt()):
      *                       another plugin's row is refused ({@see self::updateIfStatus()}). '' for core.
      *
      * @return int WRITE_OK (1) this caller closed it;
@@ -4830,7 +4851,7 @@ class PaymentLedger
     }
 
     /**
-     * Close a gateway attempt nobody is going to pay, and answer what the write did (2.2.2): the write
+     * Close a gateway attempt nobody is going to pay, and answer what the write did: the write
      * {@see self::supersedeAttempt()} makes, as a {@see PaymentWriteVerdict}. Written when this call closed it; raced
      * when it was no longer pending; refused with REFUSAL_ROW_MISSING (the row or its order is gone) or
      * REFUSAL_NOT_WRITER (another plugin's row); lock_not_taken; write_failed.
@@ -4841,7 +4862,7 @@ class PaymentLedger
      *
      * @throws Throwable A failure that ended a database transaction the caller holds open.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public static function supersedeAttemptVerdict(int $paymentId, string $reason = '', string $writer = ''): PaymentWriteVerdict
     {
@@ -4853,7 +4874,128 @@ class PaymentLedger
     }
 
     /**
-     * Claim a gateway's pending attempt for a provider reference, and answer what the write did (2.2.2): the
+     * A capture the provider reports did not stand: the payment was booked completed when the provider accepted the
+     * capture, and the money did not arrive after all (a card scheme rejected the capture later). The row moves from
+     * completed to failed, so the order is owed its amount again (its balance and what is still to collect count it
+     * no longer), and staff are told on the order (a notice). Nothing is refunded, nothing is sent to the customer.
+     *
+     * Written as bookkeeping, as a superseded attempt is: the method's status map does not run, so the order's status,
+     * its e-mails and its download access stay as they are; the write, its diff and the payment's activity entry are
+     * made. Staff decide what follows (ask the customer to pay again, or collect the money another way).
+     *
+     * Refused with REFUSAL_HISTORY_LOCKED when a refund that is not failed or cancelled, or a chargeback, names the
+     * payment: money given back or taken back from it would stand against money that never arrived, so staff settle
+     * that order by hand. Compare-and-set from completed: a payment no longer completed (the same report delivered
+     * again) is raced, nothing written.
+     *
+     * @param int $paymentId The payment row.
+     * @param string $reason What the provider reported, operator-safe (no secrets); stamped first into the row's note
+     *                       and shown in the notice.
+     * @param string $writer The payment plugin whose capture it was (PaymentsPlugin::failCapture()): another plugin's
+     *                       row is refused. '' for core.
+     *
+     * @return PaymentWriteVerdict Written when this call moved it; raced when it was no longer completed; refused with
+     *                             REFUSAL_ROW_MISSING (the row or its order is gone), REFUSAL_NOT_WRITER (another
+     *                             plugin's row, or a row that is not a payment) or REFUSAL_HISTORY_LOCKED;
+     *                             lock_not_taken; write_failed.
+     *
+     * @throws Throwable A failure that ended a database transaction the caller holds open.
+     *
+     * @since  3.0.0
+     */
+    public static function failCapture(int $paymentId, string $reason, string $writer = ''): PaymentWriteVerdict
+    {
+        return self::withVerdict(
+            write: static fn (): int => self::failCaptureWrite($paymentId, $reason, $writer),
+            create: false,
+            rowId: $paymentId,
+        );
+    }
+
+    /**
+     * The write of {@see self::failCapture()}.
+     *
+     * @param int $paymentId The payment row.
+     * @param string $reason What the provider reported.
+     * @param string $writer The payment plugin whose capture it was; '' for core.
+     *
+     * @return int WRITE_OK, WRITE_RACED or WRITE_FAILED, the verdict noted.
+     *
+     * @since  3.0.0
+     */
+    private static function failCaptureWrite(int $paymentId, string $reason, string $writer): int
+    {
+        $row = $paymentId > 0 ? self::getRaw($paymentId) : null;
+
+        if ($row === null || (int) ($row->id_order ?? 0) <= 0) {
+            self::warn("failCapture(): payment #{$paymentId} or its order does not exist");
+            self::noteVerdict(kind: self::VERDICT_REFUSED, code: self::REFUSAL_ROW_MISSING);
+
+            return self::WRITE_FAILED;
+        }
+
+        $orderId = (int) $row->id_order;
+
+        if ((string) ($row->payment_type ?? '') !== self::TYPE_PAYMENT
+            || ($writer !== '' && (string) ($row->payment_method_type ?? '') !== $writer)) {
+            self::warn("failCapture(): row #{$paymentId} is not a payment of the " . ($writer !== '' ? $writer : 'named') . ' plugin; only its own payment\'s capture can fail');
+            self::noteVerdict(kind: self::VERDICT_REFUSED, code: self::REFUSAL_NOT_WRITER, orderId: $orderId);
+
+            return self::WRITE_FAILED;
+        }
+
+        // Asked before the write and again under the order's lock, where a refund or chargeback written meanwhile is seen.
+        $unnamed = static fn (): bool => self::liveRefundsOf($paymentId) === []
+            && self::countFactsNaming(column: 'id_refunded_payment', rowId: $paymentId, type: self::TYPE_CHARGEBACK) === 0;
+
+        if (!$unnamed()) {
+            self::warn(
+                message: "failCapture(): payment #{$paymentId} has a refund or a chargeback; staff settle order #{$orderId} by hand",
+                shown: StaffWords::of('COM_ALFA_REFUSE_CAPTURE_FAILED_HISTORY', $paymentId),
+            );
+            self::noteVerdict(kind: self::VERDICT_REFUSED, code: self::REFUSAL_HISTORY_LOCKED, orderId: $orderId);
+
+            return self::WRITE_FAILED;
+        }
+
+        // The stamp goes first: note is varchar(255), and what is clipped is the older text.
+        $stamp = $reason !== '' ? 'Capture did not stand: ' . $reason : 'Capture did not stand';
+        $existing = trim((string) ($row->note ?? ''));
+        $note = $existing !== '' ? $stamp . ' | ' . $existing : $stamp;
+
+        $result = self::updateIfStatus(
+            $paymentId,
+            [
+                'id_order' => $orderId,
+                'transaction_status' => self::STATUS_FAILED,
+                'note' => mb_substr($note, 0, 255),
+            ],
+            self::STATUS_COMPLETED,
+            bookkeeping: true,
+            precondition: $unnamed,
+            writer: $writer,
+        );
+
+        if ($result === self::WRITE_OK) {
+            NotificationHelper::push(
+                'payments.capture.failed.' . $paymentId,
+                NotificationText::of('COM_ALFA_NOTIFY_PAYMENT_CAPTURE_FAILED_TITLE', $paymentId),
+                [
+                    'severity' => 'danger',
+                    'group' => NotificationHelper::GROUP_PAYMENTS,
+                    'message' => NotificationText::of('COM_ALFA_NOTIFY_PAYMENT_CAPTURE_FAILED_MSG', $reason !== '' ? $reason : '-'),
+                    'url' => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
+                    'view' => ['action' => 'alfa.orders.view', 'asset' => 'com_alfa'],
+                    'link' => ['action' => 'alfa.orders.edit', 'asset' => 'com_alfa'],
+                ],
+            );
+        }
+
+        return $result;
+    }
+
+    /**
+     * Claim a gateway's pending attempt for a provider reference, and answer what the write did: the
      * claim {@see self::claimReference()} makes, as a {@see PaymentWriteVerdict}. Written when this call wrote the
      * reference; raced when the row is the gateway's but no longer a pending attempt without a reference (another
      * delivery claimed it, it moved on); refused with REFUSAL_ROW_MISSING (the row or its order is gone) or
@@ -4867,7 +5009,7 @@ class PaymentLedger
      * @throws InvalidArgumentException An id under 1, an empty gateway, or a blank reference.
      * @throws Throwable A failure that ended a database transaction the caller holds open.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public static function claimReferenceVerdict(int $id, string $gateway, string $reference): PaymentWriteVerdict
     {
@@ -4935,7 +5077,7 @@ class PaymentLedger
      *     row is in the books, the original is flipped to 'refunded' (a real,
      *     merchant-visible transition: the status_on_refunded map SHOULD fire
      *     here), when its settled refunds cover it, asked under the order's
-     *     lock from the books as they are then (since 2.1.0: never before the
+     *     lock from the books as they are then (never before the
      *     row exists, never from a decision taken before the lock). Anything less is
      *     PARTIAL and the original deliberately stays 'completed', because
      *     total_paid_real counts only completed 'payment' rows: flipping it
@@ -4948,7 +5090,7 @@ class PaymentLedger
      *     refund_type and the ORIGINAL's payment method, not the order's,
      *     which differs on a split-payment order.
      *  5. A REFUSED ROW changes nothing: the payment is flipped only after its
-     *     row is written (since 2.1.0), so there is nothing to undo. When the
+     *     row is written, so there is nothing to undo. When the
      *     gateway already moved the money (see 'gateway_moved') and the books
      *     refuse it, the answer is OUTCOME_UNRECONCILED with a CRITICAL
      *     reconcile log.
@@ -4962,7 +5104,7 @@ class PaymentLedger
      *     or cancelled refund row reserves nothing. Money a provider moved
      *     ('gateway_moved') under the reference of a refund row of this
      *     payment that is still pending or authorized (a reservation) settles
-     *     that row ({@see self::settleRefund()}, final) instead (since 2.1.0).
+     *     that row ({@see self::settleRefund()}, final) instead.
      *  7. A NEW START (no 'gateway_moved') waits while the refund block holds
      *     (OUTCOME_BLOCKED) and is held to what the order may still refund
      *     once its pending provider refunds are reserved (refundableNow();
@@ -4971,7 +5113,7 @@ class PaymentLedger
      *     are reserved (refundableRemainder()): asked first, and decided
      *     again inside create()'s order lock, from one read of the gateways'
      *     answers each time. Money a provider already moved
-     *     ('gateway_moved') is booked against the books alone (since 2.1.0).
+     *     ('gateway_moved') is booked against the books alone.
      *
      * This calls no gateway. A payment plugin that refunds through its
      * provider does not start with this: it reserves first
@@ -4995,8 +5137,8 @@ class PaymentLedger
      *                              whenever the gateway API succeeded
      *                              before this call.
      *   'request_key'      string  With gateway_moved: the key of this site's
-     *                              refund request the provider moved it under
-     *                              (since 2.1.0). An open reservation under
+     *                              refund request the provider moved it under.
+     *                              An open reservation under
      *                              the key settles instead; otherwise it is
      *                              money beyond that decision: booked as the
      *                              books decide, kept on a row of its own
@@ -5011,7 +5153,7 @@ class PaymentLedger
      *   'report_id'        string  With gateway_moved: the report the
      *                              gateway lists (or listed) this provider
      *                              refund under in unbookedProviderRefunds(),
-     *                              exactly as listed (since 2.1.0). A report
+     *                              exactly as listed. A report
      *                              staff recorded: OUTCOME_DUPLICATE (its
      *                              row). One staff resolved (duplicate or
      *                              invalid, reconciled) with no provider id
@@ -5024,8 +5166,7 @@ class PaymentLedger
      *                              payment not its own is OUTCOME_REFUSED,
      *                              nothing written; money moved on it
      *                              (gateway_moved) is kept for staff,
-     *                              OUTCOME_UNRECONCILED, never refused
-     *                              (since 2.1.0).
+     *                              OUTCOME_UNRECONCILED, never refused.
      *
      * Usage:
      *   $r = PaymentLedger::refundPayment($id, null, ['gateway_moved' => true]);
@@ -5041,14 +5182,16 @@ class PaymentLedger
      * @param array $options See above
      *
      * @return array ['outcome' => OUTCOME_*, 'refund_id' => int (0 when no
-     *               row was written), 'reason' => string (empty on success)]
+     *               row was written), 'reason' => string (empty on success),
+     *               'amount' => float (the amount the verdict concerns, in
+     *               major units)]
      *
      * @since  2.0.0
      */
     public static function refundPayment(int $paymentId, ?Money $amount = null, array $options = []): array
     {
         // Money a provider moved is a provider's word: one transaction under the order's lock, from the first read to
-        // the commit (round 8d). A refund start (no gateway_moved) is decided under the lock by create(), as before.
+        // the commit. A refund start (no gateway_moved) is decided under the lock by create().
         $framed = (bool) ($options['gateway_moved'] ?? false)
             ? self::inWord(rowId: $paymentId, word: static fn (): array => self::refundPayment(paymentId: $paymentId, amount: $amount, options: $options))
             : null;
@@ -5057,7 +5200,7 @@ class PaymentLedger
             return $framed;
         }
 
-        // Money a provider moved that the books refuse is kept, never refused (since 2.1.0): the outermost call asks
+        // Money a provider moved that the books refuse is kept, never refused: the outermost call asks
         // once the verb has answered; a call made inside it (money beyond a decision keeps its own) never does.
         if (!self::$keepsRefused) {
             self::$keepsRefused = true;
@@ -5078,7 +5221,7 @@ class PaymentLedger
         if (!$original) {
             return self::refundResult(
                 self::OUTCOME_NOT_REFUNDABLE,
-                reason: "payment #{$paymentId} does not exist",
+                reason: StaffWords::of('COM_ALFA_REFUSE_PAYMENT_GONE', $paymentId),
             );
         }
 
@@ -5087,7 +5230,7 @@ class PaymentLedger
         $type = (string) ($original->payment_type ?? '');
 
         // A payment plugin acts only on its own payments' refunds (its wrapper names it, 'plugin'): a start is refused;
-        // money its provider already moved is never refused, it is kept for staff (since 2.1.0).
+        // money its provider already moved is never refused, it is kept for staff.
         $notTheirs = self::pluginRefusal(payment: $original, options: $options);
 
         if ($notTheirs !== null) {
@@ -5101,11 +5244,11 @@ class PaymentLedger
         try {
             OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return self::refundResult(self::OUTCOME_NOT_REFUNDABLE, reason: $e->getMessage());
+            return self::refundResult(self::OUTCOME_NOT_REFUNDABLE, reason: StaffWords::read($e->why()));
         }
 
         // Money moved that the report its gateway listed it under names, and staff recorded that report: it is in
-        // the books already (since 2.1.0).
+        // the books already.
         $recorded = (bool) ($options['gateway_moved'] ?? false) ? self::recordedReport(payment: $original, options: $options, providerRefundId: (string) ($options['transaction_id'] ?? ''), figure: $amount) : null;
 
         if ($recorded !== null) {
@@ -5114,7 +5257,7 @@ class PaymentLedger
 
         // Money a provider moved under one of this site's refund requests that no open reservation of it covers
         // (its key given): booked as the books decide, kept and blocking when they refuse it, and surfaced to
-        // staff either way (since 2.1.0).
+        // staff either way.
         $requestKey = (bool) ($options['gateway_moved'] ?? false) ? trim((string) ($options['request_key'] ?? '')) : '';
 
         if ($requestKey !== '') {
@@ -5122,7 +5265,7 @@ class PaymentLedger
         }
 
         // Money moved with no provider id and no request key that the books refused before was kept on a row of its own
-        // (keepRefusedMoney()): the same word again is that row, settled or kept (since 2.1.0).
+        // (keepRefusedMoney()): the same word again is that row, settled or kept.
         if ((bool) ($options['gateway_moved'] ?? false) && !self::$staffWayOut && $amount !== null && (string) ($options['transaction_id'] ?? '') === '') {
             $keptBare = self::refundUnderReference($paymentId, self::bareReference(paymentId: $paymentId, amount: $amount));
 
@@ -5135,23 +5278,10 @@ class PaymentLedger
 
         // Idempotency first and cheapest: an already-refunded original is a
         // FINISHED operation, not an error and not an invitation to write.
-        if ($type === self::TYPE_PAYMENT && $status === self::STATUS_REFUNDED) {
-            return self::refundResult(
-                self::OUTCOME_ALREADY_REFUNDED,
-                reason: "payment #{$paymentId} is already refunded",
-            );
-        }
+        $unrefundable = self::unrefundable(paymentId: $paymentId, type: $type, status: $status);
 
-        if ($type !== self::TYPE_PAYMENT || $status !== self::STATUS_COMPLETED) {
-            return self::refundResult(
-                self::OUTCOME_NOT_REFUNDABLE,
-                reason: sprintf(
-                    'payment #%d is %s/%s; only a completed payment holds money to return',
-                    $paymentId,
-                    $type !== '' ? $type : '?',
-                    $status !== '' ? $status : '?',
-                ),
-            );
+        if ($unrefundable !== null) {
+            return self::refundResult(outcome: $unrefundable['outcome'], reason: $unrefundable['reason']);
         }
 
         // A retry is a retry whatever it asks for, so this is asked before any
@@ -5189,7 +5319,7 @@ class PaymentLedger
 
         // A provider refund staff resolved through the way out (any report: the core's or one its gateway listed,
         // matched by the provider id, else by the report the gateway names) is never booked over that resolution:
-        // it comes back once as a new report that holds the refund block (since 2.1.0).
+        // it comes back once as a new report that holds the refund block.
         $reportId = (string) ($options['report_id'] ?? '');
         $resolved = (bool) ($options['gateway_moved'] ?? false) && ($reference !== '' || $reportId !== '') ? self::resolvedByStaff(paymentId: $paymentId, providerRefundId: $reference, reportId: $reportId, options: $options) : null;
 
@@ -5230,7 +5360,7 @@ class PaymentLedger
 
         if (!$gatewayMoved) {
             $unbooked = self::unbookedProviderRefunds(orderId: $orderId);
-            $blocked = self::unbookedRefusal(unbooked: $unbooked);
+            $blocked = self::blockRefusal(orderId: $orderId, unbooked: $unbooked);
 
             if ($blocked !== null) {
                 return self::refundResult(outcome: self::OUTCOME_BLOCKED, reason: $blocked);
@@ -5248,7 +5378,7 @@ class PaymentLedger
         if (!$remainder->isPositive()) {
             return self::refundResult(
                 self::OUTCOME_NOTHING_LEFT,
-                reason: sprintf('payment #%d has no refundable remainder left', $paymentId),
+                reason: StaffWords::of('COM_ALFA_REFUSE_REFUND_NOTHING_LEFT', $paymentId),
             );
         }
 
@@ -5272,12 +5402,7 @@ class PaymentLedger
         if ($amount !== null && !$amount->getCurrency()->equals($remainder->getCurrency())) {
             return self::refundResult(
                 self::OUTCOME_NOT_REFUNDABLE,
-                reason: sprintf(
-                    'refund requested in %s, order #%d is in %s; convert before refunding',
-                    $amount->getCurrency()->getCode(),
-                    $orderId,
-                    $remainder->getCurrency()->getCode(),
-                ),
+                reason: StaffWords::of('COM_ALFA_REFUSE_AMOUNT_CURRENCY', $amount->getCurrency()->getCode(), $orderId, $remainder->getCurrency()->getCode()),
             );
         }
 
@@ -5301,12 +5426,7 @@ class PaymentLedger
         if ($requested->greaterThan($remainder)) {
             return self::refundResult(
                 self::OUTCOME_NOT_REFUNDABLE,
-                reason: sprintf(
-                    'requested %s, refundable remainder on payment #%d is %s',
-                    $requested->format(),
-                    $paymentId,
-                    $remainder->format(),
-                ),
+                reason: self::pastPayment(requested: $requested, paymentId: $paymentId, left: $remainder),
             );
         }
 
@@ -5328,12 +5448,7 @@ class PaymentLedger
                 self::OUTCOME_NOT_REFUNDABLE,
                 reason: $reserved->isPositive()
                     ? self::reservedRefusal(requested: $requested, orderId: $orderId, left: $left, reserved: $reserved, unbooked: $unbooked)
-                    : sprintf(
-                        'requested %s, order #%d has %s refundable; store credit already returned counts as paid out',
-                        $requested->format(),
-                        $orderId,
-                        $pool->format(),
-                    ),
+                    : self::pastOrder(requested: $requested, orderId: $orderId, left: $pool),
             );
         }
 
@@ -5400,12 +5515,18 @@ class PaymentLedger
         self::$startRefused = null;
 
         try {
-            $refundId = static::create(data: $data, refundStart: !$gatewayMoved);
+            // A refund core or the Standard method books is staff's, pressed on the payment or asked over the REST API;
+            // money a provider moved is, when staff decide on its report (recordReportedRefund()).
+            $refundId = static::create(
+                data: $data,
+                refundStart: !$gatewayMoved,
+                byHand: self::byHand(staff: !$gatewayMoved && empty($options['plugin']), writer: $gatewayMoved ? '' : (string) ($options['plugin'] ?? '')),
+            );
         } catch (Throwable $e) {
             // A failure that ended the caller's transaction is the caller's to
             // hear: the answers below would be given outside it. That includes a
             // deadlock after create() released its level (on the row's timeline
-            // entry), which leaves the driver's count open (since 2.1.1).
+            // entry), which leaves the driver's count open.
             if ($nested && (!TransactionState::isOpen(self::db()) || TransactionState::endedBy(self::db(), $e))) {
                 if ($gatewayMoved) {
                     self::ensureLogger();
@@ -5414,7 +5535,7 @@ class PaymentLedger
                             'Payment #%d: gateway refund of %.2f succeeded but the ledger row was not written (%s); reconcile manually.',
                             $paymentId,
                             $writeAmount,
-                            $e->getMessage(),
+                            ErrorText::of($e),
                         ),
                         Log::CRITICAL,
                         'com_alfa.payments',
@@ -5427,6 +5548,8 @@ class PaymentLedger
             $refundId = false;
             $createFailure = $e;
             self::$writeThrew = true;
+            LedgerFailures::note();
+            Log::add('[PaymentLedger] refundPayment(): the refund of payment #' . $paymentId . ' was not written: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
         }
 
         if ($refundId !== false) {
@@ -5442,7 +5565,7 @@ class PaymentLedger
         // an exception's message is carried along, because "the write threw"
         // and "the write declined" need different fixes and the log line is
         // the only place that distinction survives.
-        $why = $createFailure === null ? 'rejected' : 'threw: ' . $createFailure->getMessage();
+        $why = $createFailure === null ? 'rejected' : 'threw: ' . ErrorText::of($createFailure);
 
         // A PROVIDER RETRY THAT REACHED THE LOCK SECOND. The early check ran
         // before the lock, so a concurrent booking of the same reference is
@@ -5468,7 +5591,7 @@ class PaymentLedger
 
             return self::refundResult(
                 self::OUTCOME_UNRECONCILED,
-                reason: sprintf('gateway refund of %.2f is not in the books; reconcile manually', $writeAmount),
+                reason: StaffWords::of('COM_ALFA_REFUSE_REFUND_NOT_BOOKED', $requested->format(), $paymentId),
             );
         }
 
@@ -5489,7 +5612,7 @@ class PaymentLedger
 
         // A start the books' own caps refused under the lock (a concurrent booking took the room after the checks
         // above): the books are asked once more, and the answer is the refusal a start asked now gets, with its
-        // sentence, never a failure to retry (since 2.1.0).
+        // sentence, never a failure to retry.
         if ($createFailure === null && !$gatewayMoved) {
             $now = self::getRaw(id: $paymentId);
             $remainderNow = $now === null ? Money::zero($requested->getCurrency()) : self::bookedRemainder(original: $now);
@@ -5498,25 +5621,25 @@ class PaymentLedger
             if ($requested->greaterThan($remainderNow)) {
                 return self::refundResult(
                     self::OUTCOME_NOT_REFUNDABLE,
-                    reason: sprintf('requested %s, refundable remainder on payment #%d is %s', $requested->format(), $paymentId, $remainderNow->format()),
+                    reason: self::pastPayment(requested: $requested, paymentId: $paymentId, left: $remainderNow),
                 );
             }
 
             if ($requested->greaterThan($poolNow)) {
                 return self::refundResult(
                     self::OUTCOME_NOT_REFUNDABLE,
-                    reason: sprintf('requested %s, order #%d has %s refundable; store credit already returned counts as paid out', $requested->format(), $orderId, $poolNow->format()),
+                    reason: self::pastOrder(requested: $requested, orderId: $orderId, left: $poolNow),
                 );
             }
         }
 
         return self::refundResult(
             self::OUTCOME_FAILED,
-            reason: sprintf('the refund row for payment #%d was rejected by the ledger', $paymentId),
+            reason: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'),
         );
     }
 
-    //  THE REFUND RESERVATION (2.1.0)
+    //  THE REFUND RESERVATION
     //
     //  A refund that a provider must be asked to make is decided and RESERVED
     //  first, under the order's short lock, as a refund row in the books that
@@ -5546,7 +5669,7 @@ class PaymentLedger
      * the form's maximum ({@see self::refundFormMaximum()}: the payment's
      * remainder less its own reservations, held to what the order may still
      * refund less every reservation, chargebacks included), decided under the
-     * lock from the same figures (round 8d); it is not the payment's coverage
+     * lock from the same figures; it is not the payment's coverage
      * and not the row's refund type. A resend is never decided again: it is the
      * same reservation, sent with the same key.
      *
@@ -5584,7 +5707,7 @@ class PaymentLedger
         $original = $paymentId > 0 ? self::getRaw($paymentId) : null;
 
         if ($original === null) {
-            return $refused(self::OUTCOME_NOT_REFUNDABLE, sprintf('payment #%d does not exist', $paymentId));
+            return $refused(self::OUTCOME_NOT_REFUNDABLE, StaffWords::of('COM_ALFA_REFUSE_PAYMENT_GONE', $paymentId));
         }
 
         $orderId = (int) ($original->id_order ?? 0);
@@ -5592,7 +5715,7 @@ class PaymentLedger
         try {
             $currency = OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return $refused(self::OUTCOME_NOT_REFUNDABLE, $e->getMessage());
+            return $refused(self::OUTCOME_NOT_REFUNDABLE, StaffWords::read($e->why()));
         }
 
         if ((string) ($original->payment_method_type ?? '') === self::METHOD_TYPE_CREDIT) {
@@ -5621,7 +5744,7 @@ class PaymentLedger
             if (!self::lockOrders($db, $orderId)) {
                 TransactionState::rollBackLevel($db);
 
-                return $refused(self::OUTCOME_RACED, sprintf('order #%d could not be locked; nothing was written', $orderId));
+                return $refused(self::OUTCOME_RACED, StaffWords::of('COM_ALFA_REFUSE_ORDER_BUSY', $orderId));
             }
 
             $decided = self::reserveDecision(paymentId: $paymentId, orderId: $orderId, amount: $amount, options: $options);
@@ -5658,7 +5781,7 @@ class PaymentLedger
                 $why = self::takeStartRefusal();
                 TransactionState::rollBackLevel($db);
 
-                return $refused($why['outcome'] ?? self::OUTCOME_FAILED, $why['reason'] ?? sprintf('the reservation of a refund of payment #%d was refused by the ledger', $paymentId));
+                return $refused($why['outcome'] ?? self::OUTCOME_FAILED, $why['reason'] ?? StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
             }
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
@@ -5676,6 +5799,56 @@ class PaymentLedger
             'full' => $decided['full'],
             'reason' => '',
         ];
+    }
+
+    /**
+     * Why a payment row holds no money to refund, or null while it does: it is refunded already, it is no payment, or
+     * it is not completed.
+     *
+     * @param int $paymentId The row.
+     * @param string $type Its payment_type.
+     * @param string $status Its transaction_status.
+     *
+     * @return array{outcome: string, reason: string}|null
+     *
+     * @since  3.0.0
+     */
+    private static function unrefundable(int $paymentId, string $type, string $status): ?array
+    {
+        return match (true) {
+            $type !== self::TYPE_PAYMENT => ['outcome' => self::OUTCOME_NOT_REFUNDABLE, 'reason' => StaffWords::of('COM_ALFA_REFUSE_REFUND_NOT_PAYMENT', $paymentId)],
+            $status === self::STATUS_REFUNDED => ['outcome' => self::OUTCOME_ALREADY_REFUNDED, 'reason' => StaffWords::of('COM_ALFA_REFUSE_REFUND_ALREADY', $paymentId)],
+            $status !== self::STATUS_COMPLETED => ['outcome' => self::OUTCOME_NOT_REFUNDABLE, 'reason' => StaffWords::of('COM_ALFA_REFUSE_REFUND_NOT_COMPLETED', $paymentId, OrderEvidence::statusName($status))],
+            default => null,
+        };
+    }
+
+    /**
+     * Why a refund is more than its payment has left, for staff.
+     *
+     * @param Money $requested The refund asked.
+     * @param int $paymentId The payment.
+     * @param Money $left What it has left to refund.
+     *
+     * @since  3.0.0
+     */
+    private static function pastPayment(Money $requested, int $paymentId, Money $left): string
+    {
+        return StaffWords::of('COM_ALFA_REFUSE_REFUND_PAST_PAYMENT', $requested->format(), $paymentId, $left->format());
+    }
+
+    /**
+     * Why a refund is more than its order has left, for staff.
+     *
+     * @param Money $requested The refund asked.
+     * @param int $orderId The order.
+     * @param Money $left What it has left to refund.
+     *
+     * @since  3.0.0
+     */
+    private static function pastOrder(Money $requested, int $orderId, Money $left): string
+    {
+        return StaffWords::of('COM_ALFA_REFUSE_REFUND_PAST_ORDER', $requested->format(), $orderId, $left->format());
     }
 
     /**
@@ -5697,33 +5870,23 @@ class PaymentLedger
         $original = self::getRaw($paymentId);
 
         if ($original === null || (int) $original->id_order !== $orderId) {
-            return ['refused' => ['outcome' => self::OUTCOME_RACED, 'reason' => sprintf('payment #%d changed while its order was locked; nothing was written', $paymentId)]];
+            return ['refused' => ['outcome' => self::OUTCOME_RACED, 'reason' => StaffWords::of('COM_ALFA_REFUSE_PAYMENT_CHANGED', $paymentId)]];
         }
 
-        $type = (string) ($original->payment_type ?? '');
-        $status = (string) ($original->transaction_status ?? '');
+        $unrefundable = self::unrefundable(paymentId: $paymentId, type: (string) ($original->payment_type ?? ''), status: (string) ($original->transaction_status ?? ''));
 
-        if ($type === self::TYPE_PAYMENT && $status === self::STATUS_REFUNDED) {
-            return ['refused' => ['outcome' => self::OUTCOME_ALREADY_REFUNDED, 'reason' => sprintf('payment #%d is already refunded', $paymentId)]];
-        }
-
-        if ($type !== self::TYPE_PAYMENT || $status !== self::STATUS_COMPLETED) {
-            return ['refused' => ['outcome' => self::OUTCOME_NOT_REFUNDABLE, 'reason' => sprintf(
-                'payment #%d is %s/%s; only a completed payment holds money to return',
-                $paymentId,
-                $type !== '' ? $type : '?',
-                $status !== '' ? $status : '?',
-            )]];
+        if ($unrefundable !== null) {
+            return ['refused' => $unrefundable];
         }
 
         // The double submit: a refund row written on the payment since the
         // decision was drawn (a reservation moves the mark as a booking does).
         if (\array_key_exists('mark', $options) && $options['mark'] !== null && (int) $options['mark'] !== RefundMark::of(paymentId: $paymentId)) {
-            return ['refused' => ['outcome' => self::OUTCOME_STALE, 'reason' => Text::sprintf('COM_ALFA_REFUND_STALE', $paymentId)]];
+            return ['refused' => ['outcome' => self::OUTCOME_STALE, 'reason' => StaffWords::of('COM_ALFA_REFUND_STALE', $paymentId)]];
         }
 
         $unbooked = self::reservationRead(orderId: $orderId);
-        $blocked = self::unbookedRefusal(unbooked: $unbooked);
+        $blocked = self::blockRefusal(orderId: $orderId, unbooked: $unbooked);
 
         if ($blocked !== null) {
             return ['refused' => ['outcome' => self::OUTCOME_BLOCKED, 'reason' => $blocked]];
@@ -5732,7 +5895,7 @@ class PaymentLedger
         $remainder = self::bookedRemainder(original: $original);
 
         if (!$remainder->isPositive()) {
-            return ['refused' => ['outcome' => self::OUTCOME_NOTHING_LEFT, 'reason' => sprintf('payment #%d has no refundable remainder left', $paymentId)]];
+            return ['refused' => ['outcome' => self::OUTCOME_NOTHING_LEFT, 'reason' => StaffWords::of('COM_ALFA_REFUSE_REFUND_NOTHING_LEFT', $paymentId)]];
         }
 
         $own = self::reservedTotal(unbooked: self::reservationsOf(unbooked: $unbooked, paymentId: $paymentId), orderId: $orderId);
@@ -5751,18 +5914,13 @@ class PaymentLedger
         }
 
         if ($requested->greaterThan($remainder)) {
-            return ['refused' => ['outcome' => self::OUTCOME_NOT_REFUNDABLE, 'reason' => sprintf(
-                'requested %s, refundable remainder on payment #%d is %s',
-                $requested->format(),
-                $paymentId,
-                $remainder->format(),
-            )]];
+            return ['refused' => ['outcome' => self::OUTCOME_NOT_REFUNDABLE, 'reason' => self::pastPayment(requested: $requested, paymentId: $paymentId, left: $remainder)]];
         }
 
         if ($requested->greaterThan($left)) {
             return ['refused' => ['outcome' => self::OUTCOME_NOT_REFUNDABLE, 'reason' => $reserved->isPositive()
                 ? self::reservedRefusal(requested: $requested, orderId: $orderId, left: $left, reserved: $reserved, unbooked: $unbooked)
-                : sprintf('requested %s, order #%d has %s refundable; store credit already returned counts as paid out', $requested->format(), $orderId, $pool->format())]];
+                : self::pastOrder(requested: $requested, orderId: $orderId, left: $pool)]];
         }
 
         $paymentRefusal = self::paymentReservedRefusal(paymentId: $paymentId, requested: $requested, unbooked: $unbooked, orderId: $orderId);
@@ -5776,7 +5934,7 @@ class PaymentLedger
         $room = self::money($original->amount, $orderId)->abs()
             ->subtract(self::money(self::sumRefundsAgainst($paymentId), $orderId))
             ->subtract($own);
-        // 'full' (main's L17 rule, round 8d): the reservation takes EVERYTHING left to refund on this payment now, net:
+        // 'full': the reservation takes EVERYTHING left to refund on this payment now, net:
         // the form's maximum (refundFormMaximum(): the payment's remainder less its own reservations, held to what the
         // order may still refund less every reservation), from the same figures read here under the lock. Never the
         // payment's coverage (flipIfCovered() keeps its own test) and never the row's refund type.
@@ -5821,18 +5979,18 @@ class PaymentLedger
      * reconcile, duplicate or invalid); logged CRITICAL and notified. refund_id names
      * that row: a retried settleRefund() of the same word books it once the books have room. The same keeps the
      * provider's word when the reservation's payment is no longer collected (staff set it pending or cancelled while
-     * the provider was asked), whatever the order's other payments hold (since 2.1.0).
+     * the provider was asked), whatever the order's other payments hold.
      *
      * A later word about the refund core keeps for staff on the row it names (another figure under its provider id,
      * or with no id about the request's one refund it keeps; a settle after a hold) is only added to that row's
      * report: OUTCOME_UNRECONCILED naming the row, nothing booked or changed, and the retry of the row's first word no
-     * longer books it once the report shows more than one word ({@see self::keptWordAdded()}; since 2.1.0). Record
+     * longer books it once the report shows more than one word ({@see self::keptWordAdded()}). Record
      * this refund books the report's latest settled figure on the row itself. A provider refund id the row does not
      * carry (also on a row core keeps with none) is ANOTHER refund: booked or kept on a row of its own beside it,
      * never added to this one ({@see self::anotherRefund()}); except the request's one refund core keeps with no id,
      * named with its id at a figure its report shows: that refund identified, added, and the row takes the id. A
      * provider refund id no row of the payment carries, named on a reservation that is already settled or released, is
-     * a new refund too: booked on a row of its own when the books take it, else kept there (round 8c).
+     * a new refund too: booked on a row of its own when the books take it, else kept there.
      *
      * With no provider id, one request key is one refund (its reservation booked with no provider id, or the first
      * such refund beyond it): the same figure again is a duplicate; a different figure is never booked by itself
@@ -5840,14 +5998,14 @@ class PaymentLedger
      * (OUTCOME_UNRECONCILED): with no provider id that word is named by its figure, so each different figure keeps a
      * row of its own, also when the gateway names one of those rows ({@see self::figureWordElsewhere()}); once staff
      * resolved that refund through the way out, every later word under the key comes back for them the same way,
-     * once per figure (since 2.1.0).
+     * once per figure.
      *
      * A provider refund staff resolved through the way out, whatever report it was listed under (the core's or the
      * gateway's own), matched by its provider id or else by the report the gateway names ('report_id'), is never
      * booked over that resolution: it comes back once for staff (OUTCOME_UNRECONCILED; on this reservation while
      * it is still open under its request, else on a row of its own); once staff resolved it again, the same word
      * at the same figure only writes a WARNING line to the payments log (OUTCOME_DUPLICATE). A report staff
-     * recorded is a duplicate of the row it booked (since 2.1.0).
+     * recorded is a duplicate of the row it booked.
      *
      * Answers: OUTCOME_OK (refund_id the booked row); OUTCOME_DUPLICATE (this provider refund is already on a refund
      * row of the payment: nothing written); OUTCOME_UNRECONCILED; OUTCOME_REFUSED (not a reservation, another
@@ -5862,7 +6020,7 @@ class PaymentLedger
      *                       (string: the calling payment plugin's element), 'report_id' (string: the report
      *                       the gateway lists or listed this provider refund under, exactly as listed: a report
      *                       staff recorded is a duplicate of its row; one staff resolved comes back once for
-     *                       staff, also with no provider id; since 2.1.0).
+     *                       staff, also with no provider id).
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
      *
@@ -5870,7 +6028,7 @@ class PaymentLedger
      */
     public static function settleRefund(int $reservationId, Money $amount, ?string $providerRefundId, array $options = []): array
     {
-        // One transaction under the order's lock, from the first read to the commit (round 8d).
+        // One transaction under the order's lock, from the first read to the commit.
         $framed = self::inWord(rowId: $reservationId, word: static fn (): array => self::settleRefund(reservationId: $reservationId, amount: $amount, providerRefundId: $providerRefundId, options: $options));
 
         if ($framed !== null) {
@@ -5892,7 +6050,7 @@ class PaymentLedger
 
         // Another provider refund (a refund id the row does not carry) is booked or kept on a row of its own below. An
         // id-less word named by its figure at another figure is a word of its own; a later word about the refund core
-        // keeps for staff on this row is only added to what staff see (since 2.1.0).
+        // keeps for staff on this row is only added to what staff see.
         $added = $another ? null : self::figureWordElsewhere(row: $row, kind: self::REPORT_STATUS_SETTLED, figure: $amount, providerRefundId: $providerRefundId, options: $options)
             ?? self::keptWordAdded(row: $row, kind: self::REPORT_STATUS_SETTLED, figure: $amount, providerRefundId: $providerRefundId);
 
@@ -5912,7 +6070,7 @@ class PaymentLedger
         $uncollected = self::uncollected(paymentId: $paymentId);
 
         // Another provider refund than the one the row carries (or than none, on a row core keeps for staff): its own row,
-        // beside it, booked when the books take it, else kept for staff; never merged into this row (since 2.1.0).
+        // beside it, booked when the books take it, else kept for staff; never merged into this row.
         if ($another) {
             return self::ownRow(row: $row, amount: $amount, providerRefundId: (string) $providerRefundId, options: $options, settled: true, keep: $uncollected);
         }
@@ -5948,7 +6106,7 @@ class PaymentLedger
 
         if ($split['outcome'] !== self::OUTCOME_OK) {
             return $split['outcome'] === self::OUTCOME_UNRECONCILED
-                ? self::refusedPart(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: $split['reason'])
+                ? self::refusedPart(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: self::booksReason())
                 : self::refundResult(outcome: $split['outcome'], reason: $split['reason']);
         }
 
@@ -5973,13 +6131,13 @@ class PaymentLedger
      * id than the one the reservation carries: that provider refund is held on its own
      * pending row beside it (its figure is then required). When the reservation's payment is no longer collected
      * (staff set it pending or cancelled while the provider was asked) the held row is kept as it is and holds the
-     * refund block, reported pending until the payment is collected again: OUTCOME_UNRECONCILED (since 2.1.0). A
+     * refund block, reported pending until the payment is collected again: OUTCOME_UNRECONCILED. A
      * hold about the refund core keeps for staff on the row it names (a hold after a settle, another figure under the
      * same identity) is only added to that row's report: OUTCOME_UNRECONCILED naming the row, nothing re-figured,
-     * re-marked or split ({@see self::keptWordAdded()}; since 2.1.0); a provider refund id the row does not carry is
+     * re-marked or split ({@see self::keptWordAdded()}); a provider refund id the row does not carry is
      * another refund, held on a row of its own ({@see self::anotherRefund()}). A provider refund id no row of the
      * payment carries, named on a reservation that is already settled or released, is a new refund: held on a pending
-     * row of its own that waits for staff, listed pending and blocking (its figure is then required; round 8c).
+     * row of its own that waits for staff, listed pending and blocking (its figure is then required).
      *
      * Answers: OUTCOME_RESERVED (refund_id the row that now reserves it); OUTCOME_DUPLICATE (already so: nothing
      * written); OUTCOME_UNRECONCILED; OUTCOME_REFUSED; OUTCOME_RACED or OUTCOME_FAILED.
@@ -5996,7 +6154,7 @@ class PaymentLedger
      */
     public static function holdRefund(int $reservationId, ?string $providerRefundId, ?Money $amount = null, array $options = []): array
     {
-        // One transaction under the order's lock, from the first read to the commit (round 8d).
+        // One transaction under the order's lock, from the first read to the commit.
         $framed = self::inWord(rowId: $reservationId, word: static fn (): array => self::holdRefund(reservationId: $reservationId, providerRefundId: $providerRefundId, amount: $amount, options: $options));
 
         if ($framed !== null) {
@@ -6014,7 +6172,7 @@ class PaymentLedger
 
         // Another provider refund (a refund id the row does not carry) is held on a row of its own below. An id-less
         // word named by its figure at another figure is a word of its own; a later word about the refund core keeps
-        // for staff on this row is only added to what staff see (since 2.1.0).
+        // for staff on this row is only added to what staff see.
         $added = $another ? null : self::figureWordElsewhere(row: $row, kind: self::REPORT_STATUS_PENDING, figure: $amount, providerRefundId: $providerRefundId, options: $options)
             ?? self::keptWordAdded(row: $row, kind: self::REPORT_STATUS_PENDING, figure: $amount, providerRefundId: $providerRefundId);
 
@@ -6046,7 +6204,7 @@ class PaymentLedger
     }
 
     /**
-     * A later provider word about a word core keeps for staff (since 2.1.0). A word is KEPT while core holds it on a
+     * A later provider word about a word core keeps for staff. A word is KEPT while core holds it on a
      * row for staff: a refund row of a payment, pending or authorized, that carries the mark EVENT_REFUND_UNRECONCILED
      * and whose report core lists (a settle or hold kept while its payment was not collected or the books refused it,
      * a word beyond its request or kept after a staff resolution, a part split off a reservation, a reservation that
@@ -6060,7 +6218,7 @@ class PaymentLedger
      *  - the row's latest word again: nothing is written (OUTCOME_UNRECONCILED naming the row);
      *  - any other figure, a hold after a settle, a settle after a hold, a failure or release the provider reports
      *    about it (releaseRefund(): it never ends a row that keeps a word for staff), or an EARLIER word of the row
-     *    again (the provider's latest word is that one now: main's N8-1, arrival order, repeats included): the row's
+     *    again (the provider's latest word is that one now, arrival order, repeats included): the row's
      *    report records it: it shows every figure and id received, latest first, with its kind, and Record this refund
      *    books the latest settled figure received ({@see self::unreconciledMarks()}); one timeline entry per word
      *    (EVENT_REFUND_WORD_ADDED), and the payments log and the danger notification name the words.
@@ -6068,7 +6226,7 @@ class PaymentLedger
      * refund (its request's one refund while core keeps it, however core kept it: {@see self::idlessUnderKey()}). A
      * different provider refund id is a different refund, booked or kept on a row of its own
      * ({@see self::anotherRefund()}), except the request's one refund kept with no provider id named with its id at
-     * the same figure (main's N8-2): the row takes that id with the word. A word with no provider id that is named by
+     * the same figure: the row takes that id with the word. A word with no provider id that is named by
      * its figure (kept beyond its request's booked refund, or bare) is about this row only at its figure
      * ({@see self::figureWordElsewhere()}).
      * The answer is then OUTCOME_UNRECONCILED naming the row (refund_id > 0): it stays listed and blocking, and
@@ -6106,7 +6264,7 @@ class PaymentLedger
 
         $failure = \in_array($kind, [self::STATUS_FAILED, self::STATUS_CANCELLED], true);
         $id = $providerRefundId ?? '';
-        // The provider names the refund this row keeps with no provider id with its id (N8-2): the row takes it.
+        // The provider names the refund this row keeps with no provider id with its id: the row takes it.
         $takesId = $id !== '' && !$failure && self::providerIdOf(row: $row) === null;
         $report = self::REPORT_RESERVATION_PREFIX . (int) $row->id;
         $named = $id !== '' ? $id : 'no provider id';
@@ -6117,11 +6275,11 @@ class PaymentLedger
             if (!self::lockOrders($db, $orderId)) {
                 TransactionState::rollBackLevel($db);
 
-                return self::retryLater(rowId: (int) $row->id);
+                return self::retryLater();
             }
 
             // The row as it is under the lock: booked, released or no longer kept meanwhile, the caller answers as it
-            // does for such a row (R8-2: never a word added to a row that no longer keeps one).
+            // does for such a row (never a word added to a row that no longer keeps one).
             $now = self::getRaw(id: (int) $row->id);
             $mark = $now !== null && \in_array((string) $now->transaction_status, self::REFUND_RESERVING_STATUSES, true) && self::keepsForStaff(row: $now)
                 ? (self::unreconciledMarks(orderId: $orderId)[(int) $now->id] ?? null)
@@ -6146,7 +6304,7 @@ class PaymentLedger
             $verb = $kind === self::REPORT_STATUS_PENDING ? 'holds' : 'settled';
             $said = $failure ? sprintf('reports %s', $kind === self::STATUS_CANCELLED ? 'not made (cancelled)' : 'failed') : sprintf('%s %s', $verb, $figure->format());
 
-            // The row's own one word again, decided here (R8-2): the caller answers as it did.
+            // The row's own one word again, decided here: the caller answers as it did.
             if (!$takesId && \count($words) === 1 && $same($words[0])) {
                 TransactionState::rollBackLevel($db);
 
@@ -6160,7 +6318,7 @@ class PaymentLedger
                 return self::refundResult(outcome: self::OUTCOME_UNRECONCILED, refundId: (int) $now->id, reason: sprintf('row #%d keeps this provider refund for staff and its report %s already shows this word as its latest (%s, %s): nothing was written', (int) $now->id, $report, $said, $named));
             }
 
-            // An earlier word of the row again is the provider's latest word now (N8-1: arrival order, repeats included).
+            // An earlier word of the row again is the provider's latest word now (arrival order, repeats included).
             $again = !$takesId && array_filter(\array_slice($words, 1), $same) !== [];
 
             if ($takesId) {
@@ -6178,7 +6336,7 @@ class PaymentLedger
                 if (self::updateIfStatus((int) $now->id, ['id_order' => $orderId, 'transaction_id' => $id], (string) $now->transaction_status, bookkeeping: true) !== self::WRITE_OK) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::retryLater(rowId: (int) $now->id);
+                    return self::retryLater();
                 }
 
                 self::logIdentified(row: $now, providerRefundId: $id, key: $identifiedKey);
@@ -6323,7 +6481,7 @@ class PaymentLedger
      */
     private static function wordsNotice(array $words): array
     {
-        return NotificationText::join(items: array_map(
+        return NotificationText::items(items: array_map(
             static fn (array $word): array => NotificationText::key(
                 match ($word['kind']) {
                     self::REPORT_STATUS_PENDING => 'COM_ALFA_NOTIFY_WORD_HELD',
@@ -6337,16 +6495,16 @@ class PaymentLedger
                 $word['at'],
             ),
             $words,
-        ), separator: '; ');
+        ));
     }
 
     /**
      * Whether a provider word under a refund id is ANOTHER refund than the one a row holds: an id the row does not carry,
      * where the row carries one, or any id where the row is one core keeps for staff with none. A different provider
      * refund id is different money: it is booked or kept on a row of its own, never added to another id's row or
-     * answered as its duplicate (main's correction of 20 October). A reservation still open under its request with no
-     * provider id takes the request's refund under the provider's id, as before. One exception (main's N8-2, round
-     * 8c): the request's ONE refund core keeps with no provider id (its reservation, or 'beyond:' and the key), named
+     * answered as its duplicate. A reservation still open under its request with no
+     * provider id takes the request's refund under the provider's id. One exception:
+     * the request's ONE refund core keeps with no provider id (its reservation, or 'beyond:' and the key), named
      * with a provider id at a figure its report shows, is that refund being identified, not another one: the word is
      * added to the row, which takes the id ({@see self::keptWordAdded()}); another figure with an id is another refund.
      *
@@ -6374,9 +6532,9 @@ class PaymentLedger
 
     /**
      * Whether a word with a provider id at this figure names the request's ONE refund that core keeps on this row with
-     * no provider id (main's N8-2): the row is the request's reservation or its 'beyond:' row of the key (never a word
+     * no provider id: the row is the request's reservation or its 'beyond:' row of the key (never a word
      * named by its figure: 'beyond:', the key, ':' and a figure, or a bare word), and its report shows a settled or
-     * held word at that figure (since 2.1.0).
+     * held word at that figure.
      *
      * @param object $row The kept row (id, id_order, transaction_id, amount).
      * @param Money|null $figure The word's figure; null with $whole = the figure the report states, else none.
@@ -6417,7 +6575,7 @@ class PaymentLedger
     /**
      * Whether a refund row's reference is the core's own of a request's ONE refund with no provider id: its reservation
      * (REPORT_REQUEST_PREFIX and the key) or the first such refund beyond it (REFUND_BEYOND_PREFIX and the key); never
-     * a word named by its figure (REFUND_BEYOND_PREFIX, the key, ':' and the figure) or a bare word (since 2.1.0).
+     * a word named by its figure (REFUND_BEYOND_PREFIX, the key, ':' and the figure) or a bare word.
      *
      * @param string $reference The row's transaction_id.
      *
@@ -6430,8 +6588,8 @@ class PaymentLedger
     }
 
     /**
-     * The id given late for the request's one refund BOOKED with no provider id (main's decision of round 8d, as N8-2
-     * for a kept one): a word with a provider refund id no row carries, at the booked figure, naming that refund (its
+     * The id given late for the request's one refund BOOKED with no provider id (as for
+     * a kept one): a word with a provider refund id no row carries, at the booked figure, naming that refund (its
      * reservation, or its request key) is that refund being identified, not another one. The booked row takes the id
      * (a bookkeeping write), the identification is on the order's timeline (EVENT_REFUND_IDENTIFIED), and the answer
      * is OUTCOME_DUPLICATE naming it: nothing is booked twice. Asked inside the word's frame ({@see self::inWord()}).
@@ -6504,10 +6662,10 @@ class PaymentLedger
      * The answer to a provider word with no refund id that names a row whose word is named by its figure (a word kept
      * beyond its request's booked refund: REFUND_BEYOND_PREFIX, the key, ':' and the figure; a bare word: the bare
      * reference of its payment and figure) at ANOTHER figure, or null. With no provider id such a word's figure is its
-     * identity (decision (b): one request key, one refund with no provider id; main's ruling of 20 October): another
+     * identity (one request key, one refund with no provider id): another
      * figure is another word, handled exactly as that word arriving by itself (kept on a row of its own for staff, or
      * for a bare settle booked when the books hold it, as refundPayment() with gateway_moved books it), never added to
-     * the row it names, which is untouched. Each such row is resolved on its own through the way out (since 2.1.0).
+     * the row it names, which is untouched. Each such row is resolved on its own through the way out.
      *
      * @param object $row The row the word names (id, id_order, id_refunded_payment, transaction_id).
      * @param string $kind REPORT_STATUS_SETTLED or REPORT_STATUS_PENDING.
@@ -6551,7 +6709,7 @@ class PaymentLedger
         $notTheirs = self::pluginRefusal(payment: $payment, options: $options);
 
         if ($notTheirs !== null) {
-            return self::keepNotTheirs(payment: $payment, amount: $figure, options: array_filter(['request_key' => $key !== '' ? $key : null]) + $passOn, why: sprintf('row #%d: %s', (int) $row->id, $notTheirs), held: $held);
+            return self::keepNotTheirs(payment: $payment, amount: $figure, options: array_filter(['request_key' => $key !== '' ? $key : null]) + $passOn + ['plugin' => $options['plugin']], why: sprintf('row #%d: %s', (int) $row->id, $notTheirs), held: $held);
         }
 
         if (!$bare) {
@@ -6581,7 +6739,7 @@ class PaymentLedger
             $kept = $id === false ? null : self::getRaw(id: (int) $id);
 
             if ($kept !== null) {
-                return self::unreconciledSettle(row: $kept, amount: $figure, providerRefundId: null, why: sprintf('held with no provider refund id at a figure other than the word on row #%d', (int) $row->id), waitForStaff: true, held: true);
+                return self::unreconciledSettle(row: $kept, amount: $figure, providerRefundId: null, why: NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_OTHER_AMOUNT', (int) $row->id), waitForStaff: true, held: true);
             }
 
             $existing = self::refundUnderReference((int) $payment->id, $own);
@@ -6600,7 +6758,7 @@ class PaymentLedger
     /**
      * The refund rows of a payment made for one of this site's refund requests (their creation recorded the request's
      * key) whose reference no longer carries it: a reservation held or kept under the provider's refund id. Any status,
-     * oldest first (since 2.1.0).
+     * oldest first.
      *
      * @param object $payment The payment (id, id_order).
      * @param string $key The request's key.
@@ -6651,7 +6809,7 @@ class PaymentLedger
     /**
      * The request's one refund BOOKED with no provider id, or null: its reservation booked with none (still under
      * REPORT_REQUEST_PREFIX and the key), else the first such refund beyond it (REFUND_BEYOND_PREFIX and the key),
-     * settled (since 2.1.0).
+     * settled.
      *
      * @param int $paymentId The payment.
      * @param string $key The request's key.
@@ -6677,8 +6835,7 @@ class PaymentLedger
      * The refund rows of a payment, beyond those already known, that hold a request's one refund outside the request's
      * reference: a row core keeps it on marked with the request's key (beyondDecision(), also under the provider's
      * id), and a row that carries a provider refund id one of those rows or a known one carries (one provider id, one
-     * refund: resurface() keeps it again under that id after a staff resolution). Any status, oldest first (R8-1,
-     * round 8c; since 2.1.0).
+     * refund: resurface() keeps it again under that id after a staff resolution). Any status, oldest first.
      *
      * @param object $payment The payment (id, id_order).
      * @param string $key The request's key.
@@ -6727,7 +6884,7 @@ class PaymentLedger
 
     /**
      * The refund rows of an order that took the provider's refund id as the one refund of a request
-     * ({@see self::EVENT_REFUND_IDENTIFIED}), by the request's key: their ids, oldest first (since 2.1.0).
+     * ({@see self::EVENT_REFUND_IDENTIFIED}), by the request's key: their ids, oldest first.
      *
      * @param int $orderId The order.
      * @param string $key The request's key.
@@ -6846,11 +7003,10 @@ class PaymentLedger
      * that ends. The reason is kept in the row's note. A row that keeps a word for staff is never ended or emptied here:
      * the provider's failure report about that word is added to its report (OUTCOME_UNRECONCILED naming the row,
      * listed and blocking; staff resolve it), and one naming another provider refund than the kept one, with no row
-     * of its own, ends nothing (OUTCOME_REFUSED); a release naming a provider id ends only that id's own row (since
-     * 2.1.0).
+     * of its own, ends nothing (OUTCOME_REFUSED); a release naming a provider id ends only that id's own row.
      *
      * Answers: OUTCOME_RELEASED; OUTCOME_DUPLICATE (already failed or cancelled: nothing written); OUTCOME_REFUSED
-     * (settled, or not a reservation: a settled refund is corrected in the payment form, R4); OUTCOME_UNRECONCILED (a
+     * (settled, or not a reservation: a settled refund is corrected in the payment form); OUTCOME_UNRECONCILED (a
      * row that keeps a word for staff: the failure added to its report); OUTCOME_RACED or OUTCOME_FAILED.
      *
      * @param int $reservationId A refund row of a payment, pending or authorized.
@@ -6868,7 +7024,7 @@ class PaymentLedger
      */
     public static function releaseRefund(int $reservationId, string $reason, array $options = []): array
     {
-        // One transaction under the order's lock, from the first read to the commit (round 8d).
+        // One transaction under the order's lock, from the first read to the commit.
         $framed = self::inWord(rowId: $reservationId, word: static fn (): array => self::releaseRefund(reservationId: $reservationId, reason: $reason, options: $options));
 
         if ($framed !== null) {
@@ -6892,7 +7048,7 @@ class PaymentLedger
 
         // A release or failure the provider reports about a word core keeps for staff never ends that row or drops the
         // word: it is added to the row's report (listed and blocking; staff resolve it). One naming another provider
-        // refund than the kept one, with no row of its own, ends nothing (since 2.1.0).
+        // refund than the kept one, with no row of its own, ends nothing.
         if (self::keepsForStaff(row: $row)) {
             return self::anotherRefund(row: $row, providerRefundId: $providerRefundId)
                 ? self::refundResult(outcome: self::OUTCOME_REFUSED, reason: sprintf('row #%d keeps another provider refund for staff and no row of %s is open: nothing was released', (int) $row->id, (string) $providerRefundId))
@@ -6973,7 +7129,7 @@ class PaymentLedger
 
     /**
      * One attempt of a reserved refund failed at the provider, and the request it was made for stands: the
-     * reservation is kept for the retry (since 2.2.1).
+     * reservation is kept for the retry.
      *
      * For the provider's definite failure of the refund it holds under $providerRefundId, when the gateway will try
      * again for the same request: never for an unknown outcome (nothing is sent then), and never when the request is
@@ -7233,7 +7389,7 @@ class PaymentLedger
 
     /**
      * Run one provider word, or a provider's release, entirely inside ONE transaction that holds the order's lock from
-     * before its first read to its commit (main's rule of round 8d, by construction): settleRefund(), holdRefund(),
+     * before its first read to its commit (by construction): settleRefund(), holdRefund(),
      * releaseRefund() and refundPayment() with gateway_moved call it first. Everything the word decides is read, decided
      * and written under that lock (rows and their marks together), and the answer is built from what was read or
      * written there: two words about one order queue on its lock and each sees the other's whole outcome. The row the
@@ -7276,7 +7432,7 @@ class PaymentLedger
      * those of the snapshot it took before the lock, which cannot see a delivery committed meanwhile, so one provider
      * refund could be booked twice. The one exception is core's own staff verb ({@see self::settleReport()}), whose
      * transaction takes the order's lock before it reads anything; a frame inside it defers its flip to the outermost
-     * commit as an outermost frame does, so no status automation runs under the verb's lock (since 2.1.1). The frame
+     * commit as an outermost frame does, so no status automation runs under the verb's lock. The frame
      * ends before its commit runs the work deferred to it, so a word raised there (the deferred flip's status
      * automation, a notification's listener) runs in a frame of its own.
      *
@@ -7362,7 +7518,7 @@ class PaymentLedger
         try {
             $currency = OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return $refuse($e->getMessage());
+            return $refuse(StaffWords::read($e->why()));
         }
 
         if ($providerRefundId !== null && ($providerRefundId === '' || !mb_check_encoding($providerRefundId, 'UTF-8'))) {
@@ -7379,13 +7535,13 @@ class PaymentLedger
         $notTheirs = $payment === null ? null : self::pluginRefusal(payment: $payment, options: $options);
 
         // Another plugin's payment: a release is refused (nothing moved); what the provider settled or holds is kept for
-        // staff, never refused (since 2.1.0).
+        // staff, never refused.
         if ($notTheirs !== null) {
             if ($releasing) {
                 return $refuse(sprintf('reservation #%d: %s', (int) $row->id, $notTheirs));
             }
 
-            // An id-less word named by its figure at another figure is a word of its own (since 2.1.0).
+            // An id-less word named by its figure at another figure is a word of its own.
             $elsewhere = self::figureWordElsewhere(row: $row, kind: $holding ? self::REPORT_STATUS_PENDING : self::REPORT_STATUS_SETTLED, figure: $amount, providerRefundId: $providerRefundId, options: $options);
 
             if ($elsewhere !== null) {
@@ -7393,7 +7549,7 @@ class PaymentLedger
             }
 
             // A word about the word core keeps for staff on the row it names: only added to what staff see; its own
-            // word again is that row's, never kept a second time on another row (since 2.1.0).
+            // word again is that row's, never kept a second time on another row.
             if (self::keepsForStaff(row: $row) && !self::anotherRefund(row: $row, providerRefundId: $providerRefundId, figure: $amount, whole: $amount === null)) {
                 return ['result' => self::keptWordAdded(row: $row, kind: $holding ? self::REPORT_STATUS_PENDING : self::REPORT_STATUS_SETTLED, figure: $amount, providerRefundId: $providerRefundId)
                     ?? self::keptAnswer(row: $row, what: sprintf('the provider\'s word about refund #%d', (int) $row->id))];
@@ -7483,9 +7639,9 @@ class PaymentLedger
         }
 
         // A provider refund id no row of the payment carries, named on a reservation that is settled or released: a NEW
-        // refund (main's rule of 20 October; round 8c), whatever state the reservation is in. A
+        // refund, whatever state the reservation is in. A
         // settle is booked on a row of its own when the books take it, else kept there for staff; a hold is held on a
-        // row of its own that waits for staff, listed PENDING and blocking (R3-1). Never merged into the reservation.
+        // row of its own that waits for staff, listed PENDING and blocking. Never merged into the reservation.
         if (!$releasing && $providerRefundId !== null && $owner === null && $payment !== null && !\in_array($status, self::REFUND_RESERVING_STATUSES, true)) {
             // The request's one refund BOOKED with no provider id, named with an id at its figure: that refund being
             // identified: it takes the id; DUPLICATE. Only a stated figure identifies it: a hold with none could be
@@ -7526,11 +7682,11 @@ class PaymentLedger
     }
 
     /**
-     * A provider hold under a refund id no row of the payment carries, naming a reservation that is settled or released
-     * (round 8c): a new refund, held on a pending row of its own (the provider-fact door: it reserves its figure)
+     * A provider hold under a refund id no row of the payment carries, naming a reservation that is settled or released:
+     * a new refund, held on a pending row of its own (the provider-fact door: it reserves its figure)
      * marked held and waiting for staff, so the core lists its report PENDING and it holds the refund block until staff
-     * decide (R3-1); a later settle of it is added to that report ({@see self::keptWordAdded()}). The same hold
-     * delivered twice finds the one row (since 2.1.0).
+     * decide; a later settle of it is added to that report ({@see self::keptWordAdded()}). The same hold
+     * delivered twice finds the one row.
      *
      * @param object $row The reservation it names (settled, failed or cancelled).
      * @param Money $amount The provider's figure.
@@ -7558,7 +7714,7 @@ class PaymentLedger
         $kept = $id === false ? null : self::getRaw(id: (int) $id);
 
         if ($kept !== null) {
-            return self::unreconciledSettle(row: $kept, amount: $amount, providerRefundId: $providerRefundId, why: sprintf('held under a provider refund id no row carried, naming reservation #%d, which is %s', (int) $row->id, (string) $row->transaction_status), waitForStaff: true, held: true);
+            return self::unreconciledSettle(row: $kept, amount: $amount, providerRefundId: $providerRefundId, why: NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_ENDED', (int) $row->id, OrderEvidence::statusText(status: (string) $row->transaction_status)->parameter()), waitForStaff: true, held: true);
         }
 
         // Another delivery held it first (one provider refund, one row).
@@ -7652,7 +7808,7 @@ class PaymentLedger
         ] + self::outcomeColumns(row: $row, providerRefundId: $providerRefundId, options: $options);
         $id = (int) $row->id;
         // Asked again under the order's lock: the provider id is still this row's, and a row core keeps a word on
-        // still holds this word alone (R8-2: another word added meanwhile is never booked over by the retry).
+        // still holds this word alone (another word added meanwhile is never booked over by the retry).
         $verdict = self::updateIfStatus(
             $id,
             $data,
@@ -7678,7 +7834,7 @@ class PaymentLedger
                 return self::refundResult(outcome: self::OUTCOME_DUPLICATE, refundId: (int) $owner->id, reason: self::duplicateReason($paymentId, $providerRefundId, $owner));
             }
 
-            // The row core keeps this word on received another word meanwhile (R8-2): its report shows both; staff decide.
+            // The row core keeps this word on received another word meanwhile: its report shows both; staff decide.
             if ($now !== null && !self::stillOwnWord(rowId: $id, figure: $amount, providerRefundId: $providerRefundId)) {
                 return self::refundResult(outcome: self::OUTCOME_UNRECONCILED, refundId: $id, reason: sprintf('row #%d keeps this provider refund for staff and received another word meanwhile: its report %s shows this word (%s) among the others and holds the refund block until staff decide; nothing was booked', $id, self::REPORT_RESERVATION_PREFIX . $id, $amount->format()));
             }
@@ -7687,17 +7843,17 @@ class PaymentLedger
                 return self::refundResult(outcome: self::OUTCOME_DUPLICATE, refundId: (int) $owner->id, reason: self::duplicateReason($paymentId, $providerRefundId, $owner));
             }
 
-            return self::refundResult(outcome: self::OUTCOME_RACED, reason: sprintf('reservation #%d is %s now; nothing was written', $id, (string) ($now->transaction_status ?? '?')));
+            return self::refundResult(outcome: self::OUTCOME_RACED, reason: StaffWords::of('COM_ALFA_REFUSE_REFUND_CHANGED', $id));
         }
 
-        return self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: 'refused by the books');
+        return self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: self::booksReason());
     }
 
     /**
      * Whether a settle may book the row it names as far as class A is concerned: the row is not one core keeps a word on
      * for staff, or it still holds this settled word ALONE (its own one word: a retry the books may take). Asked under
      * the order's lock by the booking door ({@see self::settleWhole()}), where no other word can be added meanwhile;
-     * staff's own Record this refund is never held to it (R8-2; since 2.1.0).
+     * staff's own Record this refund is never held to it.
      *
      * @param int $rowId The row.
      * @param Money $figure The settled figure.
@@ -7772,7 +7928,7 @@ class PaymentLedger
             }
 
             // The payment's flip never runs inside this transaction: create() owes it as a single, run once the
-            // outermost transaction committed (2.2.0), and the settle asks it again after this commit.
+            // outermost transaction committed, and the settle asks it again after this commit.
             $childId = static::create(data: $child);
 
             if ($childId === false) {
@@ -7815,7 +7971,8 @@ class PaymentLedger
      * @param object $row The row of this provider refund.
      * @param Money $amount The provider's figure.
      * @param string|null $providerRefundId The provider's refund id.
-     * @param string $why What keeps it out of the books.
+     * @param NotificationText $why What keeps it out of the books: the mark keeps it for each reader of the order's
+     *                              history, and the entry's English, the log and the answer say it in English.
      * @param object|null $resolved The kept outcome of the report staff resolved for this provider refund
      *                              before ({@see self::resurface()}): the row then waits for staff, whatever
      *                              the books could hold.
@@ -7829,33 +7986,34 @@ class PaymentLedger
      *                   collected ({@see self::uncollected()}).
      * @param bool $booksChecked The caller established why the books do not take it ($why); they are not asked.
      * @param string $requestKey The request whose one refund the row keeps outside its request reference
-     *                           ({@see self::beyondDecision()}): the mark names it (since 2.1.0).
+     *                           ({@see self::beyondDecision()}): the mark names it.
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
      *
      * @since  2.1.0
      */
-    private static function unreconciledSettle(object $row, Money $amount, ?string $providerRefundId, string $why, ?object $resolved = null, bool $notify = true, bool $waitForStaff = false, bool $held = false, bool $booksChecked = false, string $requestKey = ''): array
+    private static function unreconciledSettle(object $row, Money $amount, ?string $providerRefundId, NotificationText $why, ?object $resolved = null, bool $notify = true, bool $waitForStaff = false, bool $held = false, bool $booksChecked = false, string $requestKey = ''): array
     {
         $orderId = (int) $row->id_order;
         $paymentId = (int) $row->id_refunded_payment;
 
         if ($resolved === null && !$waitForStaff && !$booksChecked && !self::booksRefuse(paymentId: $paymentId, orderId: $orderId, amount: $amount)) {
-            return self::retryLater(rowId: (int) $row->id);
+            return self::retryLater();
         }
 
         $notify = $notify && !isset(self::unreconciledMarks(orderId: $orderId)[(int) $row->id]);
         $named = $providerRefundId ?? '(no provider id)';
         $report = self::REPORT_RESERVATION_PREFIX . (int) $row->id;
+        $reason = NotificationText::english($why);
 
         $line = sprintf(
-            'Payment #%d: the provider %s refund %s of %s for reservation #%d, but the ledger %s; the reservation stays. Reconcile manually.',
+            'Payment #%d: the provider %s refund %s of %s for reservation #%d, which is not booked: %s; the reservation stays. Reconcile manually.',
             $paymentId,
             $held ? 'holds' : 'settled',
             $named,
             $amount->format(),
             (int) $row->id,
-            $why,
+            $reason,
         );
 
         // The provider's id goes on the row (its reports are then its own), and the mark that makes the order
@@ -7866,7 +8024,7 @@ class PaymentLedger
 
         $summary = match (true) {
             $resolved !== null => sprintf('Refund #%d: the provider settled %s (%s) after staff resolved its report %s (%s); it is not booked over that resolution: its new report %s holds the refund block until staff decide again.', (int) $row->id, $named, $amount->format(), (string) $resolved->report_id, (string) $resolved->outcome, $report),
-            $waitForStaff || $booksChecked => sprintf('Refund #%d: the provider %s %s (%s), which is not booked: %s; the order holds the refund block until its report %s is recorded, reconciled to an existing refund or resolved as a duplicate or invalid report.', (int) $row->id, $held ? 'holds' : 'settled', $named, $amount->format(), $why, $report),
+            $waitForStaff || $booksChecked => sprintf('Refund #%d: the provider %s %s (%s), which is not booked: %s; the order holds the refund block until its report %s is recorded, reconciled to an existing refund or resolved as a duplicate or invalid report.', (int) $row->id, $held ? 'holds' : 'settled', $named, $amount->format(), $reason, $report),
             default => sprintf('Refund #%d: the provider settled %s (%s), which the books refused; the order holds the refund block until its report %s is recorded, reconciled to an existing refund or resolved as a duplicate or invalid report.', (int) $row->id, $named, $amount->format(), $report),
         };
 
@@ -7883,7 +8041,7 @@ class PaymentLedger
                     'provider_refund_id' => $providerRefundId ?? '',
                     'provider_amount' => PublishedDecimal::money(money: $amount),
                     'provider_currency' => $amount->getCurrency()->getCode(),
-                    'refused' => $why,
+                    'refused' => NotificationText::pack($why),
                 ] + ($resolved === null ? [] : ['resolved_report' => (string) $resolved->report_id, 'resolution' => (string) $resolved->outcome])
                     + ($resolved !== null || $waitForStaff ? ['staff_decides' => 1] : [])
                     + ($held ? ['held' => 1] : [])
@@ -7893,7 +8051,7 @@ class PaymentLedger
         } catch (Throwable $e) {
             try {
                 self::ensureLogger();
-                Log::add($line . ' The block mark could not be written (' . $e->getMessage() . '): the word is rolled back, nothing of it is kept.', Log::CRITICAL, 'com_alfa.payments');
+                Log::add($line . ' The block mark could not be written (' . ErrorText::of($e) . '): the word is rolled back, nothing of it is kept.', Log::CRITICAL, 'com_alfa.payments');
             } catch (Throwable) {
                 // The failure below reaches the caller either way.
             }
@@ -7924,9 +8082,55 @@ class PaymentLedger
 
         return self::refundResult(outcome: self::OUTCOME_UNRECONCILED, refundId: (int) $row->id, reason: match (true) {
             $resolved !== null => sprintf('provider refund %s was resolved by staff (%s, %s); it is not booked over that resolution: row #%d keeps it and its report %s holds the refund block until staff decide again', $named, (string) $resolved->report_id, (string) $resolved->outcome, (int) $row->id, $report),
-            $waitForStaff || $booksChecked => sprintf('the provider %s %s, which is not booked: %s; row #%d keeps it and the order holds the refund block until its report %s is recorded, reconciled or resolved on the payment', $held ? 'holds' : 'settled', $amount->format(), $why, (int) $row->id, $report),
-            default => sprintf('the provider settled %s, which the books refused; row #%d keeps it and the order holds the refund block until its report %s is recorded, reconciled or resolved on the payment', $amount->format(), (int) $row->id, $report),
+            !self::$staffWayOut && ($waitForStaff || $booksChecked) => sprintf('the provider %s %s, which is not booked: %s; row #%d keeps it and the order holds the refund block until its report %s is recorded, reconciled or resolved on the payment', $held ? 'holds' : 'settled', $amount->format(), $reason, (int) $row->id, $report),
+            default => self::unbookedReason(paymentId: $paymentId, amount: $amount, report: $report),
         });
+    }
+
+    /**
+     * Why the order's books do not take money a provider moved, for the row that keeps it.
+     *
+     * @param string $outcome What {@see self::refundPayment()} answered; '' = it is more than the books have left.
+     * @param int $paymentId The payment.
+     *
+     * @since  3.0.0
+     */
+    private static function booksReason(string $outcome = '', int $paymentId = 0): NotificationText
+    {
+        return match ($outcome) {
+            self::OUTCOME_ALREADY_REFUNDED => NotificationText::of('COM_ALFA_REFUSE_REFUND_ALREADY', $paymentId),
+            self::OUTCOME_NOTHING_LEFT => NotificationText::of('COM_ALFA_REFUSE_REFUND_NOTHING_LEFT', $paymentId),
+            default => NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_BOOKS'),
+        };
+    }
+
+    /**
+     * Why a provider refund whose report staff resolved before waits for them again.
+     *
+     * @param object $resolved The kept outcome of that report.
+     *
+     * @since  3.0.0
+     */
+    private static function resolvedReason(object $resolved): NotificationText
+    {
+        return NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_RESOLVED', (string) $resolved->report_id);
+    }
+
+    /**
+     * Why a refund the provider completed is not in the books, for staff: its payment is not completed, or it is more
+     * than what is left to refund. Its report stays open and ends it.
+     *
+     * @param int $paymentId The payment.
+     * @param Money $amount The provider's figure.
+     * @param string $report The report that lists it.
+     *
+     * @since  3.0.0
+     */
+    private static function unbookedReason(int $paymentId, Money $amount, string $report): string
+    {
+        return self::uncollected(paymentId: $paymentId) === null
+            ? StaffWords::of('COM_ALFA_REFUSE_REFUND_PAST_BOOKS', $amount->format(), $paymentId, $report)
+            : StaffWords::of('COM_ALFA_REFUSE_REFUND_PAYMENT_NOT_HELD', $amount->format(), $paymentId, OrderEvidence::statusName((string) (self::getRaw(id: $paymentId)->transaction_status ?? '')), $report);
     }
 
     /**
@@ -8205,7 +8409,7 @@ class PaymentLedger
 
         return $part === null
             ? self::refundResult(outcome: $split['outcome'] === self::OUTCOME_RACED ? self::OUTCOME_RACED : self::OUTCOME_FAILED, reason: (string) ($split['reason'] ?? sprintf('reservation #%d could not keep the provider\'s word apart; nothing was written', (int) $row->id)))
-            : self::unreconciledSettle(row: $part, amount: $figure, providerRefundId: $providerRefundId, why: 'resolved by staff before', resolved: $resolved, held: $held);
+            : self::unreconciledSettle(row: $part, amount: $figure, providerRefundId: $providerRefundId, why: self::resolvedReason(resolved: $resolved), resolved: $resolved, held: $held);
     }
 
     /**
@@ -8249,7 +8453,7 @@ class PaymentLedger
 
         return $row === null
             ? self::refundResult(outcome: self::OUTCOME_FAILED, reason: sprintf('provider refund %s of payment #%d could not be kept on its own row; nothing was written', $providerRefundId, (int) $payment->id))
-            : self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: 'resolved by staff before', resolved: $resolved, held: $held);
+            : self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerRefundId, why: self::resolvedReason(resolved: $resolved), resolved: $resolved, held: $held);
     }
 
     /**
@@ -8322,7 +8526,7 @@ class PaymentLedger
             }
 
             // The request's one refund core keeps with no provider id on 'beyond:' and the key, named now with its id at
-            // a figure its report shows: that refund identified (main's N8-2, round 8c): added there, the row takes it.
+            // a figure its report shows: that refund identified: added there, the row takes it.
             $beyondRow = $own === null && $amount !== null ? array_values(array_filter(
                 self::rowsOfReference(paymentId: $paymentId, reference: self::REFUND_BEYOND_PREFIX . $requestKey),
                 static fn (object $row): bool => \in_array((string) $row->transaction_status, self::REFUND_RESERVING_STATUSES, true),
@@ -8334,7 +8538,7 @@ class PaymentLedger
             }
 
             // The request's one refund BOOKED with no provider id (its reservation, else 'beyond:' and the key), named now
-            // with its id at its figure: that refund being identified (main's decision of round 8d): it takes the id;
+            // with its id at its figure: that refund being identified: it takes the id;
             // OUTCOME_DUPLICATE, nothing booked twice. Another figure with an id is another refund (booked below).
             $booked = $own === null && $amount !== null ? self::bookedOneOfKey(paymentId: $paymentId, key: $requestKey) : null;
 
@@ -8389,7 +8593,7 @@ class PaymentLedger
             'id_payment_method' => (int) ($original->id_payment_method ?? 0),
             'transaction_id' => $bookAs,
         ] + array_filter(['gateway_response' => (string) ($options['gateway_response'] ?? ''), 'refund_reason' => mb_substr((string) ($options['reason'] ?? ''), 0, 255)]);
-        // The row and its mark are written together (round 8c, R8-1): another delivery under the key finds the row
+        // The row and its mark are written together: another delivery under the key finds the row
         // kept, never a row without its mark. The mark names the request: the row keeps the request's one refund
         // outside its reference, so a later word under the key finds it, also once it carries the provider's id.
         $keep = self::keepBeyondDecision(data: $data, amount: $amount, reference: $reference, requestKey: $requestKey, refused: $result['outcome']);
@@ -8423,7 +8627,7 @@ class PaymentLedger
      * Keep money a provider moved under a refund request beyond its decision, which the books refused, on a pending row
      * of its own (the provider-fact door) and mark it (EVENT_REFUND_UNRECONCILED, naming the request), in ONE
      * transaction under the order's lock: a concurrent delivery under the same key waits, then finds the row kept and
-     * adds its word there ({@see self::idlessUnderKey()}), never a row without its mark (round 8c, R8-1; since 2.1.0).
+     * adds its word there ({@see self::idlessUnderKey()}), never a row without its mark.
      *
      * @param array $data The pending row.
      * @param Money $amount The provider's figure.
@@ -8453,7 +8657,7 @@ class PaymentLedger
             $row = $id === false ? null : self::getRaw(id: (int) $id);
             // The books' refusal is the caller's answer, read under this lock: the row is marked whatever the books'
             // figures alone would say, never left reserving without its mark.
-            $kept = $row === null ? null : self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $reference !== '' ? $reference : null, why: 'beyond its decision, refused by the books (' . $refused . ')', notify: false, booksChecked: true, requestKey: $requestKey);
+            $kept = $row === null ? null : self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $reference !== '' ? $reference : null, why: NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_BEYOND', $requestKey, self::booksReason(outcome: $refused, paymentId: (int) $data['id_refunded_payment'])->parameter()), notify: false, booksChecked: true, requestKey: $requestKey);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
 
@@ -8476,7 +8680,7 @@ class PaymentLedger
      * through the way out (duplicate or invalid, reconciled), every later word under the key comes back for staff
      * the same way. Null when nothing is under the key yet: the caller books it beyond the decision.
      *
-     * The request's one refund is found wherever core holds it (round 8c, REVIEW-c9 R8-1): with no reservation open
+     * The request's one refund is found wherever core holds it: with no reservation open
      * under the key, the first of its rows that is still open under the provider's id (the reservation held under
      * it) or that core keeps for staff, whatever kept it (the reservation, 'beyond:' and the key, beyondDecision()
      * under the provider's id, resurface() after a staff resolution: {@see self::keyRows()}), takes the word: the same
@@ -8490,7 +8694,7 @@ class PaymentLedger
      * @param string $key The request's key.
      * @param Money|null $amount The provider's figure; null = the figure already under the key.
      * @param array $options The call's options ('gateway_response', 'reason').
-     * @param bool $surface True on refundPayment()'s request_key lane: a row kept for staff is surfaced as money
+     * @param bool $surface True on refundPayment()'s request_key path: a row kept for staff is surfaced as money
      *                      beyond the decision ({@see self::surfaceBeyondDecision()}).
      * @param bool $held True when the provider holds the refund (pending) rather than settled it.
      *
@@ -8513,7 +8717,7 @@ class PaymentLedger
         // The request's reservation that now carries the provider's refund id (held or kept under it) is still the
         // request's; so is a row core keeps the request's one refund on outside its reference (beyondDecision(), also
         // under the provider's id) and a row that carries a provider id one of them carries (resurface() after a staff
-        // resolution: one provider id, one refund). R8-1, round 8c.
+        // resolution: one provider id, one refund).
         $moved = self::rowsMovedFromKey(payment: $payment, key: $key);
         $related = self::keyRows(payment: $payment, key: $key, known: array_merge($requests, $beyond, $moved));
         $live = static fn (array $rows): ?object => array_values(array_filter($rows, static fn (object $row): bool => !\in_array((string) $row->transaction_status, [self::STATUS_FAILED, self::STATUS_CANCELLED], true)))[0] ?? null;
@@ -8545,7 +8749,7 @@ class PaymentLedger
         }
 
         // The request's one refund BOOKED: its reservation or 'beyond:' row, else a row that took the provider's id as
-        // that refund (identified, round 8d) and was booked.
+        // that refund (identified) and was booked.
         $identifiedIds = self::identifiedRows(orderId: $orderId, key: $key);
         $one = $request ?? $live($beyond) ?? (array_values(array_filter(array_merge($moved, $related), static fn (object $row): bool => \in_array((int) $row->id, $identifiedIds, true) && \in_array((string) $row->transaction_status, self::REFUND_SETTLED_STATUSES, true)))[0] ?? null);
 
@@ -8596,14 +8800,14 @@ class PaymentLedger
      * (REFUND_BEYOND_PREFIX, the key, ':' and the figure; the provider-fact door) that waits for staff, holds the
      * refund block and is listed as the core's report; nothing is booked by itself. The same word again finds that
      * row: one word, one row, one notice. With no provider id such a word is named by its figure: another figure is
-     * another word, on a row of its own, never added to this one (decision (b); since 2.1.0). Staff's Record this
+     * another word, on a row of its own, never added to this one. Staff's Record this
      * refund books it; a resolution releases it.
      *
      * @param object $payment The payment.
      * @param string $key The request's key.
      * @param Money $figure The provider's figure.
      * @param array $options The call's options ('gateway_response').
-     * @param bool $surface Surfaced as money beyond the decision (the request_key lane) instead of the unreconciled
+     * @param bool $surface Surfaced as money beyond the decision (the request_key path) instead of the unreconciled
      *                      notification.
      * @param bool $held The provider holds it (pending).
      * @param object|null $resolved The kept outcome of the staff resolution that came first, when there is one.
@@ -8649,8 +8853,8 @@ class PaymentLedger
 
             if ($row !== null) {
                 $why = $resolved === null
-                    ? sprintf('no provider refund id and a figure other than the refund under refund request %s', $key)
-                    : 'resolved by staff before';
+                    ? NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_OTHER_AMOUNT_REQUEST', $key)
+                    : self::resolvedReason(resolved: $resolved);
                 $kept = self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: null, why: $why, resolved: $resolved, notify: !$surface, waitForStaff: true, held: $held);
 
                 if ($surface) {
@@ -8688,7 +8892,7 @@ class PaymentLedger
      */
     private static function keptAnswer(object $row, string $what): array
     {
-        // The row as it is now (round 8d, R8C-3): an answer is never built from a read taken before a write.
+        // The row as it is now: an answer is never built from a read taken before a write.
         $row = self::getRaw(id: (int) $row->id) ?? $row;
 
         return \in_array((string) $row->transaction_status, self::REFUND_RESERVING_STATUSES, true)
@@ -8735,7 +8939,7 @@ class PaymentLedger
      * first resolution) and the word is the same (its figure), that resolution stands. A WARNING line in the payments
      * log, and nothing else: no row, no block, no notice; the answer is OUTCOME_DUPLICATE. Another figure (or another
      * provider id) is a new fact: null, and it is kept as usual. A word staff reconciled to a refund in the books, at
-     * that refund's figure, is that refund: OUTCOME_DUPLICATE naming it, nothing written (since 2.1.0).
+     * that refund's figure, is that refund: OUTCOME_DUPLICATE naming it, nothing written.
      *
      * @param object $payment The payment (id).
      * @param object $resolved The latest kept outcome of a staff resolution of this word (report_id, outcome).
@@ -8939,17 +9143,16 @@ class PaymentLedger
     }
 
     /**
-     * The answer to a settle that could not be written now and wrote nothing: retry.
-     *
-     * @param int $rowId The row the settle named.
+     * The answer to a settle that could not be written now and wrote nothing: the order is busy, or the database
+     * refused it. A retry may succeed.
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
      *
      * @since  2.1.0
      */
-    private static function retryLater(int $rowId): array
+    private static function retryLater(): array
     {
-        return self::refundResult(outcome: self::OUTCOME_FAILED, reason: sprintf('the settle of reservation #%d could not be written now (the order is busy, or the database refused it); nothing was written: try again', $rowId));
+        return self::refundResult(outcome: self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED_NOW'));
     }
 
     /**
@@ -8961,20 +9164,20 @@ class PaymentLedger
      * @param object $row The reservation.
      * @param Money $amount The provider's figure.
      * @param string $providerRefundId The provider's refund id.
-     * @param string $why What refused it.
+     * @param NotificationText $why What refused it.
      * @param bool $booksChecked The caller established why the books do not take it ($why).
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
      *
      * @since  2.1.0
      */
-    private static function refusedPart(object $row, Money $amount, string $providerRefundId, string $why, bool $booksChecked = false): array
+    private static function refusedPart(object $row, Money $amount, string $providerRefundId, NotificationText $why, bool $booksChecked = false): array
     {
         $orderId = (int) $row->id_order;
         $paymentId = (int) $row->id_refunded_payment;
 
         if (!$booksChecked && !self::booksRefuse(paymentId: $paymentId, orderId: $orderId, amount: $amount)) {
-            return self::retryLater(rowId: (int) $row->id);
+            return self::retryLater();
         }
 
         $child = [
@@ -9011,14 +9214,15 @@ class PaymentLedger
      * @param string $providerRefundId The provider's refund id.
      * @param array $options The outcome call's options.
      * @param bool $settled True for a settle, false for a hold.
-     * @param string|null $keep Why a settle is not booked whatever the books could hold (its payment is no longer
-     *                          collected, {@see self::uncollected()}): kept on its own pending row at once.
+     * @param NotificationText|null $keep Why a settle is not booked whatever the books could hold (its payment is
+     *                                    no longer collected, {@see self::uncollected()}): kept on its own pending
+     *                                    row at once.
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
      *
      * @since  2.1.0
      */
-    private static function ownRow(object $row, Money $amount, string $providerRefundId, array $options, bool $settled, ?string $keep = null): array
+    private static function ownRow(object $row, Money $amount, string $providerRefundId, array $options, bool $settled, ?NotificationText $keep = null): array
     {
         $orderId = (int) $row->id_order;
         $paymentId = (int) $row->id_refunded_payment;
@@ -9049,7 +9253,7 @@ class PaymentLedger
         }
 
         if ($keep === null && !self::booksRefuse(paymentId: $paymentId, orderId: $orderId, amount: $amount)) {
-            return self::retryLater(rowId: (int) $row->id);
+            return self::retryLater();
         }
 
         // The money moved and the books cannot hold it: its own pending row keeps the provider's word and its mark.
@@ -9058,7 +9262,7 @@ class PaymentLedger
 
         return $kept === null
             ? self::refundResult(outcome: self::OUTCOME_FAILED, reason: sprintf('provider refund %s of payment #%d could not be kept on its own row; nothing was written', $providerRefundId, $paymentId))
-            : self::unreconciledSettle(row: $kept, amount: $amount, providerRefundId: $providerRefundId, why: $keep ?? 'refused by the books', booksChecked: $keep !== null);
+            : self::unreconciledSettle(row: $kept, amount: $amount, providerRefundId: $providerRefundId, why: $keep ?? self::booksReason(), booksChecked: $keep !== null);
     }
 
     /**
@@ -9084,8 +9288,8 @@ class PaymentLedger
     {
         // Inside a provider word's frame the flip waits for the outermost commit: decided then under its own lock,
         // its status automation runs with no lock held (round 8d, {@see self::inWord()}). So does the flip of a
-        // frame inside core's staff verb, whatever transaction the verb runs in (since 2.1.1). Owed as a single of
-        // the frame's transaction, so a request that ends after the commit cannot lose it (2.2.0).
+        // frame inside core's staff verb, whatever transaction the verb runs in. Owed as a single of
+        // the frame's transaction, so a request that ends after the commit cannot lose it.
         if (self::$wordOrder !== 0 && (self::$wordDefersFlip || self::$verbOrder === self::$wordOrder) && TransactionState::isOpen(self::db())) {
             self::oweRefundFlip(paymentId: $paymentId, orderId: $orderId);
 
@@ -9106,7 +9310,10 @@ class PaymentLedger
 
         // Raced: not covered under the lock, or no longer completed (flipped by the other writer).
         if ($verdict === self::WRITE_FAILED) {
-            self::warn(sprintf('flipIfCovered(): payment #%d is covered by its settled refunds but could not be marked refunded; it stays as it is', $paymentId));
+            self::warn(
+                message: sprintf('flipIfCovered(): payment #%d is covered by its settled refunds but could not be marked refunded; it stays as it is', $paymentId),
+                shown: StaffWords::of('COM_ALFA_PAYMENT_NOT_MARKED_REFUNDED', $paymentId),
+            );
 
             return false;
         }
@@ -9197,7 +9404,7 @@ class PaymentLedger
      *
      * @since  2.1.0
      */
-    private static function uncollected(int $paymentId): ?string
+    private static function uncollected(int $paymentId): ?NotificationText
     {
         $payment = $paymentId > 0 ? self::getRaw(id: $paymentId) : null;
         $status = (string) ($payment->transaction_status ?? '');
@@ -9207,8 +9414,8 @@ class PaymentLedger
         }
 
         return $payment === null
-            ? sprintf('payment #%d is gone: the order\'s books do not hold its money', $paymentId)
-            : sprintf('payment #%d is %s: the order\'s books no longer hold its money', $paymentId, $status);
+            ? NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_GONE', $paymentId)
+            : NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_UNCOLLECTED', $paymentId, OrderEvidence::statusText(status: $status)->parameter());
     }
 
     /**
@@ -9227,8 +9434,8 @@ class PaymentLedger
 
     /**
      * Money a provider moved that refundPayment() with gateway_moved could not book because the books refused it (over
-     * the payment's or the order's room, the payment not collected or already refunded): kept, never refused (rulings
-     * 43-45, as settleRefund() keeps a settle above the books). A pending row of its own carries the provider's figure
+     * the payment's or the order's room, the payment not collected or already refunded): kept, never refused (as
+     * settleRefund() keeps a settle above the books). A pending row of its own carries the provider's figure
      * and its refund id (with none, the core's reference {@see self::bareReference()}), marked unreconciled, listed
      * and holding the refund block; the way out decides, and a retry books it once the books have room. Not asked for
      * a word under a request key (money beyond a decision keeps its own), inside staff's way out, for a write that
@@ -9288,7 +9495,7 @@ class PaymentLedger
             $row = $id === false ? null : self::getRaw(id: (int) $id);
 
             if ($row !== null) {
-                return self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerId !== '' ? $providerId : null, why: 'refused by the books (' . $result['outcome'] . ': ' . $result['reason'] . ')', booksChecked: true);
+                return self::unreconciledSettle(row: $row, amount: $amount, providerRefundId: $providerId !== '' ? $providerId : null, why: self::booksReason(outcome: (string) $result['outcome'], paymentId: $paymentId), booksChecked: true);
             }
 
             $existing = self::refundUnderReference($paymentId, $reference);
@@ -9299,7 +9506,7 @@ class PaymentLedger
         }
 
         // A reserving row under that reference (a reservation the provider held under its id): the word is that row's
-        // settle, which keeps it marked, listed and blocking whatever the payment's state (since 2.1.0).
+        // settle, which keeps it marked, listed and blocking whatever the payment's state.
         return \in_array((string) $existing->transaction_status, self::REFUND_RESERVING_STATUSES, true)
             ? self::settleRefund(reservationId: (int) $existing->id, amount: $amount, providerRefundId: $providerId !== '' ? $providerId : null, options: ['final' => true] + array_intersect_key($options, ['gateway_response' => true, 'reason' => true, 'plugin' => true, 'report_id' => true]))
             : self::keptAnswer(row: $existing, what: sprintf('the provider\'s word of %s', $amount->format()));
@@ -9309,15 +9516,16 @@ class PaymentLedger
      * Money a provider moved (or holds) that a payment plugin reports for a payment that is not its own by the
      * payment's recorded type ({@see self::pluginRefusal()}): never refused. It is kept for staff on a pending row of
      * its own (its provider id; with none and a request key, REFUND_BEYOND_PREFIX, the key, ':' and the figure; with
-     * neither, no reference: not idempotent, as the bare lane), marked to wait for staff, listed against its payment
+     * neither, no reference: not idempotent, as the bare path), marked to wait for staff, listed against its payment
      * and holding the refund block; the way out decides (Record this refund, reconcile, duplicate or invalid). A
      * provider id another row already carries answers as that row: a reserving row is marked to keep the word, a
      * kept one answers kept, a settled one is a duplicate.
      *
      * @param object $payment The payment (id, id_order, id_payment_method).
      * @param Money|null $amount The provider's figure; null = the payment's books remainder.
-     * @param array $options 'transaction_id' (the provider's refund id), 'request_key', 'gateway_response'.
-     * @param string $why The ownership refusal, kept in the mark.
+     * @param array $options 'transaction_id' (the provider's refund id), 'request_key', 'gateway_response' and
+     *                       'plugin', the plugin that reports it, which the mark names.
+     * @param string $why The ownership refusal, for the answer.
      * @param bool $held The provider holds it (pending) rather than settled it.
      *
      * @return array{outcome: string, refund_id: int, reason: string, amount: float}
@@ -9338,6 +9546,7 @@ class PaymentLedger
         $providerId = (string) ($options['transaction_id'] ?? '');
         $key = trim((string) ($options['request_key'] ?? ''));
         $reference = $providerId !== '' ? $providerId : ($key !== '' ? self::REFUND_BEYOND_PREFIX . $key . ':' . PublishedDecimal::money(money: $figure) : '');
+        $notTheirs = NotificationText::of('COM_ALFA_REFUSE_REFUND_KEPT_NOT_THEIRS', $paymentId, AlfaPluginHelper::get()->storedName('alfa-payments', (string) ($options['plugin'] ?? '')));
         $existing = $reference === '' ? null : self::refundUnderReference($paymentId, $reference);
 
         if ($existing === null) {
@@ -9354,7 +9563,7 @@ class PaymentLedger
             $row = $id === false ? null : self::getRaw(id: (int) $id);
 
             if ($row !== null) {
-                return self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: $providerId !== '' ? $providerId : null, why: $why, waitForStaff: true, held: $held);
+                return self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: $providerId !== '' ? $providerId : null, why: $notTheirs, waitForStaff: true, held: $held);
             }
 
             $existing = $reference === '' ? null : self::refundUnderReference($paymentId, $reference);
@@ -9369,7 +9578,7 @@ class PaymentLedger
             $row = self::getRaw(id: (int) $existing->id);
 
             if ($row !== null) {
-                return self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: $providerId !== '' ? $providerId : null, why: $why, waitForStaff: true, held: $held);
+                return self::unreconciledSettle(row: $row, amount: $figure, providerRefundId: $providerId !== '' ? $providerId : null, why: $notTheirs, waitForStaff: true, held: $held);
             }
         }
 
@@ -9381,7 +9590,7 @@ class PaymentLedger
     }
 
     /**
-     * Why a payment plugin may not make this write, or null (2.2.0). Asked under the order lock by update() and
+     * Why a payment plugin may not make this write, or null. Asked under the order lock by update() and
      * updateIfStatus(), and by delete(), when the write names its writer (PaymentsPlugin::paymentUpdate(),
      * settleAttempt(), supersedeAttempt(), deletePayment()): a plugin acts only on the rows recorded as its own, and
      * moves one only to another method of its own. A row that records no plugin is no plugin's, as the action registry
@@ -9474,46 +9683,82 @@ class PaymentLedger
     }
 
     /**
-     * Why an order may not be deleted for its refunds, or null: a refund row of it that is not settled
-     * (pending or authorized: a gateway's request in flight, a provider refund held, one whose money the
-     * provider moved and the books do not hold yet, a refund typed and not settled) reserves its amount, and
-     * deleting the order would discard it with no trace. Asked by every order delete path (the order model:
-     * the admin list, the edit screen, the REST API), before any plugin is asked and again under the order's
-     * lock. A settled, failed or cancelled refund does not stand in the way here.
+     * Whether money of the order may still go back on its own: a refund of it is not settled (pending or authorized: a
+     * gateway's request in flight, a provider refund held, one whose money the provider moved and the books do not
+     * hold yet, a refund typed and not settled), or the bank has not decided a dispute of it. Such an order is not paid
+     * again (PayAgain). Read only.
      *
      * @param int $orderId The order.
      *
-     * @return string|null The refusal, translated, naming each such row; null when none.
-     *
-     * @since  2.1.0
+     * @since  3.0.0
      */
-    public static function orderDeleteRefusal(int $orderId): ?string
+    public static function returnOpen(int $orderId): bool
     {
         if ($orderId <= 0) {
-            return null;
+            return false;
+        }
+
+        if (self::disputeIds(orderId: $orderId, undecidedOnly: true) !== []) {
+            return true;
         }
 
         $db = self::db();
-        $rows = $db->setQuery(
+
+        return (bool) $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'amount', 'transaction_status']))
+                ->select('1')
                 ->from($db->quoteName(self::TABLE))
                 ->where($db->quoteName('id_order') . ' = ' . $orderId)
                 ->where($db->quoteName('payment_type') . ' = ' . $db->quote(self::TYPE_REFUND))
-                ->whereIn($db->quoteName('transaction_status'), self::REFUND_RESERVING_STATUSES, ParameterType::STRING)
-                ->order($db->quoteName('id') . ' ASC'),
-        )->loadObjectList() ?: [];
+                ->whereIn($db->quoteName('transaction_status'), self::REFUND_RESERVING_STATUSES, ParameterType::STRING),
+            0,
+            1,
+        )->loadResult();
+    }
 
-        if ($rows === []) {
-            return null;
+    /**
+     * Whether a payment is a manual one: no plugin took it, or the Standard method did, which has no provider. The
+     * customer's credit is not: the wallet's ledger holds its spend.
+     *
+     * @param string $element The payment's payment_method_type.
+     *
+     * @since  3.0.0
+     */
+    private static function isManual(string $element): bool
+    {
+        return $element === '' || $element === self::STANDARD_METHOD;
+    }
+
+    /**
+     * Whether a payment of the order is still open at a payment provider: a payment or an authorisation taken through
+     * a gateway (a payment plugin with a provider: not the Standard method, not the customer's credit, not a row with
+     * no plugin) that is pending or authorized. Its money may still arrive or be captured, so what would end the order
+     * (its customer's cancel) waits until the attempt settles, fails or is closed. Read only.
+     *
+     * @param int $orderId The order.
+     *
+     * @since  3.0.0
+     */
+    public static function gatewayAttemptOpen(int $orderId): bool
+    {
+        if ($orderId <= 0) {
+            return false;
         }
 
-        $items = array_map(
-            static fn (object $row): string => sprintf('#%d (%s, %s)', (int) $row->id, self::money($row->amount, $orderId)->abs()->format(), Text::_('COM_ALFA_STATUS_' . strtoupper((string) $row->transaction_status))),
-            $rows,
-        );
+        $db = self::db();
+        $outside = array_merge(['', self::STANDARD_METHOD], self::NON_GATEWAY_TYPES);
 
-        return Text::sprintf('COM_ALFA_ORDER_DELETE_REFUND_RESERVED', $orderId, implode(', ', $items));
+        return (bool) $db->setQuery(
+            $db->getQuery(true)
+                ->select('1')
+                ->from($db->quoteName(self::TABLE))
+                ->where($db->quoteName('id_order') . ' = ' . $orderId)
+                ->whereIn($db->quoteName('payment_type'), [self::TYPE_PAYMENT, self::TYPE_AUTHORIZATION], ParameterType::STRING)
+                ->whereIn($db->quoteName('transaction_status'), [self::STATUS_PENDING, self::STATUS_AUTHORIZED], ParameterType::STRING)
+                ->whereNotIn($db->quoteName('payment_method_type'), $outside, ParameterType::STRING),
+            0,
+            1,
+        )->loadResult();
     }
 
     /**
@@ -9728,26 +9973,30 @@ class PaymentLedger
     }
 
     /**
-     * Record that a booked refund, or a chargeback, did not stand at the provider.
+     * Record that a booked refund did not stand at the provider, or book the return of a chargeback for its dispute.
      *
-     * Records a fact the provider has already stated and calls no gateway. The
-     * refund or chargeback row is never edited: a new 'reversal' row names it.
+     * Records a fact and calls no gateway. The refund or chargeback row is never edited: a new 'reversal' row names it.
+     * A refund's reversal is the provider's word. A chargeback is reversed only by the dispute that booked it (the
+     * option 'dispute', its case's id), when the bank's decision moves from a loss to a win or the disputed amount is
+     * lowered after a loss; nothing else reverses a chargeback.
      *
      * When a reversed refund leaves its payment with money held again, the
      * payment's bookkeeping is corrected (refunded -> completed) and nothing
      * else moves: no status_on_completed, no order status, no email, no
      * entitlement.
      *
-     * Every answer is an outcome, except a failure that ended the transaction
-     * this was called inside: that one is rethrown to its caller.
+     * The row, its timeline entry and a refund reversal's notice commit together or not at all. Every answer is an
+     * outcome, except a failure that ended the transaction this was called inside: that one is rethrown to its caller.
      *
      * @param int $rowId The refund or chargeback row that did not stand.
      * @param Money|null $amount What did not stand, in the order's currency; null
      *                           means everything not yet reversed.
      * @param array $options 'transaction_id' (required: the provider's reference
-     *                       for this event, stored whole), 'reason' (stored in
-     *                       the note), 'gateway_response', 'processed_at' (UTC
-     *                       Y-m-d H:i:s; absent means now).
+     *                       for this event, stored whole; for a chargeback, core's
+     *                       reference of its dispute's booking), 'dispute' (a
+     *                       chargeback only, required: the case that booked it),
+     *                       'reason' (stored in the note), 'gateway_response',
+     *                       'processed_at' (UTC Y-m-d H:i:s; absent means now).
      *
      * @return array{outcome:string,row_id:int,reason:string,amount:float,reopened:bool}
      *                                                                                   OUTCOME_RECORDED, OUTCOME_DUPLICATE, OUTCOME_NOTHING_LEFT,
@@ -9770,10 +10019,10 @@ class PaymentLedger
             $target = self::getRaw($rowId);
 
             if (!$target) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: sprintf('row #%d does not exist', $rowId));
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_REFUND_GONE', $rowId));
             }
 
-            // A payment plugin records a fact only on its own money (2.2.0): the call names it ('plugin'), as the
+            // A payment plugin records a fact only on its own money: the call names it ('plugin'), as the
             // refund verbs do. A row's recorded plugin never changes, so it is read before the lock.
             if (($notTheirs = self::factRefusal(row: $target, options: $options)) !== null) {
                 return self::factResult(self::OUTCOME_REFUSED, reason: $notTheirs);
@@ -9786,16 +10035,20 @@ class PaymentLedger
             try {
                 OrderCurrency::of(orderId: $orderId);
             } catch (OrderCurrencyException $e) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: $e->getMessage());
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::read($e->why()));
             }
 
             // 2. Only a refund or a chargeback can be reversed.
             if (!\in_array($kind, [self::TYPE_REFUND, self::TYPE_CHARGEBACK], true)) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: sprintf(
-                    'row #%d is a %s; only a refund or a chargeback can be reversed',
-                    $rowId,
-                    $kind !== '' ? $kind : '?',
-                ));
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_REVERSAL_NOT_REFUND', $rowId));
+            }
+
+            // A chargeback is reversed by its own dispute only; a refund by no dispute. A row's link to its
+            // dispute never changes, so it is read before the lock.
+            $disputeId = (int) ($options['dispute'] ?? 0);
+
+            if (($notItsCase = self::disputeLinkRefusal(row: $target, disputeId: $disputeId)) !== null) {
+                return self::factResult(self::OUTCOME_REFUSED, reason: $notItsCase);
             }
 
             // 3. The provider's reference.
@@ -9807,19 +10060,14 @@ class PaymentLedger
             $booked = self::rowUnderReference('id_reversed_payment', $rowId, self::TYPE_REVERSAL, $reference);
 
             if ($booked !== null) {
-                return self::factResult(self::OUTCOME_DUPLICATE, reason: sprintf(
-                    'reversal %s is already recorded against row #%d as row #%d: a repeat of the same event, nothing written',
-                    $reference,
-                    $rowId,
-                    (int) $booked->id,
-                ));
+                return self::factResult(self::OUTCOME_DUPLICATE, reason: self::reversalRecorded(kind: $kind, rowId: $rowId, reference: $reference, bookedId: (int) $booked->id));
             }
 
             // 5. Only money that moved can come back.
             $status = (string) ($target->transaction_status ?? '');
 
             if ($kind === self::TYPE_REFUND && !\in_array($status, [self::STATUS_REFUNDED, self::STATUS_COMPLETED], true)) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: sprintf('refund #%d is %s; only a settled refund can be reversed', $rowId, $status));
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_REVERSAL_NOT_COMPLETED', $rowId, OrderEvidence::statusName($status)));
             }
 
             if ($kind === self::TYPE_CHARGEBACK && $status !== self::STATUS_COMPLETED) {
@@ -9828,14 +10076,11 @@ class PaymentLedger
 
             // 6. No provider can fail a refund to the wallet.
             if (\in_array((string) ($target->payment_method_type ?? ''), self::NON_GATEWAY_TYPES, true)) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: sprintf(
-                    "refund #%d returned money to the customer's wallet: no provider can fail it; cancel that refund instead",
-                    $rowId,
-                ));
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_REVERSAL_CREDIT', $rowId));
             }
 
             // 7. The amount, when one is given.
-            $refusal = self::factAmountRefusal(amount: $amount, orderId: $orderId, noun: 'reversal', verb: 'requested', zeroHint: '; omit the amount to reverse what is left');
+            $refusal = self::factAmountRefusal(amount: $amount, orderId: $orderId, noun: 'reversal', zeroHint: '; omit the amount to reverse what is left');
 
             if ($refusal !== null) {
                 return self::factResult(self::OUTCOME_REFUSED, reason: $refusal);
@@ -9853,7 +10098,7 @@ class PaymentLedger
                 if (!self::lockOrders($db, $orderId)) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_FAILED, reason: sprintf('order #%d is held by another writer', $orderId));
+                    return self::factResult(self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_ORDER_BUSY', $orderId));
                 }
 
                 // 9. Decided under the lock: two concurrent retries cannot both pass.
@@ -9862,10 +10107,7 @@ class PaymentLedger
                 if (!$target || (int) $target->id_order !== $orderId) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_FAILED, reason: sprintf(
-                        'row #%d moved or vanished while the ledger waited for its order; nothing written',
-                        $rowId,
-                    ));
+                    return self::factResult(self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_REFUND_CHANGED', $rowId));
                 }
 
                 $kind = (string) ($target->payment_type ?? '');
@@ -9875,11 +10117,7 @@ class PaymentLedger
                 if (!\in_array($kind, [self::TYPE_REFUND, self::TYPE_CHARGEBACK], true)) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_REFUSED, reason: sprintf(
-                        'row #%d is a %s; only a refund or a chargeback can be reversed',
-                        $rowId,
-                        $kind !== '' ? $kind : '?',
-                    ));
+                    return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_REVERSAL_NOT_REFUND', $rowId));
                 }
 
                 // Check 4 again, under the lock.
@@ -9888,19 +10126,14 @@ class PaymentLedger
                 if ($booked !== null) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_DUPLICATE, reason: sprintf(
-                        'reversal %s is already recorded against row #%d as row #%d: a repeat of the same event, nothing written',
-                        $reference,
-                        $rowId,
-                        (int) $booked->id,
-                    ));
+                    return self::factResult(self::OUTCOME_DUPLICATE, reason: self::reversalRecorded(kind: $kind, rowId: $rowId, reference: $reference, bookedId: (int) $booked->id));
                 }
 
                 // Check 5 again, under the lock.
                 if ($kind === self::TYPE_REFUND && !\in_array($status, [self::STATUS_REFUNDED, self::STATUS_COMPLETED], true)) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_REFUSED, reason: sprintf('refund #%d is %s; only a settled refund can be reversed', $rowId, $status));
+                    return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_REVERSAL_NOT_COMPLETED', $rowId, OrderEvidence::statusName($status)));
                 }
 
                 if ($kind === self::TYPE_CHARGEBACK && $status !== self::STATUS_COMPLETED) {
@@ -9913,10 +10146,7 @@ class PaymentLedger
                 if (\in_array((string) ($target->payment_method_type ?? ''), self::NON_GATEWAY_TYPES, true)) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_REFUSED, reason: sprintf(
-                        "refund #%d returned money to the customer's wallet: no provider can fail it; cancel that refund instead",
-                        $rowId,
-                    ));
+                    return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_REVERSAL_CREDIT', $rowId));
                 }
 
                 // 10. What is left to reverse.
@@ -9925,7 +10155,9 @@ class PaymentLedger
                 if (!$left->isPositive()) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_NOTHING_LEFT, reason: sprintf('row #%d is already reversed in full', $rowId));
+                    return self::factResult(self::OUTCOME_NOTHING_LEFT, reason: $kind === self::TYPE_CHARGEBACK
+                        ? sprintf('chargeback #%d is already reversed in full', $rowId)
+                        : StaffWords::of('COM_ALFA_REFUSE_REVERSAL_NOTHING_LEFT', $rowId));
                 }
 
                 // 11. Never more than is left.
@@ -9934,12 +10166,9 @@ class PaymentLedger
                 if ($amount->greaterThan($left)) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_REFUSED, reason: sprintf(
-                        'requested %s, %s of row #%d is left to reverse',
-                        $amount->format(),
-                        $left->format(),
-                        $rowId,
-                    ));
+                    return self::factResult(self::OUTCOME_REFUSED, reason: $kind === self::TYPE_CHARGEBACK
+                        ? sprintf('%s is more than what is left of chargeback #%d to reverse (%s)', $amount->format(), $rowId, $left->format())
+                        : StaffWords::of('COM_ALFA_REFUSE_REVERSAL_PAST_REFUND', $amount->format(), $rowId, $left->format()));
                 }
 
                 // 12. The fact row. Class, name and method id come from the target.
@@ -9951,14 +10180,14 @@ class PaymentLedger
                     'id_reversed_payment' => $rowId,
                     'id_payment_method' => (int) ($target->id_payment_method ?? 0),
                     'transaction_id' => $reference,
-                ] + self::factOptions($options);
+                ] + ($disputeId > 0 ? ['id_dispute' => $disputeId] : []) + self::factOptions($options);
 
                 $newId = self::createLocked($data, $orderId, 0.0, ledgerFact: true);
 
                 if ($newId === false) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_FAILED, reason: 'the reversal row was rejected by the ledger');
+                    return self::factResult(self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
                 }
 
                 // 13. The bookkeeping flip: a payment a full refund flipped
@@ -9970,31 +10199,25 @@ class PaymentLedger
                 $p = self::reopenIfUncovered(db: $db, paymentId: $paymentId, orderId: $orderId);
                 $reopened = $p !== null;
 
-                // The fact's timeline entry and notice, and the reopened payment's edit entry, commit with the fact
-                // (2.2.0). Each is best-effort: only a failure that ended the transaction reaches the catch.
-                self::afterFact(newId: (int) $newId, orderId: $orderId, amount: $amount, targetId: $rowId, kind: $kind === self::TYPE_REFUND ? 'refund_reversed' : 'chargeback_reversed');
+                // The fact's timeline entry and notice, and the reopened payment's edit entry, commit with the fact or
+                // not at all: a failure reaches the catch below and nothing is written.
+                self::afterFact(
+                    newId: (int) $newId,
+                    orderId: $orderId,
+                    amount: $amount,
+                    targetId: $rowId,
+                    kind: $kind === self::TYPE_REFUND ? 'refund_reversed' : 'chargeback_reversed',
+                    byHand: !isset($options['plugin']) && !isset($options['dispute']),
+                );
 
                 if ($reopened) {
-                    try {
-                        // A bookkeeping flip owes no single: only its edit entry.
-                        self::logEditedRow(
-                            id:          $paymentId,
-                            orderId:     $orderId,
-                            oldSnapshot: $p,
-                            data:        ['id_order' => $orderId, 'transaction_status' => self::STATUS_COMPLETED],
-                        );
-                    } catch (Throwable $e) {
-                        if (TransactionState::endedBy(self::db(), $e)) {
-                            throw $e;
-                        }
-
-                        self::ensureLogger();
-                        Log::add(
-                            sprintf('recordReversal(): row #%d is recorded, but the edit entry of payment #%d failed: %s', (int) $newId, $paymentId, $e->getMessage()),
-                            Log::ERROR,
-                            'com_alfa.payments',
-                        );
-                    }
+                    // A bookkeeping flip owes no single: only its edit entry.
+                    self::logEditedRow(
+                        id:          $paymentId,
+                        orderId:     $orderId,
+                        oldSnapshot: $p,
+                        data:        ['id_order' => $orderId, 'transaction_status' => self::STATUS_COMPLETED],
+                    );
                 }
             } catch (Throwable $e) {
                 TransactionState::rollBackLevel($db, $e);
@@ -10016,21 +10239,25 @@ class PaymentLedger
     }
 
     /**
-     * Record money the customer's bank took back from a collected gateway payment.
+     * Book money the customer's bank took back from a collected gateway payment: a dispute's definitive loss.
      *
-     * An orthogonal fact: the payment row is not flipped and no order status,
-     * entitlement or email moves. The amount is recorded as the provider reports it.
+     * Booked by the dispute that decided it, and by nothing else (the option 'dispute', its case's id, required; the
+     * case names this payment): at a lost decision, and by difference when the disputed amount is raised after one. An
+     * opened dispute or money the provider holds while the bank decides is never booked here: the payment stays paid
+     * until the decision. The payment row is not flipped and no order status, entitlement or e-mail moves. The row and
+     * its timeline entry commit together or not at all; the dispute's notice tells staff.
      *
-     * Every answer is an outcome, except a failure that ended the transaction
-     * this was called inside: that one is rethrown to its caller. A won
-     * dispute is recorded with {@see self::recordReversal()} against the
-     * chargeback row.
+     * Every answer is an outcome, except a failure that ended the transaction this was called inside: that one is
+     * rethrown to its caller. A decision that turns into a win books {@see self::recordReversal()} on the chargeback
+     * row, for the same case.
      *
-     * @param int $paymentId The completed gateway payment.
-     * @param Money $amount What the bank took back, in the order's currency.
+     * @param int $paymentId The completed or refunded gateway payment the dispute names.
+     * @param Money $amount What the decision books, in the order's currency.
      *                      Never capped: a bank can take back a whole payment
-     *                      after a partial refund.
-     * @param array $options As {@see self::recordReversal()}.
+     *                      after a partial refund, or after a full one.
+     * @param array $options 'dispute' (required: the case's id), 'transaction_id' (required: core's reference of the
+     *                       booking), 'reason' (stored in the note), 'gateway_response', 'processed_at' (UTC
+     *                       Y-m-d H:i:s; absent means now).
      *
      * @return array{outcome:string,row_id:int,reason:string,amount:float,reopened:bool}
      *                                                                                   As recordReversal(); 'reopened' is always false.
@@ -10048,10 +10275,10 @@ class PaymentLedger
             $payment = self::getRaw($paymentId);
 
             if (!$payment) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: sprintf('payment #%d does not exist', $paymentId));
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_PAYMENT_GONE', $paymentId));
             }
 
-            // A payment plugin records a fact only on its own money (2.2.0), as above.
+            // A payment plugin records a fact only on its own money, as above.
             if (($notTheirs = self::factRefusal(row: $payment, options: $options)) !== null) {
                 return self::factResult(self::OUTCOME_REFUSED, reason: $notTheirs);
             }
@@ -10063,20 +10290,31 @@ class PaymentLedger
             try {
                 OrderCurrency::of(orderId: $orderId);
             } catch (OrderCurrencyException $e) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: $e->getMessage());
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::read($e->why()));
             }
 
             if ($kind !== self::TYPE_PAYMENT) {
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_DISPUTE_NOT_PAYMENT', $paymentId));
+            }
+
+            // Booked by its dispute only, a dispute of this payment. A case's payment never changes, so it is read
+            // before the lock.
+            $disputeId = (int) ($options['dispute'] ?? 0);
+
+            if ($disputeId <= 0) {
                 return self::factResult(self::OUTCOME_REFUSED, reason: sprintf(
-                    'row #%d is a %s; only a payment can be charged back',
+                    "payment #%d: a chargeback is booked by its dispute's decision; tell core the dispute's state with dispute()",
                     $paymentId,
-                    $kind !== '' ? $kind : '?',
                 ));
             }
 
-            // 2. The provider's reference.
+            if (self::disputedPaymentOf(disputeId: $disputeId) !== $paymentId) {
+                return self::factResult(self::OUTCOME_REFUSED, reason: sprintf('dispute #%d is not a dispute of payment #%d', $disputeId, $paymentId));
+            }
+
+            // 2. The booking's reference.
             if ($reference === '') {
-                return self::factResult(self::OUTCOME_REFUSED, reason: "a chargeback must carry the provider's reference");
+                return self::factResult(self::OUTCOME_REFUSED, reason: 'a chargeback must carry its reference');
             }
 
             // 3. One event, one row.
@@ -10091,20 +10329,21 @@ class PaymentLedger
                 ));
             }
 
-            // 4. Against a completed payment only.
+            // 4. Against a collected payment only: completed, or refunded (a bank may take back a payment the shop
+            // already returned, and the order then owes that second return).
             $status = (string) ($payment->transaction_status ?? '');
 
-            if ($status !== self::STATUS_COMPLETED) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: sprintf('payment #%d is %s; only a completed payment can be charged back', $paymentId, $status));
+            if (!\in_array($status, [self::STATUS_COMPLETED, self::STATUS_REFUNDED], true)) {
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_DISPUTE_NOT_COLLECTED', $paymentId, OrderEvidence::statusName(status: $status)));
             }
 
             // 5. No bank stands behind wallet money.
             if ((string) ($payment->payment_method_type ?? '') === self::METHOD_TYPE_CREDIT || (int) ($payment->id_credit_transaction ?? 0) > 0) {
-                return self::factResult(self::OUTCOME_REFUSED, reason: sprintf("payment #%d was paid from the customer's wallet; a bank cannot charge it back", $paymentId));
+                return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_DISPUTE_CREDIT', $paymentId));
             }
 
             // 6. The amount and the event time.
-            $refusal = self::factAmountRefusal(amount: $amount, orderId: $orderId, noun: 'chargeback', verb: 'reported', zeroHint: '');
+            $refusal = self::factAmountRefusal(amount: $amount, orderId: $orderId, noun: 'chargeback', zeroHint: '');
 
             if ($refusal !== null) {
                 return self::factResult(self::OUTCOME_REFUSED, reason: $refusal);
@@ -10121,7 +10360,7 @@ class PaymentLedger
                 if (!self::lockOrders($db, $orderId)) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_FAILED, reason: sprintf('order #%d is held by another writer', $orderId));
+                    return self::factResult(self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_ORDER_BUSY', $orderId));
                 }
 
                 $payment = self::getRaw($paymentId);
@@ -10129,10 +10368,7 @@ class PaymentLedger
                 if (!$payment || (int) $payment->id_order !== $orderId) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_FAILED, reason: sprintf(
-                        'row #%d moved or vanished while the ledger waited for its order; nothing written',
-                        $paymentId,
-                    ));
+                    return self::factResult(self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_PAYMENT_CHANGED', $paymentId));
                 }
 
                 $kind = (string) ($payment->payment_type ?? '');
@@ -10142,11 +10378,7 @@ class PaymentLedger
                 if ($kind !== self::TYPE_PAYMENT) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_REFUSED, reason: sprintf(
-                        'row #%d is a %s; only a payment can be charged back',
-                        $paymentId,
-                        $kind !== '' ? $kind : '?',
-                    ));
+                    return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_DISPUTE_NOT_PAYMENT', $paymentId));
                 }
 
                 // Check 3 again, under the lock.
@@ -10164,17 +10396,17 @@ class PaymentLedger
                 }
 
                 // Check 4 again, under the lock.
-                if ($status !== self::STATUS_COMPLETED) {
+                if (!\in_array($status, [self::STATUS_COMPLETED, self::STATUS_REFUNDED], true)) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_REFUSED, reason: sprintf('payment #%d is %s; only a completed payment can be charged back', $paymentId, $status));
+                    return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_DISPUTE_NOT_COLLECTED', $paymentId, OrderEvidence::statusName(status: $status)));
                 }
 
                 // Check 5 again, under the lock.
                 if ((string) ($payment->payment_method_type ?? '') === self::METHOD_TYPE_CREDIT || (int) ($payment->id_credit_transaction ?? 0) > 0) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_REFUSED, reason: sprintf("payment #%d was paid from the customer's wallet; a bank cannot charge it back", $paymentId));
+                    return self::factResult(self::OUTCOME_REFUSED, reason: StaffWords::of('COM_ALFA_REFUSE_DISPUTE_CREDIT', $paymentId));
                 }
 
                 // The fact row, never capped. Class, name and method id come from the payment.
@@ -10184,6 +10416,7 @@ class PaymentLedger
                     'transaction_status' => self::STATUS_COMPLETED,
                     'amount' => $amount,
                     'id_refunded_payment' => $paymentId,
+                    'id_dispute' => $disputeId,
                     'id_payment_method' => (int) ($payment->id_payment_method ?? 0),
                     'transaction_id' => $reference,
                 ] + self::factOptions($options);
@@ -10193,11 +10426,10 @@ class PaymentLedger
                 if ($newId === false) {
                     TransactionState::rollBackLevel($db);
 
-                    return self::factResult(self::OUTCOME_FAILED, reason: 'the chargeback row was rejected by the ledger');
+                    return self::factResult(self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
                 }
 
-                // No flip, no side effects, no Transition: the timeline and the notice only, committed with the fact
-                // (2.2.0).
+                // No flip, no side effects, no Transition: the timeline entry only, committed with the fact.
                 self::afterFact(newId: (int) $newId, orderId: $orderId, amount: $amount, targetId: $paymentId, kind: 'charged_back');
             } catch (Throwable $e) {
                 TransactionState::rollBackLevel($db, $e);
@@ -10219,18 +10451,35 @@ class PaymentLedger
     }
 
     /**
+     * What a repeat of a reversal answers: of a refund, in the words staff read (Record failed refund); of a chargeback,
+     * in the log's, as only its dispute asks for it and says it in its own words.
+     *
+     * @param string $kind The type of the row that is reversed.
+     * @param int $rowId That row.
+     * @param string $reference The reference it is already recorded under.
+     * @param int $bookedId The reversal's row.
+     *
+     * @since  3.0.0
+     */
+    private static function reversalRecorded(string $kind, int $rowId, string $reference, int $bookedId): string
+    {
+        return $kind === self::TYPE_CHARGEBACK
+            ? sprintf('the reversal %s of chargeback #%d is already recorded as row #%d', $reference, $rowId, $bookedId)
+            : StaffWords::of('COM_ALFA_REFUSE_REVERSAL_RECORDED', $reference, $rowId, $bookedId);
+    }
+
+    /**
      * Why a fact's amount cannot be recorded, or null when it can.
      *
      * @param Money|null $amount The amount; null passes (a reversal of what is left).
      * @param int $orderId The order whose currency the amount must be in.
      * @param string $noun 'reversal' or 'chargeback'.
-     * @param string $verb 'requested' or 'reported'.
      * @param string $zeroHint Appended to the zero refusal.
      *
      *
      * @since  2.0.0
      */
-    private static function factAmountRefusal(?Money $amount, int $orderId, string $noun, string $verb, string $zeroHint): ?string
+    private static function factAmountRefusal(?Money $amount, int $orderId, string $noun, string $zeroHint): ?string
     {
         if ($amount === null) {
             return null;
@@ -10247,14 +10496,7 @@ class PaymentLedger
         $orderCurrency = self::orderCurrency($orderId);
 
         if (!$amount->getCurrency()->equals($orderCurrency)) {
-            return sprintf(
-                '%s %s in %s, order #%d is in %s; convert before recording',
-                $noun,
-                $verb,
-                $amount->getCurrency()->getCode(),
-                $orderId,
-                $orderCurrency->getCode(),
-            );
+            return StaffWords::of('COM_ALFA_REFUSE_AMOUNT_CURRENCY', $amount->getCurrency()->getCode(), $orderId, $orderCurrency->getCode());
         }
 
         return null;
@@ -10321,7 +10563,7 @@ class PaymentLedger
         try {
             self::ensureLogger();
             Log::add(
-                sprintf('%s(): row #%d: %s: %s', $verb, $rowId, $error::class, $error->getMessage()),
+                sprintf('%s(): row #%d: %s: %s', $verb, $rowId, $error::class, ErrorText::of($error)),
                 Log::ERROR,
                 'com_alfa.payments',
             );
@@ -10329,48 +10571,29 @@ class PaymentLedger
             // The answer below still says what happened.
         }
 
-        return self::factResult(self::OUTCOME_FAILED, reason: 'the ledger could not record it: ' . $error->getMessage());
+        return self::factResult(self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
     }
 
     /**
-     * The timeline entry and the admin notice of a fact row, written inside the
-     * transaction that commits it (2.2.0).
+     * The timeline entry of a fact row and, for a refund reversal, its admin notice, written inside the transaction
+     * that commits the row. A failure of either reaches the verb, which rolls back: the fact, its entry and its notice
+     * commit together or not at all. A chargeback and a chargeback's reversal are told by their dispute's notice.
      *
-     * Each runs on its own: a failure is logged ERROR with the row id and never
-     * changes the verb's answer, except one that ended the transaction, which
-     * reaches the verb with nothing written.
-     *
-     * @param int $newId The fact row just committed.
+     * @param int $newId The fact row just written.
      * @param int $orderId Its order.
      * @param Money $amount Its amount.
      * @param int $targetId The refund, chargeback or payment it names.
      * @param string $kind 'refund_reversed', 'chargeback_reversed' or 'charged_back'.
-     *
+     * @param bool $byHand Whether a person recorded it, on the payment itself.
      *
      * @since  2.0.0
      */
-    private static function afterFact(int $newId, int $orderId, Money $amount, int $targetId, string $kind): void
+    private static function afterFact(int $newId, int $orderId, Money $amount, int $targetId, string $kind, bool $byHand = false): void
     {
-        try {
-            self::logFactRow($newId, $orderId);
-        } catch (Throwable $e) {
-            if (TransactionState::endedBy(self::db(), $e)) {
-                throw $e;
-            }
+        self::logFactRow($newId, $orderId, $byHand);
 
-            self::ensureLogger();
-            Log::add(sprintf('fact row #%d is recorded, but its timeline entry failed: %s', $newId, $e->getMessage()), Log::ERROR, 'com_alfa.payments');
-        }
-
-        try {
-            self::notifyFact(kind: $kind, newId: $newId, orderId: $orderId, amount: $amount, targetId: $targetId);
-        } catch (Throwable $e) {
-            if (TransactionState::endedBy(self::db(), $e)) {
-                throw $e;
-            }
-
-            self::ensureLogger();
-            Log::add(sprintf('fact row #%d is recorded, but its notification failed: %s', $newId, $e->getMessage()), Log::ERROR, 'com_alfa.payments');
+        if ($kind === 'refund_reversed') {
+            self::notifyFact(newId: $newId, orderId: $orderId, amount: $amount, targetId: $targetId);
         }
     }
 
@@ -10389,11 +10612,11 @@ class PaymentLedger
      */
     private static function duplicateReason(int $paymentId, string $reference, object $booked): string
     {
-        return sprintf(
-            'refund %s is already recorded on payment #%d as refund row #%d: a repeat of the same refund, nothing written',
+        return StaffWords::of(
+            'COM_ALFA_REPORT_ALREADY',
             htmlspecialchars($reference, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
             $paymentId,
-            (int) $booked->id,
+            StaffWords::of('COM_ALFA_REPORT_OUTCOME_BOOKED', (int) $booked->id),
         );
     }
 
@@ -10470,16 +10693,17 @@ class PaymentLedger
     /**
      * Write the timeline entry for a reversal or chargeback row.
      *
-     * Called inside the transaction that commits the row, as logCreatedRow() is
-     * (2.2.0). The amount is shown at the order's frozen scale.
+     * Called inside the transaction that commits the row; a failure to write it throws, so the row is not written
+     * either. The amount is shown at the order's frozen scale.
      *
      * @param int $rowId Fact row PK.
      * @param int $orderId Order PK.
+     * @param bool $byHand Whether a person recorded it, on the payment itself.
      *
      *
      * @since  2.0.0
      */
-    private static function logFactRow(int $rowId, int $orderId): void
+    private static function logFactRow(int $rowId, int $orderId, bool $byHand): void
     {
         $row = self::getRaw($rowId);
 
@@ -10492,18 +10716,18 @@ class PaymentLedger
 
         if ((string) $row->payment_type === self::TYPE_CHARGEBACK) {
             $event = 'payment.charged_back';
-            $summary = sprintf('Charged back: %s - %s (payment #%d)', $method, $amount, (int) $row->id_refunded_payment);
+            $summary = sprintf('Charged back: %s - %s (payment #%d, dispute #%d)', $method, $amount, (int) $row->id_refunded_payment, (int) $row->id_dispute);
         } else {
             $targetId = (int) $row->id_reversed_payment;
             $target = self::getRaw($targetId);
             $chargeback = $target !== null && (string) $target->payment_type === self::TYPE_CHARGEBACK;
             $event = $chargeback ? 'payment.chargeback_reversed' : 'payment.refund_reversed';
             $summary = $chargeback
-                ? sprintf('Chargeback reversed: %s - %s (chargeback #%d)', $method, $amount, $targetId)
+                ? sprintf('Chargeback reversed: %s - %s (chargeback #%d, dispute #%d)', $method, $amount, $targetId, (int) $row->id_dispute)
                 : sprintf('Refund reversed: %s - %s (refund #%d)', $method, $amount, $targetId);
         }
 
-        OrderModel::logOrderActivity(
+        OrderModel::logOrderActivityStrict(
             orderId:  $orderId,
             event:    $event,
             summary:  $summary,
@@ -10513,42 +10737,34 @@ class PaymentLedger
                 'transaction_id' => (string) ($row->transaction_id ?? ''),
                 'id_reversed_payment' => $row->id_reversed_payment ?? null,
                 'id_refunded_payment' => $row->id_refunded_payment ?? null,
+                'id_dispute' => $row->id_dispute ?? null,
                 'note' => $row->note ?? null,
             ],
             entityId: $rowId,
+            byHand: $byHand,
         );
     }
 
     /**
-     * Raise the admin notification for a committed fact row.
+     * Raise the admin notification for a refund reversal, inside the transaction that commits it: the notice joins the
+     * notice journal and is written at the commit, or not at all.
      *
-     * Advisory, like a transition's notices: the caller wraps it and a failure
-     * never changes the verb's answer.
-     *
-     * @param string $kind 'refund_reversed', 'chargeback_reversed' or 'charged_back'.
-     * @param int $newId The fact row.
+     * @param int $newId The reversal row.
      * @param int $orderId Its order.
      * @param Money $amount Its amount.
-     * @param int $targetId The refund, chargeback or payment it names.
-     *
+     * @param int $targetId The refund it names.
      *
      * @since  2.0.0
      */
-    private static function notifyFact(string $kind, int $newId, int $orderId, Money $amount, int $targetId): void
+    private static function notifyFact(int $newId, int $orderId, Money $amount, int $targetId): void
     {
-        [$key, $titleKey, $messageKey, $severity] = match ($kind) {
-            'refund_reversed' => ['payments.refund.reversed.' . $newId, 'COM_ALFA_NOTIFY_REFUND_REVERSED_TITLE', 'COM_ALFA_NOTIFY_REFUND_REVERSED_MSG', 'danger'],
-            'chargeback_reversed' => ['payments.chargeback.reversed.' . $newId, 'COM_ALFA_NOTIFY_CHARGEBACK_REVERSED_TITLE', 'COM_ALFA_NOTIFY_CHARGEBACK_REVERSED_MSG', 'success'],
-            default => ['payments.chargeback.' . $newId, 'COM_ALFA_NOTIFY_CHARGEBACK_TITLE', 'COM_ALFA_NOTIFY_CHARGEBACK_MSG', 'danger'],
-        };
-
         NotificationHelper::push(
-            dedupKey: $key,
-            title:    NotificationText::of($titleKey, $orderId),
+            dedupKey: 'payments.refund.reversed.' . $newId,
+            title:    NotificationText::of('COM_ALFA_NOTIFY_REFUND_REVERSED_TITLE', $orderId),
             options:  [
-                'severity' => $severity,
+                'severity' => 'danger',
                 'group' => NotificationHelper::GROUP_PAYMENTS,
-                'message' => NotificationText::of($messageKey, $amount->format(), $targetId),
+                'message' => NotificationText::of('COM_ALFA_NOTIFY_REFUND_REVERSED_MSG', $amount->format(), $targetId),
                 'url' => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
                 'view' => ['action' => 'alfa.orders.view', 'asset' => 'com_alfa'],
                 'link' => ['action' => 'alfa.orders.edit', 'asset' => 'com_alfa'],
@@ -10560,7 +10776,7 @@ class PaymentLedger
      * Log and mark a refund the provider settled against the ledger's check.
      *
      * The books follow the provider: the row is settled in the open
-     * transaction, and the mark commits with it (2.2.0). What is left is to
+     * transaction, and the mark commits with it. What is left is to
      * make the case impossible to miss, in the form a refund the gateway paid
      * but the ledger did not record takes: a CRITICAL line in the payments
      * log, in the ledger's own words, written once the row committed, and a
@@ -10583,7 +10799,7 @@ class PaymentLedger
             'Refund #%d of order #%d was settled as the provider confirmed it, against the ledger\'s check: %s; reconcile manually.',
             $refundId,
             $orderId,
-            rtrim((string) $refusal['reason'], '.'),
+            StaffWords::reason((string) $refusal['reason']),
         );
 
         // A log line that claims what happened is written once it committed.
@@ -10632,7 +10848,7 @@ class PaymentLedger
 
             try {
                 Log::add(
-                    sprintf('Refund #%d of order #%d: the staff notice of its settle could not be written: %s', $refundId, $orderId, $e->getMessage()),
+                    sprintf('Refund #%d of order #%d: the staff notice of its settle could not be written: %s', $refundId, $orderId, ErrorText::of($e)),
                     Log::ERROR,
                     'com_alfa.payments',
                 );
@@ -10644,7 +10860,7 @@ class PaymentLedger
 
     /**
      * What a write of update() or updateIfStatus() owes, written inside its transaction before the commit, so it commits
-     * with the row (2.2.0): the 'payment.edited' timeline row, and the singles that run once the outermost
+     * with the row: the 'payment.edited' timeline row, and the singles that run once the outermost
      * transaction committed and Alfa's named locks are released. The CAS path calls it only for a row it changed, so
      * the settle's work is owed exactly once per payment.
      *
@@ -10658,12 +10874,13 @@ class PaymentLedger
      * @param object $oldSnapshot The row as read under the lock, before the write
      * @param array $data Fields the write carried (amount already float)
      * @param bool $bookkeeping Suppress the merchant-visible side effects
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()})
      *
      * @since  2.2.0
      */
-    private static function writeConsequences(int $id, int $orderId, object $oldSnapshot, array $data, bool $bookkeeping): void
+    private static function writeConsequences(int $id, int $orderId, object $oldSnapshot, array $data, bool $bookkeeping, bool $byHand = false): void
     {
-        self::logEditedRow(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data);
+        self::logEditedRow(id: $id, orderId: $orderId, oldSnapshot: $oldSnapshot, data: $data, byHand: $byHand);
 
         $from = (string) ($oldSnapshot->transaction_status ?? '');
         $to = (string) ($data['transaction_status'] ?? $from);
@@ -10689,38 +10906,57 @@ class PaymentLedger
             // and freshly minted raw tokens are cached when the transition's
             // status email renders links.
             if ($to === self::STATUS_COMPLETED) {
-                Tasks::single(handler: OrderEntitlements::NAME, subjectType: 'order', subjectId: $orderId, payload: ['payment' => $id]);
+                BackgroundWork::core()->task(OrderEntitlements::NAME)->about('order', $orderId)->with(['payment' => $id])->enqueue();
             }
 
             // A status that issues documents only when paid skipped at
             // transition time while money was due; the order will not
             // transition again, so settling it is the second chance: for the
             // status the order is in when it runs.
-            Tasks::single(handler: OrderDocuments::NAME, subjectType: 'order', subjectId: $orderId, payload: ['current' => true]);
+            BackgroundWork::core()->task(OrderDocuments::NAME)->about('order', $orderId)->with(['current' => true])->enqueue();
 
             // The method's status map, read from the snapshot's method as the
             // automation reads it, run after the commit and the lock release.
             $methodId = (int) ($oldSnapshot->id_payment_method ?? 0);
 
             if (self::automationMethod(methodId: $methodId, status: $to) !== null) {
-                Tasks::single(handler: PaymentAutomation::NAME, subjectType: 'order', subjectId: $orderId, payload: [
+                BackgroundWork::core()->task(PaymentAutomation::NAME)->about('order', $orderId)->with([
                     'payment' => $id,
                     'method' => $methodId,
                     'from' => $from,
                     'to' => $to,
                     'order_status' => self::lockedOrderStatus(orderId: $orderId),
-                ]);
+                ])->enqueue();
             }
         }
 
         // NEVER suppressed: a linked refund settled (or re-amounted while
         // settled) by this write refunds its payment once its settled refunds
-        // cover it, as on every other settle path (since 2.1.0). The wallet
+        // cover it, as on every other settle path. The wallet
         // leg is not here either: settleWalletForPayment() runs inside the
         // write's own transaction, before this.
         if (self::settlesLinkedRefund(stored: $oldSnapshot, data: $data, orderId: $orderId)) {
             self::oweRefundFlip(paymentId: (int) $oldSnapshot->id_refunded_payment, orderId: $orderId);
         }
+
+        // The order's payment method follows its latest live payment (OrderMethods): a payment cancelled, failed
+        // or moved to another method moves the order's, a bookkeeping write too, since it changes which rows are live.
+        OrderMethods::followPayments(orderId: $orderId);
+    }
+
+    /**
+     * Whether a write is a person's, which the timeline's entry tells its listeners: one of core's staff entry points
+     * ($staff), staff taking a provider's report ({@see self::staffDecides()}), or a button of the Standard method,
+     * whose money only staff move. Another payment plugin's write is the plugin's own.
+     *
+     * @param bool $staff The write of a staff entry point.
+     * @param string $writer The payment plugin writing, '' for none.
+     *
+     * @since  3.0.0
+     */
+    private static function byHand(bool $staff, string $writer): bool
+    {
+        return $staff || self::$staffWayOut || $writer === self::STANDARD_METHOD;
     }
 
     /**
@@ -10730,10 +10966,11 @@ class PaymentLedger
      * @param int $orderId Parent order PK
      * @param object $oldSnapshot Pre-write row snapshot
      * @param array $data Fields the write carried
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()})
      *
      * @since  2.2.0
      */
-    private static function logEditedRow(int $id, int $orderId, object $oldSnapshot, array $data): void
+    private static function logEditedRow(int $id, int $orderId, object $oldSnapshot, array $data, bool $byHand = false): void
     {
         // Diff ONLY the fields this call actually carries. The builder sends just
         // what was set, so diffing the whole list would read every absent column
@@ -10763,6 +11000,7 @@ class PaymentLedger
                 "Edited payment #{$id}: {$changedKeys}",
                 $changes,
                 $id,
+                byHand: $byHand,
             );
         }
     }
@@ -11132,7 +11370,7 @@ class PaymentLedger
     }
 
     /**
-     * Chargebacks recorded against one payment, net of their reversals (won disputes).
+     * Chargebacks booked against one payment by its lost disputes, net of their reversals.
      *
      * @param int $paymentId The payment PK
      *
@@ -11680,7 +11918,7 @@ class PaymentLedger
 
     /**
      * Move the ORDER when a payment changed status, per the method's map: what the payment.automation single runs once
-     * the write committed and Alfa's named locks are released, after its guards ({@see PaymentAutomation}, 2.2.0).
+     * the write committed and Alfa's named locks are released, after its guards ({@see PaymentAutomation}).
      *
      * Reads `status_on_<newStatus>` from the payment method's params when it
      * runs: a PLUGIN-DECLARED map, so a gateway that never declares the
@@ -11734,7 +11972,7 @@ class PaymentLedger
             // Throwable, not Exception: the payment row is committed by the time this runs. The failure is logged here,
             // as before, and reaches the task, which retries it.
             Log::add(
-                entry:    'Payment status automation failed for order ' . $orderId . ': ' . $e->getMessage(),
+                entry:    'Payment status automation failed for order ' . $orderId . ': ' . ErrorText::of($e),
                 priority: Log::ERROR,
                 category: 'com_alfa.orders',
             );
@@ -12011,7 +12249,7 @@ class PaymentLedger
         }
 
         if ($type === self::TYPE_PAYMENT) {
-            // What the order still holds against its total, this row left out (2.2.1, as create() reads it).
+            // What the order still holds against its total, this row left out (as create() reads it).
             $alreadyRecorded = self::heldAgainstTotal($orderId, excludeId: $id);
             // SAME hint seam as create(): at checkout the shipment row does
             // not exist yet, so the DB recompute is short by shipping. Without
@@ -12028,7 +12266,7 @@ class PaymentLedger
             }
 
             // The row's own amount is added before the clamp at zero: its own refunds are netted against it, so a
-            // payment of 100.00 with 30.00 refunded on a total of 70.00 is measured as 70.00 (REV4D RD4D-9).
+            // payment of 100.00 with 30.00 refunded on a total of 70.00 is measured as 70.00.
             if (self::exceedsCap([self::heldAgainstTotal($orderId, excludeId: $id, plus: $amount)], $grandTotal, $orderId)) {
                 self::paymentCapRefusal(
                     log: sprintf(
@@ -12076,9 +12314,9 @@ class PaymentLedger
      *     holds its amount: it is refused here, before any money moves at a
      *     provider, rather than when it settles.
      *
-     * The reason is the detail for the log; plain is what staff read (2.2.1): the voided document's sentence as it is,
-     * the ceiling's from its language key as a function of the customer's order number, and none for the document of
-     * another order, a caller's mistake, which staff read in the general sentence ({@see self::refuse()}).
+     * The reason is the detail for the log; plain is what staff read, from its language key: the voided document's
+     * sentence, the ceiling's as a function of the customer's order number, and none for the document of another
+     * order, a caller's mistake, which staff read in the general sentence ({@see self::refuse()}).
      *
      * @param int $documentId The document the refund names (positive).
      * @param int $orderId The refund's order (locked).
@@ -12136,13 +12374,12 @@ class PaymentLedger
             $refusal['document'] = (string) $named->number_formatted;
         }
 
-        // Plain words: staff read these two.
         if ((int) $named->status !== \Alfa\Component\Alfa\Administrator\Helper\DocumentHelper::STATUS_ISSUED) {
-            $voided = $settle
-                ? sprintf('This refund names document %s, which has been voided. Record it against the document that replaced it, or against no document.', $refusal['document'])
-                : sprintf('This refund names document %s, which has been voided. A refund is recorded only against an issued document, so nothing was recorded.', $refusal['document']);
-
-            return ['reason' => $voided, 'plain' => $voided, 'kind' => 'voided'] + $refusal;
+            return [
+                'reason' => sprintf('%s: refund names document %s of order #%d, which is voided', $caller, $refusal['document'], $orderId),
+                'plain' => StaffWords::of($settle ? 'COM_ALFA_REFUND_REFUSED_VOIDED_SETTLE' : 'COM_ALFA_REFUND_REFUSED_VOIDED', $refusal['document']),
+                'kind' => 'voided',
+            ] + $refusal;
         }
 
         $noteCeiling = self::money((string) $noteTotal, $orderId);
@@ -12164,7 +12401,7 @@ class PaymentLedger
                     $notePaid->format(),
                     $noteCeiling->format(),
                 ),
-                // Staff read what the note has left (2.2.1); the detail above is for the log.
+                // Staff read what the note has left; the detail above is for the log.
                 'plain' => static fn (string $number): string => Text::sprintf('COM_ALFA_REFUND_REFUSED_PAST_NOTE', $amountText, $number, $documentText, $leftText),
                 'kind' => 'ceiling',
                 'paid' => $notePaid,
@@ -12542,7 +12779,7 @@ class PaymentLedger
     }
 
     /**
-     * What an order holds against its total, for the payment cap (2.2.1): its recorded payments (every payment row
+     * What an order holds against its total, for the payment cap: its recorded payments (every payment row
      * not failed, cancelled or refunded, {@see self::sumRecordedPayments()}: pending and authorized payments count as
      * held, as they did before) less what its customer's bank took back (its chargebacks, each net of its reversals,
      * {@see self::sumChargebacks()}) less what it gave back from those payments (its settled refunds, each net of its
@@ -12605,13 +12842,15 @@ class PaymentLedger
     }
 
     /**
-     * The payment cap's refusal (2.2.2): REFUSAL_OPEN_ATTEMPT when the payment would fit if the order's open
+     * The payment cap's refusal: REFUSAL_OPEN_ATTEMPT when the payment would fit if the order's open
      * attempts were not counted, REFUSAL_OVER_TOTAL when it would not fit even then. An open attempt is a pending payment
      * row (payment type 'payment') of the order, of any gateway, the row being written left out; an authorized row is a
-     * reservation the buyer already made and counts as held. The staff sentence is the cap's (COM_ALFA_PAYMENT_REFUSED_
-     * PAST_TOTAL) either way; the verdict's figures, for the plugin's log only: amount, total (the total the cap compared
-     * against), held (what the order holds against it, this row left out), pending (the open attempts in held) and left
-     * (total less held, never below zero).
+     * reservation the buyer already made and counts as held. The staff sentence follows the code: an open attempt names
+     * the pending payment or payments that hold what the order owes (COM_ALFA_PAYMENT_REFUSED_OPEN_ATTEMPT, or
+     * COM_ALFA_PAYMENT_REFUSED_OPEN_ATTEMPTS for several), a payment over the total is the cap's own sentence
+     * (COM_ALFA_PAYMENT_REFUSED_PAST_TOTAL); the verdict's figures, for the plugin's log only: amount, total (the total
+     * the cap compared against), held (what the order holds against it, this row left out), pending (the open attempts
+     * in held) and left (total less held, never below zero).
      *
      * @param string $log The detail for the log.
      * @param int $orderId The order.
@@ -12619,7 +12858,7 @@ class PaymentLedger
      * @param Money $total The total the cap compared against.
      * @param int $excludeId The row being written (0 on a create).
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function paymentCapRefusal(string $log, int $orderId, Money $amount, Money $total, int $excludeId): void
     {
@@ -12630,25 +12869,57 @@ class PaymentLedger
         );
         $left = $total->subtract($held)->nonNegative();
         $withoutOpen = self::heldAgainstTotal($orderId, excludeId: $excludeId, plus: $amount)->subtract($pending);
+        $figures = ['amount' => $amount, 'total' => $total, 'held' => $held, 'pending' => $pending, 'left' => $left];
 
-        self::moneyRefusal(
-            log: $log,
+        if (!$pending->isPositive() || self::exceedsCap([$withoutOpen], $total, $orderId)) {
+            self::moneyRefusal(
+                log: $log,
+                orderId: $orderId,
+                key: 'COM_ALFA_PAYMENT_REFUSED_PAST_TOTAL',
+                amounts: [$amount, $left, $total],
+                code: self::REFUSAL_OVER_TOTAL,
+                figures: $figures,
+            );
+
+            return;
+        }
+
+        // An open attempt in the way: the sentence names the pending payment, since "is owed 0.00" read wrong
+        // beside a balance the order still owes. Several pending rows are named together with their sum.
+        $db = self::db();
+        $open = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'amount']))
+                ->from($db->quoteName(self::TABLE))
+                ->where($db->quoteName('id_order') . ' = ' . $orderId)
+                ->where($db->quoteName('payment_type') . ' = ' . $db->quote(self::TYPE_PAYMENT))
+                ->where($db->quoteName('transaction_status') . ' = ' . $db->quote(self::STATUS_PENDING))
+                ->where($db->quoteName(self::PK) . ' != ' . $excludeId)
+                ->order($db->quoteName(self::PK)),
+        )->loadObjectList() ?: [];
+        $ids = array_map(static fn (object $row): int => (int) $row->id, $open);
+        $shown = $amount->format();
+        $pendingShown = (\count($open) === 1 ? self::money((string) $open[0]->amount, $orderId)->abs() : $pending)->format();
+
+        self::refuse(
+            detail: $log,
             orderId: $orderId,
-            key: 'COM_ALFA_PAYMENT_REFUSED_PAST_TOTAL',
-            amounts: [$amount, $left, $total],
-            code: $pending->isPositive() && !self::exceedsCap([$withoutOpen], $total, $orderId) ? self::REFUSAL_OPEN_ATTEMPT : self::REFUSAL_OVER_TOTAL,
-            figures: ['amount' => $amount, 'total' => $total, 'held' => $held, 'pending' => $pending, 'left' => $left],
+            code: self::REFUSAL_OPEN_ATTEMPT,
+            plain: static fn (string $number): string => \count($ids) === 1
+                ? Text::sprintf('COM_ALFA_PAYMENT_REFUSED_OPEN_ATTEMPT', $shown, $number, $ids[0], $pendingShown)
+                : Text::sprintf('COM_ALFA_PAYMENT_REFUSED_OPEN_ATTEMPTS', $shown, $number, StaffWords::few($ids), $pendingShown),
+            figures: $figures,
         );
     }
 
     /**
-     * The figures of a document refusal for a verdict (2.2.2): the credit note's ceiling only (amount, total, left).
+     * The figures of a document refusal for a verdict: the credit note's ceiling only (amount, total, left).
      *
      * @param array<string, mixed> $refusal A refusal of {@see self::refundDocumentRefusal()}.
      *
      * @return array<string, Money>
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function documentFigures(array $refusal): array
     {
@@ -12660,16 +12931,16 @@ class PaymentLedger
     }
 
     /**
-     * A money guard's refusal (2.2.1): {@see self::refuse()} with the plain sentence that names the amounts and the
-     * customer's order number, and the figures a verdict carries for the plugin's log (2.2.2).
+     * A money guard's refusal: {@see self::refuse()} with the plain sentence that names the amounts and the
+     * customer's order number, and the figures a verdict carries for the plugin's log.
      *
      * @param string $log The detail for the log.
      * @param int $orderId The order.
      * @param string $key The staff sentence's language key: its first argument is the first amount, its second the
      *                    customer's order number, then the other amounts in order.
      * @param list<Money> $amounts The amounts the sentence names.
-     * @param string $code The verdict's code, one of self::REFUSAL_* (2.2.2).
-     * @param array<string, Money> $figures The verdict's figures (2.2.2): amount, total, held, pending, left.
+     * @param string $code The verdict's code, one of self::REFUSAL_*.
+     * @param array<string, Money> $figures The verdict's figures: amount, total, held, pending, left.
      *
      * @since  2.2.1
      */
@@ -12686,7 +12957,7 @@ class PaymentLedger
     }
 
     /**
-     * A refusal of create(), update() or updateIfStatus() by a money or business rule (2.2.1): the internal detail logged
+     * A refusal of create(), update() or updateIfStatus() by a money or business rule: the internal detail logged
      * (com_alfa.orders), the caller answered by its own false or WRITE_FAILED, and a plain sentence queued only for staff
      * and for an API client (on an administrator or an api request), never on a storefront request: a shopper is told by
      * the payment plugin, in its own words. The plain sentence is the one given, a reason the ledger already words for
@@ -12694,18 +12965,18 @@ class PaymentLedger
      * saying the record was not saved and the reason is in the orders log (without a number when the write named no
      * order). A database driver's text is never queued: it goes to the log only.
      *
-     * Since 2.2.2 every refusal names its rule by a code, which a write's verdict answers ({@see self::saveWithVerdict()},
+     * Every refusal names its rule by a code, which a write's verdict answers ({@see self::saveWithVerdict()},
      * {@see PaymentWriteVerdict}); a write that could not lock or could not store its row tells through
      * {@see self::failWrite()} instead. The ledgers' other warnings tell through LedgerSupport::warn(), which queues them,
      * as this does, for staff and API clients only.
      *
      * @param string $detail The detail for the log.
      * @param int $orderId The order, 0 when none is known.
-     * @param string $code The rule, one of self::REFUSAL_* (2.2.2).
+     * @param string $code The rule, one of self::REFUSAL_*.
      * @param (Closure(string): string)|string|null $plain The sentence for staff, or a function of the order number
      *                                                     that makes it; null for the general one.
-     * @param array<string, Money> $figures The verdict's figures, for a money rule (2.2.2).
-     * @param int $rowId The row the refusal names, for the verdict (2.2.2): the row a reference already holds.
+     * @param array<string, Money> $figures The verdict's figures, for a money rule.
+     * @param int $rowId The row the refusal names, for the verdict: the row a reference already holds.
      *
      * @since  2.2.1
      */
@@ -12717,8 +12988,8 @@ class PaymentLedger
     }
 
     /**
-     * A write of create(), update() or updateIfStatus() that could not lock its order or could not store its row
-     * (2.2.2): logged like a refusal, the general sentence queued for staff and API clients only, and the kind its
+     * A write of create(), update() or updateIfStatus() that could not lock its order or could not store its row:
+     * logged like a refusal, the general sentence queued for staff and API clients only, and the kind its
      * verdict answers (self::VERDICT_LOCK_NOT_TAKEN or self::VERDICT_WRITE_FAILED). The detail may carry the database
      * driver's text: it stays in the log.
      *
@@ -12726,22 +12997,27 @@ class PaymentLedger
      * @param int $orderId The order, 0 when none is known.
      * @param string $kind self::VERDICT_LOCK_NOT_TAKEN or self::VERDICT_WRITE_FAILED.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function failWrite(string $detail, int $orderId, string $kind): void
     {
         Log::add('[PaymentLedger] ' . $detail, Log::WARNING, 'com_alfa.orders');
+
+        if ($kind === self::VERDICT_WRITE_FAILED) {
+            LedgerFailures::note();
+        }
+
         self::noteVerdict(kind: $kind, code: '', orderId: $orderId);
         self::tellStaff(orderId: $orderId, plain: null);
     }
 
     /**
-     * Queue the staff sentence of a refusal, on an administrator or an api request only (2.2.1).
+     * Queue the staff sentence of a refusal, on an administrator or an api request only.
      *
      * @param int $orderId The order, 0 when none is known.
      * @param (Closure(string): string)|string|null $plain See {@see self::refuse()}.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function tellStaff(int $orderId, Closure|string|null $plain): void
     {
@@ -12761,16 +13037,16 @@ class PaymentLedger
 
     /**
      * The sentence staff read for a refusal: the plain reason given, or the general one naming the customer's order
-     * number (2.2.1).
+     * number.
      *
      * @param int $orderId The order, 0 when none is known.
      * @param (Closure(string): string)|string|null $plain See {@see self::refuse()}.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function staffSentence(int $orderId, Closure|string|null $plain): string
     {
-        // The customer's order number is the order's id (EmailService::orderNumber(), 2.2.1): nothing to read.
+        // The customer's order number is the order's id (EmailService::orderNumber()): nothing to read.
         $number = $orderId > 0 ? EmailService::orderNumber(order: (object) ['id' => $orderId]) : '';
 
         return match (true) {
@@ -12781,7 +13057,7 @@ class PaymentLedger
         };
     }
 
-    //  THE VERDICT OF A PAYMENT WRITE (2.2.2)
+    //  THE VERDICT OF A PAYMENT WRITE
     //
     //  A verdict method opens a scope one level deeper than the write it calls; every write entry point (create(),
     //  update(), updateIfStatus()) runs one level deeper again, so a ledger write nested inside a write (its
@@ -12791,49 +13067,49 @@ class PaymentLedger
     //  outranks any note.
 
     /**
-     * How deep the running ledger writes are nested (2.2.2).
+     * How deep the running ledger writes are nested.
      *
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static int $writeDepth = 0;
 
     /**
-     * The open verdict scopes, each its base depth (2.2.2).
+     * The open verdict scopes, each its base depth.
      *
      * @var list<int>
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static array $verdictScopes = [];
 
     /**
-     * The notes of the open scopes, keyed by the depth they were noted at (2.2.2).
+     * The notes of the open scopes, keyed by the depth they were noted at.
      *
      * @var array<int, array{kind: string, code: string, orderId: int, plain: Closure|string|null, figures: array<string, Money>, rowId: int, existing: bool}>
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static array $verdictNotes = [];
 
     /**
-     * The depth whose create looks its reference up first (the idempotent create), 0 for none (2.2.2).
+     * The depth whose create looks its reference up first (the idempotent create), 0 for none.
      *
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static int $idempotentDepth = 0;
 
     /**
-     * The row the idempotent create found by its reference, until its create() closes (2.2.2).
+     * The row the idempotent create found by its reference, until its create() closes.
      *
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static int $foundByReference = 0;
 
     /**
-     * The idempotent create's lookup (2.2.2), under the order's lock. Only a non-empty reference is looked up.
+     * The idempotent create's lookup, under the order's lock. Only a non-empty reference is looked up.
      * The key is the reference on a row of the same order written by the same plugin (its payment_method_type, any of
      * its methods), matched byte for byte as PaymentsPlugin::gatewayPaymentByReference() matches it (the hash narrows,
      * the whole value decides). A row of that key with the same payment_type, still pending or authorized, whose amount
@@ -12847,7 +13123,7 @@ class PaymentLedger
      *
      * @return int|false|null The found row's id; false when refused; null when no row carries the reference.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function rowOfReference(array $data, int $orderId, string $writer): int|false|null
     {
@@ -12908,7 +13184,7 @@ class PaymentLedger
     }
 
     /**
-     * Note what a write did not do, for an open verdict scope (2.2.2). The first note of a depth is kept. Nothing is
+     * Note what a write did not do, for an open verdict scope. The first note of a depth is kept. Nothing is
      * noted while no verdict scope is open.
      *
      * @param string $kind One of self::VERDICT_*.
@@ -12920,7 +13196,7 @@ class PaymentLedger
      * @param int $rowId The row the note names.
      * @param bool $existing A create's reference found its row.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function noteVerdict(
         string $kind,
@@ -12947,7 +13223,7 @@ class PaymentLedger
     }
 
     /**
-     * Run one write in a verdict scope and answer what it did (2.2.2).
+     * Run one write in a verdict scope and answer what it did.
      *
      * @param Closure(): (int|false) $write The write: an id or false (a create), or a WRITE_* answer (an update).
      * @param bool $create The write creates a row: its answer is an id or false.
@@ -12956,11 +13232,11 @@ class PaymentLedger
      *
      * @throws Throwable A failure that ended a database transaction the caller holds open.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function withVerdict(Closure $write, bool $create, int $rowId = 0, bool $idempotent = false): PaymentWriteVerdict
     {
-        self::loadStaffLanguage();
+        StaffWords::load();
         $base = self::$writeDepth;
         self::$verdictScopes[] = $base;
         self::$writeDepth++;
@@ -12985,10 +13261,9 @@ class PaymentLedger
         } catch (OrderCurrencyException $e) {
             // An order that does not exist or names no currency: an integrity fault the shop must look at. The reads
             // keep the throw; a verdict answers it, logged once here.
-            Log::add('[PaymentLedger] a payment write was refused: ' . $e::class . ': ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('[PaymentLedger] a payment write was refused: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
 
-            // Its message is the sentence staff read (OrderCurrencyException): no class name, no stored value.
-            return new PaymentWriteVerdict(kind: self::VERDICT_REFUSED, code: self::REFUSAL_ORDER_UNREADABLE, message: $e->getMessage(), rowId: $rowId);
+            return new PaymentWriteVerdict(kind: self::VERDICT_REFUSED, code: self::REFUSAL_ORDER_UNREADABLE, message: StaffWords::read($e->why()), rowId: $rowId);
         } catch (Throwable $e) {
             // A failure that ended the transaction a caller still holds is the caller's to see: answering it would let
             // the caller commit a transaction the server already discarded.
@@ -12996,7 +13271,8 @@ class PaymentLedger
                 throw $e;
             }
 
-            Log::add('[PaymentLedger] a payment write failed: ' . $e::class . ': ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            LedgerFailures::note();
+            Log::add('[PaymentLedger] a payment write failed: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
 
             return new PaymentWriteVerdict(kind: self::VERDICT_WRITE_FAILED, message: self::WRITE_FAILED_SENTENCE, rowId: $rowId);
         } finally {
@@ -13013,13 +13289,13 @@ class PaymentLedger
     }
 
     /**
-     * The note of the write a scope wraps: the shallowest one below its base (2.2.2).
+     * The note of the write a scope wraps: the shallowest one below its base.
      *
      * @param int $base The scope's base depth.
      *
      * @return array<string, mixed>|null
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function shallowestNote(int $base): ?array
     {
@@ -13029,14 +13305,14 @@ class PaymentLedger
     }
 
     /**
-     * The verdict of a write that did not write, from its note (2.2.2). A write that answered false without a note is
+     * The verdict of a write that did not write, from its note. A write that answered false without a note is
      * a write failure: every refusal of the ledger notes its rule.
      *
      * @param array<string, mixed>|null $note The note, or null.
      * @param bool $create The write was a create.
      * @param int $rowId The row an update addressed.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function verdictOfNote(?array $note, bool $create, int $rowId): PaymentWriteVerdict
     {
@@ -13066,34 +13342,6 @@ class PaymentLedger
             rowId: (int) $note['rowId'] > 0 ? (int) $note['rowId'] : $rowId,
             figures: (array) $note['figures'],
         );
-    }
-
-    /**
-     * Load core's administrator language for com_alfa on a request that has not (2.2.2): the staff sentences a verdict
-     * answers are in that catalogue only. The storefront's own com_alfa strings are loaded again over it, so a string
-     * both catalogues hold keeps its storefront wording for the rest of the request.
-     *
-     * @since  2.2.2
-     */
-    private static function loadStaffLanguage(): void
-    {
-        try {
-            $language = Factory::getApplication()->getLanguage();
-            $loaded = array_keys((array) ($language->getPaths('com_alfa') ?? []));
-            $from = static fn (string $root): bool => array_filter($loaded, static fn (string $file): bool => str_starts_with($file, $root)) !== [];
-
-            if ($from(JPATH_ADMINISTRATOR . '/')) {
-                return;
-            }
-
-            $language->load('com_alfa', JPATH_ADMINISTRATOR);
-
-            if ($from(JPATH_SITE . '/language/') || $from(JPATH_SITE . '/components/')) {
-                $language->load('com_alfa', JPATH_SITE, null, true);
-            }
-        } catch (Throwable) {
-            // No application or no language: the verdict's sentence is then its language key; the log keeps the detail.
-        }
     }
 
     /**
@@ -13215,19 +13463,15 @@ class PaymentLedger
     /**
      * Delete an order payment record.
      *
-     * Refused for a 'payment' row that a refund names which is not failed or
-     * cancelled (settled, or pending or authorized: a reservation, a held or
-     * an unreconciled provider refund), whatever the payment's own status:
-     * deleting it would leave those refunds naming nothing, their
-     * reservations and reports beyond any way out. Anything else deletes as
-     * before.
+     * Only a row that moved no money goes: {@see self::deleteRefusal()} says what stays, judged under the order's lock,
+     * so a payment that completes meanwhile is never deleted.
      *
      * No builder needed; call statically:
      *   PaymentLedger::delete($id, $orderId);
      *
      * @param int $id Payment row PK
      * @param int $orderId Order PK (for activity log)
-     * @param string $writer The payment plugin deleting (2.2.0, PaymentsPlugin::deletePayment()): only a row recorded as
+     * @param string $writer The payment plugin deleting (PaymentsPlugin::deletePayment()): only a row recorded as
      *                       its own ({@see self::writerRefusal()}). '' for staff and for core.
      *
      * @return bool True on success
@@ -13241,130 +13485,45 @@ class PaymentLedger
         // No payment row of an order that names no currency is removed.
         OrderCurrency::of(orderId: (int) ($payment->id_order ?? $orderId));
 
-        // A payment plugin deletes only its own rows (2.2.0): another plugin's row, or one that records none, is refused.
-        if ($writer !== '') {
-            $notTheirs = $payment ? self::writerRefusal(stored: $payment, data: [], writer: $writer) : sprintf('payment #%d does not exist', $id);
-
-            if ($notTheirs !== null) {
-                self::warn('delete(): ' . $notTheirs);
-
-                return false;
-            }
-        }
-
-        // A PROVIDER FACT IS HISTORY. A reversal or a chargeback is never
-        // deleted, and neither is a row one of them names.
-        if ($payment && \in_array((string) ($payment->payment_type ?? ''), self::FACT_TYPES, true)) {
-            self::warn(sprintf(
-                'delete(): row #%d is a %s recorded from the provider; it is history and cannot be deleted',
-                $id,
-                (string) $payment->payment_type,
-            ));
+        if ($payment === null && $writer !== '') {
+            self::warn(message: Text::sprintf('COM_ALFA_PAYMENT_KEPT_GONE', $id), context: 'delete()');
 
             return false;
         }
 
-        // A refund of a payment that is not settled reserves its amount: a gateway's request in flight, a
-        // provider refund held or one the books refused (whose money moved), a refund typed and not settled.
-        // Deleting it would give that amount back with no trace and, for moved money, lift the refund block.
-        // It is released by setting it failed or cancelled (audited; refused for moved money), or through its
-        // report's way out; never by deleting it.
-        if ($payment
-            && (string) ($payment->payment_type ?? '') === self::TYPE_REFUND
-            && \in_array((string) ($payment->transaction_status ?? ''), self::REFUND_RESERVING_STATUSES, true)
-            && ((int) ($payment->id_refunded_payment ?? 0) > 0 || isset(self::unreconciledMarks(orderId: (int) $payment->id_order)[$id]))) {
-            self::warn(sprintf(
-                'delete(): row #%d is a refund not settled yet and reserves its amount; it is released by setting it failed or cancelled, or through its report, never deleted',
-                $id,
-            ));
-
-            return false;
-        }
-
-        if ($payment
-            && (self::countFactsNaming(column: 'id_reversed_payment', rowId: $id, type: self::TYPE_REVERSAL) > 0
-                || self::countFactsNaming(column: 'id_refunded_payment', rowId: $id, type: self::TYPE_CHARGEBACK) > 0)) {
-            self::warn(sprintf(
-                'delete(): row #%d is named by a recorded reversal or chargeback; it is history and cannot be deleted',
-                $id,
-            ));
-
-            return false;
-        }
-
-        // A payment a live refund names (settled, reserved, held or unreconciled) is history for that refund,
-        // whatever the payment's own status (staff may have set it pending or cancelled while a provider refund
-        // was asked): deleted, the refund would name nothing, its report could not be recorded or resolved any
-        // more and the refund block would lift.
-        $naming = $payment && (string) ($payment->payment_type ?? '') === self::TYPE_PAYMENT ? self::liveRefundsOf(paymentId: $id) : [];
-
-        if ($naming !== []) {
-            self::warn(sprintf(
-                'delete(): payment #%d is named by refund row(s) #%s that are not failed or cancelled; it cannot be deleted while they stand',
-                $id,
-                implode(', #', $naming),
-            ));
-
-            return false;
-        }
-
-        // A ROW WHOSE MONEY MOVED IS HISTORY, NOT A DRAFT.
-        //
-        // The guard above protects one direction only (a payment that has
-        // refunds against it) and says nothing about the refund rows
-        // themselves or about money collected without one. Both gaps are
-        // reachable from the same button, and both rewrite the past:
-        //
-        //   deleting a SETTLED REFUND lowers what the order has returned
-        //   without anything coming back, and re-opens the refundable pool by
-        //   exactly that amount. Measured: a 20.00 payment refunded by 8.00
-        //   went back to offering 20.00 refundable the moment the refund row
-        //   was removed, so the same 8.00 could be paid out a second time.
-        //
-        //   deleting a COMPLETED PAYMENT lowers what the order has collected
-        //   while the money stays collected, and for a wallet spend the
-        //   customer's balance stays debited with nothing left to justify it.
-        //
-        // Money that has moved is corrected by RECORDING THE REVERSAL, which
-        // is what refund and void are for. That keeps both figures true and
-        // leaves the audit trail intact, which deletion cannot do by
-        // construction. Rows that never moved money (pending, authorised,
-        // failed, cancelled) stay deletable, because removing them changes
-        // neither figure; a refund of a payment that is not settled is the
-        // exception above (it reserves its amount).
-        $movedMoney = $payment
-            && in_array((string) ($payment->payment_type ?? ''), [self::TYPE_PAYMENT, self::TYPE_REFUND], true)
-            && in_array(
-                (string) ($payment->transaction_status ?? ''),
-                [self::STATUS_COMPLETED, self::STATUS_REFUNDED],
-                true,
-            );
-
-        if ($movedMoney) {
-            $isRefund = (string) ($payment->payment_type ?? '') === self::TYPE_REFUND;
-
-            self::warn(sprintf(
-                $isRefund
-                    ? 'delete(): row #%d is a settled refund; deleting it would un-return money that was given back'
-                      . ' and re-open the refundable pool. Record the reversal instead.'
-                    : 'delete(): payment #%d has collected money; deleting it would un-collect it while the money'
-                      . ' stays collected. Refund or void it instead.',
-                $id,
-            ));
-
-            return false;
-        }
-
-        // The delete and its timeline row commit together (2.2.0).
+        // The delete and its timeline row commit together.
         $db = self::db();
         $db->transactionStart(true);
 
         try {
+            if ($payment !== null) {
+                // The order first, as every writer of its payments takes it (a lock not taken says so itself), and the
+                // row as it stands under that lock.
+                if (!self::lockOrders($db, (int) $payment->id_order)) {
+                    TransactionState::rollBackLevel($db);
+
+                    return false;
+                }
+
+                $payment = self::getRaw($id);
+                $refusal = $payment === null ? Text::sprintf('COM_ALFA_PAYMENT_KEPT_GONE', $id) : self::deleteRefusal(payment: $payment, writer: $writer);
+
+                if ($refusal !== null) {
+                    TransactionState::rollBackLevel($db);
+                    self::warn(message: $refusal, context: 'delete()');
+
+                    return false;
+                }
+            }
+
             if (!self::deleteFromTable($id)) {
                 TransactionState::rollBackLevel($db);
 
                 return false;
             }
+
+            // The order's payment method follows the payments that are left (OrderMethods).
+            OrderMethods::followPayments(orderId: $orderId);
 
             if ($payment) {
                 $methodName = $payment->payment_method ?? '';
@@ -13373,14 +13532,17 @@ class PaymentLedger
                 OrderModel::logOrderActivity(
                     $orderId,
                     'payment.deleted',
-                    Text::sprintf('COM_ALFA_PAYMENT_DELETED_LOG', $methodName, $amount),
+                    "Deleted payment: {$methodName} - {$amount}",
                     [
                         'amount' => (float) ($payment->amount ?? 0),
                         'payment_method' => $methodName,
+                        'id_payment_method' => (int) ($payment->id_payment_method ?? 0),
                         'transaction_status' => $payment->transaction_status ?? '',
                         'payment_type' => $payment->payment_type ?? '',
                     ],
                     $id,
+                    // A plugin names itself; only staff's doors delete without a name.
+                    byHand: self::byHand(staff: $writer === '', writer: $writer),
                 );
             }
         } catch (Throwable $e) {
@@ -13392,6 +13554,111 @@ class PaymentLedger
         TransactionState::commitLevel($db);
 
         return true;
+    }
+
+    /**
+     * Why a payment row is not deleted, in the reader's language, or null when it may be. Read under the order's lock.
+     * The refusal of another plugin's row is the only one in plain English: a plugin's own call alone meets it.
+     *
+     * Refused for every row that makes its order evidence ({@see OrderEvidence::paymentStays()}), and for a 'payment'
+     * row that a refund names which is not failed or cancelled (settled, or pending or authorized: a reservation, a
+     * held or an unreconciled provider refund), whatever the payment's own status: deleting it would leave those
+     * refunds naming nothing, their reservations and reports beyond any way out.
+     *
+     * @param object $payment The row as it stands.
+     * @param string $writer The payment plugin deleting; '' for staff and for core.
+     *
+     * @since  3.0.0
+     */
+    private static function deleteRefusal(object $payment, string $writer): ?string
+    {
+        $id = (int) $payment->id;
+        $type = (string) ($payment->payment_type ?? '');
+        $status = (string) ($payment->transaction_status ?? '');
+
+        // A payment plugin deletes only its own rows: another plugin's row, or one that records none, is refused.
+        $notTheirs = $writer !== '' ? self::writerRefusal(stored: $payment, data: [], writer: $writer) : null;
+
+        if ($notTheirs !== null) {
+            return $notTheirs;
+        }
+
+        // A PROVIDER FACT IS HISTORY. A reversal or a chargeback is never
+        // deleted, and neither is a row one of them names.
+        if (\in_array($type, self::FACT_TYPES, true)) {
+            return Text::sprintf($type === self::TYPE_REVERSAL ? 'COM_ALFA_PAYMENT_KEPT_REVERSAL' : 'COM_ALFA_PAYMENT_KEPT_CHARGEBACK', $id);
+        }
+
+        // A provider refund core keeps for staff: its report decides it, not its status.
+        if ($type === self::TYPE_REFUND && \in_array($status, self::REFUND_RESERVING_STATUSES, true)
+            && isset(self::unreconciledMarks(orderId: (int) $payment->id_order)[$id])) {
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_REFUND_REPORTED', $id);
+        }
+
+        if (self::countFactsNaming(column: 'id_reversed_payment', rowId: $id, type: self::TYPE_REVERSAL) > 0) {
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_REFUND_REVERSED', $id);
+        }
+
+        // A disputed payment is the record of its case, decided or not.
+        $disputes = $type === self::TYPE_PAYMENT ? self::disputeIds(paymentId: $id) : [];
+
+        if ($disputes !== []) {
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_DISPUTED', $id, '#' . StaffWords::few($disputes, ', #'));
+        }
+
+        if (self::countFactsNaming(column: 'id_refunded_payment', rowId: $id, type: self::TYPE_CHARGEBACK) > 0) {
+            return Text::sprintf('COM_ALFA_PAYMENT_KEPT_CHARGED_BACK', $id);
+        }
+
+        // A ROW WHOSE MONEY MOVED IS HISTORY, NOT A DRAFT, whatever its status was
+        // changed to since (OrderEvidence, the order's own rule: a row that keeps
+        // its order is not taken out of it first). Deleting it rewrites the past:
+        //
+        //   deleting a SETTLED REFUND lowers what the order has returned
+        //   without anything coming back, and re-opens the refundable pool by
+        //   exactly that amount. Measured: a 20.00 payment refunded by 8.00
+        //   went back to offering 20.00 refundable the moment the refund row
+        //   was removed, so the same 8.00 could be paid out a second time.
+        //
+        //   deleting a COMPLETED PAYMENT lowers what the order has collected
+        //   while the money stays collected, and for a wallet spend the
+        //   customer's balance stays debited with nothing left to justify it.
+        //
+        //   deleting a REFUND NOT SETTLED (a gateway's request in flight, one
+        //   the provider holds, one typed) gives the amount it reserves back
+        //   with no trace.
+        //
+        // Money that has moved is corrected by RECORDING THE REVERSAL, which
+        // is what refund and void are for. That keeps both figures true and
+        // leaves the audit trail intact, which deletion cannot do by
+        // construction. A payment and an open refund that never moved money
+        // are ended by their status, which is audited, and then deleted.
+        if (!OrderEvidence::paymentStays(payment: $payment)) {
+            // A payment a live refund names (settled, reserved, held or unreconciled) is history for that refund,
+            // though its own money never came in: deleted, the refund would name nothing, its report could not be
+            // recorded or resolved any more and the refund block would lift.
+            $naming = $type === self::TYPE_PAYMENT ? self::liveRefundsOf(paymentId: $id) : [];
+
+            return $naming !== [] ? Text::sprintf('COM_ALFA_PAYMENT_KEPT_HAS_REFUND', $id, '#' . StaffWords::few($naming, ', #')) : null;
+        }
+
+        $refund = $type === self::TYPE_REFUND;
+
+        return match (true) {
+            $status === self::STATUS_COMPLETED => Text::sprintf($refund ? 'COM_ALFA_PAYMENT_KEPT_REFUND_SETTLED' : 'COM_ALFA_PAYMENT_KEPT_COLLECTED', $id),
+            $status === self::STATUS_REFUNDED => Text::sprintf($refund ? 'COM_ALFA_PAYMENT_KEPT_REFUND_SETTLED' : 'COM_ALFA_PAYMENT_KEPT_REFUNDED', $id),
+            OrderEvidence::moneyOnceMoved(payment: $payment) => Text::sprintf(
+                $refund ? 'COM_ALFA_PAYMENT_KEPT_REFUND_ONCE' : 'COM_ALFA_PAYMENT_KEPT_ONCE',
+                $id,
+                OrderEvidence::statusName(status: $status),
+            ),
+            $status === '' => Text::sprintf($refund ? 'COM_ALFA_PAYMENT_KEPT_REFUND_STATUS_NONE' : 'COM_ALFA_PAYMENT_KEPT_STATUS_NONE', $id),
+            !\in_array($status, self::allStatuses(), true) => Text::sprintf($refund ? 'COM_ALFA_PAYMENT_KEPT_REFUND_STATUS_UNKNOWN' : 'COM_ALFA_PAYMENT_KEPT_STATUS_UNKNOWN', $id, $status),
+            $refund => Text::sprintf('COM_ALFA_PAYMENT_KEPT_REFUND_OPEN', $id),
+            !\in_array($type, [self::TYPE_PAYMENT, self::TYPE_AUTHORIZATION], true) => Text::sprintf('COM_ALFA_PAYMENT_KEPT_TYPE_NONE', $id),
+            self::isManual(element: (string) ($payment->payment_method_type ?? '')) => Text::sprintf('COM_ALFA_PAYMENT_KEPT_AUTHORIZED_BY_HAND', $id),
+            default => Text::sprintf('COM_ALFA_PAYMENT_KEPT_AUTHORIZED', $id),
+        };
     }
 
     /**
@@ -13487,6 +13754,9 @@ class PaymentLedger
      * Returns the raw DB row enriched with:
      *   - params -> full payment method record (from PaymentModel)
      *
+     * @api READ ONLY: one payment row, its amount as Money and its method's record attached: the row staffSettle()
+     *      takes.
+     *
      * @param int $id Payment row PK.
      *
      * @return object|null Payment record with params, its amount as Money, or null if not found
@@ -13516,7 +13786,7 @@ class PaymentLedger
 
         // Attach the payment method configuration
         try {
-            $paymentModel = self::getRelatedModel('Payment');
+            $paymentModel = Models::create(PaymentModel::class, ['ignore_request' => true]);
             $payment->params = $paymentModel->getItem($payment->id_payment_method);
         } catch (Exception $e) {
             $payment->params = null;
@@ -13665,8 +13935,7 @@ class PaymentLedger
     /**
      * {@see self::amountToCollect()} as the order's Money: what the builder
      * hands the storage door, so its digits are written as they are, and what
-     * a carrier reads through ShipmentsPlugin::amountToCollect() (public since
-     * 2.2.1; the float form above is unchanged).
+     * a carrier reads through ShipmentsPlugin::amountToCollect() (public).
      *
      * @param object $order Loaded order (ideally with ->total_paid_tax_incl Money).
      *
@@ -13804,6 +14073,52 @@ class PaymentLedger
     }
 
     /**
+     * What a payment row may still collect when it is settled: the order's total less what the order holds against it
+     * with this row left out (its pending, authorized and completed payments of every gateway, less its chargebacks and
+     * the settled refunds of money still recorded), never below zero. The rule the row's settle checks under the
+     * order's lock ({@see self::recheckCapsOnUpdate()}), read here without the lock: an answer, never a guarantee.
+     *
+     * Only an open payment answers more than zero: a row of type payment, pending or authorized. A row of another
+     * gateway (when $gateway names one), a refund, an authorization, a chargeback or a reversal, and a payment that is
+     * completed, failed, cancelled or refunded answer zero in the order's currency; an id with no row answers zero in
+     * the currency a new order takes.
+     *
+     * Not {@see self::balance()}, which counts completed payments only: the order's other open payments hold part of
+     * its total too, and the settle refuses what they leave no room for.
+     *
+     * @param int $paymentId The payment row.
+     * @param string|null $gateway The element of the gateway asking: a row of another gateway answers zero. Null reads
+     *                             the row whatever its gateway.
+     *
+     * @return Money In the order's currency and scale, never negative.
+     *
+     * @throws OrderCurrencyException When the row's order does not exist or names no currency.
+     *
+     * @since  3.0.0
+     */
+    public static function collectableNow(int $paymentId, ?string $gateway = null): Money
+    {
+        $row = $paymentId > 0 ? self::getRaw($paymentId) : null;
+
+        if ($row === null) {
+            return Money::zero(OrderCurrency::forNewOrder());
+        }
+
+        $orderId = (int) $row->id_order;
+        $open = (string) $row->payment_type === self::TYPE_PAYMENT
+            && \in_array((string) $row->transaction_status, [self::STATUS_PENDING, self::STATUS_AUTHORIZED], true)
+            && ($gateway === null || (string) ($row->payment_method_type ?? '') === $gateway);
+
+        if (!$open) {
+            return Money::zero(self::orderCurrency($orderId));
+        }
+
+        return self::money(self::orderGrandTotal(orderId: $orderId), $orderId)
+            ->subtract(self::heldAgainstTotal($orderId, excludeId: $paymentId))
+            ->nonNegative();
+    }
+
+    /**
      * How much may still be refunded on this order, once every reservation the
      * core counts is kept apart.
      *
@@ -13907,6 +14222,11 @@ class PaymentLedger
      * reports none. A gateway whose answer cannot be read refuses too: nothing
      * then shows that the books hold every refund it reported.
      *
+     * The block holds too while the order has an undecided chargeback (a dispute
+     * open or under review): a refund then could return the money the bank may
+     * give the customer as well. An inquiry does not hold it; the decision
+     * lifts it.
+     *
      * The one place this rule is decided. Asked by the order screen and the
      * action page for every action declared as starting a refund
      * (PluginAction::startsRefund()), by {@see self::refundPayment()} for a
@@ -13927,7 +14247,7 @@ class PaymentLedger
      */
     public static function refundStartRefusal(int $orderId): ?string
     {
-        return self::unbookedRefusal(unbooked: self::unbookedProviderRefunds(orderId: $orderId));
+        return self::blockRefusal(orderId: $orderId, unbooked: self::unbookedProviderRefunds(orderId: $orderId));
     }
 
     /**
@@ -13959,7 +14279,7 @@ class PaymentLedger
      *
      * @param int $orderId The order.
      *
-     * @return array{refunds: array<int, list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>>, reserved: array<int, list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>>, unread: array<int, string>, rows: array<int, list<array{id: int, amount: Money, status: string, reference: string, added: string, unreconciled: array{provider: string, amount: string, currency: string, at: string, staff: bool, held: bool, resurfaced: bool, words: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}|null}>>}
+     * @return array{refunds: array<int, list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string, words?: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}>>, reserved: array<int, list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>>, unread: array<int, string>, rows: array<int, list<array{id: int, amount: Money, status: string, reference: string, added: string, unreconciled: array{provider: string, amount: string, currency: string, at: string, staff: bool, held: bool, resurfaced: bool, words: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}|null}>>}
      *
      * @since  2.1.0
      */
@@ -14015,7 +14335,7 @@ class PaymentLedger
                 $unbooked['unread'][$paymentId] = $answer['unread'];
             }
 
-            // A payment whose plugin of record cannot be asked: its name, for the block's own heading (UX-34).
+            // A payment whose plugin of record cannot be asked: its name, for the block's own heading.
             if (isset($answer['plugin'])) {
                 $unbooked['unavailable'][$paymentId] = $answer['plugin'];
             }
@@ -14164,10 +14484,10 @@ class PaymentLedger
      * never stated)
      * ({@see self::EVENT_REFUND_WORD_ADDED}, {@see self::keptWordAdded()}), one per fact (kind, provider id and
      * figure), latest first, in the order the words arrived: a fact the provider sends again after another word is its
-     * latest word again and moves to the top (main's N8-1: arrival order, repeats included; a mark written again by a
+     * latest word again and moves to the top (arrival order, repeats included; a mark written again by a
      * retry moves nothing). What the row's report states is the provider's latest SETTLED word (its figure, and its id
      * or else the latest id any word gave), or, while no word says settled, the latest word: Record this refund books
-     * the latest figure the provider settled; a hold is never booked (since 2.1.0).
+     * the latest figure the provider settled; a hold is never booked.
      *
      * @param int $orderId The order.
      *
@@ -14214,7 +14534,7 @@ class PaymentLedger
                 $words[$rowId][] = $word;
             } elseif (!$isMark) {
                 // An earlier word the provider sent again (keptWordAdded() writes it only when it is not the row's latest
-                // word) is its latest word now: moved to the end with its new date, its provider id kept (main's N8-1:
+                // word) is its latest word now: moved to the end with its new date, its provider id kept (in
                 // arrival order, repeats included). A mark written again (a retry) moves nothing.
                 $at = (int) array_key_last($known);
                 $repeated = $words[$rowId][$at];
@@ -14266,7 +14586,7 @@ class PaymentLedger
 
     /**
      * The reserving reports of an answer of {@see self::unbookedProviderRefunds()},
-     * each as "payment #P: refund R of A, reported T", joined by '; '.
+     * each as "payment #P: refund R of A, reported T", as one list.
      *
      * @param array $unbooked The answer.
      *
@@ -14296,7 +14616,7 @@ class PaymentLedger
             }
         }
 
-        return implode('; ', $items);
+        return $items === [] ? '' : StaffWords::items($items);
     }
 
     /**
@@ -14369,7 +14689,7 @@ class PaymentLedger
     private static function startRefusalLocked(int $orderId, Money $requested, Money $settled, string $pool, int $paymentId = 0, int $excludeRow = 0): ?array
     {
         $unbooked = self::reservationRead(orderId: $orderId, excludeRow: $excludeRow);
-        $blocked = self::unbookedRefusal(unbooked: $unbooked);
+        $blocked = self::blockRefusal(orderId: $orderId, unbooked: $unbooked);
 
         if ($blocked !== null) {
             return ['outcome' => self::OUTCOME_BLOCKED, 'reason' => $blocked];
@@ -14411,7 +14731,7 @@ class PaymentLedger
      * @param object $stored The row as read under the lock.
      * @param array $data The write (amount already the column's decimal).
      * @param bool $providerSettle True from updateIfStatus(): a payment plugin's
-     *                             compare-and-set (since 2.1.0).
+     *                             compare-and-set.
      *
      * @return array{outcome: string, reason: string}|null The refusal, or null when the write may go on.
      *
@@ -14602,7 +14922,7 @@ class PaymentLedger
      *
      * @param int $paymentId The payment.
      *
-     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null}
+     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string, words?: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null}
      *
      * @since  2.1.0
      */
@@ -14623,9 +14943,9 @@ class PaymentLedger
      * @var array<string, bool> The payment plugins, by element, whose unbookedProviderRefunds() is being asked now, and
      *                          whether a second asking was refused meanwhile: a plugin that asks the core's reading of
      *                          its own reports from inside that report would ask itself again without end, so the
-     *                          second asking is refused, and the first reads the payment as unread (2.2.2).
+     *                          second asking is refused, and the first reads the payment as unread.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static array $askingGateway = [];
 
@@ -14634,7 +14954,7 @@ class PaymentLedger
      *
      * @param string $element The payment plugin's element.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function askedItself(string $element): bool
     {
@@ -14656,9 +14976,9 @@ class PaymentLedger
      * (recorded, reconciled, or a duplicate or invalid report), and one whose
      * provider id a refund row of this payment already carries, not failed or
      * cancelled (booked by any path). A malformed entry holds the block: it is
-     * unread, with what is wrong. An answer that throws is unread as well: the
-     * reason is a fixed, translated sentence naming the payment plugin, never
-     * the exception's own text, which is written to the payments log
+     * unread. An answer that throws is unread as well. The reason is a fixed,
+     * translated sentence naming the payment plugin; what is wrong with each
+     * entry, or the exception's own text, is written to the payments log
      * (com_alfa.payments) with the payment id. A reference listed twice is
      * read once, so a pending refund reserves its amount once however often it
      * is repeated. A report that reserves its amount
@@ -14667,7 +14987,7 @@ class PaymentLedger
      * method with no gateway (the customer's credit), no recorded method, or an
      * element that is not an Alfa payment plugin answers nothing.
      *
-     * NEVER ASKED FROM ITS OWN ANSWER (2.2.2). While a plugin's
+     * NEVER ASKED FROM ITS OWN ANSWER. While a plugin's
      * unbookedProviderRefunds() is being asked, a second asking of the same
      * plugin (its unbookedProviderRefundsOfPayment() called from that report)
      * throws a LogicException, and the first asking reads the payment as
@@ -14676,7 +14996,7 @@ class PaymentLedger
      *
      * @param object $payment The payment row (id, id_order, payment_method_type).
      *
-     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null, booked: array<string, array{entry: array, row: int}>}
+     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string, words?: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null, booked: array<string, array{entry: array, row: int}>}
      *
      * @throws LogicException When this plugin's unbookedProviderRefunds() is already being asked.
      *
@@ -14710,7 +15030,7 @@ class PaymentLedger
             return ['refunds' => $own] + $none;
         }
 
-        // The gateway of record, through the plugin helper (2.2.0, design 2.15.5): while it is disabled, missing or
+        // The gateway of record, through the plugin helper: while it is disabled, missing or
         // cannot be loaded its reports cannot be read, so the block holds, naming the plugin and how to restore it.
         $plugins = AlfaPluginHelper::get();
 
@@ -14719,14 +15039,14 @@ class PaymentLedger
         } catch (PluginUnavailable|InvalidArgumentException $unavailable) {
             try {
                 self::ensureLogger();
-                Log::add(sprintf('Payment #%d: its provider refunds cannot be read: %s', $paymentId, $unavailable->getMessage()), Log::WARNING, 'com_alfa.payments');
+                Log::add(sprintf('Payment #%d: its provider refunds cannot be read: %s', $paymentId, ErrorText::of($unavailable)), Log::WARNING, 'com_alfa.payments');
             } catch (Throwable) {
                 // The refusal below holds whether or not the log can be written.
             }
 
-            // The plugin by the name Extensions: Plugins shows and why it cannot be asked (UX-25, UX-27); the order page
-            // gives this case a heading and line of its own, since no provider reported anything (UX-34).
-            $name = $plugins->name(PluginId::from('alfa-payments', $element));
+            // The plugin by the name Extensions: Plugins shows and why it cannot be asked; the order page
+            // gives this case a heading and line of its own, since no provider reported anything.
+            $name = $plugins->storedName('alfa-payments', $element);
             $notLoaded = $unavailable instanceof PluginUnavailable && $unavailable->reason === PluginUnavailable::NOT_LOADED;
 
             return [
@@ -14757,19 +15077,12 @@ class PaymentLedger
 
             $currency = OrderCurrency::of(orderId: (int) ($payment->id_order ?? 0));
         } catch (Throwable $e) {
-            // Staff see a fixed sentence naming the plugin; the exception's own text goes to the log only.
-            try {
-                self::ensureLogger();
-                Log::add(
-                    sprintf('Payment #%d: the %s payment plugin failed while reporting its provider refunds (%s): %s', $paymentId, $element, $e::class, $e->getMessage()),
-                    Log::ERROR,
-                    'com_alfa.payments',
-                );
-            } catch (Throwable) {
-                // The refusal below holds whether or not the log can be written.
-            }
-
-            return ['refunds' => [], 'reserved' => [], 'unread' => Text::sprintf('COM_ALFA_REFUND_REPORTS_PLUGIN_FAILED', $plugins->name(PluginId::from('alfa-payments', $element))), 'booked' => []];
+            return ['refunds' => [], 'reserved' => [], 'unread' => self::gatewayUnread(
+                paymentId: $paymentId,
+                element:   $element,
+                key:       'COM_ALFA_REFUND_REPORTS_PLUGIN_FAILED',
+                why:       sprintf('failed while reporting its provider refunds (%s): %s', $e::class, ErrorText::of($e)),
+            ), 'booked' => []];
         } finally {
             unset(self::$askingGateway[$element]);
         }
@@ -14858,7 +15171,35 @@ class PaymentLedger
             }
         }
 
-        return ['refunds' => $refunds, 'reserved' => $reserved, 'unread' => $problems === [] ? null : implode('; ', $problems), 'booked' => $booked];
+        return ['refunds' => $refunds, 'reserved' => $reserved, 'unread' => $problems === [] ? null : self::gatewayUnread(
+            paymentId: $paymentId,
+            element:   $element,
+            key:       'COM_ALFA_REFUND_REPORTS_MALFORMED',
+            why:       'reported provider refunds that cannot be read: ' . implode('; ', $problems),
+        ), 'booked' => $booked];
+    }
+
+    /**
+     * Why the refunds a gateway reports on a payment cannot be read, for staff: a fixed sentence naming the payment
+     * plugin. What went wrong, in the words its developer needs, goes to the payments log with the payment's id.
+     *
+     * @param int $paymentId The payment.
+     * @param string $element The payment plugin.
+     * @param string $key The sentence's key; it takes the plugin's name.
+     * @param string $why What went wrong, for the log.
+     *
+     * @since  3.0.0
+     */
+    private static function gatewayUnread(int $paymentId, string $element, string $key, string $why): string
+    {
+        try {
+            self::ensureLogger();
+            Log::add(sprintf('Payment #%d: the %s payment plugin %s', $paymentId, $element, $why), Log::ERROR, 'com_alfa.payments');
+        } catch (Throwable) {
+            // The refusal holds whether or not the log can be written.
+        }
+
+        return StaffWords::of($key, AlfaPluginHelper::get()->name(PluginId::from('alfa-payments', $element)));
     }
 
     /**
@@ -15030,7 +15371,7 @@ class PaymentLedger
      * (pending) is reported pending (so it is never recorded as settled): one kept for staff always, one held on a
      * payment that is no longer collected only while that payment is not collected again. Each report states the
      * provider's latest settled word and lists every word core kept on the row ('words', latest first:
-     * {@see self::unreconciledMarks()}; since 2.1.0).
+     * {@see self::unreconciledMarks()}).
      *
      * @param object $payment The payment row (id, id_order, transaction_status).
      * @param Currency $currency The order's currency at its frozen scale.
@@ -15066,7 +15407,7 @@ class PaymentLedger
                 'providerCurrency' => mb_substr($mark['currency'] !== '' ? $mark['currency'] : $currency->getCode(), 0, 16),
                 'reportedOn' => mb_substr($mark['at'], 0, 16),
                 'status' => $mark['held'] ? self::REPORT_STATUS_PENDING : self::REPORT_STATUS_SETTLED,
-                // Every word the provider sent about this refund, latest first (since 2.1.0).
+                // Every word the provider sent about this refund, latest first.
                 'words' => $mark['words'],
             ];
         }
@@ -15082,7 +15423,7 @@ class PaymentLedger
      * no longer than their columns (providerAmount and reportedOn 64 characters,
      * providerCurrency 16). A fact that could not be written would make every
      * outcome of the report fail and keep the order blocked for good; as a fault it
-     * holds the block and says what is wrong.
+     * holds the block, and the payments log says what is wrong.
      *
      * @param mixed $entry The entry.
      * @param Currency $currency The order's currency.
@@ -15107,7 +15448,7 @@ class PaymentLedger
         } elseif (str_starts_with($reportId, self::REPORT_RESERVATION_PREFIX)) {
             $wrong[] = 'a reportId starting reservation: names the core\'s own report of a reservation; a gateway never lists one';
         } elseif (str_starts_with($reportId, self::REPORT_REQUEST_PREFIX)) {
-            // Rule 4 is retired (2.1.0): a refund request this site sends is a
+            // Rule 4 is retired: a refund request this site sends is a
             // reservation in the books, made by the core before the provider is asked.
             $wrong[] = 'a refund request is not a provider report: the core holds it as a reservation (reserveRefund()), so a gateway lists provider reports only';
         }
@@ -15385,7 +15726,7 @@ class PaymentLedger
             if ($orderId > 0 && !self::lockOrders($db, $orderId)) {
                 TransactionState::rollBackLevel($db);
 
-                return self::refundResult(outcome: self::OUTCOME_RACED, reason: sprintf('order #%d could not be locked; nothing was written', $orderId)) + ['reference' => $reportId];
+                return self::refundResult(outcome: self::OUTCOME_RACED, reason: StaffWords::of('COM_ALFA_REFUSE_ORDER_BUSY', $orderId)) + ['reference' => $reportId];
             }
 
             $found = self::findReport(payment: $payment, paymentId: $paymentId, reportId: $reportId);
@@ -15438,6 +15779,7 @@ class PaymentLedger
                     'created' => Factory::getDate()->toSql(),
                 ];
                 $db->insertObject(self::REPORT_OUTCOMES, $outcome);
+                self::logReportResolved(payment: $payment, outcome: $outcome, reference: $reference);
 
                 // Resolved: its notification goes to the history (after the commit, as every notice raised inside
                 // a transaction).
@@ -15458,6 +15800,50 @@ class PaymentLedger
     }
 
     /**
+     * The timeline entry of a provider's reported refund that staff resolve without booking one: already in the books,
+     * or a duplicate or invalid report. It commits with the resolution or not at all. A report that is booked has its
+     * refund's own entry.
+     *
+     * @param object $payment The payment the report is about.
+     * @param object $outcome The resolution, as it is kept.
+     * @param string $reference The report as staff know it.
+     *
+     * @since  3.0.0
+     */
+    private static function logReportResolved(object $payment, object $outcome, string $reference): void
+    {
+        $refundId = (int) ($outcome->id_refund_row ?? 0);
+        $known = trim($reference . ', ' . $outcome->provider_amount . ' ' . $outcome->provider_currency, ', ');
+
+        [$event, $summary] = match ((string) $outcome->outcome) {
+            self::REPORT_RECONCILED => ['payment.refund_report_reconciled', sprintf('Reported refund found in the books as refund #%d: %s', $refundId, $known)],
+            self::REPORT_DISMISSED => ['payment.refund_report_dismissed', sprintf('Reported refund resolved as a duplicate or invalid report: %s', $known)],
+            default => [null, ''],
+        };
+
+        if ($event === null) {
+            return;
+        }
+
+        OrderModel::logOrderActivityStrict(
+            orderId: (int) $outcome->id_order,
+            event: $event,
+            summary: $summary . ' - ' . $outcome->reason,
+            context: [
+                'id_payment' => (int) $outcome->id_payment,
+                'payment_method' => (string) ($payment->payment_method ?? ''),
+                'reference' => $reference,
+                'provider_amount' => (string) $outcome->provider_amount,
+                'provider_currency' => (string) $outcome->provider_currency,
+                'id_refund' => $refundId ?: null,
+                'reason' => (string) $outcome->reason,
+            ],
+            entityId: (int) $outcome->id_payment,
+            byHand: true,
+        );
+    }
+
+    /**
      * The decimal a refund row stores, as text.
      *
      * @param int $rowId The row.
@@ -15473,8 +15859,7 @@ class PaymentLedger
 
     /**
      * The provider's earlier words on a core report that Record this refund books (its latest settled word): each
-     * other word core kept on the row, latest first, as the audit names them; '' when the report carries one word
-     * (since 2.1.0).
+     * other word core kept on the row, latest first, as the audit names them; '' when the report carries one word.
      *
      * @param array $entry The report ('words', 'id', 'providerAmount').
      *
@@ -15508,7 +15893,7 @@ class PaymentLedger
             );
         }
 
-        return $earlier === [] ? '' : ' ' . Text::sprintf('COM_ALFA_RECORD_REFUND_EARLIER', implode('; ', $earlier));
+        return $earlier === [] ? '' : ' ' . Text::sprintf('COM_ALFA_RECORD_REFUND_EARLIER', StaffWords::items($earlier));
     }
 
     /**
@@ -15769,7 +16154,7 @@ class PaymentLedger
      * (cancelled; the resolution in its note): the money it stood for is accounted for by that resolution. The
      * same for a report the gateway listed under a provider id that a reservation of the payment carries (held
      * under it, listed because its amount is not exact in the order's currency): that reservation ends as the
-     * resolution decided, never reserving beside it (since 2.1.0). A row the core marked keeps its own report.
+     * resolution decided, never reserving beside it. A row the core marked keeps its own report.
      *
      * @param array $entry The report.
      * @param int $orderId Its order, locked by the caller.
@@ -15801,7 +16186,7 @@ class PaymentLedger
 
         $verdict = self::updateIfStatus($id, ['id_order' => $orderId, 'transaction_status' => self::STATUS_CANCELLED, 'note' => mb_substr($note, 0, 255)], (string) $row->transaction_status);
 
-        return $verdict === self::WRITE_OK ? null : self::refundResult(outcome: self::OUTCOME_FAILED, reason: sprintf('reservation #%d could not be released; nothing was kept', $id));
+        return $verdict === self::WRITE_OK ? null : self::refundResult(outcome: self::OUTCOME_FAILED, reason: StaffWords::of('COM_ALFA_REFUSE_REFUND_NOT_RELEASED', $id));
     }
 
     /**
@@ -15810,17 +16195,17 @@ class PaymentLedger
      * marked ($staff; the builder's ->asStaff()): the payment form's save (OrderModel::saveOrderPayment(), which the
      * REST payments verb also writes through) and the REST settle verb (OrderopsController::settlePayment(): a refund
      * row through update(), a payment row through the compare-and-set). The payment form asks it first as well, to
-     * tell the operator before anything is written. Its clauses, each for a gateway payment (its recorded
-     * payment_method_type is a gateway's):
-     *   S        its refund that is pending or authorized keeps its amount and its reference, and a refund request a
-     *            gateway sent or a word kept for staff is not changed by hand ({@see self::staffRefundEditRefusal()});
-     *   R4-6     staff never move its refund into a settled status, from any status, failed or cancelled included
-     *            (the same function);
-     *   rule 1   it keeps its method once its gateway collected it ({@see self::gatewayMethodRefusal()});
-     *   R6-2     it keeps its provider transaction id once it has one ({@see self::providerIdRefusal()}).
+     * tell the operator before anything is written. Every row stays with its order ({@see self::otherOrderRefusal()}).
+     * Its other clauses, each for a gateway payment (its recorded payment_method_type is a gateway's):
+     *   - its refund that is pending or authorized keeps its amount and its reference, and a refund request a
+     *     gateway sent or a word kept for staff is not changed by hand ({@see self::staffRefundEditRefusal()});
+     *   - staff never move its refund into a settled status, from any status, failed or cancelled included
+     *     (the same function);
+     *   - it keeps its method once its gateway collected it ({@see self::gatewayMethodRefusal()});
+     *   - it keeps its provider transaction id once it has one ({@see self::providerIdRefusal()}).
      * A write no staff entry point marked (the core's own writes; a payment plugin's builder or compare-and-set,
      * inside a staff user's request or not: ->failed(), ->cancelled(), a capture, a settlement, its amount, payload or
-     * bookkeeping) is never refused by it (since 2.1.0).
+     * bookkeeping) is never refused by it.
      *
      * @param object $stored The row as read (id, id_order, payment_type, transaction_status, amount, transaction_id,
      *                       id_refunded_payment, id_payment_method, payment_method_type).
@@ -15832,9 +16217,31 @@ class PaymentLedger
      */
     public static function staffWriteRefusal(object $stored, array $data): ?string
     {
-        return self::staffRefundEditRefusal(stored: $stored, data: $data)
+        return self::otherOrderRefusal(stored: $stored, data: $data)
+            ?? self::staffRefundEditRefusal(stored: $stored, data: $data)
             ?? self::gatewayMethodRefusal(stored: $stored, data: $data)
             ?? self::providerIdRefusal(stored: $stored, data: $data);
+    }
+
+    /**
+     * Why staff may not write this row under another order, or null: a payment or refund stays with the order it was
+     * recorded on. No screen offers the move, and a payment that came in would leave its order with no trace of it. A
+     * clause of the staff guard ({@see self::staffWriteRefusal()}).
+     *
+     * @param object $stored The row as read (id, id_order).
+     * @param array $data The write.
+     *
+     * @return string|null The refusal, translated; null when the write may go on.
+     *
+     * @since  3.0.0
+     */
+    private static function otherOrderRefusal(object $stored, array $data): ?string
+    {
+        $own = (int) ($stored->id_order ?? 0);
+
+        return $own > 0 && (int) ($data['id_order'] ?? $own) !== $own
+            ? Text::sprintf('COM_ALFA_PAYMENT_OF_ANOTHER_ORDER', (int) ($stored->id ?? 0), $own)
+            : null;
     }
 
     /**
@@ -15844,12 +16251,12 @@ class PaymentLedger
      * reconcile to an existing refund, duplicate or invalid report). A refund request a payment gateway sent
      * (still under its 'request:' key) is moved by its gateway only (settleRefund(), holdRefund()): staff never
      * settle it, re-reference it or change its amount; they may fail or cancel it (the orphan release). A refund
-     * of a gateway payment that is pending or authorized (since 2.1.0: whoever wrote it, a
+     * of a gateway payment that is pending or authorized (whoever wrote it, a
      * reservation, a row split off it or held beside it, one kept for staff, or one typed in the payment form)
      * keeps its amount and its reference while the provider may still complete it, and only the provider's word
      * settles it (its plugin, or Record this refund), also once staff set it failed or cancelled (a revival is not a
      * settle either): staff set it failed or cancelled and record a new refund
-     * ({@see self::refundIdentityFixed()}). Clauses S and R4-6 of the staff guard ({@see self::staffWriteRefusal()}):
+     * ({@see self::refundIdentityFixed()}). The staff guard's first two clauses ({@see self::staffWriteRefusal()}):
      * asked for the write of a staff entry point only, never for a payment plugin's write or the ledger's provider
      * verbs (settleRefund(), holdRefund(): the provider's figure and id win).
      *
@@ -15870,7 +16277,7 @@ class PaymentLedger
         }
 
         // A failed or cancelled refund of a gateway payment brought back into the books by hand: only the provider's
-        // word (or Record this refund on its report) settles a gateway payment's refund (since 2.1.0).
+        // word (or Record this refund on its report) settles a gateway payment's refund.
         if (\in_array((string) ($stored->transaction_status ?? ''), [self::STATUS_FAILED, self::STATUS_CANCELLED], true)) {
             return \in_array((string) ($data['transaction_status'] ?? ''), self::REFUND_SETTLED_STATUSES, true) && self::gatewayPaymentOf(refund: $stored)
                 ? Text::sprintf('COM_ALFA_PAYMENT_REFUND_GATEWAY_SETTLES', $id)
@@ -15914,7 +16321,7 @@ class PaymentLedger
         }
 
         // A refund of a gateway payment that is pending or authorized is settled by its provider's word only (its
-        // payment plugin, or Record this refund on the provider's report): never by a status move here (since 2.1.0).
+        // payment plugin, or Record this refund on the provider's report): never by a status move here.
         $settles = $statusMoves && \in_array((string) $data['transaction_status'], self::REFUND_SETTLED_STATUSES, true);
 
         if (!($settles || $amountMoves || $referenceMoves) || !self::gatewayPaymentOf(refund: $stored)) {
@@ -16026,6 +16433,145 @@ class PaymentLedger
     }
 
     /**
+     * Move a payment to another transaction_status as staff, exactly once: the settle the REST verb and an
+     * extension make, with every rule of it here, so no door keeps one of its own.
+     *
+     * In order: a reversal or a chargeback is a provider's fact and has no status to settle; the status asked must be
+     * a payment status; refunded is never a status write (money is returned by the refund, which links it); a
+     * from_status the caller states must be the payment's own (checked before the idempotent answer, so a caller told
+     * one thing never reads success when the payment is in another); a payment already in the status asked is settled;
+     * a failed or cancelled refund brought back waits while the refund block holds and never takes what the order's
+     * pending provider refunds reserve. The write is held to the ledger's staff guard: a payment through the
+     * compare-and-set on its current status, a refund through update(), the order screen's door. processed_at is
+     * stamped on a move to completed; a transaction id and a note are written only when given.
+     *
+     * @api WRITE: settle a payment as staff (to_status, an optional expected from_status, transaction id and note); the
+     *      result says whether it is settled and, when refused, why, in one sentence.
+     *
+     * @param object $payment The payment row (PaymentLedger::get()), of the order given.
+     * @param int $orderId The order it belongs to.
+     * @param string $toStatus The status asked.
+     * @param string $fromStatus The status the caller says the payment is in; '' to state none.
+     * @param string|null $transactionId The provider's transaction id to write, or null to keep it.
+     * @param string|null $note The note to write, or null to keep it.
+     *
+     * @since  3.0.0
+     */
+    public static function staffSettle(object $payment, int $orderId, string $toStatus, string $fromStatus = '', ?string $transactionId = null, ?string $note = null): StaffSettleResult
+    {
+        // A reversal or a chargeback is a provider fact, born completed and never moved.
+        if (\in_array((string) $payment->payment_type, self::FACT_TYPES, true)) {
+            return new StaffSettleResult(
+                StaffSettleResult::FACT,
+                StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_SETTLE_FACT', (int) $payment->id)),
+            );
+        }
+
+        if (!\in_array($toStatus, self::allStatuses(), true)) {
+            return new StaffSettleResult(StaffSettleResult::UNKNOWN_STATUS, 'to_status must be one of: ' . implode(', ', self::allStatuses()));
+        }
+
+        // Refunding is not a status write. Flipping the column here would drop the money out of the paid total with
+        // no linked refund row, leaving the same money refundable a second time.
+        if ($toStatus === self::STATUS_REFUNDED) {
+            return new StaffSettleResult(StaffSettleResult::REFUND_VERB, 'Use POST /orders/:id/payments/:paymentId/refund to return money');
+        }
+
+        $current = (string) $payment->transaction_status;
+
+        // The precondition is checked BEFORE the idempotent short-circuit: a caller who states from_status is asking
+        // to be told when reality disagrees, and answering success would hide exactly that.
+        if ($fromStatus !== '' && $fromStatus !== $current) {
+            return new StaffSettleResult(StaffSettleResult::STALE, StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_SETTLE_STALE', (int) $payment->id, OrderEvidence::statusName($current), OrderEvidence::statusName($fromStatus))));
+        }
+
+        // Already there. An identical-value conditional write affects 0 rows and would read as a lost race.
+        if ($current === $toStatus) {
+            return new StaffSettleResult(StaffSettleResult::SETTLED);
+        }
+
+        // THE REFUND BLOCK. A failed or cancelled refund brought back into the books is a refund typed by staff: while
+        // a provider has reported a refund on this order that the books do not hold, it waits; and it never takes what
+        // the order's pending provider refunds reserve.
+        $refusal = self::staffRefundRefusal(stored: $payment, data: ['transaction_status' => $toStatus], orderId: $orderId)
+            ?? self::staffRefundReservedRefusal(stored: $payment, data: ['transaction_status' => $toStatus], orderId: $orderId);
+
+        if ($refusal !== null) {
+            return new StaffSettleResult(StaffSettleResult::REFUND_BLOCKED, StaffWords::alone($refusal));
+        }
+
+        $write = self::load((int) $payment->id)
+            ->asStaff()
+            ->set('transaction_status', $toStatus);
+
+        if ((string) $payment->payment_type !== self::TYPE_REFUND) {
+            $write->expectStatus($current);
+        }
+
+        // processed_at is auto-stamped only when a completed payment is CREATED; the update paths never touch it.
+        if ($toStatus === self::STATUS_COMPLETED) {
+            $write->processedAt(Factory::getDate()->toSql());
+        }
+
+        // Only when supplied: the ledger writes its data straight through, so an unconditional key would blank the
+        // stored gateway reference.
+        if ($transactionId !== null) {
+            $write->transactionId($transactionId);
+        }
+
+        if ($note !== null) {
+            $write->note($note);
+        }
+
+        // What the ledger tells about a write it refuses is queued; only what this write adds is read.
+        $app = Factory::getApplication();
+        $told = \count($app->getMessageQueue());
+
+        $verdict = $write->saveWithVerdict();
+
+        return match ($verdict->kind) {
+            self::VERDICT_WRITTEN => new StaffSettleResult(StaffSettleResult::SETTLED),
+            self::VERDICT_RACED => new StaffSettleResult(
+                StaffSettleResult::RACED,
+                StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_PAYMENT_CHANGED', (int) $payment->id)),
+            ),
+            self::VERDICT_WRITE_FAILED => new StaffSettleResult(
+                StaffSettleResult::FAILED,
+                StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED')),
+            ),
+            default => new StaffSettleResult(
+                StaffSettleResult::REFUSED,
+                self::queuedRefusal(app: $app, told: $told) ?: StaffWords::alone($verdict->message),
+            ),
+        };
+    }
+
+    /**
+     * The sentence the ledger queued about a write it just refused, as plain text: the last error queued after $told,
+     * unescaped, or '' when it queued none.
+     *
+     * One reader for every door that reports a ledger's refusal: the payments and the shipments ledgers queue theirs
+     * through LedgerSupport::warn(), and the REST order operations and the settle read them here.
+     *
+     * @param \Joomla\CMS\Application\CMSApplicationInterface $app The application.
+     * @param int $told How many messages were queued before the write.
+     *
+     * @since  3.0.0
+     */
+    public static function queuedRefusal(\Joomla\CMS\Application\CMSApplicationInterface $app, int $told): string
+    {
+        $refusal = '';
+
+        foreach (\array_slice($app->getMessageQueue(), $told) as $message) {
+            if ((string) ($message['type'] ?? '') === 'error') {
+                $refusal = html_entity_decode(strip_tags((string) ($message['message'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            }
+        }
+
+        return $refusal;
+    }
+
+    /**
      * Why a refund written by staff may not enter the books now, or null.
      *
      * While the refund block holds ({@see self::refundStartRefusal()}), no write
@@ -16037,7 +16583,7 @@ class PaymentLedger
      * Asked by the order's payment form and the REST settle verb, to tell staff
      * before anything is written; the write itself is decided again under the
      * order's lock, whoever makes it: create() for a new row, update() and
-     * updateIfStatus() for a refund brought back (since 2.1.0).
+     * updateIfStatus() for a refund brought back.
      *
      * @param object|null $stored The row as stored (payment_type, transaction_status); null for a new row.
      * @param array $data The write.
@@ -16149,6 +16695,153 @@ class PaymentLedger
     }
 
     /**
+     * The refund block's reason for an order, or null: its undecided chargebacks first, then the refunds its providers
+     * report and the books do not hold ({@see self::unbookedRefusal()}).
+     *
+     * @param int $orderId The order.
+     * @param array $unbooked The one read of the gateways' answers ({@see self::unbookedProviderRefunds()}).
+     *
+     * @since  3.0.0
+     */
+    private static function blockRefusal(int $orderId, array $unbooked): ?string
+    {
+        $reasons = array_values(array_filter([self::disputeBlockRefusal(orderId: $orderId), self::unbookedRefusal(unbooked: $unbooked)]));
+
+        return $reasons === [] ? null : StaffWords::read(StaffWords::together(...$reasons));
+    }
+
+    /**
+     * Why a refund may not start while the order has an undecided chargeback, or null: a dispute open or under review
+     * may still give the customer the money back through the bank, and a refund now would return it twice.
+     *
+     * @param int $orderId The order.
+     *
+     * @return string|null The reason, translated, naming each such dispute with its amount and deadline.
+     *
+     * @since  3.0.0
+     */
+    private static function disputeBlockRefusal(int $orderId): ?string
+    {
+        if ($orderId <= 0) {
+            return null;
+        }
+
+        $db = self::db();
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'amount', 'stated_amount', 'stated_currency', 'evidence_due_by']))
+                ->from($db->quoteName(self::DISPUTES_TABLE))
+                ->where($db->quoteName('id_order') . ' = ' . $orderId)
+                ->whereIn($db->quoteName('state'), self::DISPUTE_BLOCKING_STATES, ParameterType::STRING)
+                ->order($db->quoteName('id') . ' ASC'),
+        )->loadObjectList() ?: [];
+
+        if ($rows === []) {
+            return null;
+        }
+
+        $items = array_map(static function (object $row) use ($orderId): string {
+            $amount = $row->amount !== null
+                ? self::money($row->amount, $orderId)->format()
+                : PublishedDecimal::decimal((string) $row->stated_amount) . ' ' . (string) $row->stated_currency;
+
+            return $row->evidence_due_by !== null
+                ? Text::sprintf('COM_ALFA_REFUSE_DISPUTE_ITEM_DUE', (int) $row->id, $amount, HTMLHelper::_('date', (string) $row->evidence_due_by, Text::_('DATE_FORMAT_LC3'), null))
+                : Text::sprintf('COM_ALFA_REFUSE_DISPUTE_ITEM', (int) $row->id, $amount);
+        }, $rows);
+
+        return Text::sprintf('COM_ALFA_REFUSE_DISPUTE_UNDECIDED', $orderId, StaffWords::items($items));
+    }
+
+    /**
+     * Why a reversal may not name its target for the dispute it was asked for, or null: a chargeback is reversed by
+     * its own dispute only, a refund by none.
+     *
+     * @param object $row The refund or chargeback row (id, payment_type, id_dispute).
+     * @param int $disputeId The dispute the call names; 0 for none.
+     *
+     * @since  3.0.0
+     */
+    private static function disputeLinkRefusal(object $row, int $disputeId): ?string
+    {
+        $rowId = (int) ($row->id ?? 0);
+
+        if ((string) ($row->payment_type ?? '') !== self::TYPE_CHARGEBACK) {
+            return $disputeId > 0 ? sprintf('refund #%d is not a dispute\'s booking: a dispute reverses only its own chargebacks', $rowId) : null;
+        }
+
+        if ($disputeId <= 0) {
+            return sprintf("chargeback #%d follows its dispute: tell core the dispute's state with dispute(), which books the return of the money", $rowId);
+        }
+
+        $own = (int) ($row->id_dispute ?? 0);
+
+        return $own === $disputeId ? null : sprintf('chargeback #%d is a booking of dispute #%d, not of dispute #%d', $rowId, $own, $disputeId);
+    }
+
+    /**
+     * The payment a dispute names, or 0 when there is no such dispute.
+     *
+     * @param int $disputeId The dispute.
+     *
+     * @since  3.0.0
+     */
+    private static function disputedPaymentOf(int $disputeId): int
+    {
+        $db = self::db();
+
+        return (int) $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id_payment'))
+                ->from($db->quoteName(self::DISPUTES_TABLE))
+                ->where($db->quoteName('id') . ' = ' . $disputeId),
+        )->loadResult();
+    }
+
+    /**
+     * The disputes that name a payment, by id, oldest first; with $undecidedOnly, those the bank has not decided.
+     *
+     * @param int $paymentId The payment; with $orderId, 0 to read the order's.
+     * @param int $orderId The order whose disputes are read, 0 when the payment says.
+     * @param bool $undecidedOnly Only inquiries, open cases and cases under review.
+     *
+     * @return list<int>
+     *
+     * @since  3.0.0
+     */
+    private static function disputeIds(int $paymentId = 0, int $orderId = 0, bool $undecidedOnly = false): array
+    {
+        if ($paymentId <= 0 && $orderId <= 0) {
+            return [];
+        }
+
+        $db = self::db();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('id'))
+            ->from($db->quoteName(self::DISPUTES_TABLE))
+            ->where($db->quoteName($paymentId > 0 ? 'id_payment' : 'id_order') . ' = ' . ($paymentId > 0 ? $paymentId : $orderId))
+            ->order($db->quoteName('id') . ' ASC');
+
+        if ($undecidedOnly) {
+            $query->whereIn($db->quoteName('state'), self::DISPUTE_UNDECIDED_STATES, ParameterType::STRING);
+        }
+
+        return array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
+    }
+
+    /**
+     * How many disputes name a payment.
+     *
+     * @param int $paymentId The payment.
+     *
+     * @since  3.0.0
+     */
+    private static function disputesNaming(int $paymentId): int
+    {
+        return \count(self::disputeIds(paymentId: $paymentId));
+    }
+
+    /**
      * The refusal of the refund block, in the wording every payment plugin uses,
      * for what {@see self::unbookedProviderRefunds()} found.
      *
@@ -16159,7 +16852,7 @@ class PaymentLedger
      *
      * @param array{refunds: array<int, list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>>, reserved: array<int, list<array>>, unread: array<int, string>} $unbooked What was found.
      *
-     * @return string|null One sentence per payment, joined; null when there is nothing to refuse for.
+     * @return string|null One sentence per payment, as one reason; null when there is nothing to refuse for.
      *
      * @since  2.1.0
      */
@@ -16171,7 +16864,7 @@ class PaymentLedger
             $reasons[] = Text::sprintf(
                 'COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND',
                 $paymentId,
-                implode('; ', array_map(
+                StaffWords::items(array_map(
                     static fn (array $refund): string => ($refund['id'] ?? '[' . $refund['reportId'] . ']')
                         . ' (' . ($refund['amount']?->format() ?? $refund['providerAmount'] . ' ' . $refund['providerCurrency']) . ', ' . $refund['reportedOn'] . ')',
                     $refunds,
@@ -16183,7 +16876,7 @@ class PaymentLedger
             $reasons[] = Text::sprintf('COM_ALFA_REFUSE_UNBOOKED_PROVIDER_REFUND_UNREAD', $paymentId, $why);
         }
 
-        return $reasons === [] ? null : implode('; ', $reasons);
+        return $reasons === [] ? null : StaffWords::read(StaffWords::together(...$reasons));
     }
 
     /**
@@ -16451,43 +17144,4 @@ class PaymentLedger
     //  INTERNAL: Database Operations
 
     //  INTERNAL: Utilities
-
-    /**
-     * Freeze a payment method onto the order row when the order has none
-     * yet (id + snapshot name). One guarded UPDATE: an order that already
-     * carries a method name is never touched.
-     *
-     * @param int $orderId The order id.
-     * @param int $methodId The payment method id.
-     * @param string $methodName The resolved method-name snapshot.
-     *
-     *
-     * @since  1.0.0
-     */
-    private static function adoptMethodOnOrderIfEmpty(int $orderId, int $methodId, string $methodName): void
-    {
-        // Outside the try: the catch below needs a connection to ask about the transaction.
-        $db = self::db();
-
-        try {
-            $query = $db->getQuery(true)
-                ->update($db->quoteName('#__alfa_orders'))
-                ->set([
-                    $db->quoteName('id_payment_method') . ' = ' . $methodId,
-                    $db->quoteName('payment_method_name') . ' = ' . $db->quote($methodName),
-                ])
-                ->where([
-                    $db->quoteName('id') . ' = ' . $orderId,
-                    '(' . $db->quoteName('payment_method_name') . " = '' OR " . $db->quoteName('payment_method_name') . ' IS NULL)',
-                ]);
-            $db->setQuery(query: $query);
-            $db->execute();
-        } catch (Exception $e) {
-            if (TransactionState::endedBy($db, $e)) {
-                throw $e;
-            }
-
-            self::warnFailure(message: 'adoptMethodOnOrderIfEmpty(): the order\'s payment method was not filled in', failure: $e);
-        }
-    }
 }

@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Form\FormField;
@@ -53,8 +54,10 @@ class PresetFiltersField extends FormField
      */
     protected function getInput(): string
     {
+        $app = WebApp::of(Factory::getApplication());
+
         // The mounted fields carry SITE language keys; load their catalogues here.
-        $language = Factory::getApplication()->getLanguage();
+        $language = $app->getLanguage();
         $language->load('com_alfa', JPATH_SITE);
         $language->load('com_users', JPATH_SITE);
 
@@ -97,16 +100,16 @@ class PresetFiltersField extends FormField
         $presetCategories = array_filter((array) ($filterValues['category'] ?? []), static fn ($v) => $v !== '' && $v !== null);
 
         $html = [];
-        $html[] = '<div class="alfa-preset-filters">';
+        $html[] = '<div class="preset-filters">';
 
         foreach ($filterForm->getGroup('filter') as $field) {
             if ($field->fieldname === 'category') {
                 // Own wrapper, own id: the XOR hides THIS container; no coupling
                 // to whatever enhancement wraps the native select.
-                $html[] = '<div id="alfa-preset-cats-wrap"' . ($identityId > 0 ? ' hidden' : '') . '>' . $field->renderField() . '</div>';
-                $html[] = '<div id="alfa-preset-cats-note" class="alert alert-info"' . ($identityId > 0 ? '' : ' hidden') . '>'
+                $html[] = '<div id="preset-cats-wrap"' . ($identityId > 0 ? ' hidden' : '') . '>' . $field->renderField() . '</div>';
+                $html[] = '<div id="preset-cats-note" class="alert alert-info"' . ($identityId > 0 ? '' : ' hidden') . '>'
                     . Text::_('COM_ALFA_PRESET_CATS_CONTROLLED_BY_IDENTITY') . '</div>';
-                $html[] = '<div id="alfa-preset-single-hint" class="alert alert-warning"'
+                $html[] = '<div id="preset-single-hint" class="alert alert-warning"'
                     . (\count($presetCategories) === 1 && $identityId === 0 ? '' : ' hidden') . '>'
                     . Text::_('COM_ALFA_PRESET_SINGLE_CATEGORY_HINT') . '</div>';
 
@@ -118,7 +121,7 @@ class PresetFiltersField extends FormField
 
         $html[] = '</div>';
 
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $wa = $app->getDocument()->getWebAssetManager();
         $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
         $wa->useScript('com_alfa.admin-menu-presets');
 

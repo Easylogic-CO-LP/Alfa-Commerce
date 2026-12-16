@@ -79,6 +79,19 @@
             />
 
             <field
+                    name="item_sections"
+                    type="list"
+                    label="COM_ALFA_LAYOUT_ITEM_SECTIONS"
+                    description="COM_ALFA_LAYOUT_ITEM_SECTIONS_DESC"
+                    validate="options"
+            >
+                <option value="">JGLOBAL_USE_GLOBAL</option>
+                <option value="stacked">COM_ALFA_LAYOUT_ITEM_SECTIONS_STACKED</option>
+                <option value="tabs">COM_ALFA_LAYOUT_ITEM_SECTIONS_TABS</option>
+                <option value="accordion">COM_ALFA_LAYOUT_ITEM_SECTIONS_ACCORDION</option>
+            </field>
+
+            <field
                     name="item_related_layout"
                     type="subtemplate"
                     view="item"
@@ -86,29 +99,6 @@
                     inheritlabel="JGLOBAL_USE_GLOBAL"
                     label="COM_ALFA_LAYOUT_ITEM_RELATED_LABEL"
             />
-
-            <field
-                    name="item_related_count"
-                    type="list"
-                    label="COM_ALFA_LAYOUT_RELATED_COUNT_LABEL"
-                    description="COM_ALFA_LAYOUT_RELATED_COUNT_DESC"
-                    validate="options"
-            >
-                <option value="">JGLOBAL_USE_GLOBAL</option>
-                <option value="0">0</option>
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6">6</option>
-                <option value="7">7</option>
-                <option value="8">8</option>
-                <option value="9">9</option>
-                <option value="10">10</option>
-                <option value="11">11</option>
-                <option value="12">12</option>
-            </field>
         </fieldset>
     </fields>
 </metadata>

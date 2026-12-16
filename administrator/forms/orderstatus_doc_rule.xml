@@ -4,7 +4,8 @@
 
     Rows are evaluated top-down per order entering the status; the first
     matching row decides the document. Empty groups = every customer
-    (catch-all, put it last). No rows / no matching row = no sales
+    (catch-all, put it last); a group deleted since stays on its row, marked,
+    so a save never turns the row into every customer's. No rows / no matching row = no sales
     document. The series picker implies the document type (a series has
     exactly one); its "default series" entries follow the type's default
     at issue time. AutoIssuePolicy::resolveRules consumes the JSON.
@@ -13,7 +14,7 @@
 
     <field
             name="usergroups"
-            type="usergrouplist"
+            type="scopeusergroups"
             multiple="true"
             layout="joomla.form.field.list-fancy-select"
             label="COM_ALFA_DOC_RULE_GROUPS"

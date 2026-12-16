@@ -91,13 +91,18 @@ class SearchDocumentBuilder
      * encoding it costs nothing and leaving it out would index products no visitor
      * can reach. Every other visibility rule is applied by the catalogue query.
      *
+     * The shop's own word index ({@see WordIndex}) asks with $anyState: it keeps every product, whatever its state,
+     * because the admin's product list searches them all and the storefront reads the state live; null is then only a
+     * product that is not there.
+     *
      * @param int $itemId The item id.
      * @param string $langTag The language tag, lower-snake form (e.g. en_gb).
+     * @param bool $anyState Build the document of an unpublished, archived or trashed item too.
      *
      *
      * @since  2.0.0
      */
-    public function buildDocument(int $itemId, string $langTag): ?SearchDocument
+    public function buildDocument(int $itemId, string $langTag, bool $anyState = false): ?SearchDocument
     {
         if ($itemId <= 0 || $langTag === '') {
             return null;
@@ -111,7 +116,7 @@ class SearchDocumentBuilder
 
         $item = $this->readItem($itemId);
 
-        if ($item === null || (int) $item->state !== 1) {
+        if ($item === null || (!$anyState && (int) $item->state !== 1)) {
             return null;
         }
 
@@ -383,10 +388,10 @@ class SearchDocumentBuilder
         }
 
         if ($fieldsDefault === null) {
-            $query->select($db->quoteName('fl.name', 'field_name'));
+            $query->select($db->quoteName('fl.name', 'field_label'));
         } else {
             $query->join('LEFT', $db->quoteName($fieldsDefault, 'fd') . ' ON fd.id_item_field = f.id')
-                ->select("COALESCE(NULLIF(fl.name, ''), fd.name) AS " . $db->quoteName('field_name'));
+                ->select("COALESCE(NULLIF(fl.name, ''), fd.name) AS " . $db->quoteName('field_label'));
         }
 
         try {
@@ -399,7 +404,7 @@ class SearchDocumentBuilder
             static fn (object $row): FieldValue => new FieldValue(
                 fieldId:    (int) $row->field_id,
                 valueId:    (int) $row->value_id,
-                fieldName:  (string) ($row->field_name ?? ''),
+                fieldName:  (string) ($row->field_label ?? ''),
                 valueName:  (string) ($row->value_name ?? ''),
                 valueAlias: (string) ($row->value_alias ?? ''),
             ),

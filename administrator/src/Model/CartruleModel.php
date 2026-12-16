@@ -15,7 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Site\Service\CartRules\CartRulesEngine;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
@@ -36,12 +36,28 @@ use Throwable;
 class CartruleModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
+    /**
      * The admin-contract entity of this screen.
      *
      *
      * @since  2.0.0
      */
     protected string $alfaEntity = 'cartrule';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, -2];
 
     /**
      * @var string The prefix to use with controller messages.
@@ -86,8 +102,8 @@ class CartruleModel extends AlfaAdminModel
      *
      * CONTRACT COVERAGE NOTE: the row, the translations, the targeting pivots
      * and the condition tree are one transaction, and the AfterSave bracket is
-     * announced at its commit, so observers see the rule as saved (2.2.1;
-     * before, the rule ROW only, the rest synced right after).
+     * announced at its commit, so observers see the whole rule as
+     * saved.
      *
      * @param array $data The form data.
      *
@@ -113,15 +129,13 @@ class CartruleModel extends AlfaAdminModel
 
         // A category NEWLY named by a condition must be available (not archived or trashed, not inside an archived
         // or trashed category); one the rule's conditions already name is kept. Refused before anything is written.
-        $categoryRefused = CategoryPickerPolicy::refusedNew(
+        $categoryRefused = RecordPickerPolicy::refusedNewCategories(
             posted: $this->conditionCategories(groups: (array) ($data['groups'] ?? [])),
             stored: $this->storedConditionCategories(ruleId: (int) ($data['id'] ?? 0)),
         );
 
         if ($categoryRefused !== []) {
-            $this->setError(CategoryPickerPolicy::refusal(refused: $categoryRefused));
-
-            return false;
+            return $this->refuseField(pointer: '/groups', sentence: RecordPickerPolicy::categoryRefusal(refused: $categoryRefused));
         }
 
         // The form filter drops the per-language keys (name_en_gb, ...) because
@@ -130,7 +144,7 @@ class CartruleModel extends AlfaAdminModel
         $rawData = Factory::getApplication()->getInput()->post->get('jform', [], 'array');
         $data = MultilingualHelper::mergeValidatedFormData($data, $rawData, $this->getForm($data, false));
 
-        // Alfa's before-save is asked before the transaction (2.1.4, design 0.2). Joomla's onContentBeforeSave runs
+        // Alfa's before-save is asked before the transaction. Joomla's onContentBeforeSave runs
         // inside it (parent::save()), so a write its listener makes is rolled back with a failed save;
         // onContentAfterSave and onAlfaAdminAfterSave wait for its commit.
         $asked = $this->alfaAskSave(data: $data);
@@ -142,7 +156,7 @@ class CartruleModel extends AlfaAdminModel
         // The language tables are extended BEFORE the transaction opens: DDL commits implicitly.
         MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_cart_rules', primaryColumnName: 'id_cart_rule', data: $data);
 
-        // ONE TRANSACTION for the whole save (2.2.1): onAlfaAdminAfterSave and onContentAfterSave wait for its
+        // ONE TRANSACTION for the whole save: onAlfaAdminAfterSave and onContentAfterSave wait for its
         // commit, so a listener reads the rule as saved, targeting and conditions included, and a failure anywhere
         // leaves nothing of the save (the condition tree's own transaction is a savepoint inside it).
         $db = $this->alfaDriver();
@@ -223,9 +237,7 @@ class CartruleModel extends AlfaAdminModel
         $scale = $currency->getDecimalPlaces();
         $digits = (string) PHP_INT_MAX;
         $most = $scale === 0 ? $digits : substr($digits, 0, -$scale) . '.' . substr($digits, -$scale);
-        $this->setError(Text::sprintf('COM_ALFA_CARTRULE_ERR_MIN_AMOUNT_UNHOLDABLE', $most, $currency->getName(), $scale));
-
-        return false;
+        return $this->refuseField(pointer: '/min_amount', sentence: Text::sprintf('COM_ALFA_CARTRULE_ERR_MIN_AMOUNT_UNHOLDABLE', $most, $currency->getName(), $scale));
     }
 
     /**
@@ -261,9 +273,7 @@ class CartruleModel extends AlfaAdminModel
             }
 
             if (!$usable) {
-                $this->setError(Text::sprintf('COM_ALFA_CARTRULE_ERR_GROUP_EMPTY', $position));
-
-                return false;
+                return $this->refuseField(pointer: '/groups/' . ($position - 1), sentence: Text::sprintf('COM_ALFA_CARTRULE_ERR_GROUP_EMPTY', $position));
             }
         }
 
@@ -573,11 +583,11 @@ class CartruleModel extends AlfaAdminModel
     protected function prepareTable($table)
     {
         $table->modified = Factory::getDate()->toSql();
-        $table->modified_by = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+        $table->modified_by = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
 
         if (empty($table->id)) {
             $table->created = Factory::getDate()->toSql();
-            $table->created_by = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            $table->created_by = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
         }
 
         // An empty calendar submits '', which a datetime column rejects under
@@ -610,10 +620,7 @@ class CartruleModel extends AlfaAdminModel
 
         // Permission first: the condition-tree reads below are work a user who may not
         // delete cart rules must not trigger.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

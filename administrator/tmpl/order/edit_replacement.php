@@ -8,9 +8,8 @@
  * Void & Replace, previewed: rendered inside a modal iframe, the same shell
  * every other order popup uses.
  *
- * The document reconciliation contract, section 6: before
- * committing, show the document that will be voided, the replacement that will
- * be issued, and what survives. Every figure here came from the issuer's own
+ * Before the commit it shows the document that will be voided, the replacement
+ * that will be issued, and what survives. Every figure here came from the issuer's own
  * preview, computed with the source's claims released and then rolled back;
  * this template performs no arithmetic, and nothing was written to show it.
  *
@@ -181,7 +180,8 @@ $replacementBuyer = $this->replacementCredit ? array_filter([
 				<?php endif; ?>
 
                 <h4 class="h6 mt-3"><?php echo Text::_('COM_ALFA_REPLACEMENT_NEW'); ?></h4>
-                <table class="table table-striped table-bordered">
+                <div class="table-responsive">
+                <table class="table table-striped table-bordered fold">
                     <thead>
                     <tr>
                         <th><?php echo Text::_('COM_ALFA_DOCUMENTS_MODAL_PRODUCT'); ?></th>
@@ -195,10 +195,10 @@ $replacementBuyer = $this->replacementCredit ? array_filter([
 					<?php foreach ($preview->lines as $line) : ?>
                         <tr>
                             <td><?php echo $this->escape((string) $line->name); ?></td>
-                            <td class="text-center"><?php echo $this->escape((string) $line->quantity); ?></td>
-                            <td class="text-end"><?php echo $money($line->total_tax_excl); ?></td>
-                            <td class="text-end"><?php echo $money($line->tax_amount); ?></td>
-                            <td class="text-end"><?php echo $money($line->total_tax_incl); ?></td>
+                            <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_DOCUMENTS_MODAL_QTY')); ?>"><?php echo $this->escape((string) $line->quantity); ?></td>
+                            <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_COST_TAX_EXCL')); ?>"><?php echo $money($line->total_tax_excl); ?></td>
+                            <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_TAX_AMOUNT')); ?>"><?php echo $money($line->tax_amount); ?></td>
+                            <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_COST_TAX_INCL')); ?>"><?php echo $money($line->total_tax_incl); ?></td>
                         </tr>
 					<?php endforeach; ?>
                     </tbody>
@@ -214,8 +214,10 @@ $replacementBuyer = $this->replacementCredit ? array_filter([
                     </tr>
                     </tfoot>
                 </table>
+                </div>
 
 				<?php if (!empty($preview->tax_summary)) : ?>
+                    <div class="table-responsive">
                     <table class="table table-sm w-auto">
                         <tbody>
 						<?php foreach ($preview->tax_summary as $taxRow) : ?>
@@ -227,6 +229,7 @@ $replacementBuyer = $this->replacementCredit ? array_filter([
 						<?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
 				<?php endif; ?>
 
                 <p class="text-muted small"><?php echo Text::_($toCreditAccount ? 'COM_ALFA_REPLACEMENT_NOTE_CUSTOMER_CREDIT' : 'COM_ALFA_REPLACEMENT_NOTE'); ?></p>

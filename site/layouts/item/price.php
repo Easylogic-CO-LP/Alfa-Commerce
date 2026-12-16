@@ -13,7 +13,7 @@
  * Uses PriceResult object for accurate Money calculations.
  *
  * REQUIRED PARAMETERS:
- * @var object $item      Item with price data (must have ->price property)
+ * @var object $item      Item with price data (->price: its PriceResult, or null for no price)
  * @var array  $settings  Price visibility settings (from PriceSettings helper)
  *
  * OPTIONAL PARAMETERS:
@@ -41,15 +41,27 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
 use Alfa\Component\Alfa\Site\Helper\PriceUnits;
 
 // Extract display data
 extract($displayData);
 
-// Get price object
+// Get price object: null when no price applies for the shopper, or the shop shows its catalogue only
 $prices = $item->price ?? null;
+
+// No price to show: its place shows what the Options say (PriceDisplay::unpriced()), the shop's text or nothing.
+// Such a product is not bought, so there is no price block to swap.
 if (!$prices) {
+	$onRequest = PriceDisplay::unpriced();
+
+	if ($onRequest !== '') {
+		?>
+<div class="item-price-request"><?php echo htmlspecialchars($onRequest, ENT_QUOTES, 'UTF-8'); ?></div>
+		<?php
+	}
+
 	return;
 }
 
@@ -64,22 +76,37 @@ $showTotals = !empty($options['show_totals']);
 // Get CSS class option
 $cssClass = 'item-prices' . (!empty($options['css_class']) ? ' ' . trim($options['css_class']) : '');
 
+// A PRICE OF ZERO, AS THE OPTIONS PRINT IT (PriceDisplay): its block, nothing, or the shop's text in its place. The
+// block's element stays, empty or with the text, so a quantity or an option that prices the product again swaps it.
+$zeroShown = $prices->getTotal()->isZero() ? PriceDisplay::zero() : null;
+
+if ($zeroShown !== null) {
+	?>
+<div class="<?php echo $cssClass; ?>" data-item-prices data-display-mode="<?php echo $showTotals ? 'totals' : 'unit'; ?>">
+	<?php if ($zeroShown !== '') : ?>
+    <div class="item-price-request"><?php echo htmlspecialchars($zeroShown, ENT_QUOTES, 'UTF-8'); ?></div>
+	<?php endif; ?>
+</div>
+	<?php
+	return;
+}
+
 // Prepare display values
 // Construct all price values based on display mode (totals vs per-unit).
 // Totals are money. A unit is presentation: each is printed by the one unit
 // rule from the facts the result states, for the quantity it was priced at.
 
-// A SAVING FOLLOWS THE BASIS OF THE FIGURES IT SITS BESIDE (2.2.0, A-C16-12). The block has a net part (the base
+// A SAVING FOLLOWS THE BASIS OF THE FIGURES IT SITS BESIDE. The block has a net part (the base
 // and the subtotal, before tax) and a tax-included part (the price with tax and the total). Its net part shows the
 // tax-excluded saving (the base less the subtotal); its tax-included part the tax-included saving (the price with tax
 // less the total). A block showing both bases carries each saving in its own part.
-// A SAVING SITS ONLY BESIDE PRICES OF ITS OWN BASIS (2.2.0, A-INT-4). The rows run base, net saving, subtotal, tax,
+// A SAVING SITS ONLY BESIDE PRICES OF ITS OWN BASIS. The rows run base, net saving, subtotal, tax,
 // price with tax, tax-included saving, total. A saving row is shown only when a price of its basis is shown beside it
 // and the nearest price above it and the nearest below it, the tax row aside, are each of its basis or absent: the
 // net saving never sits right above the price with tax or the total, the tax-included saving never right under the
 // base or the subtotal. So with the base, the subtotal and the total shown but not the price with tax, the block
 // shows the net saving alone, not a second Discount row between the subtotal and the total.
-// WITH NO PRICE SHOWN, THE STOREFRONT'S OWN BASIS (2.2.0, A-INT-6): a block that shows no price of either basis (the
+// WITH NO PRICE SHOWN, THE STOREFRONT'S OWN BASIS: a block that shows no price of either basis (the
 // tax and the discount alone) shows the tax-included saving, so a discount row switched on never vanishes; with no
 // price beside it there is nothing to mix.
 $hasDiscount = $prices->hasDiscount();
@@ -87,10 +114,10 @@ $discountShown = !empty($settings['discount_amount_show']) && $hasDiscount;
 $showBase = !empty($settings['base_price_show']);
 $showSubtotal = !empty($settings['base_price_with_discounts_show']);
 $showWithTax = !empty($settings['base_price_with_tax_show']);
-$showFinal = !empty($settings['final_price_show']);
-$netSaving = $discountShown && ($showBase || $showSubtotal) && ($showSubtotal || (!$showWithTax && !$showFinal));
+// The rule is PriceSettings::netSaving(), which the catalogue's saving filter and sort read too.
+$netSaving = $discountShown && PriceSettings::netSaving(settings: $settings);
 $grossSaving = $discountShown && ($showWithTax || (!$showBase && !$showSubtotal));
-// EACH SAVING NAMED BY ITS BASIS WHEN BOTH SHOW (2.2.0, UX-51): two rows both reading "Discount" read as two discounts
+// EACH SAVING NAMED BY ITS BASIS WHEN BOTH SHOW: two rows both reading "Discount" read as two discounts
 // on a product that has one. A block showing one saving keeps the plain word.
 $bothSavings = $netSaving && $grossSaving;
 $netSavingLabel = $bothSavings ? Text::_('COM_ALFA_PRICE_DISCOUNT_EXCL_TAX') : Text::_('COM_ALFA_PRICE_DISCOUNT');
@@ -238,7 +265,7 @@ $discountPercent = $prices->getSavingsPercent();
 
 						// Determine operation sign
 						if ($operation === 'subtract' && $amount) {
-							$sign = '−';
+							$sign = "\u{2212}";
 						} elseif ($operation === 'add' && $amount) {
 							$sign = '+';
 						}

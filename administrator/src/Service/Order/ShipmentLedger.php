@@ -30,6 +30,7 @@
  *    ShipmentLedger::update(5, ['status' => 'shipped', 'tracking_number' => 'T123']);
  *    ShipmentLedger::delete(5, 1);
  *    ShipmentLedger::get(5);
+ *    ShipmentLedger::byReference('T123', 'standard');
  *    ShipmentLedger::getByOrder(1);
  *    ShipmentLedger::assignItems(5, 1, [101, 102]);
  *
@@ -54,14 +55,21 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
+use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
-use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
 use Alfa\Component\Alfa\Site\Service\Data\ValueException;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Alfa\Component\Alfa\Site\Service\Pricing\AppliedTax;
@@ -76,9 +84,12 @@ use Alfa\Component\Alfa\Site\Service\Shipping\ShippingCharge;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingChargeBasis;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingPriceEntryMode;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingPriceEntryModeResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxModeResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxSplit;
 use Closure;
-use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -89,9 +100,10 @@ use RuntimeException;
 use stdClass;
 use Throwable;
 
-class ShipmentLedger
+final class ShipmentLedger
 {
     use LedgerSupport;
+    use LedgerPluginData;
 
     //  CONSTANTS: Shipment Status
     //
@@ -129,18 +141,6 @@ class ShipmentLedger
     /** @var int The write itself failed. */
     public const WRITE_FAILED = -1;
 
-    /**
-     * The plugin_data key of a parcel core recorded itself at placement (2.2.1): true on the parcel core writes when
-     * the order's carrier recorded none in onOrderAfterPlace, so the order keeps the shipping charge the customer
-     * accepted. A carrier that looks for its own parcel afterwards finds core's by this key; core writes it and reads
-     * no other key of plugin_data.
-     *
-     * @var string
-     *
-     * @since  2.2.1
-     */
-    public const CORE_MADE = 'core_made';
-
     //  CONSTANTS: Table Configuration
 
     /** @var string Database table for shipments */
@@ -157,6 +157,15 @@ class ShipmentLedger
 
     /** @var string Between the names of the rules of one chain, as the pricing engine joins combined rules */
     private const CHAIN_NAME_JOIN = ' + ';
+
+    /**
+     * The most shipments read for one reference by {@see self::byReference()}: the rows its key finds for it with
+     * letter case set aside, newest first, of which the first holding it exactly answers.
+     *
+     * @var int
+     * @since 3.0.0
+     */
+    private const REFERENCE_CANDIDATES = 20;
 
     /**
      * Nullable integer columns: form sends '', MySQL rejects for int.
@@ -180,7 +189,7 @@ class ShipmentLedger
     /** @var array Data accumulator */
     protected array $data = [];
 
-    /** @var object|null Order context (null in update mode) */
+    /** @var Order|null Order context (null in update mode) */
     protected ?Order $order = null;
 
     /** @var string 'create' or 'update' */
@@ -252,6 +261,15 @@ class ShipmentLedger
         // And the ordered rates its charge was calculated with.
         if ($order->shipmentTaxChain() !== null) {
             $builder->data['shipping_tax_chain'] = $order->shipmentTaxChain();
+        }
+
+        // And how its tax was decided, with its parts at each rate when it was split over several.
+        if ($order->shipmentTaxMode() !== null) {
+            $builder->data['shipping_tax_mode'] = $order->shipmentTaxMode();
+        }
+
+        if ($order->shipmentTaxParts() !== null) {
+            $builder->data['shipping_tax_parts'] = $order->shipmentTaxParts();
         }
 
         return $builder;
@@ -511,7 +529,7 @@ class ShipmentLedger
     }
 
     /**
-     * The shipment plugin writing this new row (2.2.0): ShipmentsPlugin::shipment() names it, a carrier never does.
+     * The shipment plugin writing this new row: ShipmentsPlugin::shipment() names it, a carrier never does.
      * The row then records that plugin's element as its shipment_method_type, never the live type of a method row,
      * which an edit can change; the create refuses a method that is not one of the writer's own. Named once: another
      * element afterwards is refused.
@@ -765,10 +783,18 @@ class ShipmentLedger
      * chooses either. A carrier's write is taken as stated: with what its order
      * froze at placement, or as the carrier's own statement.
      *
+     * Where the method's Shipping tax follows the order's goods (proportional
+     * or highest), an entered charge is taxed by them instead of the method's
+     * rules: the input under the entry mode makes the charge by the one
+     * calculation (ShippingTaxSplit), a figure left out is taken from it, and a
+     * figure stated must be exactly it. The parcel freezes the mode and, for a
+     * charge split over several rates, its parts; a carrier's write carries the
+     * parts its order froze, checked against the charge it states.
+     *
      * @param array $data Shipment data. 'id_order' is REQUIRED.
      * @param bool $entered True for a charge an operator or a REST client entered.
      * @param string $writer The element of the shipment plugin writing the row ({@see self::writtenBy()}); '' for
-     *                       core's own rows, which keep their own classification (since 2.2.0).
+     *                       core's own rows, which keep their own classification.
      *
      * @return int|false New shipment row ID, or false on failure
      *
@@ -793,15 +819,54 @@ class ShipmentLedger
         $selectedItems = $data['items'] ?? [];
         unset($data['items']);
 
-        // Ensure insert; an operator or a REST client never states how a charge was formed.
+        // Ensure insert; an operator or a REST client never states how a charge was formed or taxed.
         unset($data[self::PK]);
 
         if ($entered) {
-            unset($data['shipping_charge_basis'], $data['shipping_tax_chain']);
+            unset($data['shipping_charge_basis'], $data['shipping_tax_chain'], $data['shipping_tax_mode'], $data['shipping_tax_parts']);
         }
 
-        // A charge stated without its net is untaxed; the rate is read as a rate.
-        $refusal = self::readCharge(data: $data, stored: null);
+        $methodId = (int) ($data['id_shipment_method'] ?? 0);
+
+        // How the charge's tax is decided: an entered charge by its method's Shipping tax at this moment, a carrier's
+        // write as its order froze it at placement, or as the carrier's own one rate.
+        $taxMode = $entered
+            ? ShippingTaxModeResolver::ofMethod(methodId: $methodId)
+            : ShippingTaxMode::tryFrom((string) ($data['shipping_tax_mode'] ?? ShippingTaxMode::Fixed->value));
+
+        if ($taxMode === null) {
+            self::warn(message: self::taxModeRefusal(data: $data), context: 'create()');
+            return false;
+        }
+
+        // An entered charge is read under its method's entry mode at this moment, which the parcel freezes.
+        $entry = $entered ? self::entryMode(methodId: $methodId, orderId: $orderId) : null;
+
+        // An entered charge whose tax follows the order's goods is the charge its input makes over them, by the one
+        // calculation (ShippingTaxSplit); a figure left out is taken from it.
+        $itemsCharge = null;
+
+        if ($entry !== null && $taxMode->followsItems()) {
+            $itemsCharge = self::itemsCharge(
+                data: $data,
+                stored: null,
+                orderId: $orderId,
+                entry: $entry,
+                mode: $taxMode,
+                frozen: [],
+            );
+
+            if ($itemsCharge === null) {
+                return false;
+            }
+
+            self::takeFromCharge(data: $data, charge: $itemsCharge, absentToo: true);
+        }
+
+        // A charge stated without its net is untaxed; the rate is read as a rate. A method does not carry a line in a
+        // category it does not serve, nor one whose product's own shipping list leaves it out.
+        $refusal = self::readCharge(data: $data, stored: null)
+            ?? self::methodRefusal(orderId: $orderId, methodId: $methodId, items: (array) $selectedItems);
 
         if ($refusal !== null) {
             self::warn(message: $refusal, context: 'create()');
@@ -822,19 +887,53 @@ class ShipmentLedger
         // The charge is judged as it was stated, before the charged-once rule
         // below can set it to nothing: an inexact entered charge is refused even
         // on a parcel that would go out at zero.
-        $basis = $entered
-            ? ShippingChargeBasis::ofMode(self::entryMode(methodId: (int) ($data['id_shipment_method'] ?? 0), orderId: $orderId))
-            : self::carrierBasis(data: $data);
+        $basis = $entry !== null ? ShippingChargeBasis::ofMode($entry) : self::carrierBasis(data: $data);
         $data['shipping_charge_basis'] = $basis?->value;
-        $chain = $entered
-            ? self::resolvedChain(methodId: (int) ($data['id_shipment_method'] ?? 0), orderId: $orderId)
-            : self::carrierChain(data: $data);
+        // A carrier's write states the parts its order froze, or none; an entered charge's are the calculation's.
+        $parts = $entered
+            ? ($itemsCharge->parts ?? [])
+            : ShippingTaxPart::listOf(value: $data['shipping_tax_parts'] ?? null, currency: OrderCurrency::of(orderId: $orderId));
+
+        // A further parcel a carrier writes at no charge on an order whose charge was split (cost(0, 0, the order's
+        // rate)) is the same split of nothing: its parts at zero, worked out by the one calculation, so the parcel
+        // still says how a charge given to it later is split.
+        if (!$entered && $parts !== null && $parts !== [] && $basis?->mode() !== null
+            && ExactAmount::of((string) $data['shipping_cost_tax_incl'])->isZero()
+            && ExactAmount::of((string) $data['shipping_cost_tax_excl'])->isZero()) {
+            $parts = ShippingTaxSplit::again(entered: Money::zero(OrderCurrency::of(orderId: $orderId)), entry: $basis->mode(), parts: $parts)->parts;
+        }
+        $chain = match (true) {
+            $itemsCharge !== null => $itemsCharge->chain,
+            $entered => self::resolvedChain(methodId: $methodId, orderId: $orderId),
+            // A charge split over several rates names no chain of its own.
+            $parts !== null && $parts !== [] => self::chainOf(value: $data['shipping_tax_chain'] ?? []) === [] ? [] : null,
+            default => self::carrierChain(data: $data),
+        };
         $data['shipping_tax_chain'] = $chain === null ? null : self::chainText(chain: $chain);
+        $data['shipping_tax_mode'] = $taxMode->value;
+        $data['shipping_tax_parts'] = $parts === null ? null : ShippingTaxPart::listText(parts: $parts);
+
+        // A parcel entered with no charge states no tax rate: whatever rate it carries, or none, it is frozen
+        // with the shipping tax that applies and that tax's combined rate, so a charge given to it later is judged on
+        // that chain, as any change of an entered parcel's charge is: the method alone, 0.00 alone or a rate of 0
+        // is taken on a taxed order. One whose tax follows the goods is frozen with the goods' split, its parts
+        // at nothing, so a charge given to it later is split as they were.
+        $free = $entered && $chain !== null
+            && ExactAmount::of((string) $data['shipping_cost_tax_incl'])->isZero()
+            && ExactAmount::of((string) $data['shipping_cost_tax_excl'])->isZero();
+
+        if ($free) {
+            $data['shipping_tax_rate'] = $itemsCharge !== null ? self::chargeRateText(charge: $itemsCharge) : self::chainRateText(chain: $chain);
+        }
+
         $refusal = ($basis === null ? self::basisRefusal(data: $data) : null)
+            ?? ($parts === null ? self::partsRefusal(data: $data) : null)
             ?? ($chain === null ? self::chainRefusal(data: $data) : null)
-            ?? ($entered ? self::resolvedRateRefusal(data: $data, chain: $chain) : null)
+            ?? (!$entered && $parts !== [] ? self::carrierPartsRefusal(data: $data, parts: $parts, mode: $taxMode, orderId: $orderId) : null)
+            ?? ($entered && !$free ? ($itemsCharge !== null ? self::itemsRateRefusal(data: $data, charge: $itemsCharge) : self::resolvedRateRefusal(data: $data, chain: $chain)) : null)
             ?? self::chargeRefusal(data: $data, orderId: $orderId)
-            ?? ($entered ? self::enteredChargeRefusal(data: $data, mode: $basis->mode(), chain: $chain, orderId: $orderId) : null);
+            ?? ($itemsCharge !== null ? self::itemsChargeRefusal(data: $data, charge: $itemsCharge, orderId: $orderId) : null)
+            ?? ($entered && $itemsCharge === null ? self::enteredChargeRefusal(data: $data, mode: $basis->mode(), chain: $chain, orderId: $orderId) : null);
 
         if ($refusal !== null) {
             self::warn(message: $refusal, context: 'create()');
@@ -859,8 +958,17 @@ class ShipmentLedger
             $data['shipping_cost_tax_excl'] = self::moneyForStorage(value: 0, orderId: $orderId, field: 'shipping_cost_tax_excl');
             $data['shipping_tax_rate'] = StoredDecimal::of(ExactAmount::of('0'), precision: 10, scale: 3);
             $data['shipping_tax_chain'] = self::chainText(chain: []);
+            $data['shipping_tax_mode'] = ShippingTaxMode::Fixed->value;
+            $data['shipping_tax_parts'] = ShippingTaxPart::listText(parts: []);
 
             self::warn(message: Text::sprintf('COM_ALFA_SHIPMENT_CHARGED_ONCE', $orderId), context: 'create()');
+
+            // Said to the caller too: the REST answer carries it in meta.warnings.
+            WriteWarnings::note(
+                code: WriteWarnings::SHIPPING_CHARGED_ONCE,
+                detail: Text::sprintf('COM_ALFA_SHIPMENT_CHARGED_ONCE', $orderId),
+                pointer: '/shipping_cost_tax_incl',
+            );
         }
 
         // Snapshot method name (survives deletion)
@@ -880,7 +988,7 @@ class ShipmentLedger
             );
         }
 
-        // The writer's identity (2.2.0). A row a shipment plugin writes records that plugin's element, compared byte for
+        // The writer's identity. A row a shipment plugin writes records that plugin's element, compared byte for
         // byte with the method row's type, never stamped from a type an edit could have changed: a method that is not
         // one of the writer's own is a contract error, and nothing is written.
         if ($writer !== '') {
@@ -905,15 +1013,18 @@ class ShipmentLedger
         if (empty($data['id_employee'])) {
             $data['id_employee'] = self::getCurrentUserId();
         }
-        if (empty($data['id_currency']) && $orderId > 0) {
+        if (empty($data['id_currency'])) {
             $data['id_currency'] = OrderCurrency::idOf(orderId: $orderId);
         }
 
-        // One transaction (2.2.0): the row, its item assignments and its timeline row commit together, as update()'s.
+        // One transaction: the row, its item assignments and its timeline row commit together, as update()'s.
         $db = self::db();
         $db->transactionStart(true);
 
         try {
+            // The order row first, as every writer of an order takes it: this write moves the order's shipping
+            // method (OrderMethods), and the order's delete locks the order before its parcels.
+            self::lockOrderRow(orderId: $orderId);
             $success = self::saveToTable($data);
 
             if (!$success) {
@@ -924,9 +1035,11 @@ class ShipmentLedger
 
             $newId = (int) $data[self::PK];
 
-            // Assign items
-            if (!empty($selectedItems)) {
-                self::assignItems($newId, $orderId, $selectedItems);
+            // A parcel whose lines are not written is not written.
+            if (!empty($selectedItems) && !self::assignItems($newId, $orderId, $selectedItems)) {
+                TransactionState::rollBackLevel($db);
+
+                return false;
             }
 
             // Log activity
@@ -945,6 +1058,8 @@ class ShipmentLedger
                     'shipping_tax_rate' => (string) $data['shipping_tax_rate'],
                     'shipping_charge_basis' => (string) $data['shipping_charge_basis'],
                     'shipping_tax_chain' => (string) $data['shipping_tax_chain'],
+                    'shipping_tax_mode' => (string) $data['shipping_tax_mode'],
+                    'shipping_tax_parts' => (string) $data['shipping_tax_parts'],
                     'shipment_method_name' => $methodName,
                     'tracking_number' => $data['tracking_number'] ?? '',
                     // What was actually recorded (post-clamp), as [linePK => qty];
@@ -952,7 +1067,11 @@ class ShipmentLedger
                     'assigned_items' => self::getItemQuantities($newId),
                 ],
                 $newId,
+                byHand: $entered,
             );
+
+            // The order's shipping method follows its latest live parcel (OrderMethods), in this transaction.
+            OrderMethods::followShipments(orderId: $orderId);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
 
@@ -962,6 +1081,93 @@ class ShipmentLedger
         TransactionState::commitLevel($db);
 
         return $newId;
+    }
+
+    /**
+     * Why a method may not carry a parcel's lines, as the checkout's method list would refuse it: a line in a category
+     * the method does not serve ({@see self::categoryRefusal()}), else a line whose product or variant has a shipping
+     * list of its own that leaves the method out ({@see self::itemListRefusal()}); null when it may.
+     *
+     * @param int $orderId The order.
+     * @param int $methodId The parcel's method; none judges nothing.
+     * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
+     *
+     * @since  3.0.0
+     */
+    private static function methodRefusal(int $orderId, int $methodId, array $items): ?string
+    {
+        return self::categoryRefusal(orderId: $orderId, methodId: $methodId, items: $items)
+            ?? self::itemListRefusal(orderId: $orderId, methodId: $methodId, items: $items);
+    }
+
+    /**
+     * Why a method may not carry a parcel's lines by the products' own shipping lists: the sentence naming the method
+     * and the products (or variants) whose list leaves it out (ItemMethods, the reader the checkout's method list
+     * asks), or null when it may.
+     *
+     * @param int $orderId The order.
+     * @param int $methodId The parcel's method; none judges nothing.
+     * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
+     *
+     * @since  3.0.0
+     */
+    private static function itemListRefusal(int $orderId, int $methodId, array $items): ?string
+    {
+        if ($methodId <= 0 || $items === []) {
+            return null;
+        }
+
+        $refused = ItemMethods::refused(MethodKind::Shipment, $methodId, ItemMethods::ofOrderLines(
+            db: self::db(),
+            kind: MethodKind::Shipment,
+            orderId: $orderId,
+            orderLineIds: array_keys(self::normaliseItemMap($items)),
+        ));
+
+        if ($refused === []) {
+            return null;
+        }
+
+        return Text::sprintf(
+            'COM_ALFA_SHIPMENT_ITEM_REFUSED',
+            self::resolveMethodName('Shipment', $methodId),
+            implode(', ', array_values(array_unique(array_column($refused, 'name')))),
+        );
+    }
+
+    /**
+     * Why a method may not carry a parcel's lines: the sentence naming the method and the products in a category it
+     * does not serve (MethodCategoryScope, the reader the checkout's method list asks), or null when it may.
+     *
+     * @param int $orderId The order.
+     * @param int $methodId The parcel's method; none judges nothing.
+     * @param array $items The parcel's lines as a call names them (ids, a line => quantity map, or the REST objects).
+     *
+     * @since  3.0.0
+     */
+    private static function categoryRefusal(int $orderId, int $methodId, array $items): ?string
+    {
+        if ($methodId <= 0 || $items === []) {
+            return null;
+        }
+
+        $scope = MethodCategoryScope::ofShipment(methodId: $methodId);
+
+        if (!$scope->restricts()) {
+            return null;
+        }
+
+        $refused = $scope->refused(MethodCategoryScope::orderLines(orderId: $orderId, orderLineIds: array_keys(self::normaliseItemMap($items))));
+
+        if ($refused === []) {
+            return null;
+        }
+
+        return Text::sprintf(
+            'COM_ALFA_SHIPMENT_CATEGORY_REFUSED',
+            self::resolveMethodName('Shipment', $methodId),
+            implode(', ', array_values(array_unique(array_column($refused, 'name')))),
+        );
     }
 
     /**
@@ -1099,8 +1305,8 @@ class ShipmentLedger
      *
      * The charge is derived again from its input under the entry mode it is
      * entered on, through the ordered rates it is taxed with, by the
-     * calculation that makes every shipping charge
-     * (ShippingCharge::fromEntered()), and compared exactly: tax included, the
+     * calculation that makes every shipping charge (ShippingTaxSplit, under a
+     * Fixed shipping tax), and compared exactly: tax included, the
      * gross is the input, the net is the gross over the chain's factor rounded
      * once, and the VAT is what remains; tax excluded, the net is the input and
      * each rate charges once, rounded, on the exact running amount. Never the
@@ -1120,12 +1326,12 @@ class ShipmentLedger
         $currency = OrderCurrency::of(orderId: $orderId);
         $gross = Money::of((string) $data['shipping_cost_tax_incl'], $currency);
         $net = Money::of((string) $data['shipping_cost_tax_excl'], $currency);
-        $applied = self::applied(chain: $chain);
-        $expected = ShippingCharge::fromEntered(
+        $expected = ShippingTaxSplit::charge(
             entered: $mode === ShippingPriceEntryMode::TaxIncluded ? $gross : $net,
-            mode: $mode,
-            chain: $applied,
-            rate: PriceComputationEngine::chainRate(appliedTaxes: $applied),
+            entry: $mode,
+            mode: ShippingTaxMode::Fixed,
+            chain: self::applied(chain: $chain),
+            goods: [],
         );
 
         if ($expected->taxExcl->equals($net) && $expected->taxIncl->equals($gross)) {
@@ -1248,16 +1454,21 @@ class ShipmentLedger
      * (its frozen chain is not changed by an edit), and a taxed parcel holds
      * the chain it was calculated with.
      *
+     * A parcel whose charge was split over several rates holds its parts
+     * instead of a chain, and keeps them: its rate is their weighted rate, and
+     * no edit changes it.
+     *
      * @param int $id The parcel.
      * @param array $data The charge as it will be written.
      * @param object $stored The parcel as it stands.
      * @param array<int, array{rate: string, name: string}> $chain Its frozen chain.
+     * @param ShippingTaxPart[] $parts Its frozen parts; empty for a charge at one rate.
      *
      * @return string|null The refusal as the operator reads it.
      *
      * @since  2.0.0
      */
-    private static function frozenRateRefusal(int $id, array $data, object $stored, array $chain): ?string
+    private static function frozenRateRefusal(int $id, array $data, object $stored, array $chain, array $parts = []): ?string
     {
         $stated = (string) $data['shipping_tax_rate'];
         $frozen = (string) $stored->shipping_tax_rate;
@@ -1266,12 +1477,16 @@ class ShipmentLedger
             return Text::sprintf(
                 'COM_ALFA_SHIPMENT_CHARGE_RATE_FROZEN',
                 $id,
-                $chain === [] ? ExactAmount::of($frozen)->text() . '%' : self::chainShown(chain: $chain),
+                match (true) {
+                    $parts !== [] => self::splitRatesShown(parts: $parts),
+                    $chain === [] => ExactAmount::of($frozen)->text() . '%',
+                    default => self::chainShown(chain: $chain),
+                },
                 ExactAmount::of($stated)->text(),
             );
         }
 
-        return $chain === [] && ExactAmount::of($frozen)->isPositive()
+        return $chain === [] && $parts === [] && ExactAmount::of($frozen)->isPositive()
             ? Text::sprintf('COM_ALFA_SHIPMENT_CHARGE_NO_CHAIN', $id, ExactAmount::of($frozen)->text())
             : null;
     }
@@ -1307,9 +1522,322 @@ class ShipmentLedger
     }
 
     /**
+     * Whether a call carries any figure of the charge: a cost or the rate.
+     *
+     * @param array $data The call's fields.
+     *
+     * @since  3.0.0
+     */
+    private static function chargeCarried(array $data): bool
+    {
+        return \array_key_exists('shipping_cost_tax_incl', $data)
+            || \array_key_exists('shipping_cost_tax_excl', $data)
+            || \array_key_exists('shipping_tax_rate', $data);
+    }
+
+    /**
+     * The charge an operator's or a REST client's input makes when the parcel's
+     * tax follows the order's goods, by the one calculation (ShippingTaxSplit):
+     * the input is the figure the entry mode names (the gross with tax included,
+     * the net with tax excluded), as the call states it, or the parcel's own, or
+     * nothing for a new parcel that states none. A new parcel's charge is split
+     * over the order's shipped goods as they stand (or taxed at their highest
+     * rate); a parcel already split is split again by the parts it froze.
+     *
+     * @param array $data The call's fields.
+     * @param object|null $stored The parcel as it stands; null on create.
+     * @param int $orderId Its order.
+     * @param ShippingPriceEntryMode $entry The entry mode the charge is entered under.
+     * @param ShippingTaxMode $mode Proportional or Highest.
+     * @param ShippingTaxPart[] $frozen The parts the parcel froze; empty for a new parcel.
+     *
+     * @return ShippingCharge|null Null when the input is not an amount of the order's money (said to staff).
+     *
+     * @since  3.0.0
+     */
+    private static function itemsCharge(array $data, ?object $stored, int $orderId, ShippingPriceEntryMode $entry, ShippingTaxMode $mode, array $frozen): ?ShippingCharge
+    {
+        $field = $entry === ShippingPriceEntryMode::TaxIncluded ? 'shipping_cost_tax_incl' : 'shipping_cost_tax_excl';
+        $given = \array_key_exists($field, $data) && $data[$field] !== null && $data[$field] !== '';
+        $text = self::moneyForStorage(
+            value: $given ? $data[$field] : ($stored !== null ? (string) ($stored->{$field} ?? '0') : 0),
+            orderId: $orderId,
+            field: $field,
+        );
+
+        if ($text === false) {
+            return null;
+        }
+
+        $currency = OrderCurrency::of(orderId: $orderId);
+        $input = Money::of($text, $currency);
+
+        return $frozen !== []
+            ? ShippingTaxSplit::again(entered: $input, entry: $entry, parts: $frozen)
+            : ShippingTaxSplit::charge(entered: $input, entry: $entry, mode: $mode, chain: [], goods: self::orderGoods(orderId: $orderId, currency: $currency));
+    }
+
+    /**
+     * The order's shipped goods a charge follows: each line with a quantity whose
+     * product is not virtual (a line whose product is gone counts as shipped),
+     * with the rate and the tax rule's name it froze and its net after its own
+     * discounts, in line order, as the cart hands them at checkout.
+     *
+     * @param int $orderId The order.
+     * @param Currency $currency Its money.
+     *
+     * @return array<int, array{rate: string, name: string, net: Money}>
+     *
+     * @since  3.0.0
+     */
+    private static function orderGoods(int $orderId, Currency $currency): array
+    {
+        $db = self::db();
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['oi.tax_rate', 'oi.tax_name', 'oi.total_price_tax_excl']))
+                ->from($db->quoteName(self::ITEMS_TABLE, 'oi'))
+                ->join('LEFT', $db->quoteName('#__alfa_items', 'i') . ' ON ' . $db->quoteName('i.id') . ' = ' . $db->quoteName('oi.id_item'))
+                ->where($db->quoteName('oi.id_order') . ' = :orderId')
+                ->where($db->quoteName('oi.quantity') . ' > 0')
+                ->where('COALESCE(' . $db->quoteName('i.is_virtual') . ', 0) = 0')
+                ->order($db->quoteName('oi.id') . ' ASC')
+                ->bind(':orderId', $orderId, ParameterType::INTEGER),
+        )->loadObjectList() ?: [];
+
+        return array_map(
+            static fn (object $row): array => [
+                'rate' => (string) $row->tax_rate,
+                'name' => (string) $row->tax_name,
+                'net' => Money::of((string) $row->total_price_tax_excl, $currency),
+            ],
+            $rows,
+        );
+    }
+
+    /**
+     * Take the figures a call leaves out from the charge its input makes: a cost
+     * or a rate sent blank, or not sent at all. A figure the call states is kept,
+     * and judged against the charge afterwards.
+     *
+     * @param array $data The call's fields, completed in place.
+     * @param ShippingCharge $charge The charge the input makes.
+     * @param bool $absentToo True when a figure not sent is one left out, false when it is a stored figure's to keep.
+     *
+     * @since  3.0.0
+     */
+    private static function takeFromCharge(array &$data, ShippingCharge $charge, bool $absentToo): void
+    {
+        $figures = [
+            'shipping_cost_tax_incl' => $charge->taxIncl,
+            'shipping_cost_tax_excl' => $charge->taxExcl,
+            'shipping_tax_rate' => self::chargeRateText(charge: $charge),
+        ];
+
+        foreach ($figures as $field => $figure) {
+            $carried = \array_key_exists($field, $data);
+
+            if (($carried && ($data[$field] === null || $data[$field] === '')) || (!$carried && $absentToo)) {
+                $data[$field] = $figure;
+            }
+        }
+    }
+
+    /**
+     * A charge's rate as the rate column holds it: its chain's combined rate, or,
+     * split over several rates, its parts' weighted rate.
+     *
+     * @param ShippingCharge $charge The charge.
+     *
+     * @since  3.0.0
+     */
+    private static function chargeRateText(ShippingCharge $charge): string
+    {
+        return $charge->parts !== [] ? ShippingTaxSplit::rateOf(parts: $charge->parts) : self::chainRateText(chain: $charge->chain);
+    }
+
+    /**
+     * Why an entered charge whose tax follows the order's goods states another
+     * rate than the goods give, or null when it states theirs.
+     *
+     * @param array $data The charge as it will be written.
+     * @param ShippingCharge $charge The charge the input makes.
+     *
+     * @return string|null The refusal as the operator reads it, naming the split.
+     *
+     * @since  3.0.0
+     */
+    private static function itemsRateRefusal(array $data, ShippingCharge $charge): ?string
+    {
+        $stated = (string) $data['shipping_tax_rate'];
+        $applies = self::chargeRateText(charge: $charge);
+
+        return $stated === $applies ? null : Text::sprintf(
+            'COM_ALFA_SHIPMENT_CHARGE_ITEMS_RATE',
+            self::splitShown(charge: $charge),
+            ExactAmount::of($applies)->text(),
+            ExactAmount::of($stated)->text(),
+        );
+    }
+
+    /**
+     * Why an entered charge whose tax follows the order's goods is not the charge
+     * its input makes over them, or null when it is: the other figure must be
+     * exactly the calculation's.
+     *
+     * @param array $data The charge as it will be written.
+     * @param ShippingCharge $charge The charge the input makes.
+     * @param int $orderId Its order, whose money the figures are.
+     *
+     * @return string|null The refusal as the operator reads it, naming the figures and the split.
+     *
+     * @since  3.0.0
+     */
+    private static function itemsChargeRefusal(array $data, ShippingCharge $charge, int $orderId): ?string
+    {
+        $currency = OrderCurrency::of(orderId: $orderId);
+        $gross = Money::of((string) $data['shipping_cost_tax_incl'], $currency);
+        $net = Money::of((string) $data['shipping_cost_tax_excl'], $currency);
+
+        if ($charge->taxExcl->equals($net) && $charge->taxIncl->equals($gross)) {
+            return null;
+        }
+
+        return $charge->basis === ShippingChargeBasis::TaxIncluded
+            ? Text::sprintf(
+                'COM_ALFA_SHIPMENT_CHARGE_ITEMS_NOT_EXACT_INCLUDED',
+                self::shown(money: $gross),
+                self::shown(money: $charge->taxExcl),
+                self::shown(money: $charge->tax),
+                self::splitShown(charge: $charge),
+                self::shown(money: $net),
+            )
+            : Text::sprintf(
+                'COM_ALFA_SHIPMENT_CHARGE_ITEMS_NOT_EXACT_EXCLUDED',
+                self::shown(money: $net),
+                self::shown(money: $charge->tax),
+                self::splitShown(charge: $charge),
+                self::shown(money: $charge->taxIncl),
+                self::shown(money: $gross),
+            );
+    }
+
+    /**
+     * Why a carrier's write of a charge split over several rates is not one, or
+     * null when it is: the parts its order froze at placement belong to a
+     * Proportional charge, add up to the net and the tax it states, and the rate
+     * it states is their weighted rate.
+     *
+     * @param array $data The write, its costs as decimal texts.
+     * @param ShippingTaxPart[] $parts The parts it states.
+     * @param ShippingTaxMode $mode The shipping tax it states.
+     * @param int $orderId Its order.
+     *
+     * @since  3.0.0
+     */
+    private static function carrierPartsRefusal(array $data, array $parts, ShippingTaxMode $mode, int $orderId): ?string
+    {
+        if ($mode !== ShippingTaxMode::Proportional) {
+            return 'the tax parts belong to a charge split by the goods (proportional), and the write states the shipping tax '
+                . $mode->value . '; nothing was written';
+        }
+
+        $currency = OrderCurrency::of(orderId: $orderId);
+        $gross = Money::of((string) $data['shipping_cost_tax_incl'], $currency);
+        $net = Money::of((string) $data['shipping_cost_tax_excl'], $currency);
+        $partsNet = Money::zero($currency);
+        $partsTax = Money::zero($currency);
+
+        foreach ($parts as $part) {
+            $partsNet = $partsNet->add($part->net);
+            $partsTax = $partsTax->add($part->tax);
+        }
+
+        if (!$partsNet->equals($net) || !$partsTax->equals($gross->subtract($net))) {
+            return sprintf(
+                'the tax parts add up to %s net and %s tax, not to the charge stated (%s net, %s gross); nothing was written',
+                self::shown(money: $partsNet),
+                self::shown(money: $partsTax),
+                self::shown(money: $net),
+                self::shown(money: $gross),
+            );
+        }
+
+        $rate = ShippingTaxSplit::rateOf(parts: $parts);
+
+        return (string) $data['shipping_tax_rate'] === $rate
+            ? null
+            : 'the rate stated (' . (string) $data['shipping_tax_rate'] . ') is not the tax parts\' weighted rate (' . $rate . '); nothing was written';
+    }
+
+    /**
+     * The refusal of a write that names tax parts that are none.
+     *
+     * @param array $data The write.
+     *
+     * @since  3.0.0
+     */
+    private static function partsRefusal(array $data): string
+    {
+        return 'the tax parts ' . var_export($data['shipping_tax_parts'] ?? null, true)
+            . ' are not a list of two parts or more of the order\'s money, each at a rate of its own; nothing was written';
+    }
+
+    /**
+     * The refusal of a write that names a shipping tax that is none.
+     *
+     * @param array $data The write.
+     *
+     * @since  3.0.0
+     */
+    private static function taxModeRefusal(array $data): string
+    {
+        return 'the shipping tax ' . var_export($data['shipping_tax_mode'] ?? null, true)
+            . ' is none of fixed, proportional and highest; nothing was written';
+    }
+
+    /**
+     * How a charge was taxed, as an operator reads it: its parts, each its net and
+     * tax at its rate ('0.83 + 0.05 tax at 6%, 4.17 + 1.00 tax at 24%'), or its
+     * chain ('24%', '10% then 5%', '0%').
+     *
+     * @param ShippingCharge $charge The charge.
+     *
+     * @since  3.0.0
+     */
+    private static function splitShown(ShippingCharge $charge): string
+    {
+        if ($charge->parts === []) {
+            return self::chainShown(chain: $charge->chain);
+        }
+
+        return implode(', ', array_map(
+            static fn (ShippingTaxPart $part): string => Text::sprintf('COM_ALFA_SHIPMENT_TAX_PART_SHOWN', self::shown(money: $part->net), self::shown(money: $part->tax), $part->rate),
+            $charge->parts,
+        ));
+    }
+
+    /**
+     * The rates of a split charge, as an operator reads them: '6%, 24% by the
+     * order's items, 21% in all'.
+     *
+     * @param ShippingTaxPart[] $parts The parts.
+     *
+     * @since  3.0.0
+     */
+    private static function splitRatesShown(array $parts): string
+    {
+        return Text::sprintf(
+            'COM_ALFA_SHIPMENT_TAX_SPLIT_RATES',
+            implode(', ', array_map(static fn (ShippingTaxPart $part): string => $part->rate . '%', $parts)),
+            ExactAmount::of(ShippingTaxSplit::rateOf(parts: $parts))->text(),
+        );
+    }
+
+    /**
      * A chain as written: a list of entries, each an exact decimal rate text
      * above zero with the name of the tax rule that applied it
-     * ({"rate": "24", "name": "VAT"}). A chain frozen before 2.2.0 holds the
+     * ({"rate": "24", "name": "VAT"}). A chain frozen without names holds the
      * rate texts alone ("24"); each such entry is read as a rate no rule is
      * named for.
      *
@@ -1350,8 +1878,8 @@ class ShipmentLedger
 
     /**
      * A parcel's stored tax chain as its entries, in the order they apply: each the rate as exact decimal text and the
-     * name of the tax rule that applied it ('' for a chain frozen before 2.2.0, which holds the rates alone). What the
-     * REST order resource publishes of a parcel (2.2.1).
+     * name of the tax rule that applied it ('' for a chain that holds the rates alone). What the
+     * REST order resource publishes of a parcel.
      *
      * @param string $stored The parcel's shipping_tax_chain as stored.
      *
@@ -1368,7 +1896,7 @@ class ShipmentLedger
      * The tax name a document line freezes for a parcel's charge: the names of
      * the rules its chain was calculated with, in the order they apply, joined
      * as the pricing engine joins combined rules. Empty when the chain names
-     * none: one frozen before 2.2.0, a carrier's own rate, or an untaxed
+     * none: one that holds the rates alone, a carrier's own rate, or an untaxed
      * charge.
      *
      * @param string $stored The parcel's shipping_tax_chain as stored.
@@ -1578,14 +2106,16 @@ class ShipmentLedger
      * ordered rates the parcel froze, under the entry mode it froze (the
      * shop's, which it then keeps, when it held a carrier's statement); its
      * rate cannot change, and a taxed parcel with no frozen rates refuses the
-     * change. A change of nothing in the charge (tracking, status) is not
-     * judged and leaves it as it stands. A carrier's change is taken as stated
-     * and makes the parcel's charge carrier-stated.
+     * change. A charge split over several rates is split again by the parts it
+     * froze, and the figures the call leaves out are that split's. A change of
+     * nothing in the charge (tracking, status) is not judged and leaves it as it
+     * stands. A carrier's change is taken as stated and makes the parcel's
+     * charge carrier-stated, at its one rate.
      *
      * @param int $id Shipment row PK
      * @param array $data Fields to update. 'id_order' is REQUIRED.
      * @param bool $entered True for a change an operator or a REST client entered.
-     * @param string $writer The shipping plugin updating through its builder (2.2.0): only a parcel recorded as its own,
+     * @param string $writer The shipping plugin updating through its builder: only a parcel recorded as its own,
      *                       moved only to another method of its own ({@see self::writerRefusal()}).
      *
      * @return bool True on success
@@ -1611,12 +2141,14 @@ class ShipmentLedger
         // No shipment row of an order that names no currency is written.
         OrderCurrency::of(orderId: $orderId);
 
-        // One transaction (2.2.0): the row, its item assignments, its timeline row and the automation it owes commit
+        // One transaction: the row, its item assignments, its timeline row and the automation it owes commit
         // together, as in updateIfStatus().
         $db = self::db();
         $db->transactionStart(true);
 
         try {
+            // The order row first, as every writer of an order takes it (see create()).
+            self::lockOrderRow(orderId: $orderId);
             $written = self::writeUpdate(id: $id, orderId: $orderId, data: $data, entered: $entered, writer: $writer);
 
             if ($written === null) {
@@ -1625,7 +2157,7 @@ class ShipmentLedger
                 return false;
             }
 
-            self::writeConsequences(orderId: $orderId, written: $written);
+            self::writeConsequences(orderId: $orderId, written: $written, byHand: self::byHand(staff: $entered, writer: $writer));
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
 
@@ -1647,7 +2179,7 @@ class ShipmentLedger
      * @param int $orderId Its order.
      * @param array $data Fields to update; 'items' re-assigns the parcel's lines.
      * @param bool $entered True for a change an operator or a REST client entered.
-     * @param string $writer The shipping plugin updating through its builder or its compare-and-set (2.2.0): held to
+     * @param string $writer The shipping plugin updating through its builder or its compare-and-set: held to
      *                       {@see self::writerRefusal()}.
      *
      * @return array|null What writeConsequences() reports on, or null when nothing was written.
@@ -1656,10 +2188,10 @@ class ShipmentLedger
      */
     private static function writeUpdate(int $id, int $orderId, array $data, bool $entered = false, string $writer = ''): ?array
     {
-        // Extract items before DB save; how a charge was formed, and with which
-        // rates, is decided below, never by a caller.
+        // Extract items before DB save; how a charge was formed and taxed, and
+        // with which rates, is decided below, never by a caller.
         $selectedItems = $data['items'] ?? null;
-        unset($data['items'], $data['shipping_charge_basis'], $data['shipping_tax_chain']);
+        unset($data['items'], $data['shipping_charge_basis'], $data['shipping_tax_chain'], $data['shipping_tax_mode'], $data['shipping_tax_parts']);
 
         $data[self::PK] = $id;
 
@@ -1671,7 +2203,7 @@ class ShipmentLedger
             return null;
         }
 
-        // A shipping plugin's update (the writer named, 2.2.0): its own parcels only, moved only to its own methods.
+        // A shipping plugin's update (the writer named): its own parcels only, moved only to its own methods.
         $notTheirs = $writer !== '' ? self::writerRefusal(stored: $oldSnapshot, data: $data, writer: $writer) : null;
 
         if ($notTheirs !== null) {
@@ -1679,10 +2211,50 @@ class ShipmentLedger
             return null;
         }
 
+        // A parcel stays with the order it was recorded on: no screen or API call offers the move, and a parcel that
+        // left would leave its order with no trace of it.
+        if ($entered && (int) ($data['id_order'] ?? 0) !== (int) $oldSnapshot->id_order) {
+            self::warn(message: Text::sprintf('COM_ALFA_SHIPMENT_OF_ANOTHER_ORDER', $id, (int) $oldSnapshot->id_order), context: 'update()');
+            return null;
+        }
+
         $oldItemQuantities = self::getItemQuantities($id);
 
-        // A net left blank is untaxed; a figure this call does not carry is the row's own.
-        $refusal = self::readCharge(data: $data, stored: $oldSnapshot);
+        // A change an operator or a REST client enters to a charge split over several rates is split again as it was
+        // split, by the goods' value each part was frozen with (ShippingTaxSplit::again()), under the entry mode the
+        // parcel froze. A figure it leaves blank or does not send is taken from that split: the parcel's own figure
+        // would belong to its old charge, and a split charge is never stated whole by hand.
+        $frozenParts = ShippingTaxPart::listOf(value: (string) ($oldSnapshot->shipping_tax_parts ?? '[]'), currency: OrderCurrency::of(orderId: $orderId)) ?? [];
+        $itemsCharge = null;
+
+        if ($entered && $frozenParts !== [] && self::chargeCarried(data: $data)) {
+            $itemsCharge = self::itemsCharge(
+                data: $data,
+                stored: $oldSnapshot,
+                orderId: $orderId,
+                entry: ShippingChargeBasis::from((string) $oldSnapshot->shipping_charge_basis)->mode()
+                    ?? self::entryMode(methodId: (int) ($data['id_shipment_method'] ?? $oldSnapshot->id_shipment_method), orderId: $orderId),
+                mode: ShippingTaxMode::Proportional,
+                frozen: $frozenParts,
+            );
+
+            if ($itemsCharge === null) {
+                return null;
+            }
+
+            self::takeFromCharge(data: $data, charge: $itemsCharge, absentToo: true);
+        }
+
+        // A net left blank is untaxed; a figure this call does not carry is the row's own. A parcel moved to another
+        // method, or given other lines, is judged by the method's categories and the products' shipping lists as a new
+        // one is.
+        $methodChanges = \array_key_exists('id_shipment_method', $data) && (int) $data['id_shipment_method'] !== (int) $oldSnapshot->id_shipment_method;
+        $refusal = self::readCharge(data: $data, stored: $oldSnapshot)
+            ?? ($methodChanges || \is_array($selectedItems) ? self::methodRefusal(
+                orderId: $orderId,
+                methodId: (int) ($data['id_shipment_method'] ?? $oldSnapshot->id_shipment_method),
+                items: \is_array($selectedItems) ? $selectedItems : $oldItemQuantities,
+            ) : null);
 
         if ($refusal !== null) {
             self::warn(message: $refusal, context: 'update()');
@@ -1722,9 +2294,21 @@ class ShipmentLedger
             $frozenChain = self::chainOf(value: (string) $oldSnapshot->shipping_tax_chain) ?? [];
             $chain = $entered ? $frozenChain : self::carrierChain(data: $data);
             $data['shipping_tax_chain'] = self::chainText(chain: $chain ?? []);
-            $refusal = ($entered ? self::frozenRateRefusal(id: $id, data: $data, stored: $oldSnapshot, chain: $frozenChain) : null)
+
+            // A charge split over several rates keeps its split, its parts worked out again for the new figures; a
+            // carrier's change is its own statement at its one rate, so the parcel then holds no parts and is fixed.
+            if ($itemsCharge !== null) {
+                $data['shipping_tax_parts'] = ShippingTaxPart::listText(parts: $itemsCharge->parts);
+            } elseif (!$entered) {
+                $data['shipping_tax_parts'] = ShippingTaxPart::listText(parts: []);
+                $data['shipping_tax_mode'] = ShippingTaxMode::Fixed->value;
+            }
+
+            $refusal = ($entered ? self::frozenRateRefusal(id: $id, data: $data, stored: $oldSnapshot, chain: $frozenChain, parts: $frozenParts) : null)
                 ?? self::chargeRefusal(data: $data, orderId: $orderId)
-                ?? ($entered ? self::enteredChargeRefusal(data: $data, mode: $mode, chain: $chain, orderId: $orderId) : null);
+                ?? ($itemsCharge !== null
+                    ? self::itemsChargeRefusal(data: $data, charge: $itemsCharge, orderId: $orderId)
+                    : ($entered ? self::enteredChargeRefusal(data: $data, mode: $mode, chain: $chain, orderId: $orderId) : null));
 
             if ($refusal !== null) {
                 self::warn(message: $refusal, context: 'update()');
@@ -1743,7 +2327,7 @@ class ShipmentLedger
                 $data['shipment_method_name'] = self::resolveMethodName('Shipment', $movedTo);
             }
 
-            // A shipping plugin's update (the writer named, 2.2.0) never changes the plugin a parcel records:
+            // A shipping plugin's update (the writer named) never changes the plugin a parcel records:
             // writerRefusal() let through only a move to another method of its own.
             if ($writer === '') {
                 $data['shipment_method_type'] = self::resolveMethodType('Shipment', $movedTo);
@@ -1756,16 +2340,16 @@ class ShipmentLedger
             return null;
         }
 
-        // Reassign items
-        if ($selectedItems !== null) {
-            self::assignItems($id, $orderId, $selectedItems);
+        // A parcel whose lines are not written is not changed: the caller rolls its row back.
+        if ($selectedItems !== null && !self::assignItems($id, $orderId, $selectedItems)) {
+            return null;
         }
 
         return ['data' => $data, 'old' => $oldSnapshot, 'oldItems' => $oldItemQuantities, 'items' => $selectedItems];
     }
 
     /**
-     * Why a shipping plugin may not make this write, or null (2.2.0). Asked by writeUpdate(), assignItems() and delete()
+     * Why a shipping plugin may not make this write, or null. Asked by writeUpdate(), assignItems() and delete()
      * when the write names its writer (ShipmentsPlugin::shipmentUpdate(), settleAttempt(), assignShipmentItems(),
      * deleteShipment()): a plugin acts only on the parcels recorded as its own, moves one only to another method of its
      * own, and never names another plugin for it. A parcel that records no plugin is no plugin's, as the action registry reads it. Staff
@@ -1822,18 +2406,34 @@ class ShipmentLedger
     }
 
     /**
-     * What a written update owes, written inside its transaction before the commit, so it commits with the row
-     * (2.2.0): its timeline entry, then, when the write changed the status and the method maps the new one, the
+     * Whether a write is a person's, which the timeline's entry tells its listeners: one of core's staff entry points
+     * ($staff), or a button of the Standard method, whose parcels only staff move. Another shipping plugin's write is
+     * the plugin's own.
+     *
+     * @param bool $staff The write of a staff entry point.
+     * @param string $writer The shipping plugin writing, '' for none.
+     *
+     * @since  3.0.0
+     */
+    private static function byHand(bool $staff, string $writer): bool
+    {
+        return $staff || $writer === 'standard';
+    }
+
+    /**
+     * What a written update owes, written inside its transaction before the commit, so it commits with the row:
+     * its timeline entry, then, when the write changed the status and the method maps the new one, the
      * shipment.automation single, run once the outermost transaction committed and Alfa's named locks are released
      * ({@see ShipmentAutomation}). The order's status in its payload is the transaction's read of it: this ledger
      * takes no order lock.
      *
      * @param int $orderId The shipment's order.
      * @param array $written What writeUpdate() answered.
+     * @param bool $byHand Whether a person wrote it ({@see self::byHand()}).
      *
      * @since  2.2.0
      */
-    private static function writeConsequences(int $orderId, array $written): void
+    private static function writeConsequences(int $orderId, array $written, bool $byHand): void
     {
         $id = (int) $written['data'][self::PK];
         $data = $written['data'];
@@ -1846,6 +2446,7 @@ class ShipmentLedger
         // as '' (buildDiff defaults a miss to '') and log a phantom change.
         $trackFields = array_intersect([
             'shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate', 'shipping_charge_basis', 'shipping_tax_chain',
+            'shipping_tax_mode', 'shipping_tax_parts',
             'id_shipment_method', 'shipment_method_name',
             'tracking_number', 'carrier_name', 'weight', 'status',
             'shipped', 'delivered',
@@ -1876,6 +2477,7 @@ class ShipmentLedger
                 "Edited shipment #{$id}: {$changedKeys}",
                 $changes,
                 $id,
+                byHand: $byHand,
             );
         }
 
@@ -1887,21 +2489,25 @@ class ShipmentLedger
         $methodId = (int) ($oldSnapshot->id_shipment_method ?? 0);
 
         if (\array_key_exists('status', $data) && $to !== $from && self::automationMethod(methodId: $methodId, status: $to) !== null) {
-            Tasks::single(handler: ShipmentAutomation::NAME, subjectType: 'order', subjectId: $orderId, payload: [
+            BackgroundWork::core()->task(ShipmentAutomation::NAME)->about('order', $orderId)->with([
                 'shipment' => $id,
                 'method' => $methodId,
                 'from' => $from,
                 'to' => $to,
                 'order_status' => self::orderStatus(orderId: $orderId),
-            ]);
+            ])->enqueue();
         }
+
+        // The order's shipping method follows its latest live parcel (OrderMethods): a parcel cancelled, returned
+        // or moved to another method moves the order's.
+        OrderMethods::followShipments(orderId: $orderId);
     }
 
     /**
      * Shipment-method automation: move the ORDER when a shipment entered a
      * phase the method has mapped. What the shipment.automation single runs
      * once the write committed and Alfa's named locks are released, after its
-     * guards ({@see ShipmentAutomation}, 2.2.0).
+     * guards ({@see ShipmentAutomation}).
      *
      * The map is PLUGIN-DECLARED: each shipment plugin's params/params.xml
      * exposes only the phases its lifecycle reaches, as fields named
@@ -1963,7 +2569,7 @@ class ShipmentLedger
             // Throwable, not Exception: the shipment row is committed by the time this runs. The failure is logged here,
             // as before, and reaches the task, which retries it.
             Log::add(
-                entry:    'Shipment status automation failed for order ' . $orderId . ': ' . $e->getMessage(),
+                entry:    'Shipment status automation failed for order ' . $orderId . ': ' . ErrorText::of($e),
                 priority: Log::ERROR,
                 category: 'com_alfa.orders',
             );
@@ -2097,7 +2703,7 @@ class ShipmentLedger
      * @param int $id Shipment row PK
      * @param array $data Update payload; must carry id_order
      * @param string $expectedStatus The status the row must still hold
-     * @param string $writer The shipping plugin writing through this door (2.2.0: its builder's saveVerdict(),
+     * @param string $writer The shipping plugin writing through this door (its builder's saveVerdict(),
      *                       settleAttempt()): held to the plain update's rule ({@see self::writerRefusal()}), so a
      *                       refused write is WRITE_FAILED. '' for staff and for core.
      *
@@ -2128,7 +2734,7 @@ class ShipmentLedger
      *
      * @throws OrderCurrencyException When the order names no currency: nothing is written.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function updateIfStatusWrite(int $id, array $data, string $expectedStatus, string $writer = '', ?Closure $payloadMerge = null): int
     {
@@ -2149,6 +2755,9 @@ class ShipmentLedger
         $db->transactionStart(true);
 
         try {
+            // The order row first, as every writer of an order takes it (see create()), then the parcel.
+            self::lockOrderRow(orderId: $orderId);
+
             // Read the CURRENT status inside the transaction, with the row
             // held. Read outside it and a carrier's second delivery
             // notification can pass the check while the first is still
@@ -2186,8 +2795,8 @@ class ShipmentLedger
                 return self::WRITE_FAILED;
             }
 
-            // What the write owes commits with it (2.2.0).
-            self::writeConsequences(orderId: $orderId, written: $written);
+            // What the write owes commits with it.
+            self::writeConsequences(orderId: $orderId, written: $written, byHand: self::byHand(staff: false, writer: $writer));
         } catch (Throwable $e) {
             // A failure that ended the caller's transaction too is the
             // caller's to hear: a refusal would let it commit work the server
@@ -2196,7 +2805,8 @@ class ShipmentLedger
                 throw $e;
             }
 
-            self::warnFailure(message: 'updateIfStatus() failed', failure: $e);
+            LedgerFailures::note();
+            self::warnFailure(message: 'updateIfStatus() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
 
             return self::WRITE_FAILED;
         }
@@ -2212,9 +2822,13 @@ class ShipmentLedger
     /**
      * Delete a shipment row.
      *
+     * A parcel that left (shipped, delivered or returned), whatever its status was changed to since, stays on its
+     * order as its record ({@see self::deleteRefusal()}), judged under the order's lock. One recorded by mistake is set
+     * to cancelled.
+     *
      * @param int $id Shipment row PK
      * @param int $orderId Order PK (for activity log)
-     * @param string $writer The shipping plugin deleting (2.2.0, ShipmentsPlugin::deleteShipment()): only a parcel
+     * @param string $writer The shipping plugin deleting (ShipmentsPlugin::deleteShipment()): only a parcel
      *                       recorded as its own ({@see self::writerRefusal()}). '' for staff and for core.
      *
      * @return bool True on success
@@ -2230,7 +2844,7 @@ class ShipmentLedger
         // No shipment row of an order that names no currency is removed.
         OrderCurrency::of(orderId: (int) ($shipment->id_order ?? $orderId));
 
-        // A shipping plugin deletes only its own parcels (2.2.0): another plugin's parcel, or one that records none, is
+        // A shipping plugin deletes only its own parcels: another plugin's parcel, or one that records none, is
         // refused.
         if ($writer !== '') {
             $notTheirs = $shipment ? self::writerRefusal(stored: $shipment, data: [], writer: $writer) : Text::sprintf('COM_ALFA_SHIPMENT_NOT_FOUND', $id);
@@ -2242,11 +2856,24 @@ class ShipmentLedger
             }
         }
 
-        // The item assignments, the row and its timeline row go together (2.2.0).
+        // The item assignments, the row and its timeline row go together.
         $db = self::db();
         $db->transactionStart(true);
 
         try {
+            // The order row first, as every writer of an order takes it (see create()), and the parcel as it stands
+            // under that lock.
+            self::lockOrderRow(orderId: (int) ($shipment->id_order ?? $orderId));
+            $shipment = self::getRaw($id);
+            $refusal = $shipment !== null ? self::deleteRefusal(parcel: $shipment) : null;
+
+            if ($refusal !== null) {
+                TransactionState::rollBackLevel($db);
+                self::warn(message: $refusal, context: 'delete()');
+
+                return false;
+            }
+
             // Clear item assignments first (FK integrity)
             self::clearItemAssignments($id, $orderId);
 
@@ -2255,6 +2882,9 @@ class ShipmentLedger
 
                 return false;
             }
+
+            // The order's shipping method follows the parcels that are left (OrderMethods).
+            OrderMethods::followShipments(orderId: $orderId);
 
             if ($shipment) {
                 $methodName = $shipment->shipment_method_name ?? '';
@@ -2267,9 +2897,12 @@ class ShipmentLedger
                     [
                         'shipping_cost_tax_incl' => (float) ($shipment->shipping_cost_tax_incl ?? 0),
                         'shipment_method_name' => $methodName,
+                        'id_shipment_method' => (int) ($shipment->id_shipment_method ?? 0),
                         'tracking_number' => $shipment->tracking_number ?? '',
                     ],
                     $id,
+                    // A plugin names itself; only staff's doors delete without a name.
+                    byHand: self::byHand(staff: $writer === '', writer: $writer),
                 );
             }
         } catch (Throwable $e) {
@@ -2283,13 +2916,42 @@ class ShipmentLedger
         return true;
     }
 
+    /**
+     * Why a parcel is not deleted, in the reader's language, or null when it may be
+     * ({@see OrderEvidence::parcelStays()}). Read under the order's lock.
+     *
+     * What to do is said only where it helps: a parcel recorded by mistake is set to cancelled, which one cancelled
+     * already is, and a status this ledger does not write does not say whether the parcel left.
+     *
+     * @param object $parcel The row as it stands.
+     *
+     * @since  3.0.0
+     */
+    private static function deleteRefusal(object $parcel): ?string
+    {
+        if (!OrderEvidence::parcelStays(parcel: $parcel)) {
+            return null;
+        }
+
+        $id = (int) $parcel->id;
+        $status = (string) ($parcel->status ?? '');
+
+        return match ($status) {
+            self::STATUS_SHIPPED, self::STATUS_DELIVERED, self::STATUS_RETURNED,
+            self::STATUS_PENDING, self::STATUS_ON_HOLD => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_LEFT', $id, OrderEvidence::statusName(status: $status)),
+            self::STATUS_CANCELLED => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_LEFT_CANCELLED', $id),
+            '' => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_STATUS_NONE', $id),
+            default => Text::sprintf('COM_ALFA_SHIPMENT_DELETE_STATUS_UNKNOWN', $id, $status),
+        };
+    }
+
     //  Static read API
 
     /**
      * Load a single shipment with method params.
      *
      * ->params is the shipment method's record, or null when the shipment names no method, the method's row is gone,
-     * or it cannot be read (logged) (2.2.1): never Joomla's blank new record for id 0, and never the model's false.
+     * or it cannot be read (logged): never Joomla's blank new record for id 0, and never the model's false.
      *
      * @param int $id Shipment row PK
      *
@@ -2321,11 +2983,11 @@ class ShipmentLedger
 
         if ($methodId > 0) {
             try {
-                $method = self::getRelatedModel('Shipment')->getItem($methodId);
+                $method = Models::create(ShipmentModel::class, ['ignore_request' => true])->getItem($methodId);
                 $shipment->params = \is_object($method) && (int) ($method->id ?? 0) === $methodId ? $method : null;
             } catch (Throwable $e) {
                 Log::add(
-                    entry:    'Shipment #' . $id . ': its shipment method #' . $methodId . ' could not be read: ' . $e->getMessage(),
+                    entry:    'Shipment #' . $id . ': its shipment method #' . $methodId . ' could not be read: ' . ErrorText::of($e),
                     priority: Log::WARNING,
                     category: 'com_alfa.orders',
                 );
@@ -2333,6 +2995,53 @@ class ShipmentLedger
         }
 
         return $shipment;
+    }
+
+    /**
+     * One shipping plugin's shipment holding a reference in its tracking number: the parcel a carrier's message names
+     * by the number its booking recorded.
+     *
+     * Only a shipment recorded as that plugin's own (its shipment_method_type, which stays when its method is changed
+     * or deleted) answers, so a number another carrier also uses never names that carrier's parcel. The tracking
+     * number's key finds the rows, newest first and at most REFERENCE_CANDIDATES of them; the value is then compared
+     * whole and byte for byte, letter case and trailing spaces included. When several of the plugin's shipments hold
+     * it, the newest answers.
+     *
+     * @param string $reference The reference, whole.
+     * @param string $element The plugin's element, as its shipments record it.
+     *
+     * @return object|null The shipment with ->params, as {@see self::get()} loads it; null when no shipment of the
+     *                     plugin holds the reference, or either is empty.
+     *
+     * @since  3.0.0
+     */
+    public static function byReference(string $reference, string $element): ?object
+    {
+        if ($reference === '' || $element === '') {
+            return null;
+        }
+
+        $db = self::db();
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'tracking_number']))
+                ->from($db->quoteName(self::TABLE))
+                ->where($db->quoteName('tracking_number') . ' = :reference')
+                ->where($db->quoteName('shipment_method_type') . ' = :element')
+                ->order($db->quoteName('id') . ' DESC')
+                ->bind(':reference', $reference)
+                ->bind(':element', $element),
+            0,
+            self::REFERENCE_CANDIDATES,
+        )->loadObjectList() ?: [];
+
+        foreach ($rows as $row) {
+            if ((string) $row->tracking_number === $reference) {
+                return self::get((int) $row->id);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -2374,12 +3083,20 @@ class ShipmentLedger
      *
      * Scoped to the order: a line belonging to another order is ignored.
      *
+     * All the lines are written or none: a failure leaves the parcel with the
+     * lines it had.
+     *
+     * A shipping plugin's lines are judged by its parcel's method as a parcel an operator adds or moves is: a line in a
+     * category the method does not deliver, or whose product's or variant's own shipping list leaves the method out,
+     * refuses the call with the same sentence, and nothing is written. Core's create() and update() judge their lines
+     * before they call here.
+     *
      * @param int $shipmentId Shipment PK
      * @param int $orderId Order PK (security scope)
      * @param array $items List of line PKs, a [linePK => quantity] map, or
      *                     the published API body's [{id_order_item, quantity}] list
-     * @param string $writer The shipping plugin assigning (2.2.0, ShipmentsPlugin::assignShipmentItems()): only a
-     *                       parcel recorded as its own; '' for staff and for core.
+     * @param string $writer The shipping plugin assigning (ShipmentsPlugin::assignShipmentItems()): only a
+     *                       parcel recorded as its own, only lines its method may carry; '' for staff and for core.
      *
      * @return bool True on success
      *
@@ -2392,18 +3109,22 @@ class ShipmentLedger
             return false;
         }
 
-        // A shipping plugin assigns lines only to its own parcels (2.2.0).
+        // A shipping plugin assigns lines only to its own parcels, and only lines its parcel's method may carry.
         $parcel = $writer !== '' ? self::getRaw($shipmentId) : null;
-        $notTheirs = $writer === '' ? null : ($parcel === null
+        $refusal = $writer === '' ? null : ($parcel === null
             ? Text::sprintf('COM_ALFA_SHIPMENT_NOT_FOUND', $shipmentId)
-            : self::writerRefusal(stored: $parcel, data: [], writer: $writer));
+            : self::writerRefusal(stored: $parcel, data: [], writer: $writer)
+                ?? self::methodRefusal(orderId: $orderId, methodId: (int) $parcel->id_shipment_method, items: $items));
 
-        if ($notTheirs !== null) {
-            self::warn(message: $notTheirs, context: 'assignItems()');
+        if ($refusal !== null) {
+            self::warn(message: $refusal, context: 'assignItems()');
             return false;
         }
 
+        // All its lines or none: one that is not written leaves the parcel with the lines it had.
         $db = self::db();
+        $nested = TransactionState::isOpen($db);
+        $db->transactionStart(true);
 
         try {
             // What is left on each line once THIS parcel is set aside: the
@@ -2422,18 +3143,32 @@ class ShipmentLedger
 
             self::clearItemAssignments($shipmentId, $orderId);
 
+            $lines = self::lineIdsOf(orderId: $orderId);
+
             foreach (self::normaliseItemMap($items) as $itemId => $quantity) {
-                // Not a line of this order, or nothing left to ship on it.
+                // Not a line of this order, or nothing left to ship on it; a line of the order asked for an exact
+                // number is said cut to nothing.
                 if (!isset($remaining[$itemId])) {
+                    if ($quantity > 0 && \in_array($itemId, $lines, true)) {
+                        self::noteCut(itemId: $itemId, asked: $quantity, assigned: 0);
+                    }
+
                     continue;
                 }
 
                 // A map asks for an exact number. A plain list means "leave
                 // this line as it is", or (for a line being added now) "all
                 // of it that is still unshipped".
+                $asked = $quantity;
                 $quantity = $quantity > 0
                     ? min($quantity, $remaining[$itemId])
                     : min($current[$itemId] ?? $remaining[$itemId], $remaining[$itemId]);
+
+                // An exact number cut to what the line still has to send is said to the caller: the REST answer
+                // carries it in meta.warnings.
+                if ($asked > $quantity) {
+                    self::noteCut(itemId: $itemId, asked: $asked, assigned: $quantity);
+                }
 
                 if ($quantity <= 0) {
                     continue;
@@ -2448,16 +3183,82 @@ class ShipmentLedger
 
                 $db->insertObject(self::SHIPMENT_ITEMS_TABLE, $row, 'id');
             }
-
-            return true;
-        } catch (Exception $e) {
-            if (TransactionState::endedBy($db, $e)) {
+        } catch (Throwable $e) {
+            // A failure that ended the caller's transaction too is the caller's to hear.
+            if (TransactionState::rollBackLevel($db, $e) && $nested) {
                 throw $e;
             }
 
-            self::warnFailure(message: 'assignItems() failed', failure: $e);
+            LedgerFailures::note();
+            self::warnFailure(message: 'assignItems() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_PARCEL_ITEMS', $shipmentId));
+
             return false;
         }
+
+        TransactionState::commitLevel($db);
+
+        return true;
+    }
+
+    /**
+     * Lock an order's row for the transaction that writes one of its parcels: the parcel's write moves the
+     * order's shipping method, and every writer of an order takes the order's row before its rows (the payments ledger,
+     * the order's delete), so two of them never wait on each other in turn.
+     *
+     * @param int $orderId Order PK
+     *
+     * @since  3.0.0
+     */
+    private static function lockOrderRow(int $orderId): void
+    {
+        $db = self::db();
+        $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__alfa_orders'))
+                ->where($db->quoteName('id') . ' = ' . (int) $orderId)
+            . ' FOR UPDATE',
+        )->loadResult();
+    }
+
+    /**
+     * The ids of an order's lines.
+     *
+     * @param int $orderId Order PK
+     *
+     * @return int[]
+     *
+     * @since  3.0.0
+     */
+    private static function lineIdsOf(int $orderId): array
+    {
+        $db = self::db();
+
+        return array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName(self::ITEMS_TABLE))
+                ->where($db->quoteName('id_order') . ' = ' . (int) $orderId),
+        )->loadColumn() ?: []);
+    }
+
+    /**
+     * Note, for the caller, a line's quantity in a parcel cut to what the order still has to send of it:
+     * the REST answer carries it in meta.warnings.
+     *
+     * @param int $itemId The order line.
+     * @param int $asked The units asked for.
+     * @param int $assigned The units the parcel carries now.
+     *
+     * @since  3.0.0
+     */
+    private static function noteCut(int $itemId, int $asked, int $assigned): void
+    {
+        WriteWarnings::note(
+            code: WriteWarnings::QUANTITY_CUT,
+            detail: Text::sprintf('COM_ALFA_SHIPMENT_QUANTITY_CUT', $itemId, $asked, $assigned),
+            pointer: '/items',
+        );
     }
 
     /**
@@ -2501,6 +3302,39 @@ class ShipmentLedger
 
         foreach ($db->loadObjectList() ?: [] as $row) {
             $map[(int) $row->id_order_item] = (int) $row->quantity;
+        }
+
+        return $map;
+    }
+
+    /**
+     * How many units of each order line every parcel of an order carries, in one statement: what the REST
+     * order read publishes as each parcel's lines.
+     *
+     * @param int $orderId Order PK
+     *
+     * @return array<int, array<int, int>> [ shipmentId => [ orderItemId => quantity ] ], the lines in id order; a parcel
+     *                                     that carries no line is absent.
+     *
+     * @since  3.0.0
+     */
+    public static function itemQuantitiesOfOrder(int $orderId): array
+    {
+        if ($orderId <= 0) {
+            return [];
+        }
+
+        $db = self::db();
+        $query = $db->getQuery(true)
+            ->select([$db->quoteName('id_order_shipment'), $db->quoteName('id_order_item'), $db->quoteName('quantity')])
+            ->from($db->quoteName(self::SHIPMENT_ITEMS_TABLE))
+            ->where($db->quoteName('id_order') . ' = ' . (int) $orderId)
+            ->order([$db->quoteName('id_order_shipment'), $db->quoteName('id_order_item')]);
+
+        $map = [];
+
+        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+            $map[(int) $row->id_order_shipment][(int) $row->id_order_item] = (int) $row->quantity;
         }
 
         return $map;
@@ -2751,7 +3585,8 @@ class ShipmentLedger
      *
      * Used before delete and before reassignment. The order scope is a
      * security bound, not a filter: a shipment id from another order finds
-     * nothing rather than clearing someone else's parcel.
+     * nothing rather than clearing someone else's parcel. A failure is the
+     * caller's to hear: nothing is put in a parcel that was not emptied.
      *
      * @param int $shipmentId Shipment PK
      * @param int $orderId Order PK (scope)
@@ -2767,16 +3602,7 @@ class ShipmentLedger
             ->where($db->quoteName('id_order') . ' = ' . (int) $orderId)
             ->where($db->quoteName('id_order_shipment') . ' = ' . (int) $shipmentId);
 
-        try {
-            $db->setQuery($query);
-            $db->execute();
-        } catch (Exception $e) {
-            if (TransactionState::endedBy($db, $e)) {
-                throw $e;
-            }
-
-            self::warnFailure(message: 'clearItemAssignments() failed', failure: $e);
-        }
+        $db->setQuery($query)->execute();
     }
 
     //  INTERNAL: Utilities

@@ -1,32 +1,37 @@
 /**
- * Alfa Commerce - Tools > Tasks, the progress page of one job (&job=N).
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
+ * Alfa Commerce - the Background screen following one job (&job=N).
  *
  * While the page is open and the job waits, each call asks the server for a 2-second tick on that job
  * (task=tasks.process) and shows how far it is. The answer paces the page: the next call follows after its
  * retry_after seconds (0 while the job advances, the endpoint's gap while it cannot be worked, with a line saying
  * why), and never sooner than a second after the last one began. Closing the page loses nothing: the job waits for
- * the next run. When the job ends, the sentence of its end shows, coloured by it, the bar turns solid in the same colour,
- * a thumbnails job's report is printed, and the jobs card below is asked for again: the server draws it with its own
- * layout (task=tasks.jobsCard) and the script swaps it in (UX-84, UX-88). The script fills the page's own elements and
- * swaps in the card the server drew; it builds no markup.
+ * the next run. When the job ends, the sentence of its end shows, coloured by it, the bar turns solid in the same
+ * colour, the job's report is printed, and the page loads itself again so the list shows the row as it ended. A card
+ * that names a start ahead (data-starts-in, milliseconds) asks first at that moment. The script fills the page's own
+ * elements; it builds no markup.
  */
 (function () {
     'use strict';
 
     document.addEventListener('DOMContentLoaded', function () {
-        const card = document.querySelector('[data-alfa-job-progress]');
+        const card = document.querySelector('[data-job-progress]');
 
         if (!card) {
             return;
         }
 
-        const bar = card.querySelector('[data-alfa-job-bar]');
-        const state = card.querySelector('[data-alfa-job-state]');
-        const units = card.querySelector('[data-alfa-job-units]');
-        const unitsLine = card.querySelector('[data-alfa-job-units-line]');
-        const error = card.querySelector('[data-alfa-job-error]');
-        const wait = card.querySelector('[data-alfa-job-wait]');
-        const report = card.querySelector('[data-alfa-job-report]');
+        const bar = card.querySelector('[data-job-bar]');
+        const state = card.querySelector('[data-job-state]');
+        const units = card.querySelector('[data-job-units]');
+        const unitsLine = card.querySelector('[data-job-units-line]');
+        const error = card.querySelector('[data-job-error]');
+        const wait = card.querySelector('[data-job-wait]');
+        const report = card.querySelector('[data-job-report]');
         const solid = { done: 'bg-success', failed: 'bg-danger', resolved: 'bg-secondary' };
         let started = 0;
 
@@ -42,7 +47,8 @@
             wait.hidden = !data.waitText;
         }
 
-        // The job ended: its sentence, its colour, its report, and the jobs card drawn again by the server.
+        // The job ended: its sentence, its colour and its report; then the page loads itself again, so the list below
+        // shows the row as it ended.
         function end(data) {
             bar.classList.remove('progress-bar-striped', 'progress-bar-animated');
 
@@ -50,42 +56,12 @@
                 bar.classList.add(solid[data.state]);
             }
 
-            card.querySelectorAll('[data-alfa-job-end]').forEach(function (line) {
-                line.hidden = line.getAttribute('data-alfa-job-end') !== data.state;
+            card.querySelectorAll('[data-job-end]').forEach(function (line) {
+                line.hidden = line.getAttribute('data-job-end') !== data.state;
             });
             report.textContent = data.report || '';
             report.hidden = !data.report;
-            refreshJobs();
-        }
-
-        function refreshJobs() {
-            const jobs = document.querySelector('[data-alfa-jobs-card]');
-
-            if (!jobs) {
-                return;
-            }
-
-            const body = new FormData();
-            body.append('id', card.getAttribute('data-id'));
-            body.append(card.getAttribute('data-token'), '1');
-
-            fetch(card.getAttribute('data-jobs-url'), { method: 'POST', body: body, credentials: 'same-origin', headers: { Accept: 'application/json' } })
-                .then(function (response) { return response.json(); })
-                .then(function (reply) {
-                    if (!reply || !reply.success || !reply.data || !reply.data.html) {
-                        return;
-                    }
-
-                    const drawn = document.createElement('template');
-                    drawn.innerHTML = reply.data.html.trim();
-                    const fresh = drawn.content.querySelector('[data-alfa-jobs-card]');
-
-                    if (fresh) {
-                        jobs.replaceWith(fresh);
-                    }
-                })
-                // The card stays as it was; the next page load draws it.
-                .catch(function () {});
+            window.setTimeout(function () { window.location.reload(); }, 1500);
         }
 
         // The next call after the answer's retry_after seconds, and never sooner than a second after this one began.
@@ -123,6 +99,11 @@
                 .catch(function () { window.setTimeout(step, 5000); });
         }
 
-        step();
+        // A job that had already ended when the page was drawn is shown as it is: asking again would end again and
+        // load the page again, without end. One waiting for a start ahead is asked about from that start, so a page
+        // that only shows it never starts it early.
+        if (!card.hasAttribute('data-job-ended')) {
+            window.setTimeout(step, Number(card.getAttribute('data-starts-in')) || 0);
+        }
     });
 })();

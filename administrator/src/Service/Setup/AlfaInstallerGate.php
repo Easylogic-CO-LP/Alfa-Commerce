@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -20,8 +21,8 @@ use SimpleXMLElement;
 use Throwable;
 
 /**
- * The one installer gate of every Alfa extension, Alfa Commerce's own included: the minimum Alfa Commerce version an
- * extension needs, in one wording; and the warning, in one wording, that uninstalling an Alfa extension keeps its data.
+ * The one installer gate of every Alfa extension: the range of Alfa Commerce lines an extension is built for, in one
+ * wording; and the warning, in one wording, that uninstalling an Alfa extension keeps its data.
  *
  * NO INSTALLER LOCKING. Nothing is ever refused because Clear everything is running, paused or did not finish: an
  * administrator may install, update or uninstall any extension through Joomla at any time. Clear everything records an
@@ -31,55 +32,59 @@ use Throwable;
  * {@see AlfaCoreRange} only (loaded from beside this file when they are not loaded yet), never on another class of the
  * component: it runs from a package being installed and while the component's data may be half made.
  *
- * AN EXTENSION'S PREFLIGHT, exactly (the warning on uninstall is given by Alfa Commerce for every Alfa extension):
+ * THE RANGE OF ALFA COMMERCE LINES. An extension declares the lines of Alfa Commerce it is built for in its manifest
+ * (`<alfacore min="3.0" max="3.0"/>`, {@see AlfaCoreRange}) and is refused outside them by this gate, which reads the
+ * range from the extension's own manifest, the one place core's notice after an update reads it too.
  *
- *     public const MIN_ALFA_VERSION = '2.1.0';
+ * AN EXTENSION'S INSTALL SCRIPT, exactly (the warning on uninstall is given by Alfa Commerce for every Alfa extension).
+ * The manifest names it, <scriptfile>script.php</scriptfile>, and the script returns an object that implements
+ * InstallerScriptInterface: Joomla 6 runs no method of a returned object without it, so a preflight copied into a
+ * plain class or an anonymous class without the interface is never asked. The other four methods return true:
  *
- *     public function preflight($type, $parent): bool
- *     {
- *         $gate = \Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate::class;
- *         $file = JPATH_ROOT . '/administrator/components/com_alfa/src/Service/Setup/AlfaInstallerGate.php';
+ *     use Joomla\CMS\Factory;
+ *     use Joomla\CMS\Installer\InstallerAdapter;
+ *     use Joomla\CMS\Installer\InstallerScriptInterface;
  *
- *         if (!class_exists($gate) && is_file($file)) {
- *             require_once $file;
- *         }
+ *     return new class () implements InstallerScriptInterface {
+ *         public function preflight(string $type, InstallerAdapter $adapter): bool
+ *         {
+ *             $gate = \Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate::class;
+ *             $file = JPATH_ROOT . '/administrator/components/com_alfa/src/Service/Setup/AlfaInstallerGate.php';
  *
- *         if ($type === 'uninstall') {
+ *             if (!class_exists($gate) && is_file($file)) {
+ *                 require_once $file;
+ *             }
+ *
+ *             if ($type === 'uninstall') {
+ *                 return true;
+ *             }
+ *
+ *             if (!class_exists($gate)) {
+ *                 // No Alfa Commerce installed.
+ *                 Factory::getApplication()->enqueueMessage('<Name> requires Alfa Commerce. Install Alfa Commerce'
+ *                     . ' first, then install <Name> again. Nothing was changed.', 'error');
+ *
+ *                 return false;
+ *             }
+ *
+ *             $refusal = $gate::rangeRefusal(name: '<Name>', route: $type, manifest: $adapter->getManifest());
+ *
+ *             if ($refusal !== null) {
+ *                 Factory::getApplication()->enqueueMessage($refusal, 'error');
+ *
+ *                 return false;
+ *             }
+ *
  *             return true;
  *         }
  *
- *         if (!class_exists($gate)) {
- *             // No Alfa Commerce, or one older than 2.1.0.
- *             Factory::getApplication()->enqueueMessage(sprintf('<Name> requires Alfa Commerce %1$s or later,'
- *                 . ' and this site has no Alfa Commerce %1$s or later installed. Install or update Alfa'
- *                 . ' Commerce first, then install <Name> again. Nothing was changed.', self::MIN_ALFA_VERSION), 'error');
- *
- *             return false;
- *         }
- *
- *         $refusal = $gate::refusal(name: '<Name>', route: (string) $type, minimum: self::MIN_ALFA_VERSION);
- *
- *         if ($refusal !== null) {
- *             Factory::getApplication()->enqueueMessage($refusal, 'error');
- *
- *             return false;
- *         }
- *
- *         return true;
- *     }
+ *         // install(), update(), uninstall(InstallerAdapter $adapter) and postflight(string $type, InstallerAdapter
+ *         // $adapter), each returning true.
+ *     };
  *
  * The refusal is plain English: no language file exists yet at an install's preflight.
  *
- * THE RANGE OF ALFA COMMERCE VERSIONS (2.2.1). An extension that declares the lines of Alfa Commerce it is built for in
- * its manifest (`<alfacore min="2.2" max="2.2"/>`, {@see AlfaCoreRange}) is refused outside them by the same gate,
- * reading the range from its own manifest, the one place core's notice after an update reads it too:
- *
- *         $refusal = $gate::rangeRefusal(name: '<Name>', route: (string) $type, manifest: $parent->getManifest());
- *
- * in place of refusal() (a site whose Alfa Commerce is older than 2.2.1 has no rangeRefusal(): ask method_exists() first
- * and fall back to the extension's own minimum there).
- *
- * THE POLICY. Every Alfa extension declares both min and max, max being the last line it was tested on (2.2, never a
+ * THE POLICY. Every Alfa extension declares both min and max, max being the last line it was tested on (3.0, never a
  * patch release). One that installs on its own enforces the range in its preflight exactly as above, so its install,
  * update and discover_install are refused outside the range, from the command line too, and its uninstall never is. One
  * that ships inside Alfa Commerce's package declares the range and calls no gate: it arrives with the core it is built
@@ -113,8 +118,8 @@ final class AlfaInstallerGate
     public const TABLE = '#__alfa_maintenance';
 
     /**
-     * The refusal of an extension that needs a newer Alfa Commerce. %1$s: the extension's name; %2$s:
-     * the minimum; %3$s: {@see self::VERSION_FOUND} or {@see self::VERSION_MISSING}.
+     * The refusal of an extension on a site with no Alfa Commerce. %1$s: the extension's name; %2$s: the first line
+     * of its range; %3$s: {@see self::VERSION_MISSING}.
      *
      * @var string
      *
@@ -122,15 +127,6 @@ final class AlfaInstallerGate
      */
     public const VERSION = '%1$s requires Alfa Commerce %2$s or later, and %3$s. Install or update Alfa Commerce first,'
         . ' then install %1$s again. Nothing was changed.';
-
-    /**
-     * What {@see self::VERSION} says of an older Alfa Commerce. %s: its version.
-     *
-     * @var string
-     *
-     * @since  2.1.0
-     */
-    public const VERSION_FOUND = 'this site has Alfa Commerce %s';
 
     /**
      * What {@see self::VERSION} says when no Alfa Commerce is installed. %s: the minimum.
@@ -222,41 +218,6 @@ final class AlfaInstallerGate
     }
 
     /**
-     * Why an installer must refuse now, or null when it may go on: on the routes that install code, an
-     * Alfa Commerce that is missing or older than the extension's minimum. Never for the state of Clear
-     * everything.
-     *
-     * @api READ ONLY: why an extension's installer must refuse now (Alfa Commerce missing or older than the minimum),
-     *      or null.
-     *
-     * @param string $name The extension's name, as the messages show it.
-     * @param string $route Joomla's route: install, update, discover_install or uninstall.
-     * @param string|null $minimum The extension's MIN_ALFA_VERSION; null for com_alfa itself.
-     *
-     * @since  2.1.0
-     */
-    public static function refusal(string $name, string $route, ?string $minimum = null): ?string
-    {
-        if ($minimum === null || !\in_array($route, self::INSTALL_ROUTES, true)) {
-            return null;
-        }
-
-        self::loadVersionReader();
-        $installed = AlfaVersion::installed();
-
-        if ($installed !== null && $installed->atLeast(minimum: $minimum)) {
-            return null;
-        }
-
-        return sprintf(
-            self::VERSION,
-            $name,
-            $minimum,
-            $installed === null ? sprintf(self::VERSION_MISSING, $minimum) : sprintf(self::VERSION_FOUND, $installed->toString()),
-        );
-    }
-
-    /**
      * Why an installer must refuse now, or null when it may go on, read from the range of Alfa Commerce lines the
      * extension's own manifest declares ({@see AlfaCoreRange}): on the routes that install code, an Alfa Commerce that
      * is missing, or whose line is outside the range, or a range that cannot be read. A manifest that declares no range
@@ -286,6 +247,8 @@ final class AlfaInstallerGate
         try {
             $range = AlfaCoreRange::declaredBy(manifest: $manifest);
         } catch (InvalidArgumentException $e) {
+            // The range reader's own sentence, naming the manifest's attribute. Read as it is: the gate runs inside
+            // another extension's installation and loads no class of the component but its two readers.
             return sprintf(self::RANGE_UNREAD, $name, $e->getMessage());
         }
 
@@ -329,8 +292,8 @@ final class AlfaInstallerGate
             : Text::sprintf('COM_ALFA_EXTENSIONS_UNINSTALL_LEFTOVERS', $name);
 
         try {
-            Log::addLogger(['text_file' => self::LOG['file']], Log::ALL, [self::LOG['category']]);
-            Log::add($notice . ' (' . $key . ')', Log::WARNING, self::LOG['category']);
+            Log::addLogger(['text_file' => self::LOG['file']], AlfaLog::priorities(), [self::LOG['category']]);
+            Log::add(sprintf(self::LEFTOVERS, $name) . ' (' . $key . ')', Log::WARNING, self::LOG['category']);
         } catch (Throwable) {
             // The page says it; the log is the second copy.
         }
@@ -340,7 +303,9 @@ final class AlfaInstallerGate
 
     /**
      * CORE ONLY, just before Tools > Extensions hands an extension to Joomla's uninstall in Remove extension and its
-     * data: its Clear Data succeeded in this request, so its uninstall is not warned that data stays.
+     * data: its Clear Data succeeded in this request, so its uninstall is not warned that data stays. Core's installer
+     * asks it too, just before it uninstalls a plugin of its own it no longer ships and that holds no data
+     * (com_alfaInstallerScript::uninstallRemovedPlugins()): nothing of it stays.
      *
      * @param string[] $keys The extensions' keys (a package's and its plugins').
      *

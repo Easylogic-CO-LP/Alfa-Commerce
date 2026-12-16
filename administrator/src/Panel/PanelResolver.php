@@ -38,7 +38,7 @@ final class PanelResolver
 {
     /**
      * Resolve the identity from request input, or null when it is absent, out of the
-     * alfa* boundary, or not a live plugin.
+     * alfa group boundary, or not a live plugin.
      *
      * @param Input $input Request input.
      *
@@ -70,7 +70,7 @@ final class PanelResolver
     }
 
     /**
-     * Boot the owning plugin through the plugin helper (2.2.0, mode B: Joomla's list asked, so a disabled or missing
+     * Boot the owning plugin through the plugin helper (targeted: Joomla's list asked, so a disabled or missing
      * owner is never booted), load its language from where an installed plugin keeps it (Joomla auto-loads the
      * component's language on this page but never a plugin's), and return the helper's handle on it.
      *
@@ -94,8 +94,8 @@ final class PanelResolver
     }
 
     /**
-     * Is this an installed, enabled plugin in an alfa* group? Asked of the plugin helper, the one availability
-     * authority (2.2.0: PluginHelper::isEnabled(), the list a plugin's provider reads its configuration from), so an
+     * Is this an installed, enabled plugin of the alfa group? Asked of the plugin helper, the one availability
+     * authority (PluginHelper::isEnabled(), the list a plugin's provider reads its configuration from), so an
      * identity can never name a plugin that is not live for this request.
      *
      * @param string $group Plugin group.

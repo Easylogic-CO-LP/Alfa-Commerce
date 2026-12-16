@@ -16,7 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 <div class="p-3">
     <div class="row">
         <div class="form-group col-md-12">
-            <?php echo LayoutHelper::render('batch.field_groups'); ?>
+            <?php echo LayoutHelper::render('batch.field_groups', options: ['component' => 'com_alfa', 'client' => 1]); ?>
         </div>
     </div>
 </div>

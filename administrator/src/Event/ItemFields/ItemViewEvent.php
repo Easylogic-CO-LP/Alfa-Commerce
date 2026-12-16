@@ -20,9 +20,10 @@ use Joomla\Registry\Registry;
 // phpcs:enable PSR1.Files.SideEffects
 
 /**
- * Item-page render hook for alfa-item-fields plugins (same LayoutEvent
- * contract as payments/shipments: the plugin sets its layout fragment, the
- * item template renders it via PluginLayoutHelper).
+ * Item-page render hook for alfa-item-fields plugins: the plugin draws through
+ * the places this event offers (buyForm(), title(), image(), ...), as a payment
+ * or shipping plugin draws through its own, and the item template renders each
+ * place's layouts via PluginLayoutHelper.
  *
  * Carries the shared HasCartLayout contract too, so a plugin can replace the
  * add-to-cart MAIN slot on the product page with the SAME setCartLayout() it
@@ -116,6 +117,67 @@ class ItemViewEvent extends LayoutEvent
     public function specifications(): SurfaceBuilder
     {
         return $this->surfaceFor(ItemSurface::Specifications->value);
+    }
+
+    /**
+     * A surface after the price block: a note, a unit, a badge. Passive.
+     *
+     * @since  3.0.0
+     */
+    public function price(): SurfaceBuilder
+    {
+        return $this->surfaceFor(ItemSurface::Price->value);
+    }
+
+    /**
+     * One row of the Specifications section's table, under the two columns: the layout draws the cells of a
+     * table row (a header cell with the label, a data cell with the value). Passive.
+     *
+     * @since  3.0.0
+     */
+    public function specificationsSection(): SurfaceBuilder
+    {
+        return $this->surfaceFor(ItemSurface::SpecificationsSection->value);
+    }
+
+    /**
+     * A page section of its own, under the two columns, after the shop's: the layout data carries the section's title
+     * under 'title' (and optionally its key under 'key'), the layout draws the body. Passive. A field is shown as a
+     * section by a page section of the shop's own, {afield 3}, never by its placement.
+     *
+     * @since  3.0.0
+     */
+    public function sections(): SurfaceBuilder
+    {
+        return $this->surfaceFor(ItemSurface::Sections->value);
+    }
+
+    /**
+     * A slot no template prints: the surface exists for a template override that prints the field where it
+     * wants, through the item's fields or Surface::render on this slot.
+     *
+     * @since  3.0.0
+     */
+    public function manual(): SurfaceBuilder
+    {
+        return $this->surfaceFor(ItemSurface::Manual->value);
+    }
+
+    /**
+     * The builder of the slot an informational field's placement names: the shop's choice on the field definition
+     * ({@see FieldPlacement}), so a plugin that draws a shown-only field calls this and never maps the stored
+     * placement itself. The layout may still differ by placement (a table row for the Specifications section): read
+     * {@see FieldPlacement::of()} for that. A field the customer chooses has no placement: for it this is the buy
+     * form's builder, as buyForm() is, and in catalogue-only mode core lists its values read only in the
+     * Specifications section.
+     *
+     * @since  3.0.0
+     */
+    public function placement(): SurfaceBuilder
+    {
+        $placement = FieldPlacement::of($this->getField());
+
+        return $placement === null ? $this->buyForm() : $this->surfaceFor($placement->surface()->value);
     }
 
     /**

@@ -9,11 +9,13 @@
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 
@@ -22,6 +24,9 @@ $wa->useScript('keepalive')
    ->useScript('form.validate')
    ->useScript('com_alfa.validate.engine')
    ->useStyle('com_alfa.validate');
+
+// The administrator's own popup for a failed delete below.
+Dialogs::load();
 
 $linkedUser = !empty($this->item->id_user);
 
@@ -164,8 +169,9 @@ $this->editUrl    = $linkedUser
                 fetch('index.php?option=com_alfa&task=user.deleteUserinfo&format=json', { method: 'POST', body: data })
                     .then(function (r) { return r.json(); })
                     .then(function (json) {
-                        if (json && json.success) { window.location.reload(); } else { alert((json && json.message) || 'Failed'); }
-                    });
+                        if (json && json.success) { window.location.reload(); } else { Alfa.alert((json && json.message) || Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); }
+                    })
+                    .catch(function () { Alfa.alert(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); });
             });
         })();
         </script>
@@ -208,17 +214,18 @@ if ($linkedUser) {
     <input type="hidden" name="jform[id_user]" value="<?php echo (int) ($this->item->id_user ?? 0); ?>" />
     <input type="hidden" name="task" value="" />
     <?php echo HTMLHelper::_('form.token'); ?>
+    <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>
 
 <?php if ($linkedUser) : ?>
     <?php // SIBLING form for the credit actions. It cannot live inside
           // adminForm (nested forms are invalid HTML), so the Credit tab's
-          // fields point at it with form="alfa-credit-form": valid HTML5.
+          // fields point at it with form="credit-form": valid HTML5.
           // It deliberately carries NO hidden `task`: the buttons set the
           // task through formaction, and a POSTed empty task would override
           // the query string and drop the request on the default view. ?>
-    <form id="alfa-credit-form" action="<?php echo Route::_('index.php?option=com_alfa'); ?>" method="post">
+    <form id="credit-form" action="<?php echo Route::_('index.php?option=com_alfa'); ?>" method="post">
         <input type="hidden" name="id" value="<?php echo (int) $this->item->id; ?>"/>
         <?php echo HTMLHelper::_('form.token'); ?>
     </form>

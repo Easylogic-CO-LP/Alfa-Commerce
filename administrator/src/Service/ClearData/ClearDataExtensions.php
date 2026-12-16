@@ -12,21 +12,30 @@ namespace Alfa\Component\Alfa\Administrator\Service\ClearData;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Tools\ClearDataEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginSettings;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\FactoryReset;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\SchemaRecreator;
+use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaCoreRange;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
+use Alfa\Component\Alfa\Administrator\Service\Setup\LanguagePacks;
+use Alfa\Component\Alfa\Administrator\Service\Task\WorkDeclarations;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\User\CurrentUserInterface;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
+use Joomla\Component\Installer\Administrator\Model\ManageModel;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use LogicException;
@@ -40,14 +49,14 @@ use Throwable;
  *
  * WHICH EXTENSIONS. One query of Joomla's extensions table ({@see self::installed()}, the list Options > About shows
  * too): Alfa Commerce, packages `pkg_alfa...`, plugins of a group `alfa...` or of an `Alfa\` namespace (the task
- * plugins), modules `mod_alfa...`. Tools > Extensions and Clear everything leave out Alfa Commerce and the extensions
+ * plugins), modules of an `Alfa\` namespace (a module is known by its namespace, never by its name). Tools >
+ * Extensions and Clear everything leave out Alfa Commerce and the extensions
  * its manifest bundles, and add every plugin of another group, whatever its namespace, that declares onClearData
- * ({@see self::declaredElsewhere()}, 2.2.1): the contract invites a system, task, user or content plugin to declare it.
+ * ({@see self::declaredElsewhere()}): the contract invites a system, task, user or content plugin to declare it.
  *
- * WHO SUPPORTS CLEAR DATA. A plugin that declares onClearData(ClearDataEvent $event): void as a targeted handler (its
- * declaration as the plugin helper reads it: TargetedHandlersInterface, its family's constant, or, for a plugin of a
- * group Joomla loads itself, a public getTargetedHandlers() alone), asked of the plugin booted, enabled or not,
- * through the plugin helper's maintenance boot (2.2.0, A-C14B-1). A plugin without it: "Automatic Clear Data not
+ * WHO SUPPORTS CLEAR DATA. A plugin whose class has a public method onClearData(ClearDataEvent $event): void, the
+ * targeted handler the plugin helper calls by the event's name, asked of the plugin booted, enabled or not, through
+ * the plugin helper's maintenance boot. A plugin without it: "Automatic Clear Data not
  * supported", none of its data is touched. A module is not part of Clear Data: it can only be removed. A package is one row; its Clear Data is its
  * plugins' own, each called the same way. Even this question is asked under THE lock, the plugin marked `loading`
  * before it is booted ({@see self::support()}): a plugin whose code cannot be loaded (a parse error is caught; a fatal
@@ -119,22 +128,12 @@ final class ClearDataExtensions
     private static array $packagesUninstalling = [];
 
     /**
-     * The plugins Alfa Commerce's own update retires in this request, by id: their removal is the update's, and its
-     * message says so, so no warning about their data is raised. Request memory only: nothing is stored.
-     *
-     * @var array<int, true>
-     *
-     * @since  2.2.0
-     */
-    private static array $retiring = [];
-
-    /**
-     * The site's connection.
-     *
+     * The site's connection, as the driver whose transaction levels TransactionState keeps, so the levels an
+     * extension leaves open are always found and closed.
      *
      * @since  2.1.0
      */
-    private DatabaseInterface $db;
+    private DatabaseDriver $db;
 
     /**
      * Whether THE lock was held by another request when this listing asked for it, so what needs it was left out or
@@ -147,11 +146,13 @@ final class ClearDataExtensions
     /**
      * @param DatabaseInterface|null $db The site's connection; the container's by default.
      *
+     * @throws LogicException When the connection is not a database driver ({@see TransactionState::driver()}).
+     *
      * @since  2.1.0
      */
     public function __construct(?DatabaseInterface $db = null)
     {
-        $this->db = $db ?? Factory::getContainer()->get(DatabaseInterface::class);
+        $this->db = TransactionState::driver(db: $db ?? Factory::getContainer()->get(DatabaseInterface::class));
     }
 
     /**
@@ -160,7 +161,7 @@ final class ClearDataExtensions
      * Alfa's.
      *
      * @param DatabaseInterface|null $db The connection; the container's by default.
-     * @param list<int> $ids Only these extensions (2.2.1); none: every one.
+     * @param list<int> $ids Only these extensions; none: every one.
      *
      * @return list<array{key: string, extension_id: int, package_id: int, type: string, element: string, folder: string, client_id: int, enabled: bool, locked: bool, name: string, version: string}>
      *
@@ -185,7 +186,7 @@ final class ClearDataExtensions
                     '(' . $db->quoteName('type') . ' = ' . $db->quote('component') . ' AND ' . $db->quoteName('element') . ' = ' . $db->quote('com_alfa') . ')',
                     '(' . $db->quoteName('type') . ' = ' . $db->quote('plugin') . ' AND ' . $db->quoteName('folder') . ' LIKE ' . $db->quote('alfa%') . ')',
                     '(' . $db->quoteName('type') . ' = ' . $db->quote('plugin') . ' AND ' . $db->quoteName('manifest_cache') . ' LIKE ' . $db->quote('%"namespace":"Alfa%') . ')',
-                    '(' . $db->quoteName('type') . ' = ' . $db->quote('module') . ' AND ' . $db->quoteName('element') . ' LIKE ' . $db->quote($db->escape('mod_alfa', true) . '%') . ')',
+                    '(' . $db->quoteName('type') . ' = ' . $db->quote('module') . ' AND ' . $db->quoteName('manifest_cache') . ' LIKE ' . $db->quote('%"namespace":"Alfa%') . ')',
                     '(' . $db->quoteName('type') . ' = ' . $db->quote('package') . ' AND ' . $db->quoteName('element') . ' LIKE ' . $db->quote($db->escape('pkg_alfa', true) . '%') . ')',
                 ], 'OR'),
         )->loadObjectList() ?: [];
@@ -198,8 +199,8 @@ final class ClearDataExtensions
             $cache = json_decode((string) $row->manifest_cache, true);
             $cache = \is_array($cache) ? $cache : [];
 
-            // A plugin outside the alfa groups is Alfa's only by its namespace.
-            if ($type === 'plugin' && !str_starts_with($folder, 'alfa') && !str_starts_with(ltrim((string) ($cache['namespace'] ?? ''), '\\'), 'Alfa\\')) {
+            // A module, and a plugin outside the alfa groups, is Alfa's only by its namespace.
+            if (($type === 'module' || ($type === 'plugin' && !str_starts_with($folder, 'alfa'))) && !str_starts_with(ltrim((string) ($cache['namespace'] ?? ''), '\\'), 'Alfa\\')) {
                 continue;
             }
 
@@ -281,7 +282,7 @@ final class ClearDataExtensions
      * data), `unsupported` (Automatic Clear Data not supported: Remove extension only), `failed` (its code could not be
      * loaded: Remove extension only; `stale` when an earlier request died while loading it, and it is not booted
      * again), `unread` (a plugin of another group whose code could not be read: Remove extension only; `stale` as
-     * above; since 2.2.1), `remove_only` (a module, or a package without plugins). The caller holds THE lock: the plugin is marked
+     * above), `remove_only` (a module, or a package without plugins). The caller holds THE lock: the plugin is marked
      * `loading` before it is booted and the mark taken away after, so a request that dies while loading it leaves the
      * mark. Booting changes nothing.
      *
@@ -337,7 +338,7 @@ final class ClearDataExtensions
 
         ClearDataStatus::loading(key: $key, loading: true);
 
-        // The plugin's own declaration decides (2.2.0, mode B through the helper's maintenance boot, A-C14B-1).
+        // The plugin's own onClearData() method decides (targeted, through the helper's maintenance boot).
         try {
             $plugin = $this->boot(entry: $entry);
             $support = AlfaPluginHelper::get()->declares($plugin, 'onClearData')
@@ -349,7 +350,7 @@ final class ClearDataExtensions
                 : ['status' => 'unsupported', 'message' => Text::_('COM_ALFA_EXTENSIONS_UNSUPPORTED')];
         } catch (Throwable $e) {
             $this->logFailure(run: 'clear-data', entry: $entry, error: $e);
-            $support = ['status' => 'failed', 'message' => Text::_('COM_ALFA_EXTENSIONS_LOAD_FAILED')];
+            $support = ['status' => 'failed', 'message' => Text::sprintf('COM_ALFA_EXTENSIONS_LOAD_FAILED', self::reason(error: $e))];
         }
 
         ClearDataStatus::loading(key: $key, loading: false);
@@ -358,13 +359,92 @@ final class ClearDataExtensions
     }
 
     /**
+     * The rows of Tools > Extensions as the page and the REST API show them: a mark left by a request that died inside
+     * an extension's hook made cleanup failed first, with the reason; then each row inspected without waiting for THE
+     * lock (while a clear is at work, what could be read, and busy says so), with the last Clear Data of each
+     * (ClearDataStatus), whether it is a language pack (it owns no data), and whether the user may open its settings
+     * (a plugin whose manifest declares any, for a user who may edit plugins); a package's extensions the same way.
+     * Beside them, whether each plugin and module is built for this version of Alfa Commerce
+     * ({@see ExtensionCompatibility::verdicts()}, by key), or null when that could not be read (logged as a warning).
+     *
+     * @param User $user Who reads them.
+     *
+     * @return array{rows: list<array<string, mixed>>, busy: bool, verdicts: array<string, array{key: string, name: string, verdict: string, range: ?AlfaCoreRange, why: string}>|null}
+     *
+     * @since  3.0.0
+     */
+    public function listing(User $user): array
+    {
+        $this->recoverStale();
+
+        $rows = $this->inspect(entries: $this->rows(), wait: 0);
+        $statuses = ClearDataStatus::all();
+        $last = static fn (array $entry): ?array => \is_array($statuses[$entry['key']] ?? null) && isset($statuses[$entry['key']]['status']) ? $statuses[$entry['key']] : null;
+        $packs = LanguagePacks::installed();
+        $mayEditPlugins = PluginSettings::mayEdit(user: $user);
+        $settings = static fn (array $entry): bool => $mayEditPlugins
+            && $entry['type'] === 'plugin'
+            && PluginSettings::declared(group: (string) $entry['folder'], element: (string) $entry['element']);
+        $listed = [];
+
+        foreach ($rows as $row) {
+            $row['last'] = $last($row);
+            $row['language_pack'] = isset($packs[(int) $row['extension_id']]);
+            $row['settings'] = $settings($row);
+            $row['children'] = array_map(static fn (array $child): array => $child + ['last' => $last($child), 'settings' => $settings($child)], (array) $row['children']);
+            $listed[] = $row;
+        }
+
+        try {
+            $verdicts = ExtensionCompatibility::verdicts();
+        } catch (Throwable $e) {
+            Log::add('Tools > Extensions could not read which extensions are built for this version: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
+            $verdicts = null;
+        }
+
+        return ['rows' => $listed, 'busy' => $this->busy(), 'verdicts' => $verdicts];
+    }
+
+    /**
+     * What a Clear Data or a Remove extension and its data answers when the typed phrase is not the one asked.
+     *
+     * @since  3.0.0
+     */
+    public static function phraseRefusal(): string
+    {
+        return Text::sprintf('COM_ALFA_CLEAR_ERROR_PHRASE', self::PHRASE);
+    }
+
+    /**
+     * Write an unexpected failure of a request of Tools > Extensions (a lost lock, a database error, an extension's or
+     * the system's failure) to the maintenance log: its class, message, file and line. The page and the REST API say
+     * one actionable sentence instead (COM_ALFA_EXTENSIONS_ERROR_UNEXPECTED).
+     *
+     * @param string $task The request.
+     * @param Throwable $error What was thrown.
+     *
+     * @since  3.0.0
+     */
+    public static function logUnexpected(string $task, Throwable $error): void
+    {
+        MaintenanceAudit::detail(run: 'clear-data', line: sprintf(
+            'Tools > Extensions (%s) stopped with %s: %s (%s:%d)',
+            $task,
+            $error::class,
+            ClearDataStatus::clean(text: ErrorText::of($error)),
+            $error->getFile(),
+            $error->getLine(),
+        ));
+    }
+
+    /**
      * Every entry with its name, its description and what it allows, for a page (Tools > Extensions, the Clear
      * everything confirmation), a package's extensions in `children` the same way. Takes THE lock, waiting for a
-     * clear at work as long as the caller says (Tools > Extensions does not wait, since 2.2.1); when it cannot, nothing
+     * clear at work as long as the caller says (Tools > Extensions does not wait); when it cannot, nothing
      * is booted, each plugin answers `busy` and {@see self::busy()} says so.
      *
      * @param list<array<string, mixed>> $entries Rows of {@see self::rows()} or plugins of {@see self::plugins()}.
-     * @param int $wait Seconds to wait for THE lock (since 2.2.1); 10 by default.
+     * @param int $wait Seconds to wait for THE lock; 10 by default.
      *
      * @return list<array<string, mixed>> Each entry + label, description, support.
      *
@@ -482,8 +562,8 @@ final class ClearDataExtensions
         ClearDataStatus::mark(key: $key, status: 'clearing', source: $source);
         ClearDataStatus::loading(key: $key, loading: true);
 
-        // Through the helper's maintenance boot (A-C14B-1): booted enabled or not, given the name, group and params
-        // from its row, its family checked; then its own declaration of onClearData, as everywhere (2.2.0, mode B).
+        // Through the helper's maintenance boot: booted enabled or not, given the name, group and params
+        // from its row, its family checked; then its own onClearData() method, as everywhere (targeted).
         $plugins = AlfaPluginHelper::get();
 
         try {
@@ -498,7 +578,7 @@ final class ClearDataExtensions
             ClearDataStatus::loading(key: $key, loading: false);
             $this->logFailure(run: $run, entry: $row, error: $e);
 
-            return $this->outcome(key: $key, status: 'failed', message: Text::_('COM_ALFA_EXTENSIONS_LOAD_FAILED'), source: $source);
+            return $this->outcome(key: $key, status: 'failed', message: Text::sprintf('COM_ALFA_EXTENSIONS_LOAD_FAILED', self::reason(error: $e)), source: $source);
         }
 
         ClearDataStatus::loading(key: $key, loading: false);
@@ -522,7 +602,7 @@ final class ClearDataExtensions
         // no longer holds; the bound keeps a driver that never answers closed from looping.
         $open = false;
 
-        if ($this->db instanceof DatabaseDriver && TransactionState::isOpen(db: $this->db)) {
+        if (TransactionState::isOpen(db: $this->db)) {
             $open = true;
 
             for ($guard = 0; $guard < 32; $guard++) {
@@ -714,25 +794,11 @@ final class ClearDataExtensions
     }
 
     /**
-     * A plugin Alfa Commerce's own update is about to uninstall (a bundled plugin it no longer ships): its uninstall
-     * raises no warning about its data.
-     *
-     * @param int $extensionId The plugin's id.
-     *
-     * @since  2.2.0
-     */
-    public static function retiring(int $extensionId): void
-    {
-        self::$retiring[$extensionId] = true;
-    }
-
-    /**
      * The extension Joomla is about to uninstall, when its uninstall is warned that its data stays: an Alfa plugin, or
      * an Alfa package with plugins, that Alfa Commerce does not bundle; a module, Alfa Commerce and another vendor's
      * extension never. A plugin uninstalled with its package is warned through the package (Joomla asks about the
      * package first, then uninstalls its extensions in the same request); a plugin of a package uninstalled on its
-     * own (Joomla allows it unless the package's manifest blocks it) is warned itself. A plugin Alfa Commerce's update
-     * retires ({@see self::retiring()}) never is.
+     * own (Joomla allows it unless the package's manifest blocks it) is warned itself.
      *
      * @param int $extensionId The extension's id.
      *
@@ -742,10 +808,6 @@ final class ClearDataExtensions
      */
     public function uninstalling(int $extensionId): ?array
     {
-        if (isset(self::$retiring[$extensionId])) {
-            return null;
-        }
-
         $listed = $this->separate();
         $entry = $listed[$extensionId] ?? null;
 
@@ -841,7 +903,7 @@ final class ClearDataExtensions
         $selected = $this->selected(ids: $ids);
 
         if (trim($phrase) !== self::PHRASE) {
-            throw new RuntimeException(Text::sprintf('COM_ALFA_CLEAR_ERROR_PHRASE', self::PHRASE), 400);
+            throw new RuntimeException(self::phraseRefusal(), 400);
         }
 
         if (MaintenanceState::current() !== null) {
@@ -911,7 +973,9 @@ final class ClearDataExtensions
                 line: sprintf('Clear Data of %s (%s) started: %s.', $name, $row['key'], $source),
             );
         } catch (Throwable $e) {
-            return $result + ['status' => 'refused', 'message' => Text::sprintf('COM_ALFA_EXTENSIONS_AUDIT_FAILED', $name, ClearDataStatus::clean(text: $e->getMessage()))];
+            $this->logFailure(run: $run, entry: $row, error: $e);
+
+            return $result + ['status' => 'refused', 'message' => Text::sprintf('COM_ALFA_EXTENSIONS_AUDIT_FAILED', $name, Text::_('COM_ALFA_LOG_SAYS_WHY'))];
         }
 
         $plugins = $row['type'] === 'package'
@@ -955,6 +1019,13 @@ final class ClearDataExtensions
             return $result + ['status' => 'cleared', 'message' => trim(Text::sprintf('COM_ALFA_EXTENSIONS_CLEARED', $name, implode(' ', $said)))];
         }
 
+        // Its background work is its data: every task and job of its plugins goes, with their declarations.
+        foreach ($plugins as $plugin) {
+            if (str_starts_with((string) $plugin['folder'], 'alfa')) {
+                WorkDeclarations::removeWithData(plugin: PluginId::from(group: (string) $plugin['folder'], element: (string) $plugin['element']));
+            }
+        }
+
         // Its data is gone: its uninstall is not warned that data stays.
         AlfaInstallerGate::clearedBeforeRemoval(keys: [(string) $row['key'], ...array_map(static fn (array $child): string => (string) $child['key'], (array) $row['children'])]);
         $removed = $this->uninstall(user: $user, row: $row);
@@ -980,11 +1051,8 @@ final class ClearDataExtensions
     {
         $app = Factory::getApplication();
         $app->getLanguage()->load('com_installer', JPATH_ADMINISTRATOR);
-        $model = $app->bootComponent('com_installer')->getMVCFactory()->createModel('Manage', 'Administrator', ['ignore_request' => true]);
-
-        if ($model instanceof CurrentUserInterface) {
-            $model->setCurrentUser($user);
-        }
+        $model = Models::create(ManageModel::class, ['ignore_request' => true]);
+        $model->setCurrentUser($user);
 
         try {
             $model->remove([(string) (int) $row['extension_id']]);
@@ -999,7 +1067,7 @@ final class ClearDataExtensions
      * The installed Alfa extensions but Alfa Commerce and what it bundles, by id.
      *
      * @param bool $elsewhere With the plugins of other groups that declare onClearData (Tools > Extensions and Clear
-     *                        everything; {@see self::declaredElsewhere()}), since 2.2.1.
+     *                        everything; {@see self::declaredElsewhere()}).
      *
      * @return array<int, array<string, mixed>>
      *
@@ -1034,18 +1102,18 @@ final class ClearDataExtensions
 
     /**
      * The plugins of a group Joomla loads itself (system, task, user, content and the others), whatever their
-     * namespace, that declare onClearData as a targeted handler, the way the plugin helper's TargetedHandlersInterface
-     * invites them to: Tools > Extensions lists them and Clear everything calls them, as it does the Alfa plugins.
+     * namespace, whose class has a public onClearData() method, the targeted handler the plugin helper calls by the
+     * event's name: Tools > Extensions lists them and Clear everything calls them, as it does the Alfa plugins.
      * Options > About and the uninstall warning keep to the Alfa extensions ({@see self::installed()}). Joomla's own
-     * plugins never declare it and are not asked. Each other plugin, enabled or not, is asked its declaration booted
+     * plugins never have it and are not asked. Each other plugin, enabled or not, is asked whether it has it, booted
      * through the plugin helper's maintenance boot under THE lock, marked `loading` while it loads, as
-     * {@see self::support()} asks, every Throwable of its boot and of its declaration caught. A plugin whose code could
-     * not be read (it threw now, and the maintenance log says why; or a request died while loading it, its mark left)
-     * is listed with `elsewhere` `unread` (`stale` with the mark, for Try loading again): shown as could not be read,
-     * never a unit of Clear Data or Clear everything. A plugin with no code to run (its files are gone) is not listed:
-     * nothing of it can declare anything. One that declares it has `elsewhere` `declares`. THE lock is
-     * never waited for: while another request holds it (Clear everything or a Clear Data at work) none is asked and
-     * none is listed, and {@see self::busy()} says so for the page.
+     * {@see self::support()} asks, every Throwable of its boot caught. A plugin whose code could not be read (it threw
+     * now, and the maintenance log says why; or a request died while loading it, its mark left) is listed with
+     * `elsewhere` `unread` (`stale` with the mark, for Try loading again): shown as could not be read, never a unit of
+     * Clear Data or Clear everything. A plugin with no code to run (its files are gone) is not listed: nothing of it can
+     * handle anything. One that has the method has `elsewhere` `declares`. THE lock is never waited for: while another
+     * request holds it (Clear everything or a Clear Data at work) none is asked and none is listed, and
+     * {@see self::busy()} says so for the page.
      *
      * @return list<array<string, mixed>> Listing entries, as {@see self::installed()} gives them, with `elsewhere`.
      *
@@ -1248,7 +1316,7 @@ final class ClearDataExtensions
     }
 
     /**
-     * Boot a plugin enabled or not, through the plugin helper's maintenance boot (2.2.0, A-C14B-1: this connection holds
+     * Boot a plugin enabled or not, through the plugin helper's maintenance boot (this connection holds
      * the lock of Clear everything): the name, group and, from a fresh row, the params its provider leaves out are given
      * to it. Booting subscribes it to nothing. A plugin whose code threw while it loaded throws the same again for the
      * rest of the request ({@see self::$unloadable}).
@@ -1329,10 +1397,23 @@ final class ClearDataExtensions
         try {
             ClearDataStatus::mark(key: $key, status: $status, message: $message, source: $source);
         } catch (Throwable $e) {
-            MaintenanceAudit::detail(run: 'clear-data', line: sprintf('%s: its outcome (%s) could not be recorded: %s', $key, $status, $e->getMessage()));
+            MaintenanceAudit::detail(run: 'clear-data', line: sprintf('%s: its outcome (%s) could not be recorded: %s', $key, $status, ErrorText::of($e)));
         }
 
         return ['status' => $status, 'message' => $message];
+    }
+
+    /**
+     * Why an extension's code could not be loaded, for its row and the REST API's answer: the failure's own words, but
+     * for the database's, whose text names its tables: those are in the maintenance log.
+     *
+     * @param Throwable $error What failed.
+     *
+     * @since  3.0.0
+     */
+    private static function reason(Throwable $error): string
+    {
+        return MysqlError::stopped($error) ? Text::_('COM_ALFA_LOG_SAYS_WHY') : ErrorText::of($error);
     }
 
     /**
@@ -1352,7 +1433,7 @@ final class ClearDataExtensions
             $this->displayName(entry: $entry),
             (string) ($entry['key'] ?? ''),
             $error::class,
-            ClearDataStatus::clean(text: $error->getMessage()),
+            ClearDataStatus::clean(text: ErrorText::of($error)),
             $error->getFile(),
             $error->getLine(),
         ));

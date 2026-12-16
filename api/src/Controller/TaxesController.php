@@ -50,6 +50,7 @@ class TaxesController extends ApiController
     {
         return [
             'categories',
+            'items',
             'manufacturers',
             'places',
             'users',
@@ -66,6 +67,8 @@ class TaxesController extends ApiController
      */
     public function displayList()
     {
+        $this->boundListPage();
+
         $apiFilterInfo = $this->input->get('filter', [], 'array');
 
         if (\array_key_exists('search', $apiFilterInfo)) {
@@ -90,7 +93,7 @@ class TaxesController extends ApiController
     }
 
     /**
-     * A tax is deleted from the trash only, as the administrator's list of taxes deletes it (2.2.1).
+     * A tax is deleted from the trash only, as the administrator's list of taxes deletes it.
      *
      * @since  2.2.1
      */

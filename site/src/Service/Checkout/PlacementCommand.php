@@ -11,6 +11,9 @@ namespace Alfa\Component\Alfa\Site\Service\Checkout;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
+use Joomla\Utilities\IpHelper;
+
 /**
  * Everything placing an order needs, and nothing about how it was asked for.
  *
@@ -27,10 +30,11 @@ defined('_JEXEC') or die;
  *
  * THREE MORE THINGS WERE NOT INTEGERS BUT WERE STILL THE REQUEST'S: the language
  * the order is written in, the address it came from, and how it was placed. Left
- * ambient, an order taken over the phone is written in the OPERATOR's language,
- * stamped with the OPERATOR's IP, and labelled as having come from the
- * storefront. All three default to exactly what they did before, so a shopper's
- * checkout is unchanged; supplying them is how any other caller tells the truth.
+ * ambient, an order taken over the phone is written in the OPERATOR's language
+ * and labelled as having come from the storefront: supplying them is how any
+ * caller but a shopper's checkout tells the truth. The network address is the
+ * customer's or none ({@see self::customerAddress()}): the request's is taken
+ * only where the customer placed the order.
  *
  * THE DETAILS ARE ALREADY VALIDATED when they arrive. Whoever builds this
  * command is responsible for that: the storefront controller runs the form's
@@ -85,10 +89,10 @@ final class PlacementCommand
      *                                 Null takes the running application's, which
      *                                 is right for a shopper and wrong for anyone
      *                                 placing an order on their behalf.
-     * @param string|null $ipAddress Where the order came from. Null takes the
-     *                               request's, which for a back-office or
-     *                               scheduled placement records the operator or
-     *                               the server rather than the customer.
+     * @param string|null $ipAddress The customer's network address, when the
+     *                               caller knows it. Null takes the request's
+     *                               for an order the customer places, and none
+     *                               for any other.
      * @param string $source How the order was placed. The vocabulary the
      *                       column documents is
      *                       storefront | admin | renewal | api.
@@ -106,9 +110,10 @@ final class PlacementCommand
      *                             requires payment a new order cannot have.
      *
      * @param string|null $shownTotal The total the checkout page last showed, as the currency's code and the minor
-     *                                units ("EUR:34720"), sent with the storefront's checkout form (2.2.1): the placement
+     *                                units ("EUR:34720"), sent with the storefront's checkout form: the placement
      *                                refuses an order whose total differs from it (or a value it cannot read). Null when
      *                                none was sent (staff, a plugin's own placement): nothing is compared.
+     * @param bool $takenOver Staff place a cart its shopper made: the order's history says so.
      *
      * @since  2.0.0
      */
@@ -123,6 +128,18 @@ final class PlacementCommand
         public readonly string $source = self::SOURCE_STOREFRONT,
         public readonly int $initialStatusId = 0,
         public readonly ?string $shownTotal = null,
+        public readonly bool $takenOver = false,
     ) {
+    }
+
+    /**
+     * The network address the order keeps: the customer's, or none. The request's is the customer's only where the
+     * customer placed the order ({@see OrderSource::placedByCustomer()}); staff place it on their own.
+     *
+     * @since  3.0.0
+     */
+    public function customerAddress(): ?string
+    {
+        return $this->ipAddress ?? (OrderSource::placedByCustomer(source: $this->source) ? IpHelper::getIp() : null);
     }
 }

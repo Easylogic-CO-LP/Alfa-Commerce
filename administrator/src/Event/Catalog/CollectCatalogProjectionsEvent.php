@@ -34,7 +34,7 @@ use Joomla\CMS\Event\AbstractEvent;
  *
  *     public function onCollectCatalogProjections(CollectCatalogProjectionsEvent $event): void
  *     {
- *         $event->addProjection(new ExampleProjection(), 'alfa-search.example');
+ *         $event->addProjection('alfa-search.example', new ExampleProjection());
  *     }
  *
  * A projection that materialises VISIBILITY needs one more thing, because a
@@ -42,7 +42,14 @@ use Joomla\CMS\Event\AbstractEvent;
  * {@see VisibilityChangedEvent}, since nothing else will tell it that an allowlist
  * moved underneath the rows it stores.
  *
- * THE LIST IS WRITTEN ONLY THROUGH addProjection() (2.2.1). It is the event's own, not an
+ * A projection that copies what an item field's VALUES hold beyond what the shop's own
+ * rows hold of them (a value's code, its order, the type's settings such as a swatch's
+ * colour or image, the name of a value of a field the search leaves out) listens to
+ * {@see CatalogEntityChangedEvent} as well, entity `itemfieldvalue`: such a change
+ * rebuilds no item, so the items are not called for it, and the values written are
+ * announced there, whatever changed in them.
+ *
+ * THE LIST IS WRITTEN ONLY THROUGH addProjection(). It is the event's own, not an
  * argument: setting the projections argument (setArgument(), or $event['projections'])
  * is refused with a BadMethodCallException, so no listener replaces or empties what the
  * others registered.
@@ -62,19 +69,22 @@ class CollectCatalogProjectionsEvent extends AbstractEvent
     /**
      * Contribute a projection under its owning plugin's identity.
      *
-     * A registry's entry names its plugin second, after the object it registers: the four registries (addProjection(),
-     * addEngine(), and addProvider() of the document types and of the stock allocation) share that shape, while a
-     * contribution that builds an entry (item(), column(), action() and the others) names its plugin first.
+     * Every contribution names its plugin first, then what it contributes: the four registries (addProjection(),
+     * addEngine(), and addProvider() of the document types and of the stock allocation) as the contributions that build
+     * an entry (item(), column(), action() and the others). A registry answers the event, so a plugin's contributions
+     * chain in one statement.
      *
+     * @param string $contributor The owning plugin, group.element (attribution, never an authorisation).
      * @param ProjectionInterface $projection The projection instance.
-     * @param string $contributor The owning plugin, group.element (2.2.0; attribution, never an authorisation).
      * @param string $version The package version.
+     *
+     * @return static The event, for the next contribution.
      *
      * @throws InvalidArgumentException When the contributor is not group.element.
      *
      * @since  2.0.0
      */
-    public function addProjection(ProjectionInterface $projection, string $contributor, string $version = ''): void
+    public function addProjection(string $contributor, ProjectionInterface $projection, string $version = ''): static
     {
         $owner = PluginId::of($contributor);
 
@@ -83,6 +93,8 @@ class CollectCatalogProjectionsEvent extends AbstractEvent
             'contributor' => $owner->key(),
             'version' => trim($version),
         ];
+
+        return $this;
     }
 
     /**
@@ -98,7 +110,7 @@ class CollectCatalogProjectionsEvent extends AbstractEvent
     }
 
     /**
-     * Refuses the projections argument: the list is written only through addProjection() (2.2.1).
+     * Refuses the projections argument: the list is written only through addProjection().
      *
      * @param mixed $value The value a caller tried to set.
      *

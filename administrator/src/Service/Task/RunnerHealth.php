@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
@@ -47,7 +48,7 @@ final class RunnerHealth
     public const THRESHOLD_HOURS = 24;
 
     /**
-     * Where the notice leads: Tools > Tasks, which shows the cron command and the web-cron address.
+     * Where the notice leads: the Background tab of Tools, which shows the cron command and the web-cron address.
      *
      * @since  2.2.0
      */
@@ -110,7 +111,7 @@ final class RunnerHealth
                 [
                     'group' => NotificationHelper::GROUP_GENERAL,
                     'severity' => 'warning',
-                    // Times said in the reader's zone (UX-30).
+                    // Times said in the reader's zone.
                     'message' => NotificationText::of('COM_ALFA_NOTIFY_RUNNER_HEALTH_MSG', NotificationText::date($waiting['since']), $waiting['count'], NotificationText::date($lastRun['at'] ?? $waiting['since'])),
                     'dismissible' => false,
                     'constant' => !NotificationHelper::isOpen(dedupKey: self::KEY),
@@ -120,7 +121,7 @@ final class RunnerHealth
                 ],
             );
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Tasks: the background work notice could not be brought up to date: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Tasks: the background work notice could not be brought up to date: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
 
         return true;

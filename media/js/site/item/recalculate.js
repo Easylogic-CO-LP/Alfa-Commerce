@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Commerce: quantity recalculation.
  *
  * Quantity +/-/typed changes re-price one item without a reload: POST to

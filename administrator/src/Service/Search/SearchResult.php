@@ -73,7 +73,7 @@ final class SearchResult
          * search service string query ids. Consumers carry it and hand it back; only the
          * minting engine interprets it.
          *
-         * THE HANDLE NAMES THE RENDERED RESULT SET OF THIS REQUEST, NOT THE SEARCH (2.2.0).
+         * THE HANDLE NAMES THE RENDERED RESULT SET OF THIS REQUEST, NOT THE SEARCH.
          * A provider may return one for any query that carries a ResultSetContext, on any
          * page and under any intent, and relates the handles of one shopper's pages
          * internally, as its own analytics model decides. A query without a ResultSetContext
@@ -88,7 +88,7 @@ final class SearchResult
          */
         public readonly int|string|null $eventId = null,
         /**
-         * Whether the handle belongs to this response or visitor alone (2.2.0), so the
+         * Whether the handle belongs to this response or visitor alone, so the
          * response must not be shared through a cache: core then keeps the page out of
          * Joomla's page cache and sends no-store on JSON. Read only when a handle is
          * present; core never knows which engine set it.
@@ -96,6 +96,15 @@ final class SearchResult
          * @since 2.2.0
          */
         public readonly bool $responseSpecific = false,
+        /**
+         * Whether some products could not be searched: the shop's search index does not represent them yet (its first
+         * build is running, a product changed and waits for its words, a language was added) and more of them were
+         * waiting than one search reads through the live tables ({@see WordIndex::LIVE_ITEMS}). The listing, the
+         * type-ahead and the REST catalogue say so. False whenever every product was searched.
+         *
+         * @since 3.0.0
+         */
+        public readonly bool $partial = false,
     ) {
     }
 

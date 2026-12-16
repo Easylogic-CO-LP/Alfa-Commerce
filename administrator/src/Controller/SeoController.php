@@ -11,8 +11,11 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper as FrontendAlfaHelper;
 use Exception;
 use Joomla\CMS\Application\CMSApplicationInterface;
@@ -34,6 +37,8 @@ use Joomla\Input\Input;
  */
 class SeoController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * Keep getResultObject() off the task map. It stays public only because the
      * seo.multilingual layout calls it on an instance; it is not a request endpoint.
@@ -61,19 +66,16 @@ class SeoController extends BaseController
      */
     public function getPreview()
     {
+        // Check for request forgeries, then the right to the form the preview belongs to.
+        $this->requireToken();
+        $this->requirePermission($this->mayPreview(itemType: RequestScalar::cmd($this->input, 'itemType')));
+
         // Ensure UTF-8 encoding for JSON response
         header('Content-Type: application/json; charset=utf-8');
 
-        // Check for request forgeries
-        $this->checkToken();
-
-        if (!$this->mayPreview(itemType: RequestScalar::cmd(Factory::getApplication()->getInput(), 'itemType'))) {
-            echo new JsonResponse(null, Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), true);
-            Factory::getApplication()->close();
-        }
+        $app = Factory::getApplication();
 
         try {
-            $app = Factory::getApplication();
             $input = $app->getInput();
 
             // Get form data with proper UTF-8 handling
@@ -111,14 +113,14 @@ class SeoController extends BaseController
             );
 
             // Render layout
-            $html = LayoutHelper::render('seo.preview', $displayData);
+            $html = LayoutHelper::render('seo.preview', $displayData, null, ['component' => 'com_alfa', 'client' => 1]);
 
             // Return JSON response with alias included
             echo new JsonResponse([
                 'html' => $html,
             ], Text::_('COM_ALFA_SEO_PREVIEW_SUCCESS'), false);
         } catch (Exception $e) {
-            echo new JsonResponse(null, $e->getMessage(), true);
+            echo new JsonResponse(null, ErrorText::of($e), true);
         }
 
         $app->close();
@@ -169,7 +171,7 @@ class SeoController extends BaseController
      */
     public function getResultObject($itemId = 0, $title = '', $metaTitle = '', $metaDesc = '', $alias = '', $defaultAlias = '', $content = '', $additionalContent = null, $focusKeyword = '', $itemType = 'category', $robots = '', $fieldJsSelectors = null)
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $config = $app->getConfig();
         $siteName = $config->get('sitename');
         $siteNameOnPageTitle = $app->get('sitename_pagetitles', 0);
@@ -717,7 +719,7 @@ class SeoController extends BaseController
      *
      * @since  1.0.0
      */
-    protected function calculateScore($checks)
+    protected function calculateScore(array $checks): int
     {
         if (empty($checks)) {
             return 0;
@@ -728,7 +730,7 @@ class SeoController extends BaseController
             $totalScore += $check['score'];
         }
 
-        return round($totalScore / count($checks));
+        return (int) round($totalScore / count($checks));
     }
 
     /**
@@ -755,7 +757,7 @@ class SeoController extends BaseController
         $cleanText = FrontendAlfaHelper::cleanContent($html, true, true, true);
 
         // If the text is empty after cleaning, return 0
-        if ($cleanText === '' || $cleanText === null) {
+        if ($cleanText === '') {
             return 0;
         }
 

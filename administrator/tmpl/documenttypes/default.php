@@ -54,10 +54,11 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
                 <?php else : ?>
-                <table class="table table-striped" id="documentTypesList">
+                <div class="table-responsive">
+                <table class="table table-striped" id="documentTypesList" data-name="com_alfa.documenttypes">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></th>
+                        <td class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
                         <th scope="col" class="w-1 text-center">
                             <?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
                         </th>
@@ -83,7 +84,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                             <td class="text-center">
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'documenttypes.', $canChange); ?>
                             </td>
-                            <td>
+                            <td class="has-context">
                                 <?php if ($canEdit) : ?>
                                 <a href="<?php echo Route::_('index.php?option=com_alfa&task=documenttype.edit&id=' . (int) $item->id); ?>">
                                     <strong><?php echo $this->escape($item->name !== null && $item->name !== '' ? $item->name : DocumentHelper::typeLabel((string) $item->alias)); ?></strong>
@@ -131,6 +132,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

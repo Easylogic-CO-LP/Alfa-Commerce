@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.document-types",
-    "version": 13,
+    "version": 14,
     "title": "COM_ALFA_GUIDEDTOUR_DOCUMENT_TYPES_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_DOCUMENT_TYPES_DESC",
     "extensions": [

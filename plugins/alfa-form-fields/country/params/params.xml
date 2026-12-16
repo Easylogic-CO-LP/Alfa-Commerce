@@ -5,13 +5,9 @@
 
 			<field
 				name="allowed_places"
-				type="categories"
+				type="places"
 				addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
-				model="places"
 				multiple="true"
-				showPath="false"
-				orderBy="name"
-				orderDir="asc"
 				layout="joomla.form.field.list-fancy-select"
 				label="PLG_ALFA_FORM_FIELDS_COUNTRY_PARAMS_ALLOWED_PLACES_LABEL"
 				description="PLG_ALFA_FORM_FIELDS_COUNTRY_PARAMS_ALLOWED_PLACES_DESC"
@@ -20,12 +16,8 @@
 
 			<field
 				name="default_place"
-				type="categories"
+				type="places"
 				addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
-				model="places"
-				showPath="false"
-				orderBy="name"
-				orderDir="asc"
 				layout="joomla.form.field.list-fancy-select"
 				label="PLG_ALFA_FORM_FIELDS_COUNTRY_PARAMS_DEFAULT_PLACE_LABEL"
 				description="PLG_ALFA_FORM_FIELDS_COUNTRY_PARAMS_DEFAULT_PLACE_DESC"

@@ -64,6 +64,8 @@ class CartrulesController extends ApiController
      */
     public function displayList()
     {
+        $this->boundListPage();
+
         $apiFilterInfo = $this->input->get('filter', [], 'array');
 
         if (\array_key_exists('search', $apiFilterInfo)) {
@@ -93,5 +95,17 @@ class CartrulesController extends ApiController
         }
 
         return parent::displayList();
+    }
+
+    /**
+     * A cart rule is deleted from the trash only, as the administrator's list of cart rules deletes it: a DELETE of a
+     * rule in another state answers 409; the list's Move to trash, POST v1/alfa/cartrules/state with state -2, moves
+     * it there first.
+     *
+     * @since  3.0.0
+     */
+    protected function deletesFromTrash(): bool
+    {
+        return true;
     }
 }

@@ -45,11 +45,16 @@ trait HasFailedCopyRedirect
     public function save($key = null, $urlVar = null)
     {
         $copy = $this->getTask() === 'save2copy';
-        $this->copyReachedValidation = false;
 
-        $saved = parent::save(key: $key, urlVar: $urlVar);
+        // normalizeRequestData() raises the flag while core saves; it belongs to this save alone.
+        try {
+            $saved = parent::save(key: $key, urlVar: $urlVar);
+            $reachedValidation = $this->copyReachedValidation;
+        } finally {
+            $this->copyReachedValidation = false;
+        }
 
-        if (!$copy || $saved || !$this->copyReachedValidation) {
+        if (!$copy || $saved || !$reachedValidation) {
             return $saved;
         }
 

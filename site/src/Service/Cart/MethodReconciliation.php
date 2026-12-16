@@ -71,7 +71,7 @@ final class MethodReconciliation
 
         if ($shipmentChoice->dropCurrent) {
             // A cart that stopped shipping drops its shipping method silently; so does a carrier the offer read
-            // withheld until the checkout gives a fact it needs (the country, the postcode: 2.2.2). One withheld for
+            // withheld until the checkout gives a fact it needs (the country, the postcode). One withheld for
             // its own answer about the destination the shopper gave is unchecked with that answer, as before.
             $withheld = $methods->withheld($chosenShipment);
 
@@ -79,6 +79,10 @@ final class MethodReconciliation
                 $methods->addNotice('shipment', $withheld === null
                     ? Text::sprintf('COM_ALFA_CART_SHIPMENT_NO_LONGER_AVAILABLE', $methods->name('shipment', $chosenShipment))
                     : self::refusalNotice($withheld, $methods->name('shipment', $chosenShipment)));
+
+                if ($withheld !== null) {
+                    $methods->withdrawChosen(id: $chosenShipment, answer: $withheld);
+                }
             }
 
             $this->rows->applyShipment(0, $at);
@@ -107,9 +111,10 @@ final class MethodReconciliation
             $quote = $this->computation->shipmentQuote();
 
             if (!$quote->available) {
-                // A carrier that waits for a fact the checkout has not given is set aside without a word (2.2.2).
+                // A carrier that waits for a fact the checkout has not given is set aside without a word.
                 if (!CartMethods::waitsForFact($quote)) {
                     $methods->addNotice('shipment', self::refusalNotice($quote, $methods->name('shipment', $chosenShipment)));
+                    $methods->withdrawChosen(id: $chosenShipment, answer: $quote);
                 }
 
                 $this->rows->applyShipment(0, $at);
@@ -157,7 +162,7 @@ final class MethodReconciliation
      * @param ShippingQuote $quote The carrier's answer.
      * @param string $name The carrier's name.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private static function refusalNotice(ShippingQuote $quote, string $name): string
     {

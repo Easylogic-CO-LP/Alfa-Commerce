@@ -12,11 +12,13 @@ namespace Alfa\Component\Alfa\Site\Helper;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\CalculateItemPriceEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SelectionRules;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
@@ -116,7 +118,7 @@ final class VariantHelper
 
     /**
      * Resolve the item's variant as resolveAndPrice() does, and overwrite the item's data with the active combination's,
-     * without pricing it: the storefront in catalogue-only mode (2.2.2, {@see ShopMode}), where no price is computed and
+     * without pricing it: the storefront in catalogue-only mode ({@see ShopMode}), where no price is computed and
      * the item's price is null. The cart and the administrator price through resolveAndPrice(), whatever the mode.
      *
      * @param object $item The item, with ->fields + ->combinations loaded.
@@ -126,7 +128,7 @@ final class VariantHelper
      * @param PriceContext|null $context The visitor's context; session when null.
      * @param int[]|null $shownFieldIds The fields a listing card draws (null = every field; see resolve()).
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public static function resolveWithoutPrice(object $item, array $selection, array $optionValueIds = [], array $payloads = [], ?PriceContext $context = null, ?array $shownFieldIds = null): void
     {
@@ -136,7 +138,7 @@ final class VariantHelper
     }
 
     /**
-     * Give an item its price as every template reads it (2.2.2): the result when a price applies at the quantity it was
+     * Give an item its price as every template reads it: the result when a price applies at the quantity it was
      * priced at, null when none does, so the price block and the sale badge draw nothing and no zero is shown. The
      * item also carries pricedFrom: for an item with no price there, the smallest quantity above it from which one
      * applies, else null. The one place the product page, the card, the single-card reload and the cart give an item
@@ -145,12 +147,13 @@ final class VariantHelper
      * @param object $item The item.
      * @param PriceResult|null $result The calculator's result; null when the item was not priced.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public static function priceOnto(object $item, ?PriceResult $result): void
     {
         $item->price = $result !== null && $result->isPriced() ? $result : null;
         $item->pricedFrom = $result !== null && !$result->isPriced() ? $result->pricedFrom() : null;
+        self::settleNotify(item: $item);
     }
 
     /**
@@ -237,7 +240,7 @@ final class VariantHelper
         // the cart layout only RENDERS it: no stock/policy/required logic in the
         // template, and the product page, its card and the cart all read the same
         // decision.
-        $item->cartState = self::buildCartState(item: $item, status: $status);
+        self::buildCartState(item: $item, status: $status);
 
         // Plugin price contributions: only when a configuration payload exists
         // (the default list cards submit none, so no plugin booting there).
@@ -261,45 +264,86 @@ final class VariantHelper
      * The COMPLETE state the add-to-cart button renders, resolved in the model so
      * the layout computes nothing. Two independent gates, both decided here:
      *
-     *   - STOCK: `salable` (can the shopper add this right now) and `showNotify`
-     *     (replace the buy UI with the "notify me" button). `salable` is the unit's
-     *     stock verdict read as a yes/no ({@see InventoryAvailabilityService::sellableStatus()}):
-     *     the one ledger rule the cart write paths, the catalogue predicate and the
-     *     kernel ceiling also apply. No verdict (an incomplete variant selection)
-     *     is not salable; the layout reads `->variant->complete` only to word the
-     *     hint (out of stock vs choose options). Notify is a plain-item concern only
-     *     (a variant's out-of-stock state is a per-value gray-out) and appears only
-     *     when genuinely unsalable AND the merchant chose it.
+     *   - STOCK: `salable` (can the shopper add this right now) and the "notify me"
+     *     button. `salable` is the unit's stock verdict read as a yes/no
+     *     ({@see InventoryAvailabilityService::sellableStatus()}): the one ledger rule the
+     *     cart write paths, the catalogue predicate and the kernel ceiling also apply. No
+     *     verdict (an incomplete variant selection) is not salable; the layout reads
+     *     `->variant->complete` only to word the hint (out of stock vs choose options).
+     *     The button is the unit's: the plain product, or the variant a complete
+     *     selection names. `notifyStock` says the unit cannot be bought now and its own
+     *     stock action (the variant's, else the product's) is Notify; `showNotify`, the
+     *     one the layouts read, adds that the unit could be bought once in stock: the shop
+     *     sells online and a price applies to the visitor ({@see self::settleNotify()}).
+     *     `mayNotify` says the product offers the button for some unit, so the page draws
+     *     the request window once ({@see StockAlertDialog}); `notifyCombination` and
+     *     `notifySelection` name the unit the request is for.
      *
      *   - REQUIRED FIELDS: `required` carries which configuration fields must be
      *     answered before adding ({@see ItemConfigurationHelper::requiredState()}):
      *     the ids/labels the client re-checks live and `ready` for the initial render.
      *
+     * Sets $item->cartState: {salable: bool, notifyStock: bool, showNotify: bool, mayNotify: bool,
+     * notifyCombination: int, notifySelection: array<int, int>, required: object}.
+     *
      * @param object $item The resolved item (->variant and ->fields set).
      * @param string|null $status The item's stock verdict, or null while the selection is incomplete.
      *
-     * @return object {salable: bool, showNotify: bool, required: object}
-     *
      * @since  2.0.0
      */
-    private static function buildCartState(object $item, ?string $status): object
+    private static function buildCartState(object $item, ?string $status): void
     {
         $hasVariants = $item->variant && !empty($item->variant->variantFieldIds);
         $salable = $status !== null && InventoryAvailabilityService::sellableStatus(status: $status);
 
-        $showNotify = !$hasVariants
-            && !$salable
-            && (new StockVisibilityPolicy())->effectiveAction(stored: $item->stock_action ?? null)
-                === StockVisibilityPolicy::ACTION_NOTIFY;
+        $policy = new StockVisibilityPolicy();
+        $active = $hasVariants ? ($item->variant->activeCombination ?? null) : null;
+        // The product's own stored action: the overlay keeps it while a variant's stands on the item.
+        $own = $item->_pristineOverlayBase['stock_action'] ?? ($item->stock_action ?? null);
+        // A variant's stock action: its own, NULL or empty inheriting the product's.
+        $actionOf = static fn (?object $combination): int => $policy->effectiveAction(
+            stored: $combination !== null && ($combination->stock_action ?? null) !== null && (string) $combination->stock_action !== '' ? $combination->stock_action : $own,
+        );
+        $mayNotify = $hasVariants
+            ? array_filter((array) ($item->combinations ?? []), static fn (object $combination): bool => $actionOf($combination) === StockVisibilityPolicy::ACTION_NOTIFY) !== []
+            : $actionOf(null) === StockVisibilityPolicy::ACTION_NOTIFY;
 
         $required = ItemConfigurationHelper::requiredState(item: $item, payloadLabel: Text::_('COM_ALFA_CART_CONFIGURATION'));
         $required['ready'] = $required['missing'] === [];
 
-        return (object) [
+        $item->cartState = (object) [
             'salable' => $salable,
-            'showNotify' => $showNotify,
+            'notifyStock' => $status !== null && !$salable && (!$hasVariants || $active !== null) && $actionOf($active) === StockVisibilityPolicy::ACTION_NOTIFY,
+            'showNotify' => false,
+            'mayNotify' => $mayNotify,
+            'notifyCombination' => $active !== null ? (int) $active->id : 0,
+            'notifySelection' => $active !== null ? array_map('intval', (array) ($item->variant->selection ?? [])) : [],
             'required' => (object) $required,
         ];
+        self::settleNotify(item: $item);
+    }
+
+    /**
+     * The notify button's last word, given where both of its facts are set: the unit's stock (resolve()) and its price
+     * (priceOnto()), whichever comes last. The button shows only where the unit could be bought once in stock: the shop
+     * sells online and a price applies to the visitor (at the quantity priced, or from a larger one). Without a price
+     * there is no add to cart, and in catalogue-only mode none; the request window is drawn only while the shop sells.
+     *
+     * @param object $item The item, its cart state set.
+     *
+     * @since  3.0.0
+     */
+    private static function settleNotify(object $item): void
+    {
+        $state = $item->cartState ?? null;
+
+        if (!\is_object($state) || !isset($state->notifyStock)) {
+            return;
+        }
+
+        $sells = ShopMode::sellsOnline();
+        $state->showNotify = $sells && $state->notifyStock && (($item->price ?? null) !== null || ($item->pricedFrom ?? null) !== null);
+        $state->mayNotify = $sells && $state->mayNotify;
     }
 
     /**
@@ -364,6 +408,25 @@ final class VariantHelper
         $unit = ItemFieldsHelper::unitStockFor(itemId: (int) ($item->id ?? 0), combinationId: (int) ($combinationId ?? 0));
 
         return $unit !== null && InventoryAvailabilityService::sellableStatus(status: self::unitStatus(unit: $unit));
+    }
+
+    /**
+     * The stock status the storefront shows for one unit of an item, as {@see self::resolve()} gives the displayed
+     * unit's: for a page that states every variant of the product, not only the one it displays. No query: the facts
+     * were loaded with the item.
+     *
+     * @param object $item The item (its facts are loaded with it).
+     * @param int|null $combinationId The combination, or null for the item itself.
+     *
+     * @return string STATUS_IN_STOCK, STATUS_BACKORDER or STATUS_OUT_OF_STOCK; out of stock for a pair that is no unit.
+     *
+     * @since  3.0.0
+     */
+    public static function stockStatusOf(object $item, ?int $combinationId): string
+    {
+        $unit = ItemFieldsHelper::unitStockFor(itemId: (int) ($item->id ?? 0), combinationId: (int) ($combinationId ?? 0));
+
+        return $unit !== null ? self::publicStatus(unit: $unit) : InventoryAvailabilityService::STATUS_OUT_OF_STOCK;
     }
 
     /**
@@ -517,12 +580,12 @@ final class VariantHelper
             return [];
         }
 
-        // Each field's own plugin, through the plugin helper (2.2.0, mode B).
+        // Each field's own plugin, through the plugin helper (targeted).
         $plugins = AlfaPluginHelper::get();
         $contributions = [];
 
         foreach ($item->fields as $field) {
-            // A field whose plugin is unavailable takes no part (2.2.0, A-C14B-9): unavailability, logged once per
+            // A field whose plugin is unavailable takes no part: unavailability, logged once per
             // request per plugin and never rethrown, so the cart page always loads; the cart refuses a line that
             // needs the field (ItemConfigurationHelper::unpricedFields()).
             $plugin = ItemConfigurationHelper::fieldPlugin(field: $field);
@@ -550,14 +613,12 @@ final class VariantHelper
                 $plugins->dispatchTo($plugin, $event);
 
                 foreach ($event->getContributions() as $contribution) {
-                    // Owner default: the collector knows the invoked plugin;
-                    // an unset source becomes the field's plugin element.
-                    // Every other field kept, suppliesBase included (2.2.2).
-                    if ($contribution->source === '') {
-                        $contribution = $contribution->withSource(source: (string) $field->type);
-                    }
-
-                    $contributions[] = $contribution;
+                    // The collector knows the invoked plugin and the field: an unset source becomes the field's
+                    // plugin element, and the line is the field's whatever the plugin says.
+                    $contributions[] = $contribution->withSource(
+                        source: $contribution->source !== '' ? $contribution->source : (string) $field->type,
+                        fieldId: (int) $field->id,
+                    );
                 }
             } catch (Throwable $e) {
                 // Loud in development (a half-written contribution throws with
@@ -568,7 +629,7 @@ final class VariantHelper
                 }
 
                 \Joomla\CMS\Log\Log::add(
-                    'Item price contribution failed (' . ($field->type ?? '?') . '): ' . $e->getMessage(),
+                    'Item price contribution failed (' . ($field->type ?? '?') . '): ' . ErrorText::of($e),
                     \Joomla\CMS\Log\Log::WARNING,
                     'com_alfa.pricing',
                 );
@@ -593,22 +654,45 @@ final class VariantHelper
     {
         $input = Factory::getApplication()->getInput();
 
+        return self::selectionOf(
+            selected: (array) $input->get('sel', [], 'array'),
+            options: (array) $input->get('opt', [], 'array'),
+            payloads: (array) $input->get('conf', [], 'array'),
+        );
+    }
+
+    /**
+     * A selection as the product's controls name it, read the one way: the variant values chosen (sel[fieldId] =
+     * valueId), the option values chosen (opt[fieldId] = valueId) and the plugins' payloads (conf[fieldId] = payload),
+     * each by field id. The request's (requestSelection()) and the REST API's order line's (its selection, options and
+     * payloads) are read here alike.
+     *
+     * @param array $selected The variant values, by field id.
+     * @param array $options The option values, by field id.
+     * @param array $payloads The payloads, by field id.
+     *
+     * @return array{selection: array<int, int>, optionValueIds: array<int, int>, payloads: array}
+     *
+     * @since  3.0.0
+     */
+    public static function selectionOf(array $selected, array $options, array $payloads): array
+    {
         $selection = [];
 
-        foreach ((array) $input->get('sel', [], 'array') as $fieldId => $valueId) {
+        foreach ($selected as $fieldId => $valueId) {
             $selection[(int) $fieldId] = (int) $valueId;
         }
 
-        $payloads = [];
+        $byField = [];
 
-        foreach ((array) $input->get('conf', [], 'array') as $fieldId => $payload) {
-            $payloads[(int) $fieldId] = $payload;
+        foreach ($payloads as $fieldId => $payload) {
+            $byField[(int) $fieldId] = $payload;
         }
 
         return [
             'selection' => $selection,
-            'optionValueIds' => array_map('intval', (array) $input->get('opt', [], 'array')),
-            'payloads' => $payloads,
+            'optionValueIds' => array_map('intval', $options),
+            'payloads' => $byField,
         ];
     }
 
@@ -624,7 +708,8 @@ final class VariantHelper
      * value's own field, which is no dimension, so an option field holds at
      * most the one value chosen for it; a payload when its field takes one
      * ({@see self::payloadFields()}). Everything else is dropped. A request
-     * the storefront's own controls post comes back as it was.
+     * the storefront's own controls post comes back as it was. The rule is
+     * {@see SelectionRules}, the one the related links are judged by.
      *
      * @param object $item The product, with its fields, options and combinations.
      * @param array $request The selection, as requestSelection() returns it.
@@ -635,26 +720,11 @@ final class VariantHelper
      */
     public static function offeredSelection(object $item, array $request): array
     {
-        $fields = (array) ($item->fields ?? []);
-        $dimensions = CombinationResolver::dimensionValues(fields: $fields, combinations: (array) ($item->combinations ?? []));
-        $fieldOf = [];
-
-        foreach ($fields as $field) {
-            foreach ((array) ($field->values ?? []) as $value) {
-                $fieldOf[(int) $value->id] = (int) $field->id;
-            }
-        }
-
-        $offered = [];
-
-        foreach ((array) ($item->options ?? []) as $option) {
-            $offered[(int) $option->value_id] = true;
-        }
-
+        $rules = SelectionRules::forItem(item: $item);
         $selection = [];
 
         foreach ((array) ($request['selection'] ?? []) as $fieldId => $valueId) {
-            if (isset($dimensions[(int) $fieldId])) {
+            if ($rules->isDimension(fieldId: (int) $fieldId)) {
                 $selection[(int) $fieldId] = (int) $valueId;
             }
         }
@@ -662,11 +732,8 @@ final class VariantHelper
         $optionValueIds = [];
 
         foreach ((array) ($request['optionValueIds'] ?? []) as $fieldId => $valueId) {
-            $fieldId = (int) $fieldId;
-            $valueId = (int) $valueId;
-
-            if (isset($offered[$valueId]) && ($fieldOf[$valueId] ?? null) === $fieldId && !isset($dimensions[$fieldId])) {
-                $optionValueIds[$fieldId] = $valueId;
+            if ($rules->offersOption(fieldId: (int) $fieldId, valueId: (int) $valueId)) {
+                $optionValueIds[(int) $fieldId] = (int) $valueId;
             }
         }
 
@@ -717,14 +784,10 @@ final class VariantHelper
      * Resolve the overlay lookups for a whole page of variant cards at once.
      *
      * WHY THIS EXISTS. {@see self::overlay()} needs two things per card (the
-     * combination's translated fields and its own gallery) and both were fetched
-     * one card at a time. The listing model batches every OTHER data kind for the
-     * page (media, item fields, prices) and then undid that three lines later, so
-     * the storefront's highest-traffic query grew with the number of variant cards
-     * on the page. MEASURED on the demo, ordering by id so the variant products
-     * land together: 1 card 26 queries, 2 cards 29, 4 cards 37, 5 cards 44, and
-     * flat at 44 once the page ran out of variant cards, which is the shape of an
-     * N+1 rather than of a bigger page.
+     * combination's translated fields and its own gallery). Fetched one card at a
+     * time, the storefront's highest-traffic query would grow with the number of
+     * variant cards on the page (an N+1), while the listing model batches every
+     * OTHER data kind for the page (media, item fields, prices).
      *
      * Calling this is an OPTIMISATION, never a requirement: overlay() still falls
      * back to its own single-row read for any combination it was not warmed with,
@@ -743,21 +806,11 @@ final class VariantHelper
             return;
         }
 
-        $langSuffix = self::overlayLangSuffix();
-        $missing = array_values(array_filter(
-            $ids,
-            static fn (int $id): bool => !isset(self::$overlayTranslations[$langSuffix . '|' . $id]),
-        ));
-
-        if ($missing !== []) {
-            // Every requested id is remembered, a combination with no translation as an
-            // empty row: it must count as "looked up and has none", or it would fall
-            // through to a per-card query on every render pass: the very thing this
-            // method exists to prevent.
-            foreach (self::readOverlayTranslations(ids: $missing) as $id => $row) {
-                self::$overlayTranslations[$langSuffix . '|' . $id] = $row;
-            }
-        }
+        // Every requested id is remembered, a combination with no translation as an
+        // empty row: it must count as "looked up and has none", or it would fall
+        // through to a per-card query on every render pass: the very thing this
+        // method exists to prevent.
+        self::ownTexts($ids);
 
         $needMedia = array_values(array_filter($ids, static fn (int $id): bool => !isset(self::$overlayMedia[$id])));
 
@@ -770,6 +823,35 @@ final class VariantHelper
                 self::$overlayMedia[$id] = $grouped[$id] ?? [];
             }
         }
+    }
+
+    /**
+     * The texts several combinations write over their product's, as {@see self::overlay()} lays them on it: each in the
+     * visitor's language, else in the default language's. One query for all of them, kept for the request.
+     *
+     * @param int[] $combinationIds The combinations.
+     *
+     * @return array<int, array<string, string>> Combination id => [name, short_desc, ... => text], only what it writes.
+     *
+     * @since  3.0.0
+     */
+    public static function ownTexts(array $combinationIds): array
+    {
+        $prefix = self::overlayLangSuffix() . '|';
+        $ids = array_values(array_unique(array_filter(array_map('intval', $combinationIds), static fn (int $id): bool => $id > 0)));
+        $missing = array_values(array_filter($ids, static fn (int $id): bool => !isset(self::$overlayTranslations[$prefix . $id])));
+
+        foreach ($missing === [] ? [] : self::readOverlayTranslations(ids: $missing) as $id => $row) {
+            self::$overlayTranslations[$prefix . $id] = $row;
+        }
+
+        $texts = [];
+
+        foreach ($ids as $id) {
+            $texts[$id] = self::$overlayTranslations[$prefix . $id] ?? [];
+        }
+
+        return $texts;
     }
 
     /**

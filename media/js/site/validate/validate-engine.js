@@ -24,6 +24,7 @@
  * `test(value, element)` returns a boolean, the same handler signature
  * Joomla's validator uses, so an existing handler ports verbatim.
  *
+ * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  */

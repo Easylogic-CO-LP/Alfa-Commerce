@@ -7,15 +7,15 @@
     <author>Agamemnon Fakas</author>
     <authorEmail>info@easylogic.gr</authorEmail>
     <authorUrl>https://easylogic.gr</authorUrl>
-    <!-- 2.0.0 is the first stable release and the schema baseline. script.php's preflight()
+    <!-- The first stable release is the schema baseline. script.php's preflight()
          reads the installed alfa.xml before any file is copied and REFUSES the install over
-         anything older than 2.0.0: the 1.x betas have no schema baseline to update from.
-         From 2.0.0 on Joomla tracks the schema through <update> below: an install records
+         anything older than the baseline: a pre-release beta has no schema baseline to update from.
+         From the baseline on, Joomla tracks the schema through <update> below: an install records
          the newest file in sql/updates/mysql, an update runs every file newer than the
          recorded version. A schema change therefore goes into install.mysql.utf8.sql (fresh
          installs) AND into a new sql/updates/mysql/<version>.sql (installed sites). -->
-    <version>2.2.1</version>
-    <description>The smartest,fastest and easiest ecommerce solution for companies developed with love by Easylogic.</description>
+    <version>3.0.0</version>
+    <description>COM_ALFA_XML_DESCRIPTION</description>
     <namespace path="src">Alfa\Component\Alfa</namespace>
 
     <scriptfile>script.php</scriptfile>
@@ -138,8 +138,14 @@
 
         <plugin  group="system" plugin="alfasync"/>
 
-        <!-- Alfa Commerce's console commands: alfa:tasks:run, alfa:tasks:prune, alfa:inventory:audit (2.2.0). -->
+        <!-- Alfa Commerce's console commands: alfa:tasks:run, alfa:tasks:prune, alfa:inventory:audit. -->
         <plugin group="console" plugin="alfa"/>
+
+        <!-- The shop's answers to Joomla's privacy requests: export, removal, and what is kept. -->
+        <plugin group="privacy" plugin="alfa"/>
+
+        <!-- What staff do in the shop, in Joomla's User Actions Log. -->
+        <plugin group="actionlog" plugin="alfa"/>
 
     </plugins>
 
@@ -147,7 +153,7 @@
         <module module="mod_alfa_cart" />
 		<module module="mod_alfa_search" />
         <module module="mod_alfa_filters" />
-        <module module="mod_alfa_items" />
+        <module module="mod_alfa_catalog" />
         <module module="mod_easy_articles" />
 	</modules>
 

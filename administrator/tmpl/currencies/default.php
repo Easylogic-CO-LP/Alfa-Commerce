@@ -16,6 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 
@@ -57,13 +58,15 @@ if ($saveOrder && !empty($this->items)) {
 // Plugin-contributed columns, grouped by the core column they anchor after. Empty when no
 // alfa* platform plugin contributed any, in which case every helper below emits nothing.
 $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name', 'code', 'id']);
-?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>				<table class="table table-striped" id="currencyList">
+?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
+				<div class="table-responsive">
+				<table class="table table-striped" id="currencyList" data-name="com_alfa.currencies">
 
 					<thead>
 					<tr>
-						<th class="w-1 text-center">
+						<td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-						</th>
+						</td>
 						
 					<?php if (isset($this->items[0]->ordering)): ?>
 					<th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -94,7 +97,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name'
 					<?php foreach ($this->items as $i => $item) :
 						$ordering   = ($listOrder == 'a.ordering');
 						$canEdit    = AlfaHelper::can(section: 'currencies', action: 'edit', user: $user);
-						$canCheckin = $canEdit; // check-in is part of editing
 						$canChange  = AlfaHelper::can(section: 'currencies', action: 'edit.state', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -126,9 +128,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name'
 								<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'currencies.', $canChange, 'cb'); ?>
 							</td><?php echo Columns::cells($columnsByAnchor, 'state', $item); ?>
 							
-							<td>
+							<td class="has-context">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'currencies.', $canCheckin); ?>
+									<?php echo RowLock::icon(index: $i, row: $item, list: 'currencies', user: $user); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=currency.edit&id='.(int) $item->id); ?>">
@@ -152,6 +154,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['state', 'name'
 					<?php endforeach; ?>
 					</tbody>
 				</table>
+				</div>
 
 				<?php echo $this->pagination->getListFooter(); ?>
 				<?php endif; ?>

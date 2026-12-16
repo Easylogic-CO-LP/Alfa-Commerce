@@ -6,34 +6,33 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
- * The products list in a modal, to pick one product (2.2.2): the field Modal_Item opens it (the product form's Related
- * tab). The list's own search, filters and ordering, kept apart from the products screen's (modal=1). A product's name
- * picks it through Joomla's modal-content-select script, as Joomla's own article picker does. As on the products screen,
- * published and unpublished products are listed, and archived or trashed ones through the status filter: a product may
- * be linked while it is not published.
+ * The products list in a modal, with the list's own search (a product's name or SKU), filters, ordering and pages,
+ * kept apart from the products screen's (modal=1). As on the products screen, published and unpublished products are
+ * listed, and archived or trashed ones through the status filter. It serves the field Modal_Item (the product form's
+ * Related tab) and the Product tab of the editor's Link window ({@see EditorLinks}): the name picks the product through
+ * Joomla's modal-content-select script, as Joomla's own article picker does. The field reads the product's number and
+ * name (data-id, data-title), the Link window its link (data-uri, the product's number and the category it goes
+ * through, EditorLinks::product()).
  *
  * @var \Alfa\Component\Alfa\Administrator\View\Items\HtmlView $this
  */
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Session\Session;
 
-$this->getDocument()->getWebAssetManager()
-    ->useScript('core')
-    ->useScript('modal-content-select');
+$this->getDocument()->getWebAssetManager()->useScript('core')->useScript('modal-content-select');
 
 $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn = $this->escape($this->state->get('list.direction'));
 $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2 => 'icon-archive'];
 ?>
 <div class="container-popup">
-    <form action="<?php echo Route::_('index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1&' . Session::getFormToken() . '=1'); ?>"
-          method="post" name="adminForm" id="adminForm">
+    <form action="<?php echo Route::_($this->pickAddress()); ?>" method="post" name="adminForm" id="adminForm">
 
         <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>
 
@@ -43,6 +42,7 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                 <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
             </div>
         <?php else : ?>
+            <div class="table-responsive">
             <table class="table table-sm">
                 <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_ITEMS_SELECT_A_PRODUCT'); ?></caption>
                 <thead>
@@ -64,12 +64,10 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                 <tbody>
                     <?php foreach ($this->items as $i => $item) : ?>
                         <?php
-                        // The name the field shows once picked, by the refusals' rule (ItemModel::nameForStaff()): the
-                        // product's name in the staff member's language, else its number.
+                        // The name the field shows, by the refusals' rule (ItemModel::nameForStaff()): the product's name
+                        // in the staff member's language, else its number.
                         $title = trim((string) ($item->name ?? '')) ?: '#' . (int) $item->id;
-                        $attributes = 'data-content-select data-content-type="com_alfa.item"'
-                            . ' data-id="' . (int) $item->id . '"'
-                            . ' data-title="' . $this->escape($title) . '"';
+                        $uri = EditorLinks::product(itemId: (int) $item->id, categoryId: EditorLinks::productCategory(row: $item));
                         ?>
                         <tr class="row<?php echo $i % 2; ?>">
                             <td class="text-center">
@@ -78,7 +76,9 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                                 </span>
                             </td>
                             <th scope="row">
-                                <a class="select-link" href="javascript:void(0)" <?php echo $attributes; ?>>
+                                <a class="select-link" href="javascript:void(0)" data-content-select data-content-type="com_alfa.item"
+                                   data-id="<?php echo (int) $item->id; ?>" data-title="<?php echo $this->escape($title); ?>"
+                                   data-uri="<?php echo $this->escape($uri); ?>">
                                     <?php echo $this->escape($title); ?>
                                 </a>
                                 <?php if (!empty($item->categories)) : ?>
@@ -93,6 +93,7 @@ $iconStates = [-2 => 'icon-trash', 0 => 'icon-unpublish', 1 => 'icon-publish', 2
                     <?php endforeach; ?>
                 </tbody>
             </table>
+            </div>
 
             <?php echo $this->pagination->getListFooter(); ?>
         <?php endif; ?>

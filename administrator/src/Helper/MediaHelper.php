@@ -1,10 +1,9 @@
 <?php
 
 /**
- * @version    CVS: 1.0.0
- * @package    Com_Test
- * @author     Agamemnon <info@easylogic.gr>
- * @copyright  2024 Agamemnon
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
@@ -19,20 +18,27 @@ use Alfa\Component\Alfa\Administrator\Event\Media\BeforeProcessEvent;
 use Alfa\Component\Alfa\Administrator\Event\Media\ThumbnailEvent;
 use Alfa\Component\Alfa\Administrator\Event\Media\ValidateEvent;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaFetch;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaLimits;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaUrls;
 use Exception;
 use FilesystemIterator;
+use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\AbstractEvent;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\OutputFilter;
+use Joomla\CMS\Helper\MediaHelper as CmsMediaHelper;
 use Joomla\CMS\HTML\HTMLHelper;
+use Joomla\CMS\Image\Image;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Uri\Uri;
+use Joomla\CMS\Log\Log;
 use Joomla\Filesystem\File;
 use Joomla\Filesystem\Folder;
 use Joomla\String\StringHelper;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use RuntimeException;
 use Throwable;
 
 class MediaHelper
@@ -47,7 +53,7 @@ class MediaHelper
 
     /**
      * What getMediaData() has read in this request, by origin, items and options. Emptied by every write of media
-     * rows (2.2.1): a request that reads an item's media, saves them and reads them again (a REST PATCH, which answers
+     * rows: a request that reads an item's media, saves them and reads them again (a REST PATCH, which answers
      * with the saved record) is answered with what is stored, not with what was read before the save.
      *
      * @var array<string, array>
@@ -57,7 +63,7 @@ class MediaHelper
 
     /**
      * The longest image description (alt) a media row holds: its column is varchar(75). The tile's input, saveMedia
-     * and the API's media rows all hold to it, so a longer one never fails a gallery save (2.2.0).
+     * and the API's media rows all hold to it, so a longer one never fails a gallery save.
      *
      * @var int
      * @since  2.2.0
@@ -65,8 +71,40 @@ class MediaHelper
     public const ALT_MAX_LENGTH = 75;
 
     /**
-     * The thumbnail box a site uses when it stores none (2.2.0: 500 x 500; Options' default and the installer's,
-     * ComponentOptions::DEFAULTS).
+     * The types a media row is written as: image, a picture of the site's files (uploaded, picked, or fetched from an
+     * address and stored), and url, an outside address shown from there. The tile posts one of them (layouts
+     * mediazone/item.php), saveMedia() treats a row of url as an address and any other as a file, and the API's
+     * media rows take only these ({@see \Alfa\Component\Alfa\Api\Controller\HasApiGuards::normaliseMediaRow()}).
+     * A read without media shows a row of type placeholder, which is never written.
+     *
+     * @var list<string>
+     * @since  3.0.0
+     */
+    public const TYPES = ['image', 'url'];
+
+    /**
+     * The longest file name a folder takes, in bytes, its extension included (255 on the Linux file systems a shop runs
+     * on, ext4 and XFS).
+     *
+     * @var int
+     * @since  3.0.0
+     */
+    private const FILE_NAME_BYTES = 255;
+
+    /**
+     * The longest path or address of an image the shop keeps, in characters: #__alfa_media.path (an image's folder, a
+     * slash and its file name, or an outside image's address whole), thumbnail and source_url (the address an image was
+     * fetched from) each hold this many. A file name is cut to the room it leaves after the folder, and an address
+     * longer than it is refused.
+     *
+     * @var int
+     * @since  3.0.0
+     */
+    public const PATH_LENGTH = 2048;
+
+    /**
+     * The thumbnail box a site uses when it stores none (500 x 500; the Options form's default, which an
+     * installation stores, ComponentOptions::defaults()).
      *
      * @var int
      * @since  2.2.0
@@ -74,7 +112,63 @@ class MediaHelper
     public const THUMBNAIL_BOX = 500;
 
     /**
-     * A row's thumbnail_origin when its thumbnail was made from the row's own image (2.2.0): the Recreate thumbnails job
+     * The smallest side of the thumbnail box: the Options fields refuse less, and thumbnailBox() reads a
+     * stored side below it as this.
+     *
+     * @var int
+     * @since  3.0.0
+     */
+    public const THUMBNAIL_BOX_MIN = 100;
+
+    /**
+     * The placeholder image the package ships: what a gallery image with no thumbnail of its own is drawn as when the
+     * site sets no placeholder of its own in Options, Images.
+     *
+     * @var string
+     * @since  3.0.0
+     */
+    public const PLACEHOLDER = 'media/com_alfa/images/placeholders/no-image.webp';
+
+    /**
+     * The largest side of the thumbnail box: the Options fields refuse more, and thumbnailBox() reads a
+     * stored side above it as this.
+     *
+     * @var int
+     * @since  3.0.0
+     */
+    public const THUMBNAIL_BOX_MAX = 5000;
+
+    /**
+     * What GD takes, in bytes a pixel of the image, to decode an image for its thumbnail, by image type: PHP's peak
+     * around a thumbnail's making less the usage before it, measured at 1500, 2500 and 3500 px a side and fitted, for the
+     * worst variant of each format: a PNG with alpha 8.61 (libpng's buffer of the whole image, then GD's own 4 bytes), a
+     * JPEG 4.61 (progressive the same), a WebP 4.61 (alpha the same), a GIF 1.05; rounded up. A type not measured reads
+     * as a PNG, the most.
+     *
+     * @var array<int, float>
+     * @since  3.0.0
+     */
+    private const DECODE_BYTES_PER_PIXEL = [IMAGETYPE_PNG => 8.7, IMAGETYPE_JPEG => 4.7, IMAGETYPE_WEBP => 4.7, IMAGETYPE_GIF => 1.1];
+
+    /**
+     * What a decode takes whatever its size, beyond the thumbnail's own canvas (the measured fit's fixed part, rounded
+     * up), in bytes.
+     *
+     * @var int
+     * @since  3.0.0
+     */
+    private const DECODE_FIXED = 4194304;
+
+    /**
+     * The margin over the measured need: a quarter more.
+     *
+     * @var float
+     * @since  3.0.0
+     */
+    private const DECODE_SAFETY = 1.25;
+
+    /**
+     * A row's thumbnail_origin when its thumbnail was made from the row's own image: the Recreate thumbnails job
      * may make it again.
      *
      * @var string
@@ -83,13 +177,22 @@ class MediaHelper
     public const THUMBNAIL_FROM_IMAGE = 'image';
 
     /**
-     * A row's thumbnail_origin when its thumbnail is a picture the merchant chose on the tile (2.2.0): the Recreate
-     * thumbnails job leaves it as it is. A row written before 2.2.0 stores neither (NULL).
+     * A row's thumbnail_origin when its thumbnail is a picture the merchant chose on the tile: the Recreate
+     * thumbnails job leaves it as it is. A row written before thumbnail origins were recorded stores neither (NULL).
      *
      * @var string
      * @since  2.2.0
      */
     public const THUMBNAIL_CHOSEN = 'chosen';
+
+    /**
+     * The kinds of leftover media Tools > Media deletes all of at once ({@see self::deleteAll()}): the rows whose
+     * product, category, manufacturer, combination or method is gone (orphan), the rows whose file is gone (missing),
+     * and the upload files no row names (untracked).
+     *
+     * @since  3.0.0
+     */
+    public const LEFTOVERS = ['orphan', 'missing', 'untracked'];
 
     /**
      * Standard image MIME types accepted out of the box.
@@ -279,8 +382,8 @@ class MediaHelper
      * The effective ceiling is the smaller of PHP's upload_max_filesize and
      * post_max_size (a single uploaded file must fit inside the whole POST body).
      * A directive of 0 means "unlimited" and is ignored; if both are unlimited
-     * this returns 0. Used to keep the client-side drop gate aligned with what the
-     * server can really accept, instead of an arbitrary hard-coded cap.
+     * this returns 0. An upload takes the smaller of this and Joomla's Media
+     * limit ({@see MediaLimits::upload()}), which the drop gates are given.
      *
      * @return int Effective max upload size in bytes (0 = unlimited).
      *
@@ -319,8 +422,8 @@ class MediaHelper
      *
      * Storage stays relative + portable (the `path` column, which the admin save
      * round-trips and the server uses as JPATH_ROOT . '/' . path for file ops);
-     * this builds the absolute URL by prefixing the live site base (Uri::root(),
-     * which honours root / subfolder / subdomain installs). Values that are
+     * this builds the absolute URL by prefixing the site's root (SiteAddress::root(),
+     * which honours root / subfolder / subdomain installs, and the command line). Values that are
      * already absolute (external `type=url` media (http/https), protocol-relative
      * URLs, or data URIs) are returned untouched.
      *
@@ -343,7 +446,54 @@ class MediaHelper
             return $path;
         }
 
-        return rtrim(Uri::root(), '/') . '/' . ltrim($path, '/');
+        return SiteAddress::root() . ltrim($path, '/');
+    }
+
+    /**
+     * A media file's address as a page draws it: the address of one of this site's files (as toUrl() makes it)
+     * with a version of the file itself, as getMediaData() gives every reader an image's url and every thumbnail_url:
+     * ?v= a short digest of its modification time, size and inode, so a file written again under a name the browser has
+     * seen (a thumbnail made again, an image uploaded again under the name of one deleted) is never drawn from the
+     * browser's cache. Any other address (another site's, a blob, a data URI, one with its own query or fragment such as
+     * a library pick's joomlaImage part, one holding a NUL byte, which no file is named with) and a file that is not
+     * there are returned as they are. The stored paths and the form values stay as they are: this is the address a page
+     * draws, never one it posts back.
+     *
+     * @param string|null $url The address, absolute (toUrl()).
+     *
+     * @return string The address to draw.
+     *
+     * @since  3.0.0
+     */
+    public static function displayUrl(?string $url): string
+    {
+        $url = trim((string) $url);
+        $root = SiteAddress::root();
+
+        if (!str_starts_with($url, $root)) {
+            return $url;
+        }
+
+        $relative = substr($url, \strlen($root));
+
+        if ($relative === '' || strpbrk($relative, "?#\0") !== false || str_contains($relative, '..')) {
+            return $url;
+        }
+
+        $stat = @stat(JPATH_ROOT . '/' . $relative);
+
+        return $stat === false ? $url : $url . '?v=' . substr(md5($stat['mtime'] . ':' . $stat['size'] . ':' . $stat['ino']), 0, 10);
+    }
+
+    /**
+     * Whether an image's file leaves the server with its record, when the image is removed or what it belongs to is
+     * deleted: Options, Images, Complete Media Deletion, on by default.
+     *
+     * @since  3.0.0
+     */
+    public static function deletesFiles(): bool
+    {
+        return (bool) ComponentHelper::getParams('com_alfa')->get('media_full_deletion', 1);
     }
 
     /**
@@ -353,8 +503,8 @@ class MediaHelper
      * manufacturer / item / category doesn't leave orphaned media rows + files.
      *
      * The rows go in the caller's transaction, when one is open; once it has committed, the plugins hear
-     * onAlfaMediaBeforeDelete with the rows and then the files go (2.2.1: before, this path told no plugin and
-     * took the files at once, so a delete rolled back had lost them). With no transaction open, both follow at once.
+     * onAlfaMediaBeforeDelete with the rows and then the files go, so a delete rolled back keeps them. With no
+     * transaction open, both follow at once.
      *
      * @param int[] $itemIds Entity ids whose media should be removed.
      * @param string $origin Media origin ('item' | 'category' | 'manufacturer' | 'combination' | 'payment' | 'shipment').
@@ -396,10 +546,7 @@ class MediaHelper
 
         self::$mediaRead = [];
 
-        // The single "Complete Media Deletion" setting (media_full_deletion) governs
-        // whether removing media also deletes the file from disk: both here (whole
-        // entity deleted) and in saveMedia (a single image removed). On by default.
-        $withFiles = (bool) ComponentHelper::getParams('com_alfa')->get('media_full_deletion', 1);
+        $withFiles = self::deletesFiles();
 
         PostCommit::defer(
             db: $db,
@@ -471,7 +618,8 @@ class MediaHelper
                     ->whereIn($db->quoteName('id'), $batch),
             )->execute();
 
-            $deleted += count($batch);
+            // The rows there were, never the ids asked: an id of a row already gone deletes nothing.
+            $deleted += \count($rows);
         }
 
         self::$mediaRead = [];
@@ -481,7 +629,7 @@ class MediaHelper
 
     /**
      * Delete the local files of these rows, each only when no other media row names it as its path or its thumbnail
-     * (2.2.0: two rows may name one file, a pick of an image already in the save folder or a tile thumbnail taken
+     * (two rows may name one file, a pick of an image already in the save folder or a tile thumbnail taken
      * from it, and deleting one row must never take the other's image). The rows themselves are the caller's to
      * delete; a file that only they name goes, a file another row names stays. External URLs and empty columns are
      * skipped; a file that is missing or locked never blocks the delete.
@@ -546,7 +694,7 @@ class MediaHelper
     }
 
     /**
-     * Which of these files another media row names as its path or its thumbnail (2.2.0): every row but the given
+     * Which of these files another media row names as its path or its thumbnail: every row but the given
      * ones, a stored value with or without its leading slash.
      *
      * @param string[] $files Site-relative files, no leading slash.
@@ -591,7 +739,7 @@ class MediaHelper
 
     /**
      * Whether a site-relative file lies inside a folder: the folder's own path followed by a separator, so a save
-     * folder images/commerce never takes in images/commerce-old (2.2.0).
+     * folder images/commerce never takes in images/commerce-old.
      *
      * @param string $file Site-relative file.
      * @param string $folder Site-relative folder.
@@ -605,6 +753,28 @@ class MediaHelper
         $folder = trim($folder, '/');
 
         return $folder !== '' && str_starts_with(ltrim($file, '/'), $folder . '/');
+    }
+
+    /**
+     * Delete every leftover of a kind, as Tools > Media's Delete all buttons: every orphan row or every row whose file
+     * is missing with its files, or every untracked upload file.
+     *
+     * @param string $kind One of {@see self::LEFTOVERS}.
+     *
+     * @return int The rows deleted (orphan, missing) or the files deleted (untracked).
+     *
+     * @throws InvalidArgumentException When the kind is none of them.
+     *
+     * @since  3.0.0
+     */
+    public static function deleteAll(string $kind): int
+    {
+        return match ($kind) {
+            'orphan' => self::deleteMediaByIds(self::findOrphanMediaIds()),
+            'missing' => self::deleteMediaByIds(self::findMissingFileMediaIds()),
+            'untracked' => self::deleteUntrackedFiles(array_map(static fn (object $file): string => $file->path, self::findUntrackedFiles())),
+            default => throw new InvalidArgumentException('A kind of leftover media is one of ' . implode(', ', self::LEFTOVERS) . ' (given: ' . $kind . ').'),
+        };
     }
 
     /**
@@ -691,7 +861,7 @@ class MediaHelper
     public static function getUploadRoot(): string
     {
         $saveFolder = ltrim(
-            (string) ComponentHelper::getParams('com_alfa')->get('media_save_location', 'images/commerce'),
+            (string) ComponentHelper::getParams('com_alfa')->get('media_save_location', '/images/commerce'),
             '/',
         );
 
@@ -840,14 +1010,17 @@ class MediaHelper
      * @param int $itemId The ID of the parent item these media belong to.
      * @param string $mediaOrigin Identifier for the media origin based on model name (e.g., 'item', 'category').
      * @param string $customFileName Reserved (alias-based naming is no longer a component setting).
+     * @param int $copiedFrom The record this one is a copy of (its form's Save as Copy, the REST API's copy); 0 for
+     *                        any other save. A copy's tiles are the original's rows: each one kept becomes the copy's
+     *                        own row of the same image, and the original's rows stay as they are.
      *
      * @throws Exception
      * @since  1.0.0
      */
-    public static function saveMedia(array $mediaData, array $droppedMedia, int $itemId, string $mediaOrigin, string $customFileName = ''): true
+    public static function saveMedia(array $mediaData, array $droppedMedia, int $itemId, string $mediaOrigin, string $customFileName = '', int $copiedFrom = 0): true
     {
         try {
-            return self::writeMedia($mediaData, $droppedMedia, $itemId, $mediaOrigin);
+            return self::writeMedia($mediaData, $droppedMedia, $itemId, $mediaOrigin, $copiedFrom);
         } finally {
             self::$mediaRead = [];
         }
@@ -860,41 +1033,50 @@ class MediaHelper
      * @param array $droppedMedia The array for drag-and-dropped files.
      * @param int $itemId The ID of the parent item these media belong to.
      * @param string $mediaOrigin Identifier for the media origin based on model name (e.g., 'item', 'category').
+     * @param int $copiedFrom The record this one is a copy of; 0 for any other save.
      *
      * @throws Exception
      * @since  2.2.1
      */
-    private static function writeMedia(array $mediaData, array $droppedMedia, int $itemId, string $mediaOrigin): true
+    private static function writeMedia(array $mediaData, array $droppedMedia, int $itemId, string $mediaOrigin, int $copiedFrom = 0): true
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
 
         // configuration
         $params = ComponentHelper::getParams('com_alfa');
 
-        $saveFolder = ltrim($params->get('media_save_location', 'images/commerce'), '/');
+        $saveFolder = ltrim($params->get('media_save_location', '/images/commerce'), '/');
         $absolutePath = JPATH_ROOT . '/' . $saveFolder;
 
         if (!Folder::exists($absolutePath)) {
             Folder::create($absolutePath);
         }
 
-        $urlDefaultThumbnail = trim($params->get('media_url_thumbnail', ''));
+        $urlDefaultThumbnail = trim($params->get('media_url_thumbnail', 'media/com_alfa/images/placeholders/url.webp'));
         $allowedMimes = self::resolveAllowedMimes($params->get('media_mime'));
 
         $dropIndex = 0;
         $ordering = 0;
 
-        // The stored path and thumbnail of every existing row the form sends: a tile left as it was keeps its own
-        // thumbnail, and only its own (processThumbnail()).
+        // The images a REST API client gave as addresses that this save does not fetch itself: a background job fetches
+        // them once the save has committed (MediaUrls::queue()), each at the place it was given.
+        $queued = [];
+
+        // The stored rows the form sends, read whole: a tile left as it was keeps its own thumbnail, and only its own
+        // (processThumbnail()). Only the record's own rows are read, and a copy's original's: a row of another record is
+        // never changed or deleted by this one's save, whatever id is posted.
         $existingIds = array_values(array_filter(
             array_map('intval', array_filter(array_keys($mediaData), static fn ($id): bool => !str_contains((string) $id, 'new-'))),
             static fn (int $id): bool => $id > 0,
         ));
-        $stored = $existingIds === [] ? [] : ($db->setQuery(
+        $owners = array_values(array_unique(array_filter([$itemId, $copiedFrom], static fn (int $id): bool => $id > 0)));
+        $stored = $existingIds === [] || $owners === [] ? [] : ($db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'path', 'thumbnail']))
+                ->select('*')
                 ->from($db->quoteName('#__alfa_media'))
-                ->whereIn($db->quoteName('id'), $existingIds),
+                ->whereIn($db->quoteName('id'), $existingIds)
+                ->whereIn($db->quoteName('item_id'), $owners)
+                ->where($db->quoteName('origin') . ' = ' . $db->quote($mediaOrigin)),
         )->loadObjectList('id') ?: []);
 
         foreach ($mediaData as $id => $media) {
@@ -902,7 +1084,7 @@ class MediaHelper
             $isNew = str_contains($id, 'new-');
             $alt = self::cappedAlt(alt: (string) ($media['alt'] ?? ''));
             $finalThumbnail = '';
-            // What the thumbnail was made from (2.2.0): the row's own image, or a picture chosen on the tile; null for
+            // What the thumbnail was made from: the row's own image, or a picture chosen on the tile; null for
             // none. An existing row's tile left as it was keeps its stored origin ($keepOrigin).
             $thumbnailOrigin = null;
             $keepOrigin = false;
@@ -912,8 +1094,28 @@ class MediaHelper
             $isPicker = str_starts_with($media['source'], 'picker:');
             $isUrl = $media['type'] == 'url';
 
+            // An outside image's address is kept whole: one longer than the column holds is refused, by its pointer
+            // over the REST API, and its row is not written; the save stands with everything else.
+            if ($isUrl && mb_strlen((string) $media['source'], 'UTF-8') > self::PATH_LENGTH) {
+                self::refuseLongAddress(pointer: (string) ($media['pointer'] ?? ''), url: (string) $media['source']);
+                $ordering++;
+
+                continue;
+            }
+
+            // An image a REST API client gave as an address: fetched before the save (its token names the file this
+            // request fetched), or left for the background job.
+            $fetched = $isNew && isset($media['fetched']) ? MediaUrls::take(token: (string) $media['fetched']) : null;
+
+            if ($isNew && !isset($media['fetched']) && (string) ($media['fetch'] ?? '') !== '') {
+                $queued[] = ['url' => (string) $media['fetch'], 'alt' => $alt, 'ordering' => $ordering, 'pointer' => (string) ($media['pointer'] ?? '')];
+                $ordering++;
+
+                continue;
+            }
+
             // The tile's own thumbnail, for every non-blob source (a blob thumbnail is the dropped file's own, made below
-            // from the stored image). Made only once the image it belongs to stands (2.2.1): a new image after
+            // from the dropped file itself). Made only once the image it belongs to stands: a new image after
             // its own checks and its store, a URL after its scheme check, an existing row only when it is kept. Before,
             // it was made first, so an image refused afterwards had already written a thumbnail no row names and had
             // told onAlfaMediaThumbnail of it.
@@ -948,9 +1150,11 @@ class MediaHelper
             if ($isNew) {
                 $src = '';
                 $nameForFile = '';
+                // The image's format as its own bytes say (validatedImageExtension()), once it is accepted.
+                $safeExtension = '';
 
                 // FIND THE UNIQUE NAME FOR THE FILE
-                // The image's name as staff gave it, for a refusal (2.2.1).
+                // The image's name as staff gave it, for a refusal.
                 $sourceName = '';
 
                 if ($isDrop) { // Dropped Media Handler
@@ -962,6 +1166,20 @@ class MediaHelper
                         $noError = $file['error'] === 0;
 
                         $dropIndex++; //keep track of the ordering sequence
+
+                        // Joomla's Media limit within PHP's (MediaLimits::upload()): the Images tab and a variant's
+                        // cell refuse a larger file before the save, and the save refuses it here, in the same words.
+                        $limit = MediaLimits::upload();
+                        $bytes = $noError ? (int) @filesize((string) $file['tmp_name']) : 0;
+
+                        if ($limit > 0 && $bytes > $limit) {
+                            Factory::getApplication()->enqueueMessage(
+                                Text::sprintf('COM_ALFA_MEDIA_FILE_TOO_LARGE', htmlspecialchars($sourceName, ENT_QUOTES, 'UTF-8'), MediaLimits::megabytes($bytes), MediaLimits::megabytes($limit)),
+                                'error',
+                            );
+                            $noError = false;
+                        }
+
                         if ($noError) {
                             // Authoritative server-side check: the stored extension is
                             // derived from the file's real magic bytes (NOT the client
@@ -970,7 +1188,7 @@ class MediaHelper
 
                             if ($safeExtension === null) {
                                 Factory::getApplication()->enqueueMessage(
-                                    Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', $file['name']),
+                                    Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', htmlspecialchars((string) $file['name'], ENT_QUOTES, 'UTF-8')),
                                     'error',
                                 );
                             } else {
@@ -985,9 +1203,28 @@ class MediaHelper
                             }
                         }
                     }
+                } elseif ($fetched !== null) { // An image fetched from the address a REST API client gave
+                    $sourceName = $fetched['name'];
+
+                    // The same check as a drop: the stored extension comes from the file's content, never its name.
+                    $safeExtension = self::validatedImageExtension($fetched['file'], $allowedMimes);
+
+                    if ($safeExtension === null) {
+                        MediaUrls::refuse(pointer: (string) ($media['pointer'] ?? ''), url: $fetched['url'], reason: 'its content is not an image of a type the shop takes (Options, Images, Allowed Image Types)');
+                        @unlink($fetched['file']);
+                        $ordering++;
+                        continue;
+                    }
+
+                    $src = $fetched['file'];
+                    $nameForFile = self::getUniqueFilename(
+                        name:           $fetched['name'],
+                        basePath:       $absolutePath,
+                        outputFormat:   $safeExtension,
+                    );
                 } elseif ($isPicker) { // Joomla Media Picker Handler
                     $cleanPath = HTMLHelper::cleanImageURL($media['source']);
-                    // The media field stores a URL: a file name with a space arrives as %20 (2.2.0).
+                    // The media field stores a URL: a file name with a space arrives as %20.
                     $cleanPath = rawurldecode(str_replace('picker://', '', $cleanPath->url));
                     $sourceName = basename($cleanPath);
 
@@ -998,7 +1235,7 @@ class MediaHelper
                     // API caller referencing (and copying) images from
                     // administrator/ or any other non-media folder.
                     // The media folders are mediaRoots(), the one definition a
-                    // thumbnail's source is held to as well (2.2.1).
+                    // thumbnail's source is held to as well.
                     $realSrc = realpath(JPATH_ROOT . '/' . $cleanPath);
                     $withinRoot = false;
 
@@ -1019,7 +1256,7 @@ class MediaHelper
 
                     if ($safeExtension === null) {
                         Factory::getApplication()->enqueueMessage(
-                            Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', basename($cleanPath)),
+                            Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', htmlspecialchars(basename($cleanPath), ENT_QUOTES, 'UTF-8')),
                             'error',
                         );
                     } else {
@@ -1043,7 +1280,7 @@ class MediaHelper
                     // AJAX preview endpoint, which API writes never reach).
                     if (!self::isSafeRemoteUrl((string) ($media['source'] ?? ''))) {
                         Factory::getApplication()->enqueueMessage(
-                            Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', (string) ($media['source'] ?? '')),
+                            Text::sprintf('COM_ALFA_MEDIA_ERROR_INVALID_IMAGE', htmlspecialchars((string) ($media['source'] ?? ''), ENT_QUOTES, 'UTF-8')),
                             'error',
                         );
                         $ordering++;
@@ -1079,7 +1316,12 @@ class MediaHelper
                         );
 
                         if ($valid === false) {
-                            // Skip this file; the error was already enqueued.
+                            // Skip this file; the error was already enqueued. An image fetched from an address is
+                            // refused in the REST answer too, as every image of the write that is not stored is.
+                            if ($fetched !== null) {
+                                MediaUrls::refuse(pointer: (string) ($media['pointer'] ?? ''), url: $fetched['url'], reason: 'a plugin of the shop refused it before it was stored');
+                            }
+
                             $ordering++;
                             continue;
                         }
@@ -1111,13 +1353,18 @@ class MediaHelper
                                 $storeOk = false;
                             }
                         } elseif ($relativeDest === '' || !is_file(JPATH_ROOT . '/' . $relativeDest)) {
-                            // A plugin that claims the image and writes no file gets no row (2.2.1): the row
+                            // A plugin that claims the image and writes no file gets no row: the row
                             // would name a file that is not there, a broken image on the storefront.
                             Factory::getApplication()->enqueueMessage(
                                 Text::sprintf('COM_ALFA_MEDIA_ERROR_PROCESSED_NO_FILE', htmlspecialchars($sourceName, ENT_QUOTES, 'UTF-8')),
                                 'error',
                             );
                             $storeOk = false;
+                        }
+
+                        // An image fetched from an address that could not be stored is refused in the REST answer.
+                        if (!$storeOk && $fetched !== null) {
+                            MediaUrls::refuse(pointer: (string) ($media['pointer'] ?? ''), url: $fetched['url'], reason: 'it could not be stored');
                         }
 
                         // CORE concern: the dominant colour is the image-load placeholder
@@ -1130,17 +1377,23 @@ class MediaHelper
                             $tileThumbnail();
                         }
 
-                        // A new image with no thumbnail of its own gets one from its stored main
-                        // image: a drop (its blob URL is browser-only and unreachable server-side)
-                        // and an API pick that names none (2.2.0: every image's thumbnail is real).
-                        // On subsequent saves the thumbnail is the row's own, which the
-                        // processThumbnail() call at the top of the loop keeps.
+                        // A new image with no thumbnail of its own gets one: a drop (its blob URL is
+                        // browser-only and unreachable server-side) and an API pick that names none
+                        // (every image's thumbnail is real). It is made from the image as staff
+                        // gave it: the dropped file, the picked library file, read as an
+                        // allowed image from its own bytes above, not from the stored image, which a
+                        // plugin may have made smaller, so its detail never depends on that plugin; the
+                        // thumbnail plugins still set its format and quality. It is named after the
+                        // stored image, in the original's format. On subsequent saves the thumbnail is
+                        // the row's own, which the processThumbnail() call at the top of the loop keeps.
                         if ($storeOk && ((str_contains($media['thumbnail'], 'blob:') && $isDrop) || $finalThumbnail === '')) {
-                            $finalThumbnail = self::processThumbnail(
-                                rawThumbnail:       $relativeDest,
-                                defaultThumbPath:   $urlDefaultThumbnail,
-                                absolutePath:       $absolutePath,
-                                params:             $params,
+                            $guarded = false;
+                            $finalThumbnail = self::writeThumbnail(
+                                source:     $src,
+                                dest:       self::thumbnailDestination(source: pathinfo($relativeDest, PATHINFO_FILENAME) . '.' . $safeExtension, absolutePath: $absolutePath),
+                                params:     $params,
+                                guarded:    $guarded,
+                                sourceName: $isDrop ? $sourceName : '',
                             );
                             $thumbnailOrigin = $finalThumbnail === '' ? null : self::THUMBNAIL_FROM_IMAGE;
                         }
@@ -1153,10 +1406,18 @@ class MediaHelper
                                 'thumbnail_origin' => $thumbnailOrigin,
                                 'color' => $color,
                                 'alt' => $alt,
-                                'ordering' => $ordering,
+                                // The background job stores each image at the place the request gave it.
+                                'ordering' => isset($media['position']) ? (int) $media['position'] : $ordering,
                                 'type' => $media['type'],
                                 'origin' => $mediaOrigin,
                             ];
+
+                            // An image fetched from an address keeps the address, and its hash so it is not fetched
+                            // twice for this record.
+                            if ($fetched !== null) {
+                                $insertObject->source_url = $fetched['url'];
+                                $insertObject->source_url_hash = MediaFetch::urlHash($fetched['url']);
+                            }
 
                             // Notify the plugin layer after a successful processing/insert prep.
                             self::dispatchAfterProcess(
@@ -1174,16 +1435,34 @@ class MediaHelper
                 if (!empty($insertObject)) {
                     $db->insertObject('#__alfa_media', $insertObject);
                 }
+
+                // The fetched file is stored (or refused): its temporary copy goes.
+                if ($fetched !== null) {
+                    @unlink($fetched['file']);
+                }
             }
 
             // Existing media
             else {
+                $row = $stored[(int) $id] ?? null;
+                $copied = $row !== null && (int) $row->item_id !== $itemId;
+
+                // A posted id that is not one of the record's own rows (nor, for a copy, the original's) is passed over.
+                if ($row === null) {
+                    continue;
+                }
+
                 $toDelete = isset($media['delete']) && $media['delete'] == 1;
-                $isFullDelete = (bool) $params->get('media_full_deletion', 1);
+                $isFullDelete = self::deletesFiles();
+
+                if ($toDelete && $copied) {
+                    // A copy does not take an image its tile removes; the original keeps its row and its files.
+                    continue;
+                }
 
                 if ($toDelete) {
-                    // The row goes in the caller's transaction (2.2.1). Once that has committed, the plugins hear
-                    // onAlfaMediaBeforeDelete with the row (2.2.1: before, only Tools > Media raised it), then
+                    // The row goes in the caller's transaction. Once that has committed, the plugins hear
+                    // onAlfaMediaBeforeDelete with the row, then
                     // its files go when the setting says so. A save rolled back keeps the row and its files, and tells
                     // no plugin. A failure of the delete reaches the caller, whose transaction it may have ended.
                     $removed = $db->setQuery(
@@ -1213,6 +1492,30 @@ class MediaHelper
                             },
                         );
                     }
+                } elseif ($copied) {
+                    $tileThumbnail();
+
+                    // The copy's own row of the original's image: the same file, colour, type and source, with the
+                    // tile's alt text, place and thumbnail. The original's row is not touched.
+                    $copy = clone $row;
+                    unset($copy->id);
+                    $copy->item_id = $itemId;
+                    $copy->alt = $alt;
+                    $copy->ordering = $ordering;
+                    $copy->thumbnail = $finalThumbnail;
+
+                    if (!$keepOrigin) {
+                        $copy->thumbnail_origin = $finalThumbnail === '' ? null : $thumbnailOrigin;
+                    }
+
+                    $source = $media['source'] ?? '';
+
+                    if (($media['type'] ?? '') === 'url'
+                        && (str_starts_with($source, 'http://') || str_starts_with($source, 'https://'))) {
+                        $copy->path = $source;
+                    }
+
+                    $db->insertObject('#__alfa_media', $copy);
                 } else {
                     $tileThumbnail();
 
@@ -1227,7 +1530,7 @@ class MediaHelper
                     ];
 
                     // The origin follows the thumbnail; a tile left as it was keeps its own (a row written before
-                    // 2.2.0 keeps NULL).
+                    // thumbnail origins were recorded keeps NULL).
                     if (!$keepOrigin) {
                         $obj->thumbnail_origin = $finalThumbnail === '' ? null : $thumbnailOrigin;
                     }
@@ -1245,13 +1548,16 @@ class MediaHelper
             }
             $ordering++;
         }
+
+        MediaUrls::queue(origin: $mediaOrigin, recordId: $itemId, images: $queued);
+
         return true;
     }
 
     /**
      * Delete the files of a media row removed by a save, once the save has committed: the main image and the
      * thumbnail, but only files that actually resolve inside the media folder (a tampered path column can never lead a
-     * delete outside it) and never a file another row names (2.2.0).
+     * delete outside it) and never a file another row names.
      *
      * @param string[] $files The removed row's path and thumbnail.
      * @param int $mediaId The removed row.
@@ -1285,10 +1591,9 @@ class MediaHelper
      * Returns an empty string if the thumbnail is missing or matches the default placeholder; returns the row's own
      * stored thumbnail when the tile still shows it (an existing row re-saved as it was: its stored thumbnail, or its
      * path where it stores none or stores its path), so a re-save writes no file; otherwise makes a new thumbnail of
-     * the given image at the configured box. A file that merely lies inside the save folder is NOT kept as it is
-     * (2.2.0): it may be another row's image, and a new row then gets its own copy, never another row's file. A source
-     * that is not an image file of the media folders (isThumbnailSource()) is refused with a message and gives none
-     * (2.2.1).
+     * the given image at the configured box. A file that merely lies inside the save folder is NOT kept as it is:
+     * it may be another row's image, and a new row then gets its own copy, never another row's file. A source
+     * that is not an image file of the media folders (isThumbnailSource()) is refused with a message and gives none.
      *
      * @param string $rawThumbnail Raw (relative) thumbnail path, possibly URL-encoded and with a fragment.
      * @param string $defaultThumbPath Path of the default placeholder thumbnail to compare against.
@@ -1301,7 +1606,7 @@ class MediaHelper
      */
     private static function processThumbnail(string $rawThumbnail, string $defaultThumbPath, string $absolutePath, object $params, ?object $stored = null): string
     {
-        // Strip URL fragments (e.g., cache busters), decode what the media field encoded (a space is %20, 2.2.0) and
+        // Strip URL fragments (e.g., cache busters), decode what the media field encoded (a space is %20) and
         // normalize leading slashes.
         $cleanThumb = self::thumbnailSource(rawThumbnail: $rawThumbnail);
         $cleanDefault = ltrim($defaultThumbPath, '/');
@@ -1316,8 +1621,8 @@ class MediaHelper
             return (string) $stored->thumbnail;
         }
 
-        // The source is a client-supplied relative path: only an image file of the media folders may be one (2.2.1,
-        // isThumbnailSource()). The forms and the API refuse such a save before it writes (thumbnailRefusals()); a
+        // The source is a client-supplied relative path: only an image file of the media folders may be one
+        // (isThumbnailSource()). The forms and the API refuse such a save before it writes (thumbnailRefusals()); a
         // caller of saveMedia() that did not ask is told here, and nothing is read or copied.
         $sourcePath = JPATH_ROOT . '/' . $cleanThumb;
 
@@ -1335,7 +1640,7 @@ class MediaHelper
 
     /**
      * A thumbnail as the tile or the API sends it, read as a site-relative file: its fragment (a cache buster, the media
-     * field's joomlaImage part) dropped, what the media field encoded decoded (a space arrives as %20, 2.2.0), no leading
+     * field's joomlaImage part) dropped, what the media field encoded decoded (a space arrives as %20), no leading
      * slash.
      *
      * @param string $rawThumbnail The thumbnail as sent.
@@ -1367,7 +1672,7 @@ class MediaHelper
     }
 
     /**
-     * Where a new thumbnail of an image is written (2.2.0, saveMedia's and the Recreate thumbnails job's one naming): in
+     * Where a new thumbnail of an image is written (saveMedia's and the Recreate thumbnails job's one naming): in
      * the save folder, `<the image's name>-thumb` with the image's extension, at a name whose stem no file on disk has in
      * any extension and no media row names, so a plugin writing another format can never overwrite another file.
      *
@@ -1389,26 +1694,60 @@ class MediaHelper
     }
 
     /**
-     * Write a thumbnail of an image at the configured box (2.2.0: the one writer, for a saved tile and for the Recreate
+     * Write a thumbnail of an image at the configured box (the one writer, for a saved tile and for the Recreate
      * thumbnails job): the plugin layer first (onAlfaMediaThumbnail, which owns the format and the quality), else the
      * always-on baseline resize, else, only when GD cannot resize, a plain copy. An existing file at the destination is
-     * overwritten. Only a source isThumbnailSource() accepts is used (2.2.1): any other file is not handed to a plugin,
+     * overwritten. Only a source isThumbnailSource() accepts is used: any other file is not handed to a plugin,
      * resized or copied, and none is written, so the plain copy is only ever of an image GD cannot read (an AVIF on a
      * GD without AVIF).
+     *
+     * THE BOX RULE IS CORE'S: a thumbnail is never larger than its image's pixels nor
+     * than the box. A plugin's thumbnail is measured once it is written; one that breaks the rule is written again from
+     * the image by the baseline resize, in the plugin's own format at the path it chose (else in the image's format at
+     * the proposed path, the plugin's file removed) and $guarded is set; the media log's line of the thumbnail says so.
+     * The baseline never enlarges an image.
      *
      * @param string $source Absolute path of the image.
      * @param string $dest Absolute path proposed for the thumbnail.
      * @param object|null $params Component parameters; null to read them.
+     * @param bool $guarded Set to true when a plugin's thumbnail broke the box rule and was written again.
      *
      * @return string Relative path of the file written (a plugin may change its extension), or '' when none was.
      *
      * @since  2.2.0
      */
-    public static function makeThumbnail(string $source, string $dest, ?object $params = null): string
+    public static function makeThumbnail(string $source, string $dest, ?object $params = null, bool &$guarded = false): string
     {
+        $guarded = false;
+
         if (!self::isThumbnailSource(file: $source)) {
             return '';
         }
+
+        return self::writeThumbnail(source: $source, dest: $dest, params: $params, guarded: $guarded);
+    }
+
+    /**
+     * The writer behind makeThumbnail(): the same plugin event, box rule and baseline, for a source already held
+     * to its rule. makeThumbnail() asks isThumbnailSource() first; saveMedia() hands it a new image's original as staff
+     * gave it (a drop's uploaded file, which lies outside the media folders, once validatedImageExtension() has read it
+     * from its own bytes as an allowed image), so the thumbnail's detail never depends on what a plugin did to the stored
+     * image. Every thumbnail it writes, or fails to, is one DEBUG line of the media log (com_alfa.media,
+     * com_alfa_media.php): the source and its size, the box, the result and its size, and how it was written.
+     *
+     * @param string $source Absolute path of the image.
+     * @param string $dest Absolute path proposed for the thumbnail, its extension the format of the image.
+     * @param object|null $params Component parameters; null to read them.
+     * @param bool $guarded Set to true when a plugin's thumbnail broke the box rule and was written again.
+     * @param string $sourceName The image's name as staff gave it, for the media log, when the source is an upload.
+     *
+     * @return string Relative path of the file written (a plugin may change its extension), or '' when none was.
+     *
+     * @since  3.0.0
+     */
+    private static function writeThumbnail(string $source, string $dest, ?object $params, bool &$guarded, string $sourceName = ''): string
+    {
+        $guarded = false;
 
         // Thumbnail SIZE is a component concern (a thumbnail must never be the
         // full image). FORMAT/QUALITY are plugin concerns, applied only when a
@@ -1416,6 +1755,35 @@ class MediaHelper
         [$thumbnailWidth, $thumbnailHeight] = self::thumbnailBox(params: $params);
         $params ??= ComponentHelper::getParams('com_alfa');
         $allowedMimes = self::resolveAllowedMimes($params->get('media_mime'));
+
+        // An image too large for the memory this process has left is never decoded, by a plugin or by GD: a fatal
+        // error there would end the whole save. Staff are told why, and the image keeps no thumbnail.
+        $decode = self::decodeCheck(file: $source, boxWidth: $thumbnailWidth, boxHeight: $thumbnailHeight);
+
+        if (!$decode['fits']) {
+            $name = $sourceName !== '' ? $sourceName : basename($source);
+            $needMb = (int) ceil($decode['need'] / 1048576);
+            $roomMb = (int) floor(max(0, (int) $decode['room']) / 1048576);
+
+            try {
+                Factory::getApplication()->enqueueMessage(
+                    Text::sprintf('COM_ALFA_MEDIA_ERROR_THUMBNAIL_MEMORY', htmlspecialchars($name, ENT_QUOTES, 'UTF-8'), $decode['width'], $decode['height'], $needMb, $roomMb),
+                    'warning',
+                );
+            } catch (Throwable) {
+                // No application to tell (a command line run): the media log says it below.
+            }
+
+            Log::add(
+                'Thumbnail: source ' . ($sourceName !== '' ? $sourceName . ' (' . $source . ')' : ltrim(str_replace(JPATH_ROOT . '/', '', $source), '/'))
+                . ' ' . $decode['width'] . ' x ' . $decode['height'] . ', box ' . $thumbnailWidth . ' x ' . $thumbnailHeight
+                . ', result none: about ' . $needMb . ' MB needed to decode it and draw its thumbnail, ' . $roomMb . ' MB left under memory_limit.',
+                Log::DEBUG,
+                'com_alfa.media',
+            );
+
+            return '';
+        }
 
         // Hand thumbnail processing to the plugin layer, carrying the component's
         // thumbnail dimensions as the target size. The plugin owns FORMAT/QUALITY.
@@ -1431,28 +1799,218 @@ class MediaHelper
         );
 
         if ($result['processed']) {
-            // Plugin resized/converted it; use the path it actually wrote, and only a file that is there (2.2.0): a
+            // Plugin resized/converted it; use the path it actually wrote, and only a file that is there: a
             // plugin that claims the thumbnail and writes nothing leaves no thumbnail, never a name of no file.
             $written = ltrim(str_replace(JPATH_ROOT . '/', '', $result['dest']), '/');
 
-            return $written !== '' && is_file(JPATH_ROOT . '/' . $written) ? $written : '';
-        }
-
-        // No plugin -> always-on baseline resize so the thumbnail is never the
-        // full image. Falls back to a plain copy only if GD resize fails.
-        if (!self::resizeThumbnail($source, $dest, $thumbnailWidth, $thumbnailHeight)) {
+            if ($written === '' || !is_file(JPATH_ROOT . '/' . $written)) {
+                $final = '';
+                $how = 'none: a media plugin claimed it and wrote no file';
+            } elseif (!self::breaksThumbnailRule(source: $source, thumbnail: JPATH_ROOT . '/' . $written, boxWidth: $thumbnailWidth, boxHeight: $thumbnailHeight)) {
+                $final = $written;
+                $how = 'by a media plugin';
+            } else {
+                // The box rule holds whatever the plugin did: a thumbnail larger than its image or the box is
+                // written again from the image.
+                $guarded = true;
+                $how = 'by a media plugin at ' . self::sizeText(file: JPATH_ROOT . '/' . $written) . ', larger than its image or the box, so written again by the box rule';
+                $final = self::rewriteThumbnail(source: $source, written: $written, dest: $dest, boxWidth: $thumbnailWidth, boxHeight: $thumbnailHeight);
+            }
+        } elseif (self::resizeThumbnail($source, $dest, $thumbnailWidth, $thumbnailHeight)) {
+            // No plugin -> always-on baseline resize so the thumbnail is never the full image.
+            $final = ltrim(str_replace(JPATH_ROOT . '/', '', $dest), '/');
+            $how = 'by the baseline resize';
+        } else {
+            // A plain copy only if GD cannot resize it.
             try {
                 File::copy($source, $dest);
+                $final = ltrim(str_replace(JPATH_ROOT . '/', '', $dest), '/');
+                $how = 'copied as it is: GD cannot resize this image';
             } catch (Throwable $e) {
-                return '';
+                $final = '';
+                $how = 'none: GD cannot resize this image and the copy failed';
             }
         }
 
-        return ltrim(str_replace(JPATH_ROOT . '/', '', $dest), '/');
+        // One diagnostic line a thumbnail, so a thumbnail reported blurred can be read back from the media log.
+        Log::add(
+            'Thumbnail: source ' . ($sourceName !== '' ? $sourceName . ' (' . $source . ')' : ltrim(str_replace(JPATH_ROOT . '/', '', $source), '/'))
+            . ' ' . self::sizeText(file: $source) . ', box ' . $thumbnailWidth . ' x ' . $thumbnailHeight
+            . ', result ' . ($final === '' ? 'none' : $final . ' ' . self::sizeText(file: JPATH_ROOT . '/' . $final)) . ', ' . $how . '.',
+            Log::DEBUG,
+            'com_alfa.media',
+        );
+
+        return $final;
     }
 
     /**
-     * Whether a file may be the source of a thumbnail (2.2.1): the one rule the administrator saves, the API and the
+     * An image file's size and type for the media log: "1600 x 1200 image/jpeg", or "(size not readable)".
+     *
+     * @param string $file Absolute path of the file.
+     *
+     * @since  3.0.0
+     */
+    private static function sizeText(string $file): string
+    {
+        $info = @getimagesize($file);
+
+        return $info === false ? '(size not readable)' : $info[0] . ' x ' . $info[1] . ' ' . $info['mime'];
+    }
+
+    /**
+     * The size of an image's thumbnail in a box (the one rule the writer, the box guard and the Recreate
+     * thumbnails job share): the image scaled to fit inside the box, its aspect kept, never enlarged.
+     *
+     * @param int $width The image's width in pixels.
+     * @param int $height The image's height in pixels.
+     * @param int $boxWidth The box's width.
+     * @param int $boxHeight The box's height.
+     *
+     * @return array{0: int, 1: int} Width, height.
+     *
+     * @since  3.0.0
+     */
+    public static function thumbnailSize(int $width, int $height, int $boxWidth, int $boxHeight): array
+    {
+        $width = max(1, $width);
+        $height = max(1, $height);
+        $scale = min(max(1, $boxWidth) / $width, max(1, $boxHeight) / $height, 1);
+
+        return [max(1, (int) round($width * $scale)), max(1, (int) round($height * $scale))];
+    }
+
+    /**
+     * The memory one thumbnail of an image takes, in bytes: a quarter more than GD's measured peak for its type (its
+     * pixels at DECODE_BYTES_PER_PIXEL, the thumbnail's own canvas at 4 bytes a pixel, the image fitted in the box and
+     * never enlarged, and DECODE_FIXED).
+     *
+     * @param int $width The image's width.
+     * @param int $height The image's height.
+     * @param int $type Its IMAGETYPE_*.
+     * @param int $boxWidth The box's width.
+     * @param int $boxHeight The box's height.
+     *
+     * @since  3.0.0
+     */
+    public static function decodeNeed(int $width, int $height, int $type, int $boxWidth, int $boxHeight): int
+    {
+        $rate = self::DECODE_BYTES_PER_PIXEL[$type] ?? self::DECODE_BYTES_PER_PIXEL[IMAGETYPE_PNG];
+        [$canvasWidth, $canvasHeight] = self::thumbnailSize(width: $width, height: $height, boxWidth: $boxWidth, boxHeight: $boxHeight);
+
+        return (int) ceil(self::DECODE_SAFETY * ($rate * max(1, $width) * max(1, $height) + $canvasWidth * $canvasHeight * 4 + self::DECODE_FIXED));
+    }
+
+    /**
+     * Whether making an image's thumbnail fits the memory this process has left: its size and type as Joomla's image
+     * helper reads them from the file's header, nothing decoded (Image::getImageFileProperties()), decodeNeed() for
+     * them, against memory_limit (read by CmsMediaHelper::toBytes(), Joomla's media helper) less the process's real
+     * usage. An image whose size cannot be read, and a process with no memory limit, are not refused here (the writer
+     * falls back as it does for any image it cannot resize).
+     *
+     * @param string $file Absolute path of the image.
+     * @param int|null $boxWidth The box's width; null for the site's.
+     * @param int|null $boxHeight The box's height; null for the site's.
+     *
+     * @return array{fits: bool, need: int, room: int|null, width: int, height: int} Whether it fits, the bytes it needs,
+     *                                                                               the bytes left (null with no limit)
+     *                                                                               and the image's size.
+     *
+     * @since  3.0.0
+     */
+    public static function decodeCheck(string $file, ?int $boxWidth = null, ?int $boxHeight = null): array
+    {
+        try {
+            $image = Image::getImageFileProperties($file);
+        } catch (Throwable) {
+            return ['fits' => true, 'need' => 0, 'room' => null, 'width' => 0, 'height' => 0];
+        }
+
+        if ($boxWidth === null || $boxHeight === null) {
+            [$boxWidth, $boxHeight] = self::thumbnailBox();
+        }
+
+        $width = (int) $image->width;
+        $height = (int) $image->height;
+        $need = self::decodeNeed(width: $width, height: $height, type: (int) $image->type, boxWidth: $boxWidth, boxHeight: $boxHeight);
+        $limit = trim((string) \ini_get('memory_limit'));
+        $bytes = $limit === '' || $limit === '-1' ? 0 : (int) (new CmsMediaHelper())->toBytes($limit);
+
+        if ($bytes <= 0) {
+            return ['fits' => true, 'need' => $need, 'room' => null, 'width' => $width, 'height' => $height];
+        }
+
+        $room = $bytes - memory_get_usage(true);
+
+        return ['fits' => $need <= $room, 'need' => $need, 'room' => $room, 'width' => $width, 'height' => $height];
+    }
+
+    /**
+     * Whether a written thumbnail breaks the box rule: wider or taller than the box, or than its image. An image
+     * whose size cannot be read is held to the box alone; a thumbnail whose size cannot be read is left to its plugin.
+     *
+     * @param string $source Absolute path of the image.
+     * @param string $thumbnail Absolute path of the thumbnail.
+     * @param int $boxWidth The box's width.
+     * @param int $boxHeight The box's height.
+     *
+     * @since  3.0.0
+     */
+    private static function breaksThumbnailRule(string $source, string $thumbnail, int $boxWidth, int $boxHeight): bool
+    {
+        $made = @getimagesize($thumbnail);
+
+        if ($made === false) {
+            return false;
+        }
+
+        $image = @getimagesize($source);
+
+        return $made[0] > $boxWidth || $made[1] > $boxHeight
+            || ($image !== false && ($made[0] > $image[0] || $made[1] > $image[1]));
+    }
+
+    /**
+     * Write again a plugin's thumbnail that broke the box rule: the baseline resize of the image, in the format
+     * the plugin wrote, at its path; when GD cannot write that format, in the image's own format at the proposed path,
+     * the plugin's file removed. Nothing within the rule written: no thumbnail, never an enlarged one.
+     *
+     * @param string $source Absolute path of the image.
+     * @param string $written The plugin's thumbnail, site-relative.
+     * @param string $dest Absolute path proposed for the thumbnail.
+     * @param int $boxWidth The box's width.
+     * @param int $boxHeight The box's height.
+     *
+     * @return string Relative path of the thumbnail, or '' when none could be written.
+     *
+     * @since  3.0.0
+     */
+    private static function rewriteThumbnail(string $source, string $written, string $dest, int $boxWidth, int $boxHeight): string
+    {
+        $writtenPath = JPATH_ROOT . '/' . $written;
+        $before = @getimagesize($writtenPath);
+        $format = $before === false ? '' : (string) $before['mime'];
+        $final = '';
+
+        if ($format !== '' && self::resizeThumbnail(src: $source, dest: $writtenPath, maxW: $boxWidth, maxH: $boxHeight, outputMime: $format)) {
+            $final = $written;
+        } elseif (self::resizeThumbnail(src: $source, dest: $dest, maxW: $boxWidth, maxH: $boxHeight)) {
+            $final = ltrim(str_replace(JPATH_ROOT . '/', '', $dest), '/');
+        }
+
+        if ($final !== $written && is_file($writtenPath)) {
+            try {
+                File::delete($writtenPath);
+            } catch (Throwable) {
+                // Left behind, it is a file no row names: Tools > Media lists it.
+            }
+        }
+
+        return $final;
+    }
+
+    /**
+     * Whether a file may be the source of a thumbnail: the one rule the administrator saves, the API and the
      * Recreate thumbnails job share. makeThumbnail() applies it before anything is handed to a plugin, resized or
      * copied; thumbnailRefusals() asks it before a save writes anything, and processThumbnail() and ThumbnailRecreation
      * ask it to say why no thumbnail was made.
@@ -1484,7 +2042,7 @@ class MediaHelper
     }
 
     /**
-     * Whether a file is an image of its own extension (2.2.1): it carries one of the media manager's image extensions
+     * Whether a file is an image of its own extension: it carries one of the media manager's image extensions
      * (com_media's Legal Image Extensions), under its own name and the file it leads to alike, and the type
      * getimagesize() reads from its header agrees with that extension.
      *
@@ -1517,7 +2075,7 @@ class MediaHelper
     }
 
     /**
-     * The media folders (2.2.1), as real absolute paths: the one definition the media picker's containment and a
+     * The media folders, as real absolute paths: the one definition the media picker's containment and a
      * thumbnail's source share. Joomla's com_media names two (file_path and image_path, configured separately and not
      * interchangeable), and the component adds its own save folder, where the images it stores are. A folder that
      * does not exist is left out, and so is one that is the site root itself or holds it (an empty setting, a link to a
@@ -1533,7 +2091,7 @@ class MediaHelper
         $folders = [
             $mediaParams->get('file_path', 'images'),
             $mediaParams->get('image_path', 'images'),
-            ComponentHelper::getParams('com_alfa')->get('media_save_location', 'images/commerce'),
+            ComponentHelper::getParams('com_alfa')->get('media_save_location', '/images/commerce'),
         ];
         $siteRoot = realpath(JPATH_ROOT);
         $roots = [];
@@ -1556,7 +2114,7 @@ class MediaHelper
     }
 
     /**
-     * The thumbnails of a gallery post the thumbnail rule refuses (2.2.1): one message for each tile whose thumbnail
+     * The thumbnails of a gallery post the thumbnail rule refuses: one message for each tile whose thumbnail
      * would be made from a file isThumbnailSource() does not accept, read as saveMedia() would read it (a drop's blob,
      * no thumbnail, the placeholder and a tile left showing its own stored thumbnail make none; a tile marked for
      * deletion makes none). The administrator saves and the API ask it before they write anything and refuse the whole
@@ -1570,7 +2128,10 @@ class MediaHelper
      */
     public static function thumbnailRefusals(array $mediaData): array
     {
-        $default = ltrim(trim((string) ComponentHelper::getParams('com_alfa')->get('media_url_thumbnail', '')), '/');
+        $default = ltrim(
+            trim((string) ComponentHelper::getParams('com_alfa')->get('media_url_thumbnail', 'media/com_alfa/images/placeholders/url.webp')),
+            '/',
+        );
         $tiles = [];
 
         foreach ($mediaData as $id => $media) {
@@ -1614,10 +2175,10 @@ class MediaHelper
     }
 
     /**
-     * The files a thumbnail copy may have left that are not images (2.2.1), for the update to list: every file of the
+     * The files a thumbnail copy may have left that are not images, for the update to list: every file of the
      * save folder that is not an image of its own extension, and every file a media row names as its thumbnail that is
-     * not one, each with the rows that name it as their image or their thumbnail. Up to 2.2.0 a thumbnail could be a
-     * copy of any file the site could read, published in the save folder. Nothing is changed or deleted: staff remove
+     * not one, each with the rows that name it as their image or their thumbnail. Such a copy can stand in the save
+     * folder from before the thumbnail rule (isThumbnailSource()) held. Nothing is changed or deleted: staff remove
      * them by hand. The save folder's index.html and its hidden files (a .htaccess) are never such a copy and are not
      * listed.
      *
@@ -1678,7 +2239,9 @@ class MediaHelper
     }
 
     /**
-     * The thumbnail box, width and height: the site's stored values, else 500 x 500 (2.2.0).
+     * The thumbnail box, width and height: the site's stored values, else 500 x 500. A stored side outside the
+     * range the Options fields accept is read as the nearest end of it, THUMBNAIL_BOX_MIN to THUMBNAIL_BOX_MAX;
+     * a side stored as no number is one the site does not store.
      *
      * @param object|null $params Component parameters; null to read them.
      *
@@ -1689,17 +2252,20 @@ class MediaHelper
     public static function thumbnailBox(?object $params = null): array
     {
         $params ??= ComponentHelper::getParams('com_alfa');
+        $side = static fn (mixed $stored): int => is_numeric($stored)
+            ? max(self::THUMBNAIL_BOX_MIN, min(self::THUMBNAIL_BOX_MAX, (int) $stored))
+            : self::THUMBNAIL_BOX;
 
         return [
-            max(1, (int) $params->get('media_thumbnail_width', self::THUMBNAIL_BOX)),
-            max(1, (int) $params->get('media_thumbnail_height', self::THUMBNAIL_BOX)),
+            $side($params->get('media_thumbnail_width', self::THUMBNAIL_BOX)),
+            $side($params->get('media_thumbnail_height', self::THUMBNAIL_BOX)),
         ];
     }
 
     /**
      * An image description as a row holds it: at most {@see self::ALT_MAX_LENGTH} characters. A longer one is
-     * shortened, and the editor is told once per save, in plain words, instead of the save failing on the column
-     * (2.2.0). The form's own input stops at the same length, and the API refuses a longer one.
+     * shortened, and the editor is told once per save, in plain words, instead of the save failing on the column.
+     * The form's own input stops at the same length, and the API refuses a longer one.
      *
      * @param string $alt The description as sent.
      *
@@ -1731,10 +2297,14 @@ class MediaHelper
     /**
      * Generates a unique filename to prevent overwriting existing files.
      *
-     * UNIQUE BY STEM (2.2.0): a media plugin may write another format than the one proposed (the Media Optimizer set to
+     * UNIQUE BY STEM: a media plugin may write another format than the one proposed (the Media Optimizer set to
      * WebP turns photo.jpg into photo.webp), so a name is free only when no file on disk has its stem in any extension
      * and no media row names a file of that stem (a row whose file is gone keeps its name); otherwise a second upload of
      * one name would overwrite the first item's image.
+     *
+     * THE NAME FITS WHERE IT IS KEPT: the stem is cut so the file name stays within a file name's bytes and the
+     * folder, a slash and the file name within the path the media table keeps ({@see self::PATH_LENGTH}), with room for
+     * the longest extension a plugin may write. A folder too long to leave room for any name is refused.
      *
      * @param string $name Original or alias based filename (e.g., 'photo.jpg')
      * @param string $basePath The directory path to check for conflicts.
@@ -1742,6 +2312,9 @@ class MediaHelper
      * @param string $suffix Optional suffix appended to the name (e.g., 'thumb').
      *
      * @return string The unique filename with extension.
+     *
+     * @throws RuntimeException When the folder leaves no room for a file name in the path the shop keeps.
+     *
      * @since  1.0.0
      */
     private static function getUniqueFilename(
@@ -1752,18 +2325,31 @@ class MediaHelper
     ): string {
         $name = OutputFilter::stringURLSafe(pathinfo($name, PATHINFO_FILENAME));
 
-        // Append suffix if provided (e.g., 'thumb' -> 'my-article-thumb')
-        if (!empty($suffix)) {
-            $name .= '-' . OutputFilter::stringURLSafe($suffix);
+        // The suffix ends the name whole ('thumb' -> 'my-article-thumb'), however long the name is cut.
+        $tail = OutputFilter::stringURLSafe($suffix);
+        $tail = $tail !== '' ? '-' . $tail : '';
+
+        // The first stem no file and no row has; the counter goes on the stem, before the extension (photo-2026.jpg,
+        // then photo-2026-2.jpg). The stem leaves room for the longest extension an image of it can be written with (a
+        // plugin may write photo.webp for photo.jpg), so the whole file name stays within a file name's bytes.
+        $longestExtension = max(\strlen($outputFormat), ...array_map('strlen', array_values(self::MIME_EXTENSION_MAP)));
+        $folder = self::relativeFolder(basePath: $basePath);
+        $stemRoom = min(self::FILE_NAME_BYTES, self::PATH_LENGTH - mb_strlen($folder, 'UTF-8') - 1) - 1 - $longestExtension;
+
+        if ($stemRoom < 1) {
+            throw new RuntimeException(Text::sprintf('COM_ALFA_MEDIA_ERROR_FOLDER_TOO_LONG', '/' . $folder, self::PATH_LENGTH));
         }
 
-        // Increment until no file and no row has the stem.
-        $candidate = $name;
-        while (self::stemTaken(basePath: $basePath, stem: $candidate)) {
-            $candidate = StringHelper::increment($candidate, 'dash');
-        }
+        // The stem is in Latin letters (stringURLSafe), so its bytes are its characters.
+        $stem = FreeName::after(
+            name: $name,
+            taken: static fn (string $candidate): bool => self::stemTaken(basePath: $basePath, stem: $candidate),
+            limit: $stemRoom,
+            inBytes: true,
+            tail: $tail,
+        );
 
-        return $candidate . '.' . $outputFormat;
+        return $stem . '.' . $outputFormat;
     }
 
     /**
@@ -1784,7 +2370,7 @@ class MediaHelper
             return true;
         }
 
-        $relative = ltrim(str_starts_with($folder, JPATH_ROOT . '/') ? substr($folder, \strlen(JPATH_ROOT) + 1) : $folder, '/');
+        $relative = self::relativeFolder(basePath: $basePath);
         $db = Factory::getContainer()->get('DatabaseDriver');
         $likes = [];
 
@@ -1803,12 +2389,55 @@ class MediaHelper
     }
 
     /**
+     * A folder as the media table keeps it in a path: from the site's root, without a leading or a trailing slash
+     * (images/commerce).
+     *
+     * @param string $basePath Absolute path of the folder.
+     *
+     * @since  3.0.0
+     */
+    private static function relativeFolder(string $basePath): string
+    {
+        $folder = rtrim($basePath, '/');
+
+        return ltrim(str_starts_with($folder, JPATH_ROOT . '/') ? substr($folder, \strlen(JPATH_ROOT) + 1) : $folder, '/');
+    }
+
+    /**
+     * Refuse an image address longer than the shop keeps ({@see self::PATH_LENGTH}): by its pointer when a REST API
+     * request gave it (MediaUrls::refuse(), answered with the record saved), else in a message on the screen. The
+     * address is shown by its first 100 characters.
+     *
+     * @param string $pointer The address's place in the request, '' for a form.
+     * @param string $url The address.
+     *
+     * @since  3.0.0
+     */
+    public static function refuseLongAddress(string $pointer, string $url): void
+    {
+        $shown = mb_strlen($url, 'UTF-8') > 100 ? mb_substr($url, 0, 100, 'UTF-8') . '...' : $url;
+
+        if ($pointer !== '') {
+            MediaUrls::refuse(pointer: $pointer, url: $shown, reason: 'the address is longer than the ' . self::PATH_LENGTH . ' characters the shop keeps for an image');
+
+            return;
+        }
+
+        Factory::getApplication()->enqueueMessage(
+            Text::sprintf('COM_ALFA_MEDIA_ERROR_ADDRESS_TOO_LONG', htmlspecialchars($shown, ENT_QUOTES, 'UTF-8'), self::PATH_LENGTH),
+            'error',
+        );
+    }
+
+    /**
      * Get media data for items, optionally with placeholder fallback
      *
      * @param string $origin Media origin identifier
-     * @param int|array $itemIDs Single ID or array of IDs
+     * @param int|array|null $itemIDs Single ID or array of IDs
+     * @param bool $usePlaceHolder Whether an item with no media gets the placeholder picture.
      *
-     * @return array|object[] Media objects (single) or grouped array (multiple)
+     * @return list<object>|array<int, list<object>> A single ID: its media objects. Several IDs: item id => its media objects.
+     *
      * @since  1.0.0
      */
     public static function getMediaData(string $origin, int|array|null $itemIDs, $usePlaceHolder = false): array
@@ -1832,8 +2461,8 @@ class MediaHelper
 
         // 3. Config
         $params = ComponentHelper::getParams('com_alfa');
-        $placeholderPath = trim($params->get('media_placeholder', ''));
-        $urlThumbnailPath = trim($params->get('media_url_thumbnail', ''));
+        $placeholderPath = trim($params->get('media_placeholder', 'media/com_alfa/images/placeholders/no-image.webp'));
+        $urlThumbnailPath = trim($params->get('media_url_thumbnail', 'media/com_alfa/images/placeholders/url.webp'));
 
         // 4. Query
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -1842,13 +2471,17 @@ class MediaHelper
             ->from($db->quoteName('#__alfa_media'))
             ->whereIn($db->quoteName('item_id'), $itemIDs)
             ->where($db->quoteName('origin') . ' = ' . $db->quote($origin))
-            ->order($db->quoteName('ordering'));
+            ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC');
         $db->setQuery($query);
         $results = $db->loadObjectList();
 
         // 4. Process results (single loop: thumbnails + grouping)
         $grouped = [];
         foreach ($results as $result) {
+            // A gallery image with no thumbnail of its own (not made yet, or refused as too large for the memory) is
+            // drawn as the placeholder, never as its stored file; its thumbnail path stays the image's, for the forms.
+            $noThumbnail = $result->type === 'image' && empty($result->thumbnail);
+
             // Resolve empty thumbnail first (while data is raw)
             if (empty($result->thumbnail)) {
                 $result->thumbnail = ltrim(self::resolveThumbnail(
@@ -1861,9 +2494,13 @@ class MediaHelper
             // round-trip / server-side file ops).
             $result->path = ltrim($result->path, '/');
 
-            // Display URLs (absolute) for templates; never mutate the relative path.
-            $result->url = self::toUrl($result->path);
-            $result->thumbnail_url = self::toUrl($result->thumbnail);
+            // Display URLs (absolute) for templates; never mutate the relative path. An image's file and every thumbnail
+            // carry their file's version (displayUrl()), so every page, module, cart and API answer that draws one
+            // never shows a file written again from a cache; the stored paths, which the forms and the API post back,
+            // stay as they are. A web address (a row of type url) is drawn as it is stored: the API reads a row's url
+            // back as its address, so a GET echoed back keeps it as it was.
+            $result->url = $result->type === 'url' ? self::toUrl($result->path) : self::displayUrl(self::toUrl($result->path));
+            $result->thumbnail_url = self::displayUrl(self::toUrl($noThumbnail ? ($placeholderPath !== '' ? $placeholderPath : self::PLACEHOLDER) : $result->thumbnail));
 
             $grouped[$result->item_id][] = $result;
         }
@@ -1904,10 +2541,13 @@ class MediaHelper
     /**
      * Get placeholder media object from component params
      *
-     * @return object|null Placeholder media object or null if not configured
+     * @param string $placeholderPath The placeholder picture's path (the caller reads it from the Options).
+     *
+     * @return object A media object of type placeholder.
+     *
      * @since  1.0.0
      */
-    private static function getPlaceholderMedia(string $placeholderPath): ?object
+    private static function getPlaceholderMedia(string $placeholderPath): object
     {
         // Create a pseudo-media object matching the structure of real media
         return (object) [
@@ -1915,8 +2555,8 @@ class MediaHelper
             'item_id' => 0,
             'path' => $placeholderPath,
             'thumbnail' => $placeholderPath,
-            'url' => self::toUrl($placeholderPath),
-            'thumbnail_url' => self::toUrl($placeholderPath),
+            'url' => self::displayUrl(self::toUrl($placeholderPath)),
+            'thumbnail_url' => self::displayUrl(self::toUrl($placeholderPath)),
             'alt' => 'Placeholder image',
             'ordering' => 0,
             'type' => 'placeholder',
@@ -2004,11 +2644,8 @@ class MediaHelper
             }
         }
 
+        // A GD image is one pixel or more, so the sample holds at least one.
         imagedestroy($gd);
-
-        if ($total === 0) {
-            return '';
-        }
 
         return sprintf(
             'rgb(%d,%d,%d)',
@@ -2021,24 +2658,27 @@ class MediaHelper
     /**
      * Baseline thumbnail resize: the always-on component fallback used when no
      * optimizer plugin handles {@see onAlfaMediaThumbnail}. Scales the source to
-     * FIT inside ($maxW x $maxH) preserving aspect ratio, and writes it in the
-     * SAME format as the source (no conversion, no fancy compression; that is
-     * the plugin's job). This guarantees a thumbnail is never the full image.
+     * FIT inside ($maxW x $maxH) preserving aspect ratio, never enlarging it
+     * ({@see self::thumbnailSize()}), and writes it in the SAME format as the
+     * source (no conversion, no fancy compression; that is the plugin's job),
+     * or in $outputMime when the box guard rewrites a plugin's thumbnail in the
+     * plugin's format. This guarantees a thumbnail is never the full image.
      *
      * Returns false when the file is missing/unreadable, the server lacks the GD
      * loader/encoder for the format, or the write fails; the caller then copies
      * the original as a last resort.
      *
      * @param string $src Absolute source image path.
-     * @param string $dest Absolute destination path (extension matches source).
+     * @param string $dest Absolute destination path (extension matches the format written).
      * @param int $maxW Maximum thumbnail width.
      * @param int $maxH Maximum thumbnail height.
+     * @param string|null $outputMime The format to write; null for the source's own.
      *
      * @return bool True when a resized thumbnail was written, false otherwise.
      *
      * @since  1.0.0
      */
-    private static function resizeThumbnail(string $src, string $dest, int $maxW, int $maxH): bool
+    private static function resizeThumbnail(string $src, string $dest, int $maxW, int $maxH, ?string $outputMime = null): bool
     {
         if ($src === '' || !is_file($src) || $maxW < 1 || $maxH < 1) {
             return false;
@@ -2062,34 +2702,30 @@ class MediaHelper
             return false;
         }
 
+        // A GD image is one pixel or more on each side.
         $srcW = imagesx($srcGd);
         $srcH = imagesy($srcGd);
 
-        if ($srcW < 1 || $srcH < 1) {
-            imagedestroy($srcGd);
-
-            return false;
-        }
-
         // Scale to fit inside the box, preserving aspect ratio; never upscale.
-        $scale = min($maxW / $srcW, $maxH / $srcH, 1);
-        $newW = max(1, (int) round($srcW * $scale));
-        $newH = max(1, (int) round($srcH * $scale));
+        [$newW, $newH] = self::thumbnailSize(width: $srcW, height: $srcH, boxWidth: $maxW, boxHeight: $maxH);
+        $outputMime ??= (string) $info['mime'];
 
         $dstGd = imagecreatetruecolor($newW, $newH);
 
-        // Preserve transparency for formats that support it.
-        if (\in_array($info['mime'], ['image/png', 'image/gif', 'image/webp', 'image/avif'], true)) {
+        // Preserve transparency for formats that support it; a format without it gets white where the source is clear.
+        if (\in_array($outputMime, ['image/png', 'image/gif', 'image/webp', 'image/avif'], true)) {
             imagealphablending($dstGd, false);
             imagesavealpha($dstGd, true);
             $transparent = imagecolorallocatealpha($dstGd, 0, 0, 0, 127);
             imagefill($dstGd, 0, 0, $transparent);
+        } else {
+            imagefill($dstGd, 0, 0, (int) imagecolorallocate($dstGd, 255, 255, 255));
         }
 
         imagecopyresampled($dstGd, $srcGd, 0, 0, 0, 0, $newW, $newH, $srcW, $srcH);
 
-        // Encode in the SAME format as the source (no conversion here).
-        $result = match ($info['mime']) {
+        // Encode in the source's format, or the one asked for (no other conversion here).
+        $result = match ($outputMime) {
             'image/jpeg' => imagejpeg($dstGd, $dest),
             'image/png' => imagepng($dstGd, $dest),
             'image/gif' => imagegif($dstGd, $dest),
@@ -2235,8 +2871,8 @@ class MediaHelper
 
     /**
      * Dispatch the pre-delete cleanup event so a plugin can purge derivatives
-     * before the component removes the media files: on every delete path
-     * (2.2.1), Tools > Media, an image removed in a save and an entity deleted
+     * before the component removes the media files: on every delete path,
+     * Tools > Media, an image removed in a save and an entity deleted
      * with its gallery. A delete inside a transaction raises it once that has
      * committed, the rows then already gone from the table.
      *
@@ -2272,7 +2908,7 @@ class MediaHelper
     }
 
     /**
-     * Raise one media event on the shared dispatcher (2.2.0, design 2.15.3): mode A, the alfa-media group imported
+     * Raise one media event on the shared dispatcher (broadcast), the alfa-media group imported
      * first, under Alfa's isolated policy, so every enabled and loaded listener hears it whatever its group, and one
      * that throws is logged while the next runs, as the media pipeline always absorbed a failing plugin.
      *

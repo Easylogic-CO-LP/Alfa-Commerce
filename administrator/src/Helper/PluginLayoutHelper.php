@@ -76,7 +76,13 @@ class PluginLayoutHelper
             return self::getEmptyLayout();
         }
 
-        // Step 1: Try plugin's own tmpl/ directory (the template's override first), through the plugin helper (2.2.0)
+        if (!self::isLayoutName($fileName)) {
+            self::warn("pluginLayout() called with a layout name that is no file name: type=\"{$pluginType}\", name=\"{$pluginName}\", file=\"{$fileName}\".");
+
+            return self::getEmptyLayout();
+        }
+
+        // Step 1: Try plugin's own tmpl/ directory (the template's override first), through the plugin helper
         try {
             $pluginPath = dirname(AlfaPluginHelper::get()->layoutPath(PluginId::from($pluginType, $pluginName), $fileName));
         } catch (InvalidArgumentException) {
@@ -134,6 +140,23 @@ class PluginLayoutHelper
             return self::getEmptyLayout();
         }
 
+        // Both name folders and the layout a file: a stored type or layout that is a path is never read.
+        try {
+            $id = PluginId::from($pluginType, $pluginName);
+        } catch (InvalidArgumentException) {
+            self::warn("storefrontLayout() called with a plugin that cannot exist: type=\"{$pluginType}\", name=\"{$pluginName}\". Nothing will render for this field.");
+
+            return self::getEmptyLayout();
+        }
+
+        if (!self::isLayoutName($fileName)) {
+            self::warn("storefrontLayout() called with a layout name that is no file name: type=\"{$pluginType}\", name=\"{$pluginName}\", file=\"{$fileName}\". Nothing will render for this field.");
+
+            return self::getEmptyLayout();
+        }
+
+        $pluginType = $id->group;
+        $pluginName = $id->element;
         $folders = [];
 
         foreach (self::siteTemplates() as $template) {
@@ -160,6 +183,24 @@ class PluginLayoutHelper
     }
 
     /**
+     * Whether a layout name names a file and nothing more: letters, digits, hyphens and underscores, in parts joined
+     * by a dot (a sub-folder, as Joomla reads a layout name) or by one colon (Joomla's template:layout). A layout name a
+     * plugin takes from a record's settings (a field's chosen layout) is a stored value: one with a slash is a path and
+     * is never read.
+     *
+     *   item-select, default_cart_view, cassiopeia:item-select   -> true
+     *   ../../tmp/x, item/../../x, ''                            -> false
+     *
+     * @param string $name The layout name, without .php.
+     *
+     * @since  3.0.0
+     */
+    public static function isLayoutName(string $name): bool
+    {
+        return preg_match('/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?(?:\.[A-Za-z0-9_-]+)*$/', $name) === 1;
+    }
+
+    /**
      * The default site template style's template, then the parent it inherits
      * from: the folders the storefront's default page searches for overrides.
      *
@@ -167,7 +208,7 @@ class PluginLayoutHelper
      *
      * @since  2.0.0
      */
-    private static function siteTemplates(): array
+    public static function siteTemplates(): array
     {
         if (self::$siteTemplates !== null) {
             return self::$siteTemplates;
@@ -206,11 +247,14 @@ class PluginLayoutHelper
      */
     private static function getDefaultLayout(string $fileName): FileLayout
     {
-        $basePath = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+        // Whether core has a default is what the component ships; the default is drawn as Joomla finds com_alfa's
+        // layouts, the administrator template's override in html/layouts/com_alfa first.
+        $coreFolder = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+        $options = ['component' => 'com_alfa', 'client' => 1];
 
         // Shared action button: ONE file for all contexts
         if ($fileName === 'action_button') {
-            $expectedFile = $basePath . '/actions/button.php';
+            $expectedFile = $coreFolder . '/actions/button.php';
 
             if (!file_exists($expectedFile)) {
                 self::warn(
@@ -222,19 +266,19 @@ class PluginLayoutHelper
             }
 
             self::trace("Layout \"action_button\" -> Shared default: {$expectedFile}");
-            return new FileLayout('actions.button', $basePath);
+            return new FileLayout('actions.button', null, $options);
         }
 
         // Core-owned action layouts
         // Actions the COMPONENT itself offers have no plugin to provide a
         // layout; store credit is the case: it takes money with no gateway,
         // so there is no tmpl/ folder to look in.
-        $coreFile = $basePath . '/actions/' . $fileName . '.php';
+        $coreFile = $coreFolder . '/actions/' . $fileName . '.php';
 
         if (file_exists($coreFile)) {
             self::trace("Layout \"{$fileName}\" -> Core default: {$coreFile}");
 
-            return new FileLayout('actions.' . $fileName, $basePath);
+            return new FileLayout('actions.' . $fileName, null, $options);
         }
 
         // Response layouts: plugin must provide them

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasDateRangeFilterTrait;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartActivity;
@@ -22,10 +23,10 @@ use Throwable;
 /**
  * Carts list: what shoppers are assembling right now, and what has gone quiet.
  *
- * READ-ONLY by design in this slice. A cart is the shopper's own working
- * document; the merchant's job here is to see it, not to reach into it. Every
- * mutating surface (edit lines, apply a concession, check out on behalf) is a
- * later, deliberate step with its own ACL and audit trail.
+ * READ-ONLY by design. A cart is the shopper's own working document; the
+ * merchant's job here is to see it, not to reach into it. Every mutating
+ * surface (edit lines, apply a concession, check out on behalf) needs its own
+ * ACL and audit trail.
  *
  * ONLY OPERATIONAL CARTS EXIST HERE. A cart that becomes an order is deleted
  * inside the placement transaction: the order is a complete, self-contained
@@ -124,21 +125,8 @@ class CartsModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        $filters = [];
-
-        // toArray(), not getProperties(): the API app injects a plain Registry
-        // as model state and only toArray() exists on both.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = $value;
-            }
-        }
-
-        ksort($filters);
-
-        $id .= ':' . serialize($filters);
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
@@ -196,7 +184,7 @@ class CartsModel extends AlfaListModel
                 : "'' AS " . $db->quoteName('guest_email'),
         );
 
-        // Date window on last activity: the column this slice made truthful.
+        // Date window on last activity.
         AlfaHelper::applyDateRange(
             query:      $query,
             column:     'a.updated',
@@ -254,6 +242,8 @@ class CartsModel extends AlfaListModel
             . $db->escape($this->getState('list.direction', 'DESC')),
         );
 
+        $this->orderByKeyLast($query, (string) $this->getState('list.ordering', 'a.updated'), (string) $this->getState('list.direction', 'DESC'));
+
         return $query;
     }
 
@@ -289,7 +279,7 @@ class CartsModel extends AlfaListModel
             // broken summary query is indistinguishable from a store nobody is
             // shopping in, and the operator has nothing to chase.
             AlfaLog::register();
-            Log::add('Cart summary failed: ' . $e->getMessage(), Log::ERROR, 'com_alfa.admin');
+            Log::add('Cart summary failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.admin');
 
             return ['active' => 0, 'abandoned' => 0, 'empty' => 0];
         }

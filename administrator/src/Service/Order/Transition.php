@@ -11,25 +11,31 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Document\AutoIssuePolicy;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryWords;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDocuments;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderEntitlements;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEvent;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
-use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Exception;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\ParameterType;
 use Throwable;
@@ -63,8 +69,8 @@ use WeakReference;
  *                      (Tasks): the stock drain, the download entitlements,
  *                      the documents, the status e-mail unless silent(), and
  *                      onOrderStatusChange. All of it commits with the status
- *                      or rolls back with it (2.1.4). Each single only when
- *                      its handler can have work (2.2.0).
+ *                      or rolls back with it. Each single only when
+ *                      its handler can have work.
  *
  * The singles run once the outermost transaction has committed and Alfa's
  * named locks are released, in that order, each recorded as it ends: at once
@@ -73,7 +79,7 @@ use WeakReference;
  * until then; with no stock single they answer "nothing to apply" at once),
  * never after a rollback. A request that dies leaves them to
  * recovery. An e-mail whose outcome is unknown, and onOrderStatusChange, are
- * never run twice automatically: staff decide (Tools > Tasks).
+ * never run twice automatically: staff decide (Background).
  *
  * @since  2.0.0
  */
@@ -140,7 +146,7 @@ class Transition
     protected bool $silent = false;
 
     /**
-     * Skip the customer's status e-mail only; the staff the status tells are still sent theirs (2.2.1).
+     * Skip the customer's status e-mail only; the staff the status tells are still sent theirs.
      *
      * @since  2.2.1
      */
@@ -155,6 +161,22 @@ class Transition
      * Extra human note for the activity log entry.
      */
     protected string $note = '';
+
+    /**
+     * The note to the customer: typed by staff for this one change, printed in the status e-mail's note position and
+     * kept on the order's history. '' for none. Never the status's own text.
+     *
+     * @since  3.0.0
+     */
+    private string $customerNote = '';
+
+    /**
+     * Whether staff asked that the customer be e-mailed about this change, whatever the status says. The e-mail is
+     * then sent even for a status that does not tell the customer by itself.
+     *
+     * @since  3.0.0
+     */
+    private bool $tellCustomer = false;
 
     /**
      * The status the order must still be in for the move to be made, checked under the order row lock; null for none.
@@ -214,6 +236,20 @@ class Transition
      * @since  2.2.0
      */
     private bool $refusedBusy = false;
+
+    /**
+     * Why the last save() was refused, for staff ({@see self::refusal()}).
+     *
+     * @since  3.0.0
+     */
+    private ?NotificationText $refusal = null;
+
+    /**
+     * Whether the last save()'s stock effect was refused by a stock plugin ({@see self::stockRefusedByPlugin()}).
+     *
+     * @since  3.0.0
+     */
+    private bool $stockRefusedByPlugin = false;
 
     /**
      * The transitions waiting for their stock drain's outcome, by the drain's task id: the drain runs as the first
@@ -331,7 +367,7 @@ class Transition
     }
 
     /**
-     * Skip the customer's status e-mail only: the staff recipients of the status are still sent theirs (2.2.1; the REST
+     * Skip the customer's status e-mail only: the staff recipients of the status are still sent theirs (the REST
      * status change's silent). silent() still skips both.
      *
      * @since  2.2.1
@@ -341,6 +377,24 @@ class Transition
         $this->silentCustomer = true;
 
         return $this;
+    }
+
+    /**
+     * Whether a move from one status to another leaves the is_cancelled family: the move that save() refuses unless
+     * force() was asked (the one rule; the REST status verb and an extension ask it before they move an order,
+     * so they can say why a move is refused).
+     *
+     * @api READ ONLY: whether moving an order from $fromStatusId to $toStatusId reinstates a cancelled order, a move the
+     *      status change refuses unless it is asked for on purpose.
+     *
+     * @param int $fromStatusId The status the order is in.
+     * @param int $toStatusId The status it would enter.
+     *
+     * @since  3.0.0
+     */
+    public static function leavesCancelledFamily(int $fromStatusId, int $toStatusId): bool
+    {
+        return OrderStatusHelper::isCancelled($fromStatusId) && !OrderStatusHelper::isCancelled($toStatusId);
     }
 
     /**
@@ -371,11 +425,39 @@ class Transition
     }
 
     /**
+     * A note to the customer for this change: it goes into the status e-mail (its note position, after the opening
+     * text by default) and onto the order's history. Plain text; '' for none.
+     *
+     * @param string $note What the customer is told.
+     *
+     * @since  3.0.0
+     */
+    public function customerNote(string $note): self
+    {
+        $this->customerNote = trim($note);
+
+        return $this;
+    }
+
+    /**
+     * E-mail the customer about this change even when the status entered does not tell the customer by itself: the
+     * operator's tick on the order screen. silent() and silentCustomer() still win.
+     *
+     * @since  3.0.0
+     */
+    public function tellCustomer(): self
+    {
+        $this->tellCustomer = true;
+
+        return $this;
+    }
+
+    /**
      * Stock adjustment performed by the last save(), for UI messages.
      *
      * Answered once the change's stock single ran: before save() returns when
      * save() opened the transaction; after the caller's commit when nested
-     * (null until then, 2.1.4).
+     * (null until then).
      *
      * @return array|null ['action' => string, 'count' => int], or null when the
      *                    stock effect was not applied: still owed and retried,
@@ -397,19 +479,31 @@ class Transition
      *
      * A refused effect is not retried: an order line has no stock identity to
      * move against, and the line must be resolved on the Inventory audit page
-     * first. A caller that reports a null stock result tells the operator this
+     * first, or a stock plugin refused it ({@see self::stockRefusedByPlugin()}).
+     * A caller that reports a null stock result tells the operator this
      * instead of promising that the movement will be applied automatically.
      *
      * The text is raw: a caller that renders it as HTML escapes it.
      *
      * @return string|null The refusal as the operator reads it (one sentence per
-     *                     unresolved order line), or null when it was not refused.
+     *                     unresolved order line, or the plugin's words), or null when it was not refused.
      *
      * @since  2.0.0
      */
     public function getStockRefusal(): ?string
     {
         return $this->stockRefusal;
+    }
+
+    /**
+     * Whether a stock plugin refused the last save()'s stock effect: staff decide on the order, and no order line is
+     * resolved for it.
+     *
+     * @since  3.0.0
+     */
+    public function stockRefusedByPlugin(): bool
+    {
+        return $this->stockRefusedByPlugin;
     }
 
     /**
@@ -443,7 +537,7 @@ class Transition
      *
      * Neither refused for good nor waiting for reserved stock: the attempt
      * failed, and the order still owes the movement, which a later attempt
-     * applies (Tools -> Database Sync -> Apply outstanding stock movements). A
+     * applies (Apply outstanding stock movements, on the Background screen). A
      * caller that reports a null stock result shows this to the operator, so
      * the failure is named rather than passed over.
      *
@@ -468,6 +562,20 @@ class Transition
     public function refusedBusy(): bool
     {
         return $this->refusedBusy;
+    }
+
+    /**
+     * Why the last save() did not move the order, as staff read it: the status it may not enter, the order busy or
+     * gone. Null when it moved, and when there is no refusal to tell: the order was in the status already, or in
+     * another than the one the caller named, or left the cancelled family without force().
+     *
+     * Read in words with {@see StaffWords::read()}; a reason that follows another sentence, as its language key.
+     *
+     * @since  3.0.0
+     */
+    public function refusal(): ?NotificationText
+    {
+        return $this->refusal;
     }
 
     /**
@@ -512,11 +620,29 @@ class Transition
      */
     public static function isValidTarget(int $statusId): bool
     {
-        return $statusId > 0 && self::loadTarget($statusId) !== null;
+        return self::unusable(statusId: $statusId, target: self::loadTarget($statusId)) === null;
     }
 
     /**
-     * The target status row, or null when it does not exist or is unpublished.
+     * Why a status can hold no order at all, or null when it can: none was named, it is gone, or it is not published.
+     *
+     * @param int $statusId Status PK.
+     * @param object|null $target Its row ({@see self::loadTarget()}).
+     *
+     * @since  3.0.0
+     */
+    private static function unusable(int $statusId, ?object $target): ?NotificationText
+    {
+        return match (true) {
+            $statusId <= 0 => NotificationText::of('COM_ALFA_REFUSE_STATUS_NONE'),
+            $target === null => NotificationText::of('COM_ALFA_REFUSE_STATUS_GONE', $statusId),
+            (int) $target->state !== 1 => NotificationText::of('COM_ALFA_REFUSE_STATUS_UNPUBLISHED', OrderStatusHelper::nameText($statusId)),
+            default => null,
+        };
+    }
+
+    /**
+     * The target status row, or null when it does not exist.
      *
      * @param int $statusId Status PK.
      *
@@ -533,9 +659,8 @@ class Transition
                 ->from($db->quoteName('#__alfa_orders_statuses'))
                 ->where($db->quoteName('id') . ' = ' . $statusId),
         );
-        $row = $db->loadObject();
 
-        return ($row !== null && (int) $row->state === 1) ? $row : null;
+        return $db->loadObject();
     }
 
     /**
@@ -565,10 +690,10 @@ class Transition
      *                       reported it (log and activity record).
      * @param bool $refused Whether the effect was refused in a way a retry
      *                      cannot change.
-     * @param mixed $notice The same reason as the notification's parameter:
-     *                      language keys and their values, so every reader and the
-     *                      snapshot say it in one language, or the service's
-     *                      message as written.
+     * @param array|string $notice The same reason as the notification and the
+     *                             activity record keep it for staff ({@see InventoryWords::failure()}):
+     *                             language keys and their values, so every reader
+     *                             and the snapshot say it in one language.
      * @param string $noticeKey Language key of the notification's text; it takes
      *                          one value, the notice.
      * @param bool $byListener Whether the refusal is a stock plugin's own
@@ -579,7 +704,7 @@ class Transition
      *
      * @since  2.0.0
      */
-    private static function reportStockDeferred(int $orderId, int $oldStatusId, int $toStatusId, string $reason, bool $refused, mixed $notice, string $noticeKey, bool $byListener = false): void
+    private static function reportStockDeferred(int $orderId, int $oldStatusId, int $toStatusId, string $reason, bool $refused, array|string $notice, string $noticeKey, bool $byListener = false): void
     {
         $resolve = $byListener
             ? 'a stock plugin refused it: staff decide, and a new status of the order once the plugin allows the movement queues it again.'
@@ -622,12 +747,13 @@ class Transition
                 ? 'Stock was not moved for ' . $oldStatusId . ' -> ' . $toStatusId
                   . ' (' . $reason . '); a retry cannot apply it: ' . $resolve
                 : 'Stock was not adjusted for ' . $oldStatusId . ' -> ' . $toStatusId
-                  . ' (' . $reason . '); the order still owes it: Tools > Database Sync > Apply outstanding stock movements applies it.',
+                  . ' (' . $reason . '); the order still owes it: Apply outstanding stock movements (Background) applies it.',
             context: [
                 'from' => $oldStatusId,
                 'to' => $toStatusId,
-                'error' => $reason,
+                'error' => NotificationText::pack(NotificationText::sentences($notice)),
                 'refused' => $refused,
+                'staff_decides' => $byListener,
             ],
         );
     }
@@ -640,16 +766,19 @@ class Transition
      * this BEFORE writing. Refusing only inside save() leaves the row holding
      * a status whose side effects never ran.
      *
-     * @param int $orderId Order PK.
+     * @param int $orderId Order PK; 0 for an order that is being created: whether it may start in the status.
      * @param int $toStatusId Candidate `#__alfa_orders_statuses` PK.
      *
-     * @return string|null Human-readable reason, or null when admissible.
+     * @return string|null The reason in the request's language, to follow another sentence
+     *                     ({@see StaffWords::carry()}), or null when admissible.
      *
      * @since  2.0.0
      */
     public static function refusalReason(int $orderId, int $toStatusId): ?string
     {
-        return self::inspectTarget(orderId: $orderId, toStatusId: $toStatusId, lockedFromStatusId: null)['reason'];
+        $why = self::inspectTarget(orderId: $orderId, toStatusId: $toStatusId, lockedFromStatusId: null)['reason'];
+
+        return $why === null ? null : StaffWords::reason(StaffWords::read($why));
     }
 
     /**
@@ -664,46 +793,47 @@ class Transition
      * the stock-record locks of the order's units and holds until that
      * transaction ends; every other caller reads plainly.
      *
-     * @param int $orderId Order PK.
+     * @param int $orderId Order PK; 0 for an order that is being created: whether it may start in the status.
      * @param int $toStatusId Candidate status PK.
      * @param int|null $lockedFromStatusId The status the order is leaving, when the caller
      *                                     holds the order's row lock inside a transaction;
      *                                     null for a check that locks nothing.
      *
-     * @return array{reason: string|null, unpaid_exception: bool, facts: object|null}
+     * @return array{reason: NotificationText|null, unpaid_exception: bool, facts: object|null}
      *
      * @since  2.0.0
      */
     private static function inspectTarget(int $orderId, int $toStatusId, ?int $lockedFromStatusId): array
     {
-        $refuse = static fn (string $why): array => ['reason' => $why, 'unpaid_exception' => false, 'facts' => null];
+        $answer = static fn (?NotificationText $why): array => ['reason' => $why, 'unpaid_exception' => false, 'facts' => null];
+        $target = self::loadTarget($toStatusId);
+        $unusable = self::unusable(statusId: $toStatusId, target: $target);
 
-        if ($toStatusId <= 0) {
-            return $refuse('no target status given');
+        if ($unusable !== null) {
+            return $answer($unusable);
         }
 
-        $target = self::loadTarget($toStatusId);
-
-        if ($target === null) {
-            return $refuse('status ' . $toStatusId . ' does not exist or is not published');
+        // An order that is being created has no currency, no line and no payment yet: what is left to ask is whether an
+        // order may start in the status.
+        if ($orderId <= 0) {
+            return $answer(OrderCreator::mayCreateInto($toStatusId) ? null : NotificationText::of('COM_ALFA_REFUSE_STATUS_UNPAID_NEW', OrderStatusHelper::nameText($toStatusId)));
         }
 
         // An order that names no currency is not moved. Entering a status can
         // issue a document, settle the paid gate and tell the customer what
         // the order is worth, and none of it can be said without the order's
-        // own currency. Decided here, before the row is written. A reason is
-        // a clause its reader ends, so the sentence gives up its full stop.
+        // own currency. Decided here, before the row is written.
         try {
-            OrderCurrency::of(orderId: $orderId);
+            $currency = OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            return $refuse(rtrim($e->getMessage(), '.'));
+            return $answer($e->why());
         }
 
         // A status that holds a reservation takes no order with a line that
         // would wait for its stock without one. The stock-record locks are taken
         // only where the move changes the order's claim into that one; a move
         // between two such statuses, and a check made outside the locked window,
-        // read plainly. The sentence gives up its full stop, as a reason does.
+        // read plainly.
         if (StockPolicy::claimFor(statusId: $toStatusId) === StockPolicy::CLAIM_RESERVATION) {
             $unheld = InventoryBridge::unheldClaimRefusal(
                 orderId: $orderId,
@@ -713,12 +843,12 @@ class Transition
             );
 
             if ($unheld !== null) {
-                return $refuse(why: rtrim(string: $unheld, characters: '.'));
+                return $answer($unheld);
             }
         }
 
         if ((int) ($target->requires_paid ?? 0) !== 1) {
-            return ['reason' => null, 'unpaid_exception' => false, 'facts' => null];
+            return $answer(null);
         }
 
         $facts = OrderFacts::forOrder($orderId);
@@ -732,10 +862,11 @@ class Transition
         }
 
         if ((int) ($target->allow_unpaid_exception ?? 0) !== 1) {
-            // The merchant's figure on the ORDER'S scale: a hard-coded two
-            // decimals tells a scale-8 merchant that 0.00 is still due.
-            return $refuse('status ' . $toStatusId . ' requires payment and '
-                . number_format($facts->balance, (int) $facts->currency_scale) . ' is still due');
+            return $answer(NotificationText::of(
+                'COM_ALFA_REFUSE_STATUS_UNPAID',
+                OrderStatusHelper::nameText($toStatusId),
+                Money::of($facts->balance, $currency)->format(),
+            ));
         }
 
         return ['reason' => null, 'unpaid_exception' => true, 'facts' => $facts];
@@ -746,16 +877,19 @@ class Transition
      *
      * @return bool True when the transition ran; false on any refused guard
      *              (unknown order, no target, same status, cancelled-family
-     *              exit without force()).
+     *              exit without force()); {@see self::refusal()} then says why
+     *              to staff.
      *
      * @since  2.0.0
      */
     public function save(): bool
     {
+        $this->refusal = null;
         $this->refusedBusy = false;
         $this->refusedSuperseded = false;
         $this->stockResult = null;
         $this->stockRefusal = null;
+        $this->stockRefusedByPlugin = false;
         $this->stockReservedFloor = null;
         $this->stockFailure = null;
 
@@ -785,6 +919,8 @@ class Transition
         $existing = $db->loadObject();
 
         if ((int) ($existing->id ?? 0) !== $this->orderId) {
+            $this->refusal = NotificationText::of('COM_ALFA_REFUSE_ORDER_GONE', $this->orderId);
+
             return false;
         }
 
@@ -819,13 +955,14 @@ class Transition
 
             if ($lockedId !== $this->orderId) {
                 TransactionState::rollBackLevel($db);
+                $this->refusal = NotificationText::of('COM_ALFA_REFUSE_ORDER_GONE', $this->orderId);
 
                 return false;
             }
 
             $lockedStatusId = (int) $lockedRow->id_order_status;
 
-            // The status the move was owed in, asked where no other writer can change the answer (2.2.0).
+            // The status the move was owed in, asked where no other writer can change the answer.
             if ($this->expectedStatusId !== null && $lockedStatusId !== $this->expectedStatusId) {
                 TransactionState::rollBackLevel($db);
                 $this->refusedSuperseded = true;
@@ -879,13 +1016,15 @@ class Transition
             );
             $unpaidException = $inspection['unpaid_exception'];
             $facts = $inspection['facts'];
+            $said = '';
 
             if ($inspection['reason'] !== null) {
                 // Logged before the level is rolled back: a log write that
                 // throws still finds the level open, and the catch closes it
                 // once.
+                $said = StaffWords::reason(NotificationText::english($inspection['reason']));
                 Log::add(
-                    entry:    'Transition refused for order ' . $this->orderId . ': ' . $inspection['reason'] . '.',
+                    entry:    'Transition refused for order ' . $this->orderId . ': ' . $said . '.',
                     priority: Log::WARNING,
                     category: 'com_alfa.orders',
                 );
@@ -911,31 +1050,17 @@ class Transition
             // the strength of a transition that never happened. It goes on the
             // timeline, where an operator sees it without reading a log file.
             // Written once the window is rolled back, which would take it too.
-            OrderModel::logOrderActivity(
-                $this->orderId,
-                'order.transition_refused',
-                'Refused ' . $oldStatusId . ' -> ' . $this->toStatusId . ': ' . $inspection['reason'],
-                [
-                    'from' => $oldStatusId,
-                    'to' => $this->toStatusId,
-                    'reason' => $inspection['reason'],
-                    'actor' => $this->pluginName !== '' ? "plugin:{$this->pluginName}" : 'user:' . $this->resolveUserId(),
-                ],
-            );
+            $this->refuse(fromStatusId: $oldStatusId, why: $inspection['reason'], said: $said);
 
             return false;
         }
 
-        // Whether the change wrote its stock single; without one there is nothing to apply (2.2.0).
+        // Whether the change wrote its stock single; without one there is nothing to apply.
         $stockOwed = false;
 
         try {
             // Leaving the cancelled family only happens on a conscious admin act.
-            if (
-                !$this->force
-                && OrderStatusHelper::isCancelled($oldStatusId)
-                && !OrderStatusHelper::isCancelled($this->toStatusId)
-            ) {
+            if (!$this->force && self::leavesCancelledFamily(fromStatusId: $oldStatusId, toStatusId: $this->toStatusId)) {
                 Log::add(
                     entry:    'Transition refused for order ' . $this->orderId . ': leaving the cancelled family ('
                               . $oldStatusId . ' -> ' . $this->toStatusId . ') requires force().',
@@ -1006,7 +1131,7 @@ class Transition
                 );
             }
 
-            // Everything else the change owes, written with it (2.1.4): its timeline records and its singles commit
+            // Everything else the change owes, written with it: its timeline records and its singles commit
             // with the status or roll back with it. Exactly one caller owns them (above).
             if ($ownsSideEffects) {
                 $stockOwed = $this->writeConsequences(oldStatusId: $oldStatusId, unpaidException: $unpaidException, facts: $facts, claimChanged: $claimChanged);
@@ -1098,31 +1223,48 @@ class Transition
             : 'the database ended the change twice to resolve a deadlock';
 
         Log::add(
-            entry:    'Transition refused for order ' . $this->orderId . ': ' . $reason . ' - ' . $failure->getMessage(),
+            entry:    'Transition refused for order ' . $this->orderId . ': ' . $reason . ' - ' . ErrorText::of($failure),
             priority: Log::WARNING,
             category: 'com_alfa.orders',
         );
 
+        $this->refuse(fromStatusId: $fromStatusId, why: NotificationText::of('COM_ALFA_REFUSE_ORDER_BUSY', $this->orderId), said: $reason);
+
+        return false;
+    }
+
+    /**
+     * Keep why the order was not moved, for the caller ({@see self::refusal()}) and on the order's timeline, where each
+     * reader reads it in their own language.
+     *
+     * @param int|null $fromStatusId The status the order was read in, when it was read.
+     * @param NotificationText $why The reason, for staff.
+     * @param string $said The reason in the record's English.
+     *
+     * @since  3.0.0
+     */
+    private function refuse(?int $fromStatusId, NotificationText $why, string $said): void
+    {
+        $this->refusal = $why;
+
         OrderModel::logOrderActivity(
             $this->orderId,
             'order.transition_refused',
-            'Refused ' . ($fromStatusId ?? '?') . ' -> ' . $this->toStatusId . ': ' . $reason,
+            'Refused ' . ($fromStatusId ?? '?') . ' -> ' . $this->toStatusId . ': ' . $said,
             [
                 'from' => $fromStatusId,
                 'to' => $this->toStatusId,
-                'reason' => $reason,
+                'reason' => NotificationText::pack($why),
                 'actor' => $this->pluginName !== '' ? "plugin:{$this->pluginName}" : 'user:' . $this->resolveUserId(),
             ],
         );
-
-        return false;
     }
 
     /**
      * Write what the change owes, inside its window: the stock drain's single first (the batch runs it before the
      * rest), the timeline records, then the singles of the change in the order they run.
      *
-     * A single is written only when its handler can have work, decided from what this transaction reads (2.2.0, D4): a
+     * A single is written only when its handler can have work, decided from what this transaction reads: a
      * status setting, recipient or plugin changed between the commit and a later run is read as it was here. A guard
      * that cannot be read owes its single ({@see self::owes()}).
      *
@@ -1146,24 +1288,53 @@ class Transition
         $stockOwed = $claimChanged || $this->owes(handler: OrderStock::NAME, guard: static fn (): bool => InventoryEffectOutbox::owesOrderClaim(orderId: $orderId));
 
         if ($stockOwed) {
-            $stockTask = Tasks::single(handler: OrderStock::NAME, subjectType: 'order', subjectId: $orderId, payload: ['from' => $oldStatusId, 'to' => $toStatusId]);
+            $stockTask = BackgroundWork::core()->task(OrderStock::NAME)->about('order', $orderId)->with(['from' => $oldStatusId, 'to' => $toStatusId])->enqueue()->id;
             self::$awaiting[$stockTask] = WeakReference::create($this);
         }
 
         // The timeline, atomic with the status: a request that dies after the commit cannot lose it. A record that
         // cannot be written raises the critical staff notice and its log line (logOrderActivity()); the e-mail single
         // below still commits with the change, so the e-mail is sent.
+        // The customer is left out of a change made silent for the customer alone; its single then has work only when
+        // the status tells staff. The operator's tick tells the customer whatever the status says.
+        $toCustomer = !$this->silent && !$this->silentCustomer;
+        $customerAsked = $toCustomer && $this->tellCustomer;
+
+        // The record says what the customer was told: the note, and whether an e-mail was asked for the customer (by
+        // the operator, or by the status when nobody chose) or declined; the e-mail's own record follows with the
+        // recipients it reached.
+        $record = [
+            'old_status' => $oldStatusId,
+            'new_status' => $toStatusId,
+            'actor' => $actor,
+            'note' => $this->note,
+        ];
+
+        if ($this->customerNote !== '') {
+            $record['note_to_customer'] = $this->customerNote;
+        }
+
+        if ($this->silent || $this->silentCustomer || $this->tellCustomer) {
+            $record['customer_emailed'] = $customerAsked;
+        }
+
         OrderModel::logOrderActivity(
             $orderId,
             'order.status_changed',
-            "Status {$oldStatusId} -> {$toStatusId} ({$actor})" . ($this->note !== '' ? ': ' . $this->note : ''),
-            [
-                'old_status' => $oldStatusId,
-                'new_status' => $toStatusId,
-                'actor' => $actor,
-                'note' => $this->note,
-            ],
+            "Status {$oldStatusId} -> {$toStatusId} ({$actor})" . ($this->note !== '' ? ': ' . $this->note : '')
+            . ($this->customerNote !== '' ? ' | Note to the customer: ' . $this->customerNote : ''),
+            $record,
         );
+
+        // The consumers of status changes are owed this move, written with it: every move is told, in order.
+        OutboundFeed::record(
+            db: TransactionState::driver(Factory::getContainer()->get('DatabaseDriver')),
+            topic: OutboundTopics::ORDER_STATUS,
+            subjectId: $orderId,
+            payload: $oldStatusId . ':' . $toStatusId,
+        );
+        // The Dashboard's figures read the orders' statuses: out of date once this move commits.
+        DashboardFiguresStore::markStaleAfterCommit(db: TransactionState::driver(Factory::getContainer()->get('DatabaseDriver')));
 
         // An allowed unpaid completion is an exception, not a silent pass:
         // it belongs on the timeline, showing money was owed at the time.
@@ -1197,37 +1368,41 @@ class Transition
 
         // Download access: a cancelled status revokes it, a status that grants downloads grants it, any other leaves it.
         if ($this->owes(handler: OrderEntitlements::NAME, guard: static fn (): bool => OrderStatusHelper::isCancelled($toStatusId) || Entitlements::grantsDownloads($toStatusId))) {
-            Tasks::single(handler: OrderEntitlements::NAME, subjectType: 'order', subjectId: $orderId, payload: ['status' => $toStatusId]);
+            BackgroundWork::core()->task(OrderEntitlements::NAME)->about('order', $orderId)->with(['status' => $toStatusId])->enqueue();
         }
 
         if ($this->owes(handler: OrderDocuments::NAME, guard: static fn (): bool => AutoIssuePolicy::issuesForStatus(statusId: $toStatusId))) {
-            Tasks::single(handler: OrderDocuments::NAME, subjectType: 'order', subjectId: $orderId, payload: ['status' => $toStatusId]);
+            BackgroundWork::core()->task(OrderDocuments::NAME)->about('order', $orderId)->with(['status' => $toStatusId])->enqueue();
         }
 
-        // The customer is left out of a change made silent for the customer alone; its single then has work only when the
-        // status tells staff (2.2.1).
-        $toCustomer = !$this->silentCustomer;
-
-        if (!$this->silent && $this->owes(handler: OrderStatusEmail::NAME, guard: static fn (): bool => EmailService::notifiesForStatus(statusId: $toStatusId, customer: $toCustomer))) {
-            Tasks::single(handler: OrderStatusEmail::NAME, subjectType: 'order', subjectId: $orderId, payload: ['status' => $toStatusId, 'customer' => $toCustomer]);
+        // The e-mail single: owed when the status tells someone it may tell, or when the operator asked for the
+        // customer's. It carries the note to the customer and the operator's ask, so the e-mail says the note and
+        // reaches the customer even on a status that does not tell the customer by itself.
+        if (!$this->silent && ($customerAsked || $this->owes(handler: OrderStatusEmail::NAME, guard: static fn (): bool => EmailService::notifiesForStatus(statusId: $toStatusId, customer: $toCustomer)))) {
+            BackgroundWork::core()->task(OrderStatusEmail::NAME)->about('order', $orderId)->with([
+                'status' => $toStatusId,
+                'customer' => $toCustomer,
+                'customer_asked' => $customerAsked,
+                'note' => $this->customerNote,
+            ])->enqueue();
         }
 
         if ($this->owes(handler: OrderStatusEvent::NAME, guard: static fn (): bool => OrderStatusEvent::hasListeners())) {
-            Tasks::single(handler: OrderStatusEvent::NAME, subjectType: 'order', subjectId: $orderId, payload: [
+            BackgroundWork::core()->task(OrderStatusEvent::NAME)->about('order', $orderId)->with([
                 'from' => $oldStatusId,
                 'to' => $toStatusId,
                 'actor' => $actor,
                 'note' => $this->note,
                 'at' => Factory::getDate('now', 'UTC')->toSql(),
-            ]);
+            ])->enqueue();
         }
 
         return $stockOwed;
     }
 
     /**
-     * Whether a single of the change has work, by its guard (2.2.0, D4). A guard only spares a row; its handler decides
-     * again when it runs, as in 2.1.4. So a guard that cannot be read writes the single, with a WARNING line naming the
+     * Whether a single of the change has work, by its guard. A guard only spares a row; its handler decides
+     * again when it runs. So a guard that cannot be read writes the single, with a WARNING line naming the
      * handler and the order, and never refuses the change. A failure that ended the transaction (a deadlock) is
      * rethrown: the change then fails as any of its writes would.
      *
@@ -1247,7 +1422,7 @@ class Transition
 
             Log::add(
                 entry:    'Transition for order ' . $this->orderId . ': the ' . $handler . ' guard could not be read; the single is written and its handler decides when it runs: '
-                          . $e::class . ': ' . $e->getMessage(),
+                          . $e::class . ': ' . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.orders',
             );
@@ -1261,22 +1436,23 @@ class Transition
      * the order's stock single runs ({@see OrderStock}).
      *
      * Applied by draining the obligation the change committed rather than by calling the reconciler directly: if
-     * this fails (or the process never gets here), the obligation is still recorded and outstanding, and Tools >
-     * Database Sync finishes it. The drain also picks up an obligation an earlier change left owed, which is why a
-     * claim-equal move heals an order the short-circuit would once have skipped for ever: a failed one is opened
-     * again first, so the new status tries it at once and its save says what happened (2.2.1).
+     * this fails (or the process never gets here), the obligation is still recorded and outstanding, and Apply
+     * outstanding stock movements (Background) finishes it. The drain also picks up an obligation an earlier change
+     * left owed, which is why a claim-equal move heals an order the short-circuit would once have skipped for ever: a
+     * failed one is opened again first, so the new status tries it at once and its save says what happened.
      *
      * @param int $orderId The order.
      * @param int $oldStatusId The status it left.
      * @param int $toStatusId The status it entered.
      *
-     * @return array{result: array{action: string, count: int}|null, refusal: string|null, reservedFloor: string|null, failure: string|null}
+     * @return array{result: array{action: string, count: int}|null, refusal: string|null, refusedByPlugin: bool,
+     *               reservedFloor: string|null, failure: string|null}
      *
      * @since  2.1.4
      */
     public static function drainFor(int $orderId, int $oldStatusId, int $toStatusId): array
     {
-        $outcome = ['result' => ['action' => 'none', 'count' => 0], 'refusal' => null, 'reservedFloor' => null, 'failure' => null];
+        $outcome = ['result' => ['action' => 'none', 'count' => 0], 'refusal' => null, 'refusedByPlugin' => false, 'reservedFloor' => null, 'failure' => null];
 
         try {
             InventoryEffectOutbox::reopenFailedOrderClaim(orderId: $orderId);
@@ -1303,8 +1479,9 @@ class Transition
                 $outcome['refusal'] = (string) $drained['refusalReasons'][$orderId];
 
                 // A stock plugin's own refusal is staff's to decide; a line with no stock identity is resolved on the
-                // Inventory audit page (2.2.1).
+                // Inventory audit page.
                 $byListener = isset($drained['refusedByListener'][$orderId]);
+                $outcome['refusedByPlugin'] = $byListener;
 
                 self::reportStockDeferred(
                     orderId:     $orderId,
@@ -1331,20 +1508,21 @@ class Transition
                     reason:      (string) ($drained['errors'][$orderId] ?? 'unknown'),
                     refused:     false,
                     notice:      $drained['reservedFloorNotices'][$orderId] ?? $outcome['reservedFloor'],
-                    // Its last automatic try (2.2.1): from now on it waits for staff.
+                    // Its last automatic try: from now on it waits for staff.
                     noticeKey:   isset($drained['exhausted'][$orderId]) ? 'COM_ALFA_NOTIFY_STOCK_ORDER_EXHAUSTED_MSG' : 'COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG',
                 );
             } elseif (($drained['failed'] ?? 0) > 0) {
+                $notice = $drained['failureNotices'][$orderId] ?? '';
                 $outcome['result'] = null;
-                $outcome['failure'] = (string) ($drained['errors'][$orderId] ?? 'unknown');
+                $outcome['failure'] = InventoryWords::said($notice);
 
                 self::reportStockDeferred(
                     orderId:     $orderId,
                     oldStatusId: $oldStatusId,
                     toStatusId:  $toStatusId,
-                    reason:      $outcome['failure'],
+                    reason:      (string) ($drained['errors'][$orderId] ?? 'unknown'),
                     refused:     false,
-                    notice:      $drained['failureNotices'][$orderId] ?? $outcome['failure'],
+                    notice:      $notice,
                     noticeKey:   isset($drained['exhausted'][$orderId]) ? 'COM_ALFA_NOTIFY_STOCK_ORDER_EXHAUSTED_MSG' : 'COM_ALFA_NOTIFY_STOCK_ORDER_MSG',
                 );
             }
@@ -1353,16 +1531,17 @@ class Transition
             // time this runs, so an Error raised anywhere in the stock chain,
             // a plugin's type error, a missing class, must not escape: the
             // obligation stays owed and is reported.
+            $notice = InventoryWords::failure($e);
             $outcome['result'] = null;
-            $outcome['failure'] = $e->getMessage();
+            $outcome['failure'] = InventoryWords::said($notice);
 
             self::reportStockDeferred(
                 orderId:     $orderId,
                 oldStatusId: $oldStatusId,
                 toStatusId:  $toStatusId,
-                reason:      $e->getMessage(),
+                reason:      ErrorText::of($e),
                 refused:     false,
-                notice:      $e->getMessage(),
+                notice:      $notice,
                 noticeKey:   'COM_ALFA_NOTIFY_STOCK_ORDER_MSG',
             );
         }
@@ -1375,7 +1554,8 @@ class Transition
      * request: what its stock getters answer from then on.
      *
      * @param int $taskId The drain's task.
-     * @param array{result: array{action: string, count: int}|null, refusal: string|null, reservedFloor: string|null, failure: string|null} $outcome
+     * @param array{result: array{action: string, count: int}|null, refusal: string|null, refusedByPlugin: bool,
+     *              reservedFloor: string|null, failure: string|null} $outcome What {@see self::drainFor()} answered.
      *
      * @since  2.1.4
      */
@@ -1390,6 +1570,7 @@ class Transition
 
         $transition->stockResult = $outcome['result'];
         $transition->stockRefusal = $outcome['refusal'];
+        $transition->stockRefusedByPlugin = $outcome['refusedByPlugin'];
         $transition->stockReservedFloor = $outcome['reservedFloor'];
         $transition->stockFailure = $outcome['failure'];
     }
@@ -1406,7 +1587,7 @@ class Transition
         }
 
         try {
-            return (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            return (int) (Factory::getApplication()->getIdentity()->id ?? 0);
         } catch (Throwable $e) {
             // A helper with a sane default may not be the thing that fails a
             // transition: no application, no identity, an Error out of either

@@ -41,7 +41,7 @@
  * THE COMPONENT IS OPAQUE TO `type` AND `id`. It buckets by them, hashes them into a URL
  * token and looks them back up; it never parses, normalises or compares them semantically.
  * A future Brand plugin reporting `type: brand, id: nike` flows through the identical
- * machinery with no change to the component or the filter module.
+ * machinery with no change to the component or a filters module.
  *
  * IDENTITY IS DATA, NEVER SQL. A type reports membership; the component builds the WHERE
  * clause, the counts and the pagination from it. That boundary keeps the catalogue query
@@ -51,7 +51,7 @@
  *
  * RENDERING IS A LAYOUT NAME, NEVER HTML. `layout` + `layoutData` are handed to the
  * existing trusted plugin-layout renderer ({@see \Alfa\Component\Alfa\Site\Helper\Layout}),
- * exactly as the item page and the catalogue card already do it. The filter module keeps
+ * exactly as the item page and the catalogue card already do it. A filters module keeps
  * ownership of the input, its name, the token and the field id; a type only ever draws the
  * INSIDE of the chip, so no layoutData can reach a state-control attribute.
  *
@@ -104,8 +104,8 @@ class ValueFacetGroupsEvent extends AbstractImmutableEvent
     }
 
     /**
-     * The value rows to report on, keyed by value id. Each carries at least `id`, `name`
-     * and the raw `params` the type itself wrote.
+     * The value rows to report on, keyed by value id. Each carries `id` and `params`, the
+     * settings the type itself wrote, decoded to an array.
      *
      * @return array<int, array>
      *

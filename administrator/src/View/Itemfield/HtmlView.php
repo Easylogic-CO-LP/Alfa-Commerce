@@ -13,10 +13,9 @@ namespace Alfa\Component\Alfa\Administrator\View\Itemfield;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 
@@ -39,23 +38,8 @@ class HtmlView extends FormView
     protected string $alfaEntity = 'itemfield';
 
     /**
-     * @var array Content languages: [{tag, key, title}, ...] for the per-row name inputs.
-     *
-     * @since  2.0.0
-     */
-    public $contentLanguages = [];
-
-    /**
-     * @var string|null Path of the type plugin's params/value.xml (null = none).
-     *
-     * @since  2.0.0
-     */
-    public $valueXmlPath = null;
-
-    /**
-     * Prepare the view: control fields and the data the inline
-     * Values tab needs (languages, parent candidates, currencies, the plugin's
-     * value-config form file).
+     * Prepare the view: the form's control field for the task. The Values tab is the form's own subform. The window's
+     * end page (modalreturn) draws no form.
      *
      * @return void
      *
@@ -65,41 +49,18 @@ class HtmlView extends FormView
     {
         parent::initializeView();
 
-        $input = Factory::getApplication()->getInput();
+        if ($this->getLayout() === 'modalreturn') {
+            return;
+        }
 
         // Add form control fields
         $this->form
-            ->addControlField('task', '')
-            ->addControlField('return', RequestScalar::read($input, 'return', '', 'base64'));
-
-        // Content languages -> flat-key suffixes (en-GB -> en_gb) for the rows.
-        foreach (LanguageHelper::getLanguages('lang_code') as $code => $language) {
-            $this->contentLanguages[] = (object) [
-                'tag' => $code,
-                'key' => strtolower(str_replace('-', '_', $code)),
-                'title' => $language->title,
-                'title_native' => $language->title_native ?? $language->title,
-                'image' => $language->image ?? '',
-                'sef' => $language->sef ?? $code,
-            ];
-        }
-
-        // The type plugin's per-value config (swatch hex, ...), rendered as
-        // extra inputs on every saved row.
-        $type = (string) ($this->item->type ?? '');
-
-        if ($type !== '') {
-            $path = JPATH_ROOT . '/plugins/alfa-item-fields/' . $type . '/params/value.xml';
-
-            if (is_file($path)) {
-                $this->valueXmlPath = $path;
-                AlfaHelper::loadPluginLanguage(group: 'alfa-item-fields', element: (string) $type);
-            }
-        }
+            ->addControlField('task', '');
     }
 
     /**
-     * Build the edit toolbar according to the current user permissions.
+     * Build the edit toolbar according to the current user permissions. In a window (the modal layout) the form ends
+     * with Save or Close, which close the window: no Save & New. The window's end page has no toolbar.
      *
      * @return void
      *
@@ -107,6 +68,12 @@ class HtmlView extends FormView
      */
     protected function addToolbar()
     {
+        if ($this->getLayout() === 'modalreturn') {
+            return;
+        }
+
+        $inModal = $this->getLayout() === 'modal';
+
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
         $user = $this->getCurrentUser();
@@ -130,10 +97,10 @@ class HtmlView extends FormView
             ToolbarHelper::save('itemfield.save', 'JTOOLBAR_SAVE');
         }
 
-        if (!$checkedOut && $canCreate) {
+        if (!$inModal && !$checkedOut && $canCreate) {
             ToolbarHelper::custom('itemfield.save2new', 'save-new.png', 'save-new_f2.png', 'JTOOLBAR_SAVE_AND_NEW', false);
         }
 
-        ToolbarHelper::cancel('itemfield.cancel', 'JTOOLBAR_CANCEL');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'itemfield.cancel', isNew: $isNew);
     }
 }

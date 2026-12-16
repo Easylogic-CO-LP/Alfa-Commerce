@@ -11,8 +11,11 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Administrator\Table\Traits\HasUniqueValuesTrait;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * Cart rule table.
@@ -21,6 +24,8 @@ use Joomla\Database\DatabaseDriver;
  */
 class CartruleTable extends Table
 {
+    use HasUniqueValuesTrait;
+
     /**
      * Indicates that columns fully support the NULL value in the database:
      * the rule's `code` MUST stay NULL for automatic rules (an empty string
@@ -34,11 +39,11 @@ class CartruleTable extends Table
     /**
      * Constructor
      *
-     * @param DatabaseDriver $db A database connector object.
+     * @param DatabaseInterface $db A database connector object.
      *
      * @since  2.0.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         $this->typeAlias = 'com_alfa.cartrule';
         parent::__construct('#__alfa_cart_rules', 'id', $db);
@@ -46,7 +51,9 @@ class CartruleTable extends Table
     }
 
     /**
-     * Normalise the discount base before validation.
+     * Normalise the discount base before validation, and refuse a discount that takes more than the price: a value
+     * below zero, or a percentage above 100 (the discount rules' own ceiling). A fixed amount is capped by the engine
+     * at what it is taken off. A coupon code another rule has is refused too.
      *
      * A line-item rule ALWAYS measures on its matching lines: the engine takes
      * that branch whatever `discount_base` says, so "Whole cart" is a choice
@@ -69,7 +76,23 @@ class CartruleTable extends Table
             $this->discount_base = 'matching';
         }
 
-        return true;
+        $value = $this->action_value ?? 0;
+
+        if (is_numeric($value) && (float) $value < 0) {
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NEGATIVE'), pointer: '/action_value'));
+
+            return false;
+        }
+
+        if ((string) ($this->action ?? 'percent') === 'percent' && is_numeric($value) && (float) $value > 100) {
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_PERCENT_RANGE'), pointer: '/action_value'));
+
+            return false;
+        }
+
+        $code = self::couponCode($this->code ?? null);
+
+        return $code === null || $this->heldAlone(values: ['code' => $code], sentence: Text::sprintf('COM_ALFA_ERROR_CARTRULE_CODE_TAKEN', $code), pointer: '/code');
     }
 
     /**
@@ -83,12 +106,22 @@ class CartruleTable extends Table
      */
     public function store($updateNulls = true)
     {
-        if (isset($this->code) && trim((string) $this->code) === '') {
-            $this->code = null;
-        } elseif (isset($this->code)) {
-            $this->code = strtoupper(trim((string) $this->code));
-        }
+        $this->code = self::couponCode($this->code ?? null);
 
         return parent::store($updateNulls);
+    }
+
+    /**
+     * A coupon code as the row holds it: trimmed, in capitals; null for none.
+     *
+     * @param mixed $code The code as given.
+     *
+     * @since  3.0.0
+     */
+    private static function couponCode(mixed $code): ?string
+    {
+        $code = strtoupper(trim((string) $code));
+
+        return $code === '' ? null : $code;
     }
 }

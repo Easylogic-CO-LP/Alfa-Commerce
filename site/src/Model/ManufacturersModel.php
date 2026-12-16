@@ -15,7 +15,9 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper as AdminAlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Joomla\CMS\Router\Route;
+use Joomla\Registry\Registry;
 
 /**
  * Methods supporting a list of Alfa records.
@@ -24,6 +26,13 @@ use Joomla\CMS\Router\Route;
  */
 class ManufacturersModel extends UrlListModel
 {
+    /**
+     * The Manufacturers menu item's option that shows the featured manufacturers alone.
+     *
+     * @since  3.0.0
+     */
+    public const FEATURED_PARAM = 'manufacturers_featured';
+
     /**
      * Constructor.
      *
@@ -52,9 +61,43 @@ class ManufacturersModel extends UrlListModel
     }
 
     /**
+     * The state from the request, then the page's own options: the menu item's Only featured narrows the page to the
+     * featured manufacturers (filter.featured, which no address sets). A read that declares its own state
+     * (ignore_request: a module that lists them, the search) never runs this.
+     *
+     * @param string|null $ordering Unused.
+     * @param string|null $direction Unused.
+     *
+     *
+     * @since  3.0.0
+     */
+    protected function populateState($ordering = null, $direction = null): void
+    {
+        parent::populateState($ordering, $direction);
+
+        // The active menu item's options over the component's; the option is a menu item's alone, so off the site it is never set.
+        if (self::menuFeaturedOnly(params: PageParams::of($this->app))) {
+            $this->setState('filter.featured', 1);
+        }
+    }
+
+    /**
+     * Whether the page's options ask for the featured manufacturers alone: the menu item's Only featured.
+     *
+     * @param Registry $params The page's options (the active menu item's over the component's).
+     *
+     *
+     * @since  3.0.0
+     */
+    public static function menuFeaturedOnly(Registry $params): bool
+    {
+        return (int) $params->get(self::FEATURED_PARAM, 0) === 1;
+    }
+
+    /**
      * Build an SQL query to load the list data.
      *
-     * @return DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */
@@ -101,6 +144,12 @@ class ManufacturersModel extends UrlListModel
             $query->where('a.state = 1');
         } else {
             $query->where('(a.state IN (0, 1))');
+        }
+
+        // The featured manufacturers only: the menu item's Only featured or a catalogue module's tab (state only, no
+        // request sets it).
+        if ((bool) $this->getState('filter.featured')) {
+            $query->where($db->quoteName('a.featured') . ' = 1');
         }
 
         // FILTER BY MANUFACTURER ID LIST: the hydration constraint the engine-typed
@@ -169,8 +218,8 @@ class ManufacturersModel extends UrlListModel
                 $manufacturer->medias = $mediaByManufacturer[$manufacturer->id] ?? [];
 
                 // Generate links for manufacturers
-                $manufacturer->details_link = Route::_('index.php?option=com_alfa&view=manufacturer&id=' . (int) $manufacturer->id);
-                $manufacturer->link = Route::_('index.php?option=com_alfa&view=items&filter[manufacturer]=' . (int) $manufacturer->id);
+                $manufacturer->details_link = Route::_('index.php?option=com_alfa&view=manufacturer&id=' . (int) $manufacturer->id, false);
+                $manufacturer->link = Route::_('index.php?option=com_alfa&view=items&filter[manufacturer]=' . (int) $manufacturer->id, false);
             }
         }
 

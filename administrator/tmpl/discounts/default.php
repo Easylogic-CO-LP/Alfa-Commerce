@@ -15,9 +15,11 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\RulePeriod;
 
 $wa = $this->getDocument()->getWebAssetManager();
 $wa->useStyle('com_alfa.admin')
@@ -39,6 +41,24 @@ if ($saveOrder && !empty($this->items)) {
 
 $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-only folding
 
+// The period column: where each rule's period stands against the pricing engine's clock (UTC), the dates shown in
+// the user's time zone, which is named beside them.
+$timeZone = $user->getTimezone()->getName();
+$periodText = static function (object $item) use ($timeZone): string {
+    $status = RulePeriod::status(publishUp: $item->publish_up, publishDown: $item->publish_down);
+
+    return match ($status) {
+        RulePeriod::EXPIRED => Text::sprintf('COM_ALFA_RULE_PERIOD_EXPIRED_ON', HTMLHelper::_('date', $item->publish_down, Text::_('DATE_FORMAT_LC5')), $timeZone),
+        RulePeriod::UPCOMING => Text::sprintf('COM_ALFA_RULE_PERIOD_UPCOMING_ON', HTMLHelper::_('date', $item->publish_up, Text::_('DATE_FORMAT_LC5')), $timeZone),
+        default => Text::_('COM_ALFA_RULE_PERIOD_ACTIVE'),
+    };
+};
+$periodClass = static fn (object $item): string => match (RulePeriod::status(publishUp: $item->publish_up, publishDown: $item->publish_down)) {
+    RulePeriod::EXPIRED => 'badge bg-warning text-dark',
+    RulePeriod::UPCOMING => 'badge text-bg-info',
+    default => '',
+};
+
 ?>
 
 <form action="<?php echo Route::_('index.php?option=com_alfa&view=discounts'); ?>" method="post"
@@ -50,6 +70,8 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 
 				<div class="clearfix"></div><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
 
+				<p class="text-muted"><?php echo Text::_('COM_ALFA_DISCOUNTS_ORDER_HELP'); ?></p>
+
 				<?php if (empty($this->items)) : ?>
 					<div class="alert alert-info">
 						<span class="icon-info-circle" aria-hidden="true"></span><span class="visually-hidden"><?php echo Text::_('INFO'); ?></span>
@@ -57,12 +79,12 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 					</div>
 				<?php else : ?>
 				<div class="table-responsive">
-				<table class="table table-striped" id="discountList">
+				<table class="table table-striped" id="discountList" data-name="com_alfa.discounts">
 					<thead>
 					<tr>
-						<th class="w-1 text-center">
+						<td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-						</th>
+						</td>
 						
 					<?php if (isset($this->items[0]->ordering)): ?>
 					<th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -84,7 +106,15 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     </th>
 
                     <th scope="col" class="left">
-                        <?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_DISCOUNTS_SHOW_TAG', 'a.tag_list_show', $listDirn, $listOrder); ?>
+                        <?php echo Text::_('COM_ALFA_DISCOUNTS_PERIOD'); ?>
+                    </th>
+
+                    <th scope="col" class="text-center d-none d-md-table-cell">
+                        <?php echo Text::_('COM_ALFA_DISCOUNTS_FILTERABLE'); ?>
+                    </th>
+
+                    <th scope="col" class="left">
+                        <?php echo Text::_('COM_ALFA_DISCOUNTS_SHOW_TAG'); ?>
                     </th>
 
                     <th scope="col" class="left">
@@ -129,7 +159,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 					<?php foreach ($this->items as $i => $item) :
 						$ordering   = ($listOrder == 'a.ordering');
 						$canEdit    = AlfaHelper::can(section: 'discounts', action: 'edit', user: $user);
-						$canCheckin = $canEdit; // check-in is part of editing
 						$canChange  = AlfaHelper::can(section: 'discounts', action: 'edit.state', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -158,12 +187,13 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 
 							
 							<td class="text-center">
-								<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'discounts.', $canChange, 'cb'); ?>
+								<?php // With its dates: a published rule that has expired or has not started shows Joomla's expired or pending icon, never the green check. ?>
+								<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'discounts.', $canChange, 'cb', $item->publish_up, $item->publish_down); ?>
 							</td>
 							
-							<td>
+							<td class="has-context">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'discounts.', $canCheckin); ?>
+									<?php echo RowLock::icon(index: $i, row: $item, list: 'discounts', user: $user); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=discount.edit&id='.(int) $item->id); ?>">
@@ -175,10 +205,28 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 							</td>
 
                             <td>
+                                <?php $badge = $periodClass($item); ?>
+                                <?php if ($badge !== '') : ?>
+                                    <span class="<?php echo $badge; ?>"><?php echo $this->escape($periodText($item)); ?></span>
+                                <?php else : ?>
+                                    <?php echo $this->escape($periodText($item)); ?>
+                                <?php endif; ?>
+                            </td>
+
+                            <?php // Whether the shop's filters offer the rule (its In the shop's filters switch). ?>
+                            <td class="text-center d-none d-md-table-cell">
+                                <?php if ((int) ($item->filterable ?? 1) === 1) : ?>
+                                    <span class="icon-check" aria-hidden="true"></span><span class="visually-hidden"><?php echo Text::_('JYES'); ?></span>
+                                <?php else : ?>
+                                    <span class="text-muted"><?php echo Text::_('JNO'); ?></span>
+                                <?php endif; ?>
+                            </td>
+
+                            <td>
                                 <?php
                                     $tagContexts = [];
-                                    if ($item->tag_list_show) { $tagContexts[] = Text::_('COM_ALFA_DISCOUNTS_TAG_CARD'); }
-                                    if ($item->tag_item_show) { $tagContexts[] = Text::_('COM_ALFA_DISCOUNTS_TAG_PAGE'); }
+                                    if ((string) $item->tag_list_slot !== '') { $tagContexts[] = Text::_('COM_ALFA_DISCOUNTS_TAG_CARD'); }
+                                    if ((string) $item->tag_item_slot !== '') { $tagContexts[] = Text::_('COM_ALFA_DISCOUNTS_TAG_PAGE'); }
                                     echo $tagContexts ? implode(', ', $tagContexts) : '-';
                                 ?>
                             </td>

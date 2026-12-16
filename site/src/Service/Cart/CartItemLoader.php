@@ -49,10 +49,18 @@ final class CartItemLoader
         $db = $this->db;
         $query = $db->getQuery(true)
             ->select('a.*')
-            ->from($db->qn('#__alfa_items', 'a'))
-            ->where($db->qn('a.id') . ' = ' . (int) $itemId);
+            ->from($db->quoteName('#__alfa_items', 'a'))
+            ->where($db->quoteName('a.id') . ' = ' . (int) $itemId);
 
-        (new CatalogAccessPolicy())->applyToItems($query, 'a');
+        // A product on sale right now is one the catalogue shows, its categories asked as the listing asks them. One
+        // read only for its line (a product that left the catalogue) is not asked them, as it is not asked its state:
+        // the line of a product whose categories are all unpublished stays in the cart as unavailable, as the line of
+        // an unpublished product does.
+        (new CatalogAccessPolicy())->applyToItems(
+            $query,
+            'a',
+            $requirePublished ? CatalogAccessPolicy::CATEGORIES_PUBLISHED : CatalogAccessPolicy::CATEGORIES_NOT_ASKED,
+        );
 
         if ($requirePublished) {
             // ON SALE RIGHT NOW MEANS WHAT THE CATALOGUE MEANS BY IT.
@@ -68,9 +76,9 @@ final class CartItemLoader
             // nothing, which removes the line the shopper was told to remove
             // themselves.
             $now = $db->quote(ActiveDateCondition::now());
-            $query->where($db->qn('a.state') . ' = 1')
-                ->where('(' . $db->qn('a.publish_up') . ' IS NULL OR ' . $db->qn('a.publish_up') . ' <= ' . $now . ')')
-                ->where('(' . $db->qn('a.publish_down') . ' IS NULL OR ' . $db->qn('a.publish_down') . ' >= ' . $now . ')');
+            $query->where($db->quoteName('a.state') . ' = 1')
+                ->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= ' . $now . ')')
+                ->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= ' . $now . ')');
 
             (new StockVisibilityPolicy())->applyToItems($query, 'a');
         }
@@ -99,9 +107,9 @@ final class CartItemLoader
     {
         $db = $this->db;
         $query = $db->getQuery(true)
-            ->select($db->qn('a.id'))
-            ->from($db->qn('#__alfa_items', 'a'))
-            ->where($db->qn('a.id') . ' = ' . (int) $itemId);
+            ->select($db->quoteName('a.id'))
+            ->from($db->quoteName('#__alfa_items', 'a'))
+            ->where($db->quoteName('a.id') . ' = ' . (int) $itemId);
 
         MultilingualHelper::addMultilingualJoinToQuery($query, 'a', 'id', '#__alfa_items', 'id_item', ['name']);
 

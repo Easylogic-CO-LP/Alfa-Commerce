@@ -12,7 +12,10 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\RulePeriod;
+use Exception;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -57,6 +60,8 @@ class DiscountsModel extends AlfaListModel
                 'created_by', 'a.created_by',
                 'modified_by', 'a.modified_by',
                 'state', 'a.state',
+                // Where the period stands against the clock (RulePeriod), not a column.
+                'period',
                 // Translatable: resolved via the lang-table COALESCE alias.
                 'name',
             ];
@@ -78,7 +83,7 @@ class DiscountsModel extends AlfaListModel
      * @throws Exception
      * @since  1.0.0
      */
-    protected function populateState($ordering = 'a.id', $direction = 'DESC')
+    protected function populateState($ordering = 'a.ordering', $direction = 'ASC')
     {
         parent::populateState($ordering, $direction);
     }
@@ -98,33 +103,14 @@ class DiscountsModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), not (array): the model State keeps LITERAL dotted keys, so an
-        // object cast returns its protected properties and matches nothing.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = \is_array($value) ? implode(',', $value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
      * Build an SQL query to load the list data.
      *
-     * @return DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */
@@ -223,6 +209,13 @@ class DiscountsModel extends AlfaListModel
             $query->where('(a.state IN (0, 1))');
         }
 
+        // Filter by where the period stands against the clock, with the engine's own conditions in UTC.
+        $period = (string) $this->getState('filter.period', '');
+
+        if (\in_array($period, RulePeriod::STATUSES, true)) {
+            $query->where(RulePeriod::sql(status: $period, startColumn: 'a.publish_up', endColumn: 'a.publish_down'));
+        }
+
         // Filter by search in title
         $search = $this->getState('filter.search');
 
@@ -242,6 +235,7 @@ class DiscountsModel extends AlfaListModel
 
         if ($orderCol && $orderDirn) {
             $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
         }
 
         return $query;
@@ -299,13 +293,14 @@ class DiscountsModel extends AlfaListModel
             langFields:  ['name'],
         );
 
-        // #__alfa_places: not yet translatable; name read directly.
         $placeMap = MultilingualHelper::fetchRelated(
-            db:          $db,
-            items:       $items,
-            idsProperty: 'place_ids',
-            table:       '#__alfa_places',
-            langFields:  ['name'],
+            db:                $db,
+            items:             $items,
+            idsProperty:       'place_ids',
+            table:             '#__alfa_places',
+            langTableBase:     '#__alfa_places',
+            langPrimaryColumn: 'id_place',
+            langFields:        ['name'],
         );
 
         // Joomla core usergroups use the `title` column (not `name`).

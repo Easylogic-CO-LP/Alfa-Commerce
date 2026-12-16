@@ -14,6 +14,7 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
@@ -56,12 +57,12 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 					</div>
 				<?php else : ?>
 				<div class="table-responsive">
-				<table class="table table-striped" id="paymentList">
+				<table class="table table-striped" id="paymentList" data-name="com_alfa.payments">
 					<thead>
 					<tr>
-						<th class="w-1 text-center">
+						<td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-						</th>
+						</td>
 						
                         <?php if (isset($this->items[0]->ordering)): ?>
                         <th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -121,7 +122,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 					<?php foreach ($this->items as $i => $item) :
 						$ordering   = ($listOrder == 'a.ordering');
 						$canEdit    = AlfaHelper::can(section: 'payments', action: 'edit', user: $user);
-						$canCheckin = $canEdit;
 						$canChange  = AlfaHelper::can(section: 'payments', action: 'edit.state', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -154,15 +154,15 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 							</td>
 							
 							<td class="d-none d-md-table-cell">
-								<?php // The method's image (2.2.2), its thumbnail; its alt the image's own, else the method's name. ?>
+								<?php // The method's image, its thumbnail; its alt the image's own, else the method's name. ?>
 								<?php if (!empty($item->image->thumbnail_url)) : ?>
 									<img src="<?php echo $this->escape($item->image->thumbnail_url); ?>" alt="<?php echo $this->escape(trim((string) ($item->image->alt ?? '')) !== '' ? $item->image->alt : $item->name); ?>" width="48" loading="lazy">
 								<?php endif; ?>
 							</td>
 
-							<td>
+							<td class="has-context">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'payments.', $canCheckin); ?>
+									<?php echo RowLock::icon(index: $i, row: $item, list: 'payments', user: $user); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=payment.edit&id='.(int) $item->id); ?>">

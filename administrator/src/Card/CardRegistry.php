@@ -14,9 +14,11 @@ namespace Alfa\Component\Alfa\Administrator\Card;
 
 use Alfa\Component\Alfa\Administrator\Event\Card\CollectCardsEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Card\CoreCardProvider;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Factory;
@@ -64,7 +66,7 @@ final class CardRegistry
      * @var string[] Entities whose save/delete can make a card's figures wrong.
      * @since  2.0.0
      */
-    public const WATCHED_ENTITIES = ['order', 'item', 'combination', 'payment', 'orderstatus'];
+    public const WATCHED_ENTITIES = ['order', 'item', 'combination', 'payment', 'orderstatus', 'discount', 'tax'];
 
     /**
      * @var int Minutes a resolved surface stays cached.
@@ -195,7 +197,7 @@ final class CardRegistry
         $key = $surface instanceof DashboardSurface ? $surface->value : $surface;
         $entry = self::cached(screen: $screen, scope: $scope);
 
-        // Only this surface's live cards are resolved: a screen asks once per surface (2.2.0, entry 27).
+        // Only this surface's live cards are resolved: a screen asks once per surface.
         $cards = self::withLive(cards: $entry['cards'], screen: $screen, surfaces: array_values(array_intersect($entry['live'], [$key])));
         self::loadOwnerLanguages($cards);
 
@@ -225,7 +227,7 @@ final class CardRegistry
     /**
      * What the cache keeps for a screen (the callback of forScreen()'s cache read): every card resolved and placed
      * except the live ones ({@see AdminCard::$live}), and the surfaces that hold a live card, which are resolved after
-     * the cache read on every request, whether or not they showed anything when the entry was made (2.2.0, entry 27).
+     * the cache read on every request, whether or not they showed anything when the entry was made.
      *
      * @param string $screen Screen id.
      *
@@ -252,7 +254,7 @@ final class CardRegistry
     }
 
     /**
-     * Cached cards with the live cards of the given surfaces resolved now and placed among them (2.2.0, entry 27).
+     * Cached cards with the live cards of the given surfaces resolved now and placed among them.
      *
      * @param array<string, array[]> $cards The cached cards, by surface.
      * @param string $screen Screen id.
@@ -350,27 +352,7 @@ final class CardRegistry
      */
     private static function collect(string $screen): array
     {
-        $event = new CollectCardsEvent(CollectCardsEvent::NAME, ['screen' => $screen]);
-
-        // Core through the same event as everyone else, its cards named core.com_alfa; the plugins' path is therefore
-        // exercised on every page load rather than only when a plugin is installed.
-        (new CoreCardProvider())->onAlfaCollectCards($event);
-
-        // Every listener on the shared dispatcher (2.2.0, design 2.15.3: mode A, a display phase, isolated), the
-        // platform group imported first; each card names its plugin, and a contributor loads its own language.
-        $plugins = AlfaPluginHelper::get();
-        $plugins->importGroup(PanelDispatcher::PLATFORM_GROUP);
-        $failures = $plugins->dispatchIsolated($event);
-
-        if ($failures !== []) {
-            // Never silent: a dashboard that is quietly missing a panel looks healthy.
-            Log::add(
-                entry:    'CardRegistry: skipped broken card contributors on screen ' . $screen . ': ' . implode('; ', array_map(static fn ($f): string => $f->listener . ' (' . $f->error->getMessage() . ')', $failures)),
-                priority: Log::WARNING,
-                category: 'com_alfa.cards',
-            );
-        }
-
+        $event = self::dispatch(screen: $screen);
         $indexed = [];
 
         foreach ($event->getCards() as $card) {
@@ -389,9 +371,58 @@ final class CardRegistry
     }
 
     /**
+     * The attention tiles declared for a screen, core's first, each owned by its contributor
+     * ({@see CollectCardsEvent::attention()}): what the Dashboard's strip draws, its Check again finds and its Update
+     * all runs. Read on each ask; nothing of them is cached.
+     *
+     * @param string $screen Screen id.
+     *
+     * @return list<AttentionTile>
+     *
+     * @since  3.0.0
+     */
+    public static function tiles(string $screen): array
+    {
+        return self::dispatch(screen: $screen)->tiles();
+    }
+
+    /**
+     * The card event for a screen, answered by core first, then by every listener of the shared dispatcher.
+     *
+     * @param string $screen Screen id.
+     *
+     * @since  3.0.0
+     */
+    private static function dispatch(string $screen): CollectCardsEvent
+    {
+        $event = new CollectCardsEvent(CollectCardsEvent::NAME, ['screen' => $screen]);
+
+        // Core through the same event as everyone else, its cards named core.com_alfa; the plugins' path is therefore
+        // exercised on every page load rather than only when a plugin is installed.
+        (new CoreCardProvider())->onAlfaCollectCards($event);
+
+        // Every listener on the shared dispatcher (broadcast, a display phase, isolated), the
+        // platform group imported first; each card names its plugin, and a contributor loads its own language.
+        $plugins = AlfaPluginHelper::get();
+        $plugins->importGroup(PanelDispatcher::PLATFORM_GROUP);
+        $failures = $plugins->dispatchIsolated($event);
+
+        if ($failures !== []) {
+            // Never silent: a dashboard that is quietly missing a panel looks healthy.
+            Log::add(
+                entry:    'CardRegistry: skipped broken card contributors on screen ' . $screen . ': ' . implode('; ', array_map(static fn ($f): string => $f->listener . ' (' . ErrorText::of($f->error) . ')', $failures)),
+                priority: Log::WARNING,
+                category: 'com_alfa.cards',
+            );
+        }
+
+        return $event;
+    }
+
+    /**
      * Load the language of every contributor represented in a resolved card list.
      *
-     * The one host load of a contributor's strings kept in 2.2.0: the cards are cached across requests, so a
+     * The one host load of a contributor's strings: the cards are cached across requests, so a
      * contributor's handler (where it loads its own language) does not run on every page that draws its cached card.
      *
      * @param array<string, array<int, array<string, mixed>>> $cards Cards keyed by surface.
@@ -441,26 +472,27 @@ final class CardRegistry
      * draws ITS cards with its own file and core's cards are untouched, because a
      * core card resolves straight to the component. A plugin that names
      * `card.metric` without shipping it reuses core's tile and writes no markup.
+     * Core's layout is found as Joomla finds com_alfa's layouts, so an
+     * administrator template's html/layouts/com_alfa overrides it.
      *
      * @param AdminCard $card The card.
      *
-     * @return string Base path whose layout file exists, core's as the fallback.
+     * @return string|null The owner's folder when it ships the layout; null for core's.
      *
      * @since  2.0.0
      */
-    private static function layoutBase(AdminCard $card): string
+    private static function layoutBase(AdminCard $card): ?string
     {
-        $core = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
         $group = (string) ($card->metadata['owner_group'] ?? '');
         $name = (string) ($card->metadata['owner_name'] ?? '');
 
         if ($group === '' || $group === CoreCardProvider::OWNER_GROUP) {
-            return $core;
+            return null;
         }
 
         $own = JPATH_PLUGINS . '/' . $group . '/' . $name . '/layouts';
 
-        return is_file($own . '/' . str_replace('.', '/', $card->layout) . '.php') ? $own : $core;
+        return is_file($own . '/' . str_replace('.', '/', $card->layout) . '.php') ? $own : null;
     }
 
     /**
@@ -489,18 +521,22 @@ final class CardRegistry
                 'class' => $surface instanceof DashboardSurface ? $surface->cssClass() : '',
                 'cards' => $cards,
             ],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
     }
 
     /**
-     * Drop the cached screens (all viewers).
+     * Drop the cached screens (all viewers), and mark the Dashboard's kept figures out of date once the change's
+     * transaction has committed: a card reads them, and the change may be one they count.
      *
      *
      * @since  2.0.0
      */
     public static function invalidate(): void
     {
+        DashboardFiguresStore::markStaleAfterCommit();
+
         try {
             // Via the controller factory, NOT Factory::getCache($group, ''); an empty
             // handler there throws and the catch would eat the clean.

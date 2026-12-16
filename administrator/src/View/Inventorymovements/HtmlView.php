@@ -11,8 +11,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Inventorymovements;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\InventorymovementsModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -53,7 +55,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), InventorymovementsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -79,7 +81,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function addToolbar()
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_INVENTORYMOVEMENTS_TITLE'), 'generic');
 
@@ -88,8 +90,14 @@ class HtmlView extends BaseHtmlView
             ->url(Route::_('index.php?option=com_alfa&view=reservations'))
             ->icon('icon-clock');
 
-        // Options opens com_config, which itself requires core.admin.
+        // Options opens com_config, which itself requires core.admin; the inventory audit and
+        // its repair actions answer to core.admin only.
         if ($this->getCurrentUser()->authorise('core.admin', 'com_alfa')) {
+            $toolbar->linkButton('inventory-audit')
+                ->text('COM_ALFA_TOOLBAR_INVENTORY_AUDIT')
+                ->url(Route::_('index.php?option=com_alfa&view=inventoryaudit'))
+                ->icon('icon-search');
+
             $toolbar->preferences('com_alfa');
         }
 

@@ -9,10 +9,11 @@
 
 namespace Alfa\Component\Alfa\Administrator\Service\Inventory;
 
+\defined('_JEXEC') or die;
+
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use RuntimeException;
 use Throwable;
-
-\defined('_JEXEC') or die;
 
 /**
  * A multi-line stock command was refused whole because at least one of its lines
@@ -95,6 +96,50 @@ final class InventoryLineUnresolvedException extends RuntimeException
         return ($line['reason'] ?? self::REASON_IDENTITY_GONE) === self::REASON_NOT_CURRENT
             ? self::REASON_NOT_CURRENT
             : self::REASON_IDENTITY_GONE;
+    }
+
+    /**
+     * The refusal as staff read it, as a parameter ({@see NotificationText}): one sentence per line it names, so each
+     * reader and a notice's snapshot say it in one language.
+     *
+     * @return array{list: list<mixed>, sep: string, and?: string}
+     *
+     * @since  3.0.0
+     */
+    public function noticeText(): array
+    {
+        return NotificationText::join(items: array_map(self::lineText(...), array_values($this->lines)), separator: ' ');
+    }
+
+    /**
+     * Why one line's stock cannot be moved, as staff read it: its combination is gone, its product is gone, or it is on
+     * an identity that can no longer be sold or reserved.
+     *
+     * @param array $line One entry of $lines.
+     *
+     * @return array{k: string, a: list<mixed>}
+     *
+     * @since  3.0.0
+     */
+    public static function lineText(array $line): array
+    {
+        $lineId = (int) ($line['line_id'] ?? 0);
+        $itemId = (int) ($line['item_id'] ?? 0);
+        $combinationId = (int) ($line['combination_id'] ?? 0);
+
+        if (self::lineReason(line: $line) === self::REASON_NOT_CURRENT) {
+            return NotificationText::key(
+                'COM_ALFA_INVENTORY_LINE_NOT_SELLABLE',
+                $lineId,
+                $combinationId > 0
+                    ? NotificationText::key('COM_ALFA_INVENTORY_LINE_UNIT_COMBINATION', $combinationId, $itemId)
+                    : NotificationText::key('COM_ALFA_INVENTORY_LINE_UNIT_ITEM', $itemId),
+            );
+        }
+
+        return $combinationId > 0
+            ? NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $lineId, $combinationId)
+            : NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT', $lineId, $itemId);
     }
 
     /**

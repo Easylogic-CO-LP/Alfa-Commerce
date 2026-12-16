@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Document\AutoIssuePolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskFailure;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskPolicy;
@@ -51,19 +52,14 @@ final class OrderDocuments extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.1.4
+     * @since  3.0.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $orderId = $run->subjectId();
         $payload = $run->payload();
-        $current = self::currentStatus(orderId: $orderId);
-
-        if ($current === null) {
-            return;
-        }
-
-        $status = !empty($payload['current']) ? $current : (int) ($payload['status'] ?? 0);
+        // An order deleted since the run started reads as no status: nothing is issued.
+        $status = !empty($payload['current']) ? (int) self::currentStatus(orderId: $orderId) : (int) ($payload['status'] ?? 0);
 
         if ($status <= 0) {
             return;
@@ -74,7 +70,7 @@ final class OrderDocuments extends OrderTaskHandler
         } catch (Throwable $e) {
             AutoIssuePolicy::reportFailure(orderId: $orderId, newStatusId: $status, failure: $e);
 
-            throw TaskFailure::retry(message: 'Automatic document issue failed: ' . $e->getMessage(), previous: $e);
+            throw TaskFailure::retry(message: 'Automatic document issue failed: ' . ErrorText::of($e), previous: $e);
         }
     }
 
@@ -87,6 +83,6 @@ final class OrderDocuments extends OrderTaskHandler
     {
         return !empty($payload['current'])
             ? self::text('COM_ALFA_ORDER_TASK_DOCUMENTS_PAID')
-            : self::text('COM_ALFA_ORDER_TASK_DOCUMENTS', (int) ($payload['status'] ?? 0));
+            : self::text('COM_ALFA_ORDER_TASK_DOCUMENTS', ['status' => (int) ($payload['status'] ?? 0)]);
     }
 }

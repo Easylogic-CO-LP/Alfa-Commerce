@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field" addruleprefix="Alfa\Component\Alfa\Administrator\Rule">
 
     <fieldset name="general">
 
@@ -53,19 +53,23 @@
         <!-- Four-valued enum resolved by StockVisibilityPolicy: -1 inherits the
              shop-wide setting, 0 none, 1 notify button, 2 hide when out of stock.
              This option list also drives the per-combination override select
-             (ItemFieldsAdminHelper::getCombinationOverrideDescriptors). -->
+             (ItemFieldsAdminHelper::getCombinationOverrideDescriptors).
+             variant_description: a field's help in a variant's window, where an empty
+             value or a choice means the product's setting first; read by that function
+             and by the window's text fields. -->
         <field name="stock_action" type="list"
                label="COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION"
                description="COM_ALFA_FORM_DESC_ITEM_STOCK_ACTION"
+               variant_description="COM_ALFA_COMBINATION_DESC_STOCK_ACTION"
                multiple="false"
                default="-1">
-            <option value="-1">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_CONFIGURATION</option>
+            <option value="-1">JGLOBAL_USE_GLOBAL</option>
             <option value="0">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_NO_ACTION</option>
             <option value="1">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_NOTIFY</option>
             <option value="2">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_HIDE_OUT_OF_STOCK</option>
         </field>
 
-        <field name="rule_shipping" type="spacer" hr="true" class="alfa-group-rule"/>
+        <field name="rule_shipping" type="spacer" hr="true" class="group-rule"/>
 
         <!-- Shipping shape
              The dimensions sit with is_virtual because that switch is what
@@ -81,45 +85,115 @@
 
         <field
                 name="width"
-                type="number"
+                type="decimal"
                 showon="is_virtual:0"
+                validate="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_WIDTH"
                 description="COM_ALFA_FORM_DESC_ITEM_WIDTH"
                 default="0"
                 min="0"
+                step="any"
         />
 
         <field
                 name="height"
-                type="number"
+                type="decimal"
                 showon="is_virtual:0"
+                validate="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_HEIGHT"
                 description="COM_ALFA_FORM_DESC_ITEM_HEIGHT"
                 default="0"
                 min="0"
+                step="any"
         />
 
         <field
                 name="depth"
-                type="number"
+                type="decimal"
                 showon="is_virtual:0"
+                validate="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_DEPTH"
                 description="COM_ALFA_FORM_DESC_ITEM_DEPTH"
                 default="0"
                 min="0"
+                step="any"
         />
 
         <field
                 name="weight"
-                type="number"
+                type="decimal"
                 showon="is_virtual:0"
+                validate="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_WEIGHT"
                 description="COM_ALFA_FORM_DESC_ITEM_WEIGHT"
                 default="0"
                 min="0"
+                step="any"
         />
 
-        <field name="rule_limits" type="spacer" hr="true" class="alfa-group-rule"/>
+        <!-- Shipping methods
+             Every method the shop offers, or the chosen ones only; a cart is
+             offered what every product in it allows (ItemMethods). The
+             list follows the one rule of the record pickers
+             (RecordPickerPolicy): the published and unpublished methods, the
+             unpublished marked, and the archived or trashed ones the product
+             holds, marked: a save keeps them, since a product limited to a
+             method the shop took off is still limited. "Only these" with none
+             chosen is refused, never read as all methods. -->
+        <field name="shipments_scope" type="radio"
+               class="btn-group"
+               showon="is_virtual:0"
+               label="COM_ALFA_FORM_LBL_ITEM_SHIPMENTS"
+               description="COM_ALFA_FORM_DESC_ITEM_SHIPMENTS"
+               default="all">
+            <option value="all">COM_ALFA_ITEM_SHIPMENTS_ALL</option>
+            <option value="only">COM_ALFA_ITEM_SHIPMENTS_ONLY</option>
+        </field>
+
+        <field
+                name="shipments" type="model"
+                model="shipments"
+                picker="states"
+                column_value="id"
+                column_text="name"
+                input_type="list"
+                required="false"
+                multiple="true"
+                showon="is_virtual:0[AND]shipments_scope:only"
+                label="COM_ALFA_FORM_LBL_ITEM_SHIPMENTS_ONLY"
+                description="COM_ALFA_FORM_DESC_ITEM_SHIPMENTS_ONLY"
+                layout="joomla.form.field.list-fancy-select"
+        />
+
+        <!-- Payment methods, as the shipping methods above: every method the
+             shop offers, or the chosen ones only, on the same base
+             (ItemMethods); a cart is offered what every product in it allows.
+             A virtual product is paid for too, so the pair shows for it. -->
+        <field name="payments_scope" type="radio"
+               class="btn-group"
+               label="COM_ALFA_FORM_LBL_ITEM_PAYMENTS"
+               description="COM_ALFA_FORM_DESC_ITEM_PAYMENTS"
+               default="all">
+            <option value="all">COM_ALFA_ITEM_PAYMENTS_ALL</option>
+            <option value="only">COM_ALFA_ITEM_PAYMENTS_ONLY</option>
+        </field>
+
+        <field
+                name="payments" type="model"
+                model="payments"
+                picker="states"
+                column_value="id"
+                column_text="name"
+                input_type="list"
+                required="false"
+                multiple="true"
+                showon="payments_scope:only"
+                label="COM_ALFA_FORM_LBL_ITEM_PAYMENTS_ONLY"
+                description="COM_ALFA_FORM_DESC_ITEM_PAYMENTS_ONLY"
+                layout="joomla.form.field.list-fancy-select"
+        />
+
+        <field name="rule_limits" type="spacer" hr="true" class="group-rule"/>
 
         <!-- Purchase limits: what a shopper may put in the cart
              Enforced by the cart quantity policy on every add and update.
@@ -142,6 +216,7 @@
                 inputmode="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_QUANTITY_MAX"
                 description="COM_ALFA_FORM_DESC_ITEM_QUANTITY_MAX"
+                variant_description="COM_ALFA_COMBINATION_DESC_QUANTITY_MAX"
         />
         <field
                 name="quantity_step"
@@ -152,7 +227,7 @@
                 default="1"
         />
 
-        <field name="rule_policy" type="spacer" hr="true" class="alfa-group-rule"/>
+        <field name="rule_policy" type="spacer" hr="true" class="group-rule"/>
 
         <!-- Stock policy: overrides of the shop-wide inventory rules.
              Empty means "use the global setting". Both only matter when stock
@@ -160,6 +235,7 @@
         <field name="backorder" type="list"
                label="COM_ALFA_FORM_LBL_ITEM_BACKORDER"
                description="COM_ALFA_FORM_DESC_ITEM_BACKORDER"
+               variant_description="COM_ALFA_COMBINATION_DESC_BACKORDER"
                useglobal="true"
                showon="manage_stock:1">
             <option value="deny">COM_ALFA_CONFIG_INVENTORY_BACKORDER_DENY</option>
@@ -167,13 +243,14 @@
             <option value="allow_notify">COM_ALFA_CONFIG_INVENTORY_BACKORDER_ALLOW_NOTIFY</option>
         </field>
 
-        <field name="min_qty" type="number" min="0"
+        <field name="min_qty" type="number" min="0" validate="decimal"
                label="COM_ALFA_FORM_LBL_ITEM_MIN_QTY"
                description="COM_ALFA_FORM_DESC_ITEM_MIN_QTY"
+               variant_description="COM_ALFA_COMBINATION_DESC_MIN_QTY"
                useglobal="true"
                showon="manage_stock:1"/>
 
-        <field name="rule_messages" type="spacer" hr="true" class="alfa-group-rule"/>
+        <field name="rule_messages" type="spacer" hr="true" class="group-rule"/>
 
         <!-- Low stock and what the shopper is told
              stock_low is the trigger for both the notify switch and the low
@@ -181,6 +258,7 @@
         <field
                 name="stock_low"
                 type="number"
+                validate="decimal"
                 useglobal="true"
                 showon="manage_stock:1"
                 label="COM_ALFA_FORM_LBL_ITEM_LOW_STOCK_VALUE"
@@ -204,13 +282,15 @@
                cols="30" rows="3" editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText"
                label="COM_ALFA_FORM_LBL_ITEM_LOW_STOCK_MESSAGE"
                description="COM_ALFA_FORM_DESC_ITEM_LOW_STOCK_MESSAGE"
+               variant_description="COM_ALFA_COMBINATION_DESC_LOW_STOCK_MESSAGE"
                showon="stock_low!:"/>
 
         <field name="stock_zero_message" type="MultilingualEditor"
                multilingual_table="#__alfa_items" multilingual_pk="id_item"
                cols="30" rows="3" editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText"
                label="COM_ALFA_FORM_LBL_ITEM_ZERO_STOCK_MESSAGE"
-               description="COM_ALFA_FORM_DESC_ITEM_ZERO_STOCK_MESSAGE"/>
+               description="COM_ALFA_FORM_DESC_ITEM_ZERO_STOCK_MESSAGE"
+               variant_description="COM_ALFA_COMBINATION_DESC_ZERO_STOCK_MESSAGE"/>
     </fieldset>
 
     <fieldset>
@@ -226,6 +306,21 @@
             <option value="0">JUNPUBLISHED</option>
             <option value="2">JARCHIVED</option>
             <option value="-2">JTRASHED</option>
+        </field>
+
+        <!-- The star of the Products list: a menu item or a module set to featured products only shows the featured
+             ones. A change of state, so it asks edit.state as the state does (AlfaAdminModel::preprocessForm()). -->
+        <field
+                name="featured"
+                type="radio"
+                layout="joomla.form.field.radio.switcher"
+                default="0"
+                validate="options"
+                label="COM_ALFA_FORM_LBL_ITEM_FEATURED"
+                description="COM_ALFA_FORM_DESC_ITEM_FEATURED"
+        >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
         </field>
 
         <field name="ordering"/>
@@ -254,6 +349,7 @@
         <field
                 name="manufacturers" type="model"
                 model="manufacturers"
+                picker="states"
                 column_value="id"
                 column_text="name"
                 input_type="list"
@@ -263,6 +359,21 @@
                 description="COM_ALFA_FORM_DESC_MANUFACTURERS"
                 layout="joomla.form.field.list-fancy-select"
         />
+
+        <!-- The product's own discount rules switch: excluded, no rule reaches it whatever the rules say. A variant
+             follows it unless its Studio sets its own (ItemFieldsAdminHelper::COMBINATION_OVERRIDABLES). -->
+        <field
+                name="discount_rules"
+                type="radio"
+                class="btn-group"
+                default="1"
+                validate="options"
+                label="COM_ALFA_FORM_LBL_ITEM_DISCOUNT_RULES"
+                description="COM_ALFA_FORM_DESC_ITEM_DISCOUNT_RULES"
+        >
+            <option value="1">COM_ALFA_ITEM_DISCOUNT_RULES_APPLY</option>
+            <option value="0">COM_ALFA_ITEM_DISCOUNT_RULES_EXCLUDED</option>
+        </field>
 
         <field
                 name="prices"
@@ -286,10 +397,10 @@
     </fieldset>
 
     <fieldset name="publish">
-        <field name="publish_up" type="calendar" showtime="true" format="%Y-%m-%d %H:%M" filter="USER_UTC"
+        <field name="publish_up" type="calendar" translateformat="true" showtime="true" filter="user_utc"
                label="COM_ALFA_FORM_CATEGORY_LBL_PUBLISH_UP" description="COM_ALFA_CATEGORY_PUBLISH_UP_DESC"/>
 
-        <field name="publish_down" type="calendar" showtime="true" format="%Y-%m-%d %H:%M" filter="USER_UTC"
+        <field name="publish_down" type="calendar" translateformat="true" showtime="true" filter="user_utc"
                label="COM_ALFA_FORM_CATEGORY_LBL_PUBLISH_DOWN" description="COM_ALFA_CATEGORY_PUBLISH_DOWN_DESC"/>
 
         <field
@@ -300,19 +411,17 @@
         />
 
         <field
-                name="allowedUsers" type="sql"
+                name="allowedUsers" type="scopeusers"
                 input_type="list"
                 required="false"
                 multiple="true"
                 label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_LBL"
                 description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_DESC"
-                layout="joomla.form.field.list-fancy-select"
-                query="SELECT `id`, `name` FROM `#__users`" key_field="id" value_field="name"
         />
 
         <field
                 name="allowedUserGroups"
-                type="usergrouplist"
+                type="scopeusergroups"
                 label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERGROUPS_LBL"
                 description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERGROUPS_DESC"
                 layout="joomla.form.field.list-fancy-select"
@@ -349,7 +458,7 @@
                 validate="UserId"
         />
 
-        <field name="id" type="text" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
+        <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
 
     </fieldset>
 
@@ -378,16 +487,162 @@
         </field>
     </fieldset>
 
-    <!-- The products this product's page shows as related, in this order (2.2.2). A link goes one way. The model
-         refuses the product itself, a product listed twice and one that does not exist (RelatedItems::refusals()). -->
+    <!-- The products this product's page shows as related, in this order, each as a product, one of its
+         combinations or values chosen for it. A link goes one way. The model refuses what a linked product does not
+         take (RelatedItems::refusals()). -->
     <fieldset name="related" label="COM_ALFA_TAB_ITEM_RELATED">
-        <field name="related" type="subform" multiple="true"
-               layout="joomla.form.field.subform.repeatable-table" buttons="add,remove,move"
-               label="COM_ALFA_FORM_LBL_ITEM_RELATED" description="COM_ALFA_FORM_DESC_ITEM_RELATED">
-            <form>
-                <field name="item_id" type="Modal_Item" required="true" filter="integer"
-                       select="true" new="false" edit="false" clear="false"
-                       label="COM_ALFA_FORM_LBL_ITEM_RELATED_ITEM"/>
+        <field name="related" type="RelatedProducts"
+               label="COM_ALFA_FORM_LBL_ITEM_RELATED" description="COM_ALFA_FORM_DESC_ITEM_RELATED"/>
+    </fieldset>
+
+    <!-- The product's labels (ItemLabels): the shop's labels it ticks (#__alfa_item_labels, each in a corner and at a
+         place of the product page of its own when wanted), its choice for the automatic New label (the row's new_label
+         column: empty as the shop, 1 always, 0 never), the date it stays new until as the shop (new_until), the New
+         label's corner and its own labels, each shown between
+         its dates (both in label_settings). The New label's corner is offered while the label sits in the image
+         somewhere and names the corner it keeps (ItemModel::offerNewLabelCorner()); the New choice names no place of the
+         label, as the display settings, the layout or the template may move it. Its own tab (the edit template draws
+         every fieldset beyond the core ones as one). -->
+    <fieldset name="labels" label="COM_ALFA_TAB_ITEM_LABELS">
+        <field name="labels" type="itemlabels" filter="array"
+               label="COM_ALFA_FORM_LBL_ITEM_LABELS" description="COM_ALFA_FORM_DESC_ITEM_LABELS"/>
+
+        <field name="new_label" type="radio" class="btn-group" default="" validate="options"
+               label="COM_ALFA_FORM_LBL_ITEM_NEW_LABEL_SHOWN" description="COM_ALFA_FORM_DESC_ITEM_NEW_LABEL_SHOWN">
+            <option value="">COM_ALFA_ITEM_NEW_LABEL_SHOW_SHOP</option>
+            <option value="1">JYES</option>
+            <option value="0">JNO</option>
+        </field>
+
+        <!-- How long the product counts as new while its choice is as the shop: until this date (UTC, the row's
+             new_until column), whatever the days; empty for the shop's days (NewProducts).
+             ItemModel::describeNewUntil() says under it what an empty date gives. -->
+        <field name="new_until" type="calendar" translateformat="true" showtime="true" filter="user_utc"
+               showon="new_label!:0,1"
+               label="COM_ALFA_FORM_LBL_ITEM_NEW_UNTIL" description="COM_ALFA_FORM_DESC_ITEM_NEW_UNTIL"/>
+
+        <field name="new_label_corner" type="labelcorner" none="COM_ALFA_LABEL_CORNER_AS_LABEL" default="" showon="new_label!:0"
+               label="COM_ALFA_FORM_LBL_ITEM_NEW_LABEL_CORNER" description="COM_ALFA_FORM_DESC_ITEM_NEW_LABEL_CORNER"/>
+
+        <field name="own_labels" type="subform" multiple="true"
+               layout="joomla.form.field.subform.repeatable" buttons="add,remove,move"
+               formsource="administrator/components/com_alfa/forms/item_own_label.xml"
+               label="COM_ALFA_FORM_LBL_ITEM_OWN_LABEL" description="COM_ALFA_FORM_DESC_ITEM_OWN_LABEL"/>
+    </fieldset>
+
+    <!-- The product's own page sections (ItemSections): each replaces a page section (the Page sections screen) in its
+         place on this product's page, or is a section of its own, shown where its Place on the page says (with the
+         sections under the product, after the page sections there, by default; or at a place a page section can take,
+         as a small block after the page sections there); the rows in their order, moved by drag, with a title and a
+         body per language. A replacing row shows the replaced section's place as text (SectionplaceField). A replacing row hides the page section on this
+         product only by its switch: its empty title or body is the page section's own, so a text not translated into
+         a language never hides it there. Rows of #__alfa_item_sections; texts in its language tables. A row of its own
+         with a body needs a title in the shop's default language, and a row may replace only a page section that
+         exists and that no other row replaces (SectionRowsRule). -->
+    <fieldset name="sections" label="COM_ALFA_TAB_ITEM_SECTIONS">
+        <!-- Joomla's repeatable subform; ItemsectionsField hands each row's Variables panel the product's categories. -->
+        <field
+                name="sections"
+                type="itemsections"
+                multiple="true"
+                validate="SectionRows"
+                layout="joomla.form.field.subform.repeatable"
+                buttons="add,remove,move"
+                label="COM_ALFA_FORM_LBL_ITEM_SECTIONS"
+                description="COM_ALFA_FORM_DESC_ITEM_SECTIONS"
+        >
+            <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+                <field name="id" type="hidden" filter="integer" default="0"/>
+                <field
+                        name="page_section_id"
+                        type="pagesections"
+                        filter="integer"
+                        default="0"
+                        label="COM_ALFA_FORM_LBL_ITEM_SECTION_REPLACES"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_REPLACES"
+                >
+                    <option value="0">COM_ALFA_ITEM_SECTION_REPLACES_NONE</option>
+                </field>
+                <field
+                        name="placement"
+                        type="pagesectionplacement"
+                        default="sections"
+                        showon="page_section_id:0"
+                        label="COM_ALFA_FORM_LBL_ITEM_SECTION_PLACEMENT"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT"
+                />
+                <!-- A section of its own: placed Not shown automatically, that it shows only where it is printed (Joomla's
+                     note, shown by the row's placement); then its note, its ID, its code for the product's text and the
+                     call of a template override (RecordnoteField). -->
+                <field
+                        name="manual_note"
+                        type="note"
+                        showon="page_section_id:0[AND]placement:manual"
+                        class="alert alert-info"
+                        description="COM_ALFA_ITEM_SECTION_MANUAL_NOTE"
+                />
+                <field
+                        name="record_note"
+                        type="recordnote"
+                        kind="ownsection"
+                        showon="page_section_id:0"
+                        class="alert alert-info"
+                />
+                <field
+                        name="replaced_place"
+                        type="sectionplace"
+                        picker="page_section_id"
+                        filter="unset"
+                        showon="page_section_id!:0[AND]hidden:0"
+                        label="COM_ALFA_FORM_LBL_ITEM_SECTION_PLACEMENT"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_PLACE_REPLACED"
+                />
+                <field
+                        name="hidden"
+                        type="radio"
+                        layout="joomla.form.field.radio.switcher"
+                        default="0"
+                        filter="integer"
+                        showon="page_section_id!:0"
+                        label="COM_ALFA_FORM_LBL_ITEM_SECTION_HIDDEN"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_HIDDEN"
+                >
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
+                <field
+                        name="title"
+                        type="MultilingualText"
+                        showon="page_section_id:0[OR]hidden:0"
+                        label="COM_ALFA_SECTION_TITLE_LABEL"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_TITLE"
+                />
+                <!-- The editor with its Variables panel, as on the page section screen: their control groups carry the
+                     classes alfa-section-editor and alfa-section-panel, which section-variables.css lays side by side
+                     from the xl width, the panel under the editor below it. The panel, closed: the page section
+                     screen's, the fields of the product's categories, a click putting a variable in this row's editor
+                     (SectionvariablesField). -->
+                <field
+                        name="body"
+                        type="MultilingualEditor"
+                        editor="|"
+                        buttons="true"
+                        filter="Joomla\CMS\Component\ComponentHelper::filterText"
+                        showon="page_section_id:0[OR]hidden:0"
+                        parentclass="alfa-section-editor"
+                        label="COM_ALFA_SECTION_BODY_LABEL"
+                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_BODY"
+                />
+                <field
+                        name="variables"
+                        type="sectionvariables"
+                        scope="product"
+                        editor_field="body"
+                        filter="unset"
+                        showon="page_section_id:0[OR]hidden:0"
+                        parentclass="alfa-section-panel"
+                        hiddenLabel="true"
+                />
             </form>
         </field>
     </fieldset>
@@ -483,6 +738,20 @@
                     label="COM_ALFA_LAYOUT_ITEM_CATEGORIES_LABEL"
             />
 
+            <!-- How the product page shows its sections, as the menu item and the Options offer it. -->
+            <field
+                    name="sections"
+                    type="list"
+                    label="COM_ALFA_LAYOUT_ITEM_SECTIONS"
+                    description="COM_ALFA_LAYOUT_ITEM_SECTIONS_DESC"
+                    validate="options"
+            >
+                <option value="">COM_ALFA_LAYOUT_INHERIT</option>
+                <option value="stacked">COM_ALFA_LAYOUT_ITEM_SECTIONS_STACKED</option>
+                <option value="tabs">COM_ALFA_LAYOUT_ITEM_SECTIONS_TABS</option>
+                <option value="accordion">COM_ALFA_LAYOUT_ITEM_SECTIONS_ACCORDION</option>
+            </field>
+
             <field
                     name="related"
                     type="subtemplate"
@@ -491,29 +760,6 @@
                     inheritlabel="COM_ALFA_LAYOUT_INHERIT"
                     label="COM_ALFA_LAYOUT_ITEM_RELATED_LABEL"
             />
-
-            <field
-                    name="related_count"
-                    type="list"
-                    label="COM_ALFA_LAYOUT_RELATED_COUNT_LABEL"
-                    description="COM_ALFA_LAYOUT_RELATED_COUNT_DESC"
-                    validate="options"
-            >
-                <option value="">COM_ALFA_LAYOUT_INHERIT</option>
-                <option value="0">0</option>
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6">6</option>
-                <option value="7">7</option>
-                <option value="8">8</option>
-                <option value="9">9</option>
-                <option value="10">10</option>
-                <option value="11">11</option>
-                <option value="12">12</option>
-            </field>
         </fieldset>
     </fields>
 </form>

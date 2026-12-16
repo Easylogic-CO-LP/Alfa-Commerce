@@ -14,10 +14,16 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\CategoriesModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
+use Joomla\CMS\Session\Session;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 
 /**
@@ -52,7 +58,7 @@ class HtmlView extends BaseHtmlView
         // Assigned, not declared: the trait owns the property (see the Order view).
         $this->alfaEntity = 'category';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), CategoriesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -60,7 +66,10 @@ class HtmlView extends BaseHtmlView
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
 
-        $this->addToolbar();
+        // The modal layout picks a category for the editor's Link window by its name: no toolbar.
+        if ($this->getLayout() !== 'modal') {
+            $this->addToolbar();
+        }
 
         // Add form control fields
         $this->filterForm
@@ -68,6 +77,16 @@ class HtmlView extends BaseHtmlView
             ->addControlField('boxchecked', '0');
 
         parent::display($tpl);
+    }
+
+    /**
+     * The modal layout's own address, which its search, ordering and pages post to.
+     *
+     * @since  3.0.0
+     */
+    public function pickAddress(): string
+    {
+        return EditorLinks::pickerAddress(view: 'categories') . '&' . Session::getFormToken() . '=1';
     }
 
     /**
@@ -84,7 +103,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'categories', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'categories', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'categories', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_CATEGORIES'), 'generic');
 
@@ -92,7 +111,7 @@ class HtmlView extends BaseHtmlView
             $toolbar->addNew('category.add');
         }
 
-        // State changes need edit.state; batch and check-in are editing and need edit.
+        // State changes, featuring among them, need edit.state; batch and check-in are editing and need edit.
         if ($canChange || $canEdit) {
             $dropdown = $toolbar->dropdownButton('status-group')
                 ->text('JTOOLBAR_CHANGE_STATUS')
@@ -106,10 +125,12 @@ class HtmlView extends BaseHtmlView
             if ($canChange) {
                 $childBar->publish('categories.publish')->listCheck(true);
                 $childBar->unpublish('categories.unpublish')->listCheck(true);
+                $childBar->standardButton('featured', 'COM_ALFA_TOOLBAR_FEATURE', 'categories.featured')->listCheck(true);
+                $childBar->standardButton('unfeatured', 'COM_ALFA_TOOLBAR_UNFEATURE', 'categories.unfeatured')->listCheck(true);
                 $childBar->archive('categories.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('categories.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'categories.trash');
                 }
             }
 
@@ -122,16 +143,13 @@ class HtmlView extends BaseHtmlView
                     ->modalHeight('fit-content')
                     ->listCheck(true);
 
-                $childBar->checkin('categories.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'categories.checkin');
             }
         }
 
         // Emptying the trash is a delete, whatever the user may do to states.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            $toolbar->delete('categories.delete')
-                ->text('JTOOLBAR_EMPTY_TRASH')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'categories.delete', asks: 'COM_ALFA_DELETE_ASKS_CATEGORIES', says: 'COM_ALFA_DELETE_SAYS_CATEGORIES');
         }
 
         // Options are com_config's screen, which asks core.admin itself.

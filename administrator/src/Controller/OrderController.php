@@ -18,6 +18,7 @@
  *   order.saveOrderItem        - Order item CRUD (form POST)
  *   order.previewOrderItem     - Order item save dry run, the popup's preview (AJAX POST)
  *   order.searchProducts       - Product search (AJAX)
+ *   order.sendPaymentLink      - The order's payment link e-mailed to its customer (form POST)
  *
  * @since  1.0.0
  */
@@ -26,31 +27,38 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Background\WorkState;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\QueuedMessages;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
-use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\CorrectionStrategies;
-use Alfa\Component\Alfa\Administrator\Service\Document\CreditCalculator;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditExclusionList;
-use Alfa\Component\Alfa\Administrator\Service\Document\CreditInput;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditOutcome;
 use Alfa\Component\Alfa\Administrator\Service\Document\CreditResult;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentDraft;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentMoney;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderChargeLines;
+use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
+use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderMailActions;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
+use Alfa\Component\Alfa\Site\Service\CartRules\CouponOutcome;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceAction;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
@@ -65,7 +73,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Session\Session;
 use Joomla\CMS\String\PunycodeHelper;
 use RuntimeException;
 use Throwable;
@@ -73,6 +80,7 @@ use Throwable;
 class OrderController extends FormController
 {
     use HasFormPermissions;
+    use JsonRefusalTrait;
 
     protected $view_list = 'orders';
 
@@ -111,15 +119,6 @@ class OrderController extends FormController
      * @since 2.0.0
      */
     private const ISSUE_MOVEMENT_PURPOSES = ['', '1', '5', '6'];
-
-    /**
-     * How many times a credit is answered by onDocumentBeforeIssue and sized
-     * under the order lock before a credit that keeps changing is refused.
-     *
-     * @var int
-     * @since 2.0.0
-     */
-    private const CREDIT_ROUNDS = 3;
 
     /**
      * Assert the current backend user holds an Orders permission. These custom
@@ -163,27 +162,13 @@ class OrderController extends FormController
     }
 
     /**
-     * Get Order Model properly.
-     *
-     * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel
-     *
-     * @throws Exception If model cannot be loaded
+     * The order model, without the request's state.
      *
      * @since  1.0.0
      */
-    protected function getOrderModel()
+    protected function getOrderModel(): OrderModel
     {
-        $app = Factory::getApplication();
-
-        $model = $app->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-        if (!$model) {
-            throw new Exception(Text::_('COM_ALFA_ERROR_MODEL_NOT_LOADED'));
-        }
-
-        return $model;
+        return Models::create(OrderModel::class, ['ignore_request' => true]);
     }
 
     //  The edit form's kept post
@@ -191,7 +176,7 @@ class OrderController extends FormController
     //  Core keeps the order form's post on every reload (each modal
     //  return) and on a refused save. Only the redisplay those
     //  redirects lead to may read it back, so they carry kept=1;
-    //  the view forgets the post on any other open (F-19).
+    //  the view forgets the post on any other open.
 
     /**
      * Whether the redirect back to the order that this request builds leads
@@ -301,26 +286,17 @@ class OrderController extends FormController
      */
     public function updateOrder(): void
     {
+        // The token (it rides in the query, as orders-list.js posts it), then either order right (a status move needs
+        // only edit.state): with neither, refused before the order is read at all.
+        $this->requireToken('request');
+        $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit') || AlfaHelper::can(section: 'orders', action: 'edit.state'));
+
         $app = Factory::getApplication();
 
         try {
-            // CSRF (token rides in the query per orders-list.js) + ACL.
-            if (!Session::checkToken('request')) {
-                throw new RuntimeException(Text::_('JINVALID_TOKEN'), 403);
-            }
-
-            // Either order right may reach this endpoint (a status move needs only
-            // edit.state); with neither, refuse before the order is read at all.
-            if (
-                !AlfaHelper::can(section: 'orders', action: 'edit')
-                && !AlfaHelper::can(section: 'orders', action: 'edit.state')
-            ) {
-                throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-            }
-
             // Parse JSON body
             $json = json_decode(file_get_contents('php://input'), true) ?: [];
-            $orderId = (int) ($json['order_id'] ?? RequestScalar::int($app->input, 'order_id'));
+            $orderId = (int) ($json['order_id'] ?? RequestScalar::int($app->getInput(), 'order_id'));
             $data = $json['data'] ?? [];
 
             if ($orderId <= 0) {
@@ -339,11 +315,11 @@ class OrderController extends FormController
                 throw new Exception(Text::_('COM_ALFA_ERROR_NO_DATA'));
             }
 
-            // Each change asks its own permission, before any write
-            // Notes and every other inline column are ordinary editing. Asked
-            // first, since it needs no read of the order.
+            // Each change asks its own permission, before any write (refused as
+            // the token is, 403 in JSON). Notes and every other inline column are
+            // ordinary editing. Asked first, since it needs no read of the order.
             if (array_diff(array_keys($data), ['id_order_status']) !== []) {
-                $this->assertCanEdit(action: 'edit');
+                $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit'));
             }
 
             // Moving the order is Change State on its own: the list offers the
@@ -353,7 +329,7 @@ class OrderController extends FormController
                 \array_key_exists('id_order_status', $data)
                 && (int) $data['id_order_status'] !== OrderModel::persistedStatus($orderId)
             ) {
-                $this->assertCanEdit(action: 'edit.state');
+                $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit.state'));
             }
 
             // Load model and prefill
@@ -371,8 +347,9 @@ class OrderController extends FormController
             // activity logging, validation warnings, etc.
             // We capture all of them via getMessageQueue() below.
             if (!$model->save($fullData)) {
+                // The list shows the answer as text.
                 throw new Exception(
-                    $model->getError() ?: Text::_('COM_ALFA_ERROR_ORDER_UPDATE_FAILED'),
+                    RefusedException::textOf($model->getError(null, false)) ?: Text::_('COM_ALFA_ERROR_ORDER_UPDATE_FAILED'),
                 );
             }
 
@@ -382,7 +359,7 @@ class OrderController extends FormController
                 'changed' => array_keys($data),
             ]);
         } catch (Throwable $e) {
-            $this->sendJsonResponse(false, $e->getMessage());
+            $this->sendJsonResponse(false, ErrorText::of($e));
         }
     }
 
@@ -416,7 +393,8 @@ class OrderController extends FormController
         // Capture Joomla message queue
         // getMessageQueue(true) returns + clears all messages that
         // were enqueued during save(): stock info, warnings, etc.
-        $messages = $app->getMessageQueue(true);
+        // The orders list shows them in the toast, as text.
+        $messages = QueuedMessages::asText(WebApp::of($app)->getMessageQueue(true));
 
         // Build response
         $response = [
@@ -449,24 +427,25 @@ class OrderController extends FormController
      * Each action includes: id, label, icon, class, enabled,
      * requires_confirmation, confirmation_message, tooltip.
      *
-     * Complex actions (custom button_layout, modal response_layout)
-     * are still available; the JS renders a simplified button
-     * and the execution goes through the full plugin system.
+     * Complex actions (a custom button_layout) are still available; the
+     * JS renders a simplified button and the execution goes through the
+     * full plugin system.
      *
      *
      * @since  1.0.0
      */
     public function getOrderActions(): void
     {
+        // The token orders-list.js sends in the query, then orders edit: every listed action opens view=action, which
+        // asks it. Refused, the answer is no buttons (orders-list.js clears the placeholders on any answer that is not
+        // a success) rather than buttons that always 403.
+        $this->requireToken('get');
+        $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit'));
+
         $app = Factory::getApplication();
 
         try {
-            // Every listed action opens view=action, which asks orders edit; without
-            // it the answer is no buttons (orders-list.js clears the placeholders)
-            // rather than buttons that always 403.
-            $this->assertCanEdit(action: 'edit');
-
-            $orderId = RequestScalar::int($app->input, 'order_id');
+            $orderId = RequestScalar::int($app->getInput(), 'order_id');
 
             if ($orderId <= 0) {
                 throw new Exception(Text::_('COM_ALFA_ORDER_INVALID_ID'));
@@ -480,64 +459,17 @@ class OrderController extends FormController
                 throw new Exception(Text::_('COM_ALFA_ORDER_NOT_FOUND'));
             }
 
-            $shipmentActions = [];
-            $paymentActions = [];
-
-            // Get shipment actions
-            // Each shipment needs params->type for plugin resolution.
-            // getShipmentData() loads the row + method params.
-            if (!empty($order->shipments)) {
-                foreach ($order->shipments as $shipment) {
-                    // Load full shipment data with params (needed by ActionRegistry)
-                    $shipmentData = $model->getShipmentData($shipment->id);
-                    if (!$shipmentData) {
-                        continue;
-                    }
-
-                    $actions = ActionRegistry::getShipmentActions($shipmentData, $order);
-
-                    if (!empty($actions)) {
-                        $shipmentActions[$shipment->id] = array_map(
-                            fn ($a) => $a->toArray(),
-                            $actions,
-                        );
-                    }
-                }
-            }
-
-            // Get payment actions
-            if (!empty($order->payments)) {
-                foreach ($order->payments as $payment) {
-                    $paymentData = $model->getPaymentData($payment->id);
-                    if (!$paymentData) {
-                        continue;
-                    }
-
-                    $actions = ActionRegistry::getPaymentActions($paymentData, $order);
-
-                    if (!empty($actions)) {
-                        $paymentActions[$payment->id] = array_map(
-                            fn ($a) => $a->toArray(),
-                            $actions,
-                        );
-                    }
-                }
-            }
-
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode([
                 'success' => true,
-                'data' => [
-                    'shipments' => $shipmentActions,
-                    'payments' => $paymentActions,
-                ],
+                'data' => ActionRegistry::orderActions(order: $order),
             ]);
             $app->close();
         } catch (Throwable $e) {
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => ErrorText::of($e),
             ]);
             $app->close();
         }
@@ -560,8 +492,8 @@ class OrderController extends FormController
      */
     public function savePayment()
     {
-        $app = Factory::getApplication();
-        $input = $app->input;
+        $app = WebApp::of(Factory::getApplication());
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -598,7 +530,7 @@ class OrderController extends FormController
         } catch (Throwable $e) {
             // Escaped, as every sibling task escapes: the ledger's and the
             // driver's words can quote a typed value.
-            $app->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $app->setUserState($stateKey, $success ? null : $this->keptModalDraft(form: $form, posted: $posted));
@@ -619,7 +551,7 @@ class OrderController extends FormController
     public function cancelPayment()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $paymentID = RequestScalar::int($input, 'id');
         $orderID = RequestScalar::int($input, 'id_order');
@@ -650,7 +582,7 @@ class OrderController extends FormController
     public function deletePayment()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -672,7 +604,7 @@ class OrderController extends FormController
             }
         } catch (Throwable $e) {
             // Escaped, as every sibling task escapes.
-            $app->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $redirectSuccessURL : $redirectURL, false));
@@ -695,8 +627,8 @@ class OrderController extends FormController
      */
     public function saveShipment()
     {
-        $app = Factory::getApplication();
-        $input = $app->input;
+        $app = WebApp::of(Factory::getApplication());
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -744,7 +676,7 @@ class OrderController extends FormController
         } catch (Throwable $e) {
             // Escaped, as every sibling task escapes: the ledger's and the
             // driver's words can quote a typed value.
-            $app->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $app->setUserState($stateKey, $success ? null : $this->keptModalDraft(form: $form, posted: $posted));
@@ -765,7 +697,7 @@ class OrderController extends FormController
     public function cancelShipment()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $shipmentID = RequestScalar::int($input, 'id');
         $orderID = RequestScalar::int($input, 'id_order');
@@ -796,7 +728,7 @@ class OrderController extends FormController
     public function deleteShipment()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -818,7 +750,7 @@ class OrderController extends FormController
             }
         } catch (Throwable $e) {
             // Escaped, as every sibling task escapes.
-            $app->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $redirectSuccessURL : $redirectURL, false));
@@ -832,7 +764,7 @@ class OrderController extends FormController
      * back into the UTC the columns hold, so it runs here, the way the core
      * FormController applies it (applyFilterForCalendarFieldsToRequestData()).
      * Unfiltered, every Save moved each date by the operator's offset, and a
-     * Greek operator's d-m-Y date was refused by the database (F-04).
+     * Greek operator's d-m-Y date was refused by the database.
      *
      * A read-only calendar (a shipment's Shipped and Delivered) still posts,
      * but is display only: it is dropped, so the modal never writes it. Its
@@ -869,7 +801,7 @@ class OrderController extends FormController
 
         foreach ($form->getErrors() as $error) {
             $this->app->enqueueMessage(
-                htmlspecialchars($error instanceof Throwable ? $error->getMessage() : (string) $error, ENT_QUOTES, 'UTF-8'),
+                htmlspecialchars($error instanceof Throwable ? ErrorText::of($error) : (string) $error, ENT_QUOTES, 'UTF-8'),
                 'error',
             );
         }
@@ -950,8 +882,8 @@ class OrderController extends FormController
      */
     public function saveOrderItem()
     {
-        $app = Factory::getApplication();
-        $input = $app->input;
+        $app = WebApp::of(Factory::getApplication());
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -979,7 +911,7 @@ class OrderController extends FormController
                 $app->enqueueMessage(Text::_('COM_ALFA_ORDER_ITEM_SAVED'), 'success');
             }
         } catch (Throwable $e) {
-            $app->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $app->setUserState($stateKey, $success ? null : $this->keptOrderItemDraft(isNew: $isNew));
@@ -994,7 +926,7 @@ class OrderController extends FormController
      * The popup's preview: a DRY RUN of the save (AJAX, POST).
      *
      * It decodes the same post the save decodes and asks the model the same
-     * question the save asks ({@see OrderModel::planOrderItemLine()}), then
+     * question the save asks ({@see OrderModel::previewOrderItemLine()}), then
      * answers with exactly the columns the save would write, and the figures
      * the line would show, formatted server-side. The popup does no money
      * arithmetic of its own. Nothing is written.
@@ -1004,39 +936,20 @@ class OrderController extends FormController
      */
     public function previewOrderItem(): void
     {
-        if (!$this->checkToken('post', false)) {
-            $this->emitOrderItemPreview(['success' => false, 'message' => Text::_('JINVALID_TOKEN_NOTICE')]);
-
-            return;
-        }
+        $this->requireToken();
+        $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit'));
 
         try {
-            $this->assertCanEdit();
-
             $write = $this->postedOrderItemWrite(orderId: RequestScalar::int($this->input, 'id_order'));
-            $model = $this->getOrderModel();
-            $plan = $model->planOrderItemLine(
+            $response = ['success' => true] + $this->getOrderModel()->previewOrderItemLine(
                 data: $write['data'],
                 price: $write['price'],
                 manualDiscountPercent: $write['manualDiscountPercent'],
                 configuration: $write['configuration'],
                 manualDiscountScope: $write['manualDiscountScope'],
             );
-
-            $response = [
-                'success' => true,
-                // The columns the save would write: money and units as their exact
-                // texts already; a rate or a percentage (a float here) as its decimal text.
-                'columns' => array_map(
-                    static fn ($value) => \is_float($value)
-                        ? \Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal::decimal(value: \Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount::ofNumber($value))
-                        : $value,
-                    $plan['columns'],
-                ),
-                'display' => $model->describeOrderItemPlan($plan),
-            ];
         } catch (Throwable $e) {
-            $response = ['success' => false, 'message' => $e->getMessage()];
+            $response = ['success' => false, 'message' => ErrorText::of($e)];
         }
 
         $this->emitOrderItemPreview($response);
@@ -1171,7 +1084,7 @@ class OrderController extends FormController
             }
         }
 
-        // WHAT THE POPUP SHOWED IS NOT AN INSTRUCTION (A2R-4). Beside each
+        // WHAT THE POPUP SHOWED IS NOT AN INSTRUCTION. Beside each
         // value it holds, the popup posts the value it opened on; one posted
         // equal to it was not touched and is not stated, so a change another
         // save made after the popup opened stands. A shown value that is not
@@ -1365,7 +1278,7 @@ class OrderController extends FormController
     public function cancelOrderItem()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $itemID = RequestScalar::int($input, 'id');
         $orderID = RequestScalar::int($input, 'id_order');
@@ -1396,7 +1309,7 @@ class OrderController extends FormController
     public function deleteOrderItem()
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $this->checkToken();
         $this->assertCanEdit();
@@ -1418,10 +1331,96 @@ class OrderController extends FormController
             }
         } catch (Throwable $e) {
             // Escaped, as every sibling task escapes.
-            $app->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $redirectSuccessURL : $redirectURL, false));
+    }
+
+    //  Coupons on a placed order
+
+    /**
+     * Add a code to a placed order, or put it in place of one the order holds, from the order screen's Coupons card.
+     *
+     * POST, token-checked, Orders edit. The card's sibling form posts the code, the coupon it replaces (0 = none) and
+     * the order; {@see OrderCoupons::add()} decides, and the page says what it did or why it did not.
+     *
+     * @since  3.0.0
+     */
+    public function addCoupon(): void
+    {
+        $this->checkToken();
+        $this->assertCanEdit();
+
+        $app = Factory::getApplication();
+        $orderId = RequestScalar::int($this->input, 'id_order');
+
+        try {
+            $result = OrderCoupons::add(
+                orderId: $orderId,
+                code: RequestScalar::string($this->input, 'code'),
+                replaces: RequestScalar::int($this->input, 'replaces'),
+            );
+
+            if ($result->outcome === CouponOutcome::APPLIED) {
+                $code = htmlspecialchars((string) $result->rule->code, ENT_QUOTES, 'UTF-8');
+                $amount = $result->rule->discountTaxIncl->format();
+                $app->enqueueMessage(
+                    $result->replaced === null
+                        ? Text::sprintf('COM_ALFA_ORDER_COUPON_ADDED', $code, $amount)
+                        : Text::sprintf('COM_ALFA_ORDER_COUPON_REPLACED', $code, htmlspecialchars($result->replaced, ENT_QUOTES, 'UTF-8'), $amount),
+                    'success',
+                );
+            } else {
+                $app->enqueueMessage(Text::_(OrderCoupons::refusalKey($result->outcome)), 'warning');
+            }
+        } catch (Throwable $e) {
+            // Escaped, as every sibling task escapes.
+            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
+        }
+
+        $this->setRedirect(Route::_('index.php?option=com_alfa&view=order&layout=edit&id=' . $orderId, false) . '#order-coupons');
+    }
+
+    /**
+     * Remove a code from a placed order, from the order screen's Coupons card.
+     *
+     * POST, token-checked, Orders edit. The button names the coupon (id_order_cart_rule); {@see OrderCoupons::remove()}
+     * decides.
+     *
+     * @since  3.0.0
+     */
+    public function removeCoupon(): void
+    {
+        $this->checkToken();
+        $this->assertCanEdit();
+
+        $app = Factory::getApplication();
+        $orderId = RequestScalar::int($this->input, 'id_order');
+        $orderRuleId = RequestScalar::int($this->input, 'id_order_cart_rule');
+
+        try {
+            // The code, for the message, as the order holds it before the removal.
+            $code = '';
+
+            foreach (OrderCoupons::onOrder(orderId: $orderId)->coupons as $coupon) {
+                if ((int) $coupon->id_order_cart_rule === $orderRuleId) {
+                    $code = (string) $coupon->code;
+                }
+            }
+
+            $outcome = OrderCoupons::remove(orderId: $orderId, orderRuleId: $orderRuleId);
+            $app->enqueueMessage(
+                $outcome === OrderCoupons::REMOVED
+                    ? Text::sprintf('COM_ALFA_ORDER_COUPON_REMOVED', htmlspecialchars($code, ENT_QUOTES, 'UTF-8'))
+                    : Text::_(OrderCoupons::refusalKey($outcome)),
+                $outcome === OrderCoupons::REMOVED ? 'success' : 'warning',
+            );
+        } catch (Throwable $e) {
+            $app->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
+        }
+
+        $this->setRedirect(Route::_('index.php?option=com_alfa&view=order&layout=edit&id=' . $orderId, false) . '#order-coupons');
     }
 
     //  AJAX product search
@@ -1438,11 +1437,11 @@ class OrderController extends FormController
      */
     public function searchProducts()
     {
-        $this->checkToken('get') || $this->checkToken('post') || die(Text::_('JINVALID_TOKEN_NOTICE'));
-        $this->assertCanEdit();
+        $this->requireToken('request');
+        $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit'));
 
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         $query = RequestScalar::string($input, 'q');
         $orderId = RequestScalar::int($input, 'id_order');
@@ -1541,28 +1540,11 @@ class OrderController extends FormController
         $redirect = 'index.php?option=com_alfa&view=order&layout=edit&id=' . $orderId;
 
         try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $db->setQuery('SELECT * FROM ' . $db->quoteName('#__alfa_orders')
-                . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId);
-            $order = $db->loadObject();
-
-            if ($order === null) {
-                throw new RuntimeException('Unknown order.');
-            }
-
             // An empty field is no amount, which the ledger refuses in its words.
             $typed = RequestScalar::string($this->input, 'credit_spend_amount');
 
-            try {
-                $amount = ExactMoney::of(value: $typed === '' ? '0' : $typed, currency: Currency::getDefault(), commaDecimal: true);
-            } catch (ExactMoneyRefusal $e) {
-                throw new RuntimeException($e->words(field: Text::_('COM_ALFA_ORDER_CREDIT_PAY_TITLE')), 0, $e);
-            }
-
-            $result = CustomerCreditLedger::spendOnOrder(
-                order:  $order,
-                amount: $amount,
-            );
+            $amount = ExactMoney::of(value: $typed === '' ? '0' : $typed, currency: Currency::getDefault(), commaDecimal: true);
+            $result = CustomerCreditLedger::payOrder(orderId: $orderId, amount: $amount);
 
             $app->enqueueMessage(
                 Text::sprintf(
@@ -1573,13 +1555,111 @@ class OrderController extends FormController
                 'success',
             );
         } catch (Throwable $e) {
-            // Escaped, as every sibling task escapes. The ledger's own refusal
-            // is shown in its plain reason; its message, which carries the
-            // ledger's name, is the log's.
-            $app->enqueueMessage(htmlspecialchars($e instanceof CreditNoteRefusedException ? $e->reason() : $e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            // Escaped, as every sibling task escapes.
+            $app->enqueueMessage(htmlspecialchars(match (true) {
+                $e instanceof ExactMoneyRefusal => $e->words(field: Text::_('COM_ALFA_ORDER_CREDIT_PAY_TITLE')),
+                default => CustomerCreditLedger::notSpent(orderId: $orderId, failure: $e),
+            }, ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($redirect, false));
+    }
+
+    /**
+     * E-mail the customer the order's payment link: the payments panel's "Send payment link" button.
+     *
+     * POST with the form token (the button posts the page's sibling form, order-credit-form), Orders: Edit. The
+     * order must be one its customer may pay again (PayAgain::verdict(), the rule the confirmation page and the order
+     * e-mail read); the link it carries is the confirmation page's Pay now, so every use of it is checked again. Staff
+     * never pay here: the customer pays on the shop's payment page. A sent link is written to Joomla's User Actions
+     * Log; the operator reads the outcome at once.
+     *
+     * @since  3.0.0
+     */
+    public function sendPaymentLink(): void
+    {
+        $this->checkToken();
+        $this->assertCanEdit();
+
+        $app = $this->app;
+        $orderId = RequestScalar::int($this->input, 'id_order');
+        $this->setRedirect(Route::_('index.php?option=com_alfa&view=order&layout=edit&id=' . $orderId, false));
+
+        // The operator's sentences are read now: the e-mail loads the order's language over this request's.
+        $said = OrderMailActions::paymentLinkSentences();
+
+        try {
+            $sent = OrderMailActions::sendPaymentLink(orderId: $orderId, actor: $app->getIdentity());
+        } catch (RefusedException $e) {
+            $app->enqueueMessage($e->refusal->markup(), 'warning');
+
+            return;
+        } catch (Throwable $e) {
+            $app->enqueueMessage(sprintf($said[EmailService::OUTCOME_FAILED], htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8')), 'error');
+
+            return;
+        }
+
+        $recipient = htmlspecialchars($sent['recipient'], ENT_QUOTES, 'UTF-8');
+
+        match (true) {
+            $sent['outcome'] === EmailService::OUTCOME_SENT => $app->enqueueMessage(sprintf($said[EmailService::OUTCOME_SENT], $recipient), 'success'),
+            $sent['outcome'] === EmailService::OUTCOME_UNKNOWN => $app->enqueueMessage(sprintf($said[EmailService::OUTCOME_UNKNOWN], $recipient), 'warning'),
+            $sent['outcome'] === EmailService::OUTCOME_MAIL_OFF => $app->enqueueMessage($said[EmailService::OUTCOME_MAIL_OFF], 'error'),
+            $sent['recipient'] === '' => $app->enqueueMessage($said['no_address'], 'error'),
+            default => $app->enqueueMessage(sprintf($said[EmailService::OUTCOME_FAILED], htmlspecialchars($sent['error'], ENT_QUOTES, 'UTF-8')), 'error'),
+        };
+    }
+
+    /**
+     * Send the e-mail of the order's current status again, with an optional note to the customer: the Status e-mail
+     * card on the order screen.
+     *
+     * POST, token-checked, Orders edit. The customer is told whatever the status says, since that is what the
+     * operator asks, and the staff the status tells get theirs; the lines, totals, payments and parcels are the
+     * order's as they stand now. The ask goes on the history in the operator's name, the e-mail's own record follows
+     * it, and the operator is told the outcome the single ended in.
+     *
+     * @since  3.0.0
+     */
+    public function resendStatusEmail(): void
+    {
+        $this->checkToken();
+        $this->assertCanEdit();
+
+        $app = $this->app;
+        $orderId = RequestScalar::int($this->input, 'id_order');
+        $this->setRedirect(Route::_('index.php?option=com_alfa&view=order&layout=edit&id=' . $orderId, false));
+
+        try {
+            $sent = OrderMailActions::resendStatusEmail(orderId: $orderId, posted: (array) $this->input->post->get('status_email', [], 'array'), actor: $app->getIdentity());
+        } catch (RefusedException $e) {
+            $app->enqueueMessage($e->refusal->markup(), 'error');
+
+            return;
+        } catch (Throwable $e) {
+            $app->enqueueMessage(Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_FAILED', htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8')), 'error');
+
+            return;
+        }
+
+        if ($sent['recipient'] === '') {
+            $app->enqueueMessage(Text::_('COM_ALFA_ORDER_STATUS_EMAIL_NO_ADDRESS'), 'warning');
+        }
+
+        // The single ran at the commit when nothing held it; the operator reads where it ended. One still waiting
+        // (a lock scope held it) is reported as such, and the history shows its outcome.
+        $said = htmlspecialchars($sent['status'], ENT_QUOTES, 'UTF-8');
+        $to = htmlspecialchars($sent['recipient'], ENT_QUOTES, 'UTF-8');
+
+        match ($sent['state']) {
+            WorkState::Done => $app->enqueueMessage(Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_SENT', $said, $to), 'success'),
+            WorkState::Failed, WorkState::Held => $app->enqueueMessage(
+                Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_NOT_SENT', $said, htmlspecialchars($sent['failure'], ENT_QUOTES, 'UTF-8'), $sent['task']),
+                'error',
+            ),
+            default => $app->enqueueMessage(Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_PENDING', $said, $sent['task']), 'message'),
+        };
     }
 
     /**
@@ -1590,39 +1670,15 @@ class OrderController extends FormController
      * a refusal is a 403 and never a flash message), inert when
      * documents_issuer = external.
      *
-     * A SALES document is built from the picked lines and quantities, the
-     * order's remaining charges and the buyer and movement blocks as posted
-     * (the order line's frozen total; documents never re-price), and every
-     * guard is DocumentIssuer::issue()'s.
-     *
-     * A CREDIT is sized, judged and numbered under ONE order lock. Its draft
-     * is first calculated and answered by onDocumentBeforeIssue with no
-     * transaction open (DocumentIssuer::beforeIssue()). Inside
-     * DocumentIssuer::envelope() the order row is locked first; then
-     * CreditCalculator::calculate() sizes the credit from the corrected
-     * document as it stands; an outcome that cannot be issued is refused in
-     * the calculator's words; a credit to the customer's wallet is judged by
-     * the ledger's one wallet contract, and refused when that check cannot be
-     * made (assertAccountTakesCredit()); and the answered draft is issued
-     * when it is the credit sized under the lock. Of two credits drafted from
-     * one state, the second is therefore sized after the first has committed:
-     * its credit, still issuable but no longer the one answered, is answered
-     * again with no transaction open and the envelope runs again on it, up to
-     * CREDIT_ROUNDS rounds; a credit that keeps changing is refused. The buyer
-     * and the language are the corrected document's, so the posted buyer
-     * fields are ignored.
-     *
-     * A credit for the customer's credit account is numbered with that
-     * destination frozen on it, and is paid in once it is committed
-     * (creditToAccount()). Until it is paid in it holds its amount against
-     * what the order can still give back, so a later credit is not numbered
-     * on the same money. What landed is verified before it is allowed to
-     * stay: a draft can be amended while it is issued. A note that landed
-     * without the destination it was issued with would hold nothing while its
-     * credit waits, and a note sent elsewhere that landed with it would hold
-     * its amount and offer a pay-in nobody chose, so either Issue is refused
-     * and nothing is numbered.
-     *
+     * The document is issued by OrderDocumentIssue::issue(), the code the
+     * REST API's POST v1/alfa/orders/:id/documents runs, from the form's post
+     * as it is; the issue reads each part only where the form shows it. A
+     * SALES document is built from the picked lines and quantities, the
+     * order's remaining charges and the buyer and movement blocks; a CREDIT
+     * is sized, judged and numbered under ONE order lock, its buyer and
+     * language the corrected document's. A credit for the customer's credit
+     * account is paid in once it is committed (creditToAccount()).
+
      * A REFUSAL KEEPS THE DRAFT: the modal is redisplayed with `kept=1` and the
      * operator's validated input (postedIssueDraft()) kept in the user state,
      * read back only by that redisplay. Nothing is kept when a document did
@@ -1635,7 +1691,7 @@ class OrderController extends FormController
      */
     public function issueDocument(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $this->input;
 
         $this->checkToken();
@@ -1661,16 +1717,7 @@ class OrderController extends FormController
             return;
         }
 
-        $docType = RequestScalar::string($input, 'doc_type');
-        $isCredit = \in_array($docType, DocumentHelper::creditTypes(), true);
         $stateKey = 'com_alfa.edit.order.document.' . $orderId;
-
-        // The picked lines and quantities: the order's own lines on a sales
-        // document, the corrected document's on a credit.
-        $picks = $input->post->get('lines', [], 'array');
-        // Only a credit corrects a document: the Corrects row is hidden, not
-        // disabled, on every other type, so a pick left behind still posts.
-        $correctsId = $isCredit ? RequestScalar::int($input, 'id_corrects') : 0;
 
         // What the order holds before this attempt: a throw after a commit is
         // told from a refusal by the document that landed.
@@ -1678,197 +1725,49 @@ class OrderController extends FormController
         $landed = false;
 
         try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
+            // The form's post as it is: the issue reads each part only where
+            // the form shows it ({@see OrderDocumentIssue::issue()}). The
+            // picked lines and quantities are the order's own lines on a sales
+            // document, the corrected document's on a credit.
+            $issued = OrderDocumentIssue::issue(
+                orderId:    $orderId,
+                docType:    RequestScalar::string($input, 'doc_type'),
+                seriesId:   RequestScalar::int($input, 'id_series'),
+                lines:      $input->post->get('lines', [], 'array'),
+                charges:    $input->post->get('charges', [], 'array'),
+                isCombined: RequestScalar::int($input, 'is_combined') === 1,
+                movement:   [
+                    'movement_purpose' => RequestScalar::string($input, 'movement_purpose'),
+                    'carrier_name' => RequestScalar::string($input, 'carrier_name'),
+                    'vehicle_number' => RequestScalar::string($input, 'vehicle_number'),
+                ],
+                printNote:  RequestScalar::string($input, 'print_note') ?: null,
+                correctsId: RequestScalar::int($input, 'id_corrects'),
+                toCredit:   RequestScalar::string($input, 'credit_destination') === 'credit_account',
+                buyer:      array_map(fn (string $key): string => RequestScalar::string($input, $key), array_combine(VoidAndReplace::EDITABLE_BUYER, VoidAndReplace::EDITABLE_BUYER)),
+                actorId:    (int) $app->getIdentity()->id,
+            );
 
-            // The movement block is read only where the form shows it (F-09):
-            // a hidden control still posts, and the hidden purpose list's
-            // default (Sale) printed a Movement block on invoices and credits.
-            $isCombined = RequestScalar::int($input, 'is_combined') === 1;
-            $movement = OrderModel::issueFormShowsMovement(docType: $docType, isCombined: $isCombined);
+            $success = true;
+            $app->setUserState($stateKey, null);
 
-            $header = [
-                'is_combined' => $isCombined,
-                'movement_purpose' => $movement ? (RequestScalar::string($input, 'movement_purpose') ?: null) : null,
-                'carrier_name' => $movement ? (RequestScalar::string($input, 'carrier_name') ?: null) : null,
-                'vehicle_number' => $movement ? (RequestScalar::string($input, 'vehicle_number') ?: null) : null,
-            ];
-
-            if ($isCredit) {
-                // Only what was posted: everything that reads the order's
-                // state runs under the lock below.
-                $creditInput = new CreditInput(
-                    orderId:       $orderId,
-                    docType:       $docType,
-                    seriesId:      RequestScalar::int($input, 'id_series'),
-                    correctsId:    $correctsId,
-                    itemPicks:     $picks,
-                    postedCharges: $input->post->get('charges', [], 'array'),
-                    actorId:       (int) $app->getIdentity()->id,
-                    printNote:     RequestScalar::string($input, 'print_note') ?: null,
-                );
-                $toWallet = RequestScalar::string($input, 'credit_destination') === 'credit_account';
-
-                // The draft is answered by onDocumentBeforeIssue before any
-                // transaction opens, so no subscriber acts inside the envelope.
-                // The destination is frozen with the number (see below).
-                $answeredHeader = $header;
-
-                if ($toWallet) {
-                    $answeredHeader['credit_destination'] = CustomerCreditLedger::CREDIT_NOTE_DESTINATION;
-                }
-
-                $unlocked = CreditCalculator::calculate(input: $creditInput);
-
-                if (!$unlocked->outcome->issuable()) {
-                    throw $unlocked->reasonKey !== ''
-                        ? new DocumentRefusedException(message: $unlocked->detail !== '' ? $unlocked->detail : $unlocked->operatorText(), key: $unlocked->reasonKey, values: $unlocked->reasonValues)
-                        : new RuntimeException($unlocked->detail);
-                }
-
-                $base = $unlocked->draft + $answeredHeader;
-                $answered = [];
-                $resized = null;
-
-                $work = static function () use ($db, $orderId, $creditInput, $toWallet, $header, &$base, &$answered, &$resized): array {
-                    // The note is judged and numbered under one order lock.
-                    $db->setQuery(
-                        'SELECT ' . $db->quoteName('id_user') . ', ' . $db->quoteName('id_currency')
-                        . ' FROM ' . $db->quoteName('#__alfa_orders')
-                        . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId . ' FOR UPDATE',
-                    );
-                    $order = $db->loadObject() ?? throw new RuntimeException("order #{$orderId} not found.");
-
-                    $result = CreditCalculator::calculate(input: $creditInput);
-
-                    if (!$result->outcome->issuable()) {
-                        throw $result->reasonKey !== ''
-                            ? new DocumentRefusedException(message: $result->detail !== '' ? $result->detail : $result->operatorText(), key: $result->reasonKey, values: $result->reasonValues)
-                            : new RuntimeException($result->detail);
-                    }
-
-                    if ($toWallet) {
-                        // The wallet is judged under the same lock, before a number is drawn.
-                        self::assertAccountTakesCredit(
-                            orderId:      $orderId,
-                            userId:       (int) $order->id_user,
-                            currencyId:   (int) $order->id_currency,
-                            currencyCode: (string) $result->preview->currency_code,
-                            amount:       (float) $result->preview->totals->incl,
-                        );
-
-                        // The destination is frozen on the note with its number: until
-                        // its credit is paid in, the note holds its amount against what
-                        // the order can still give back.
-                        $header['credit_destination'] = CustomerCreditLedger::CREDIT_NOTE_DESTINATION;
-                    }
-
-                    // The credit as it stands under the lock must be the one
-                    // that was answered: the order may have changed since.
-                    if ($result->draft + $header !== $base) {
-                        $resized = $result->draft + $header;
-
-                        throw new DocumentRefusedException(
-                            message: "the credit for order #{$orderId} changed after it was asked about, because the order changed in the meantime; nothing was issued.",
-                            key:     'COM_ALFA_CORRECTION_REASON_PREVIEW_CHANGED',
-                        );
-                    }
-
-                    $document = DocumentIssuer::issue(draft: $answered, manageTransaction: false);
-
-                    // What landed, before it is allowed to stay. A draft can be amended
-                    // while it is issued. A note for the customer's account that landed
-                    // without that destination would hold nothing while its credit
-                    // waits; a note sent elsewhere that landed with it would hold its
-                    // amount and offer a pay-in nobody chose. So the landed value is the
-                    // one the operator chose, none included, whatever the draft carried
-                    // on its way. Refusing here still undoes the number.
-                    if (($document->credit_destination ?? null) !== ($toWallet ? CustomerCreditLedger::CREDIT_NOTE_DESTINATION : null)) {
-                        throw new DocumentRefusedException(
-                            message: "credit note {$document->number_formatted} did not land with the customer credit destination it was issued with.",
-                            key:     'COM_ALFA_CREDIT_DESTINATION_NOT_KEPT',
-                        );
-                    }
-
-                    return [$document, $result];
-                };
-
-                // A credit sized under the lock that is no longer the one
-                // answered is answered again, outside the transaction the
-                // envelope rolled back, and sized again under the lock.
-                for ($round = 1; ; $round++) {
-                    $answered = DocumentIssuer::beforeIssue(draft: $base);
-                    $resized = null;
-
-                    try {
-                        [$document, $result] = DocumentIssuer::envelope(work: $work);
-
-                        break;
-                    } catch (Throwable $e) {
-                        if ($resized === null || $round >= self::CREDIT_ROUNDS) {
-                            throw $e;
-                        }
-
-                        $base = $resized;
-                    }
-                }
-
-                $success = true;
-                $app->setUserState($stateKey, null);
-                $this->creditIssued(document: $document, result: $result);
+            if ($issued->credit !== null) {
+                $this->creditIssued(document: $issued->document, result: $issued->credit);
 
                 // The note is committed: its credit is paid in as a step of its own.
-                if ($toWallet) {
-                    $this->creditToAccount(document: $document);
+                if ($issued->toCredit) {
+                    $this->creditToAccount(document: $issued->document);
                 }
             } else {
-                // A sales document claims the order's remaining charges, and
-                // takes no stated amount: that belongs to a credit alone. The
-                // lines and charges are assembled by DocumentDraft, the same
-                // assembler a proposed correction uses.
-                $chargePicks = $input->post->get('charges', [], 'array');
-                unset($chargePicks['amounts']);
-
-                $language = DocumentHelper::defaultLanguageTag();
-
-                $lines = DocumentDraft::lines(
-                    orderId:     $orderId,
-                    docType:     $docType,
-                    picks:       $picks,
-                    chargePicks: $chargePicks,
-                    correctsId:  0,
-                    language:    $language,
-                );
-
-                $document = DocumentIssuer::issue([
-                    'doc_type' => $docType,
-                    'id_order' => $orderId,
-                    'id_series' => RequestScalar::int($input, 'id_series'),
-                    'id_corrects' => 0,
-                    'language' => $language,
-                    'print_note' => RequestScalar::string($input, 'print_note') ?: null,
-                    'lines' => $lines,
-                    'buyer_name' => RequestScalar::string($input, 'buyer_name'),
-                    'buyer_vat_number' => RequestScalar::string($input, 'buyer_vat_number'),
-                    'buyer_tax_office' => RequestScalar::string($input, 'buyer_tax_office'),
-                    'buyer_activity' => RequestScalar::string($input, 'buyer_activity'),
-                    'buyer_email' => RequestScalar::string($input, 'buyer_email'),
-                ] + $header);
-
-                $success = true;
-                $app->setUserState($stateKey, null);
-
                 $app->enqueueMessage(
-                    Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', (string) $document->number_formatted),
+                    Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', htmlspecialchars((string) $issued->document->number_formatted, ENT_QUOTES, 'UTF-8')),
                     'success',
                 );
             }
         } catch (Throwable $e) {
             // Escaped, as every sibling task escapes: the issuer's words can
             // carry a charge's name, and a refused amount is quoted as typed.
-            // A refusal the issuer can put in the operator's words is shown
-            // in them; its technical message stays the exception's (C-4).
-            $refusal = DocumentRefusedException::in($e);
-            $app->enqueueMessage(htmlspecialchars($refusal?->operatorText() ?? $e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(DocumentWords::said($e), ENT_QUOTES, 'UTF-8'), 'error');
 
             // A refusal keeps the draft for the redisplay; a throw that came
             // after a document landed keeps nothing and goes where a success
@@ -1901,7 +1800,7 @@ class OrderController extends FormController
         $app = Factory::getApplication();
         $issued = Text::sprintf(
             'COM_ALFA_DOCUMENTS_CREDIT_ISSUED_OK',
-            (string) $document->number_formatted,
+            htmlspecialchars((string) $document->number_formatted, ENT_QUOTES, 'UTF-8'),
             DocumentMoney::formatter($document)((float) $document->total_tax_incl),
         );
 
@@ -1921,32 +1820,19 @@ class OrderController extends FormController
     /**
      * Pay a committed credit note into the customer's credit account, and tell the operator.
      *
-     * A step of its own, taken once the note is numbered and committed. The
-     * note is immutable, so a credit that is not paid in never unwinds it. The
-     * ledger judged the account before the number was drawn, so what can still
-     * refuse the credit happened afterwards (the note voided, the account
-     * blocked or deleted, a refund recorded on the order's payments), or the
-     * write itself failed.
+     * The pay-in is OrderDocumentIssue::payIn(), the one the REST API runs;
+     * this says what became of it. The amounts are stated at the note's
+     * scale, as the line that announced the note states its total:
      *
-     * Staff are told what is true of the note once the pay-in did not land,
-     * so its state is read afresh (creditNoteWaits()):
+     * - Paid in: the amount credited and the balance after it.
+     * - Already paid in: information, nothing failed.
+     * - The note still waits: a warning with the reason, which says the note
+     *   waits on its row, how it is settled there, and not to credit the
+     *   amount by hand as well.
+     * - The note no longer stands: the reason in the frame a refusal before
+     *   numbering uses.
      *
-     * - The note still waits. It keeps holding what it is owed against what
-     *   the order can still give back until it is paid in, voided, or a
-     *   refund is recorded against it. Staff are warned with the ledger's
-     *   plain reason, or with this screen's own sentence when the write
-     *   failed, and told that the note waits on its row, how it is settled
-     *   there, and not to credit the amount by hand as well: the Documents
-     *   panel offers this same pay-in again (payInCreditNote()), and credit
-     *   added by hand is tied to no note, so a later pay-in would pay the
-     *   customer twice. The technical message goes to the credit log, which
-     *   outlives the one-shot message.
-     * - The note is owed nothing: its credit is already in the account (a
-     *   second click, another tab) or was refunded. Nothing failed, so staff
-     *   are told so as information and no failure is logged.
-     * - The note no longer stands (voided, or gone). It waits for nothing, so
-     *   staff read the ledger's reason in the frame a refusal before
-     *   numbering uses, and the failure is logged.
+     * Escaped once: the message queue renders HTML.
      *
      * @param object $document The committed credit note.
      *
@@ -1955,99 +1841,10 @@ class OrderController extends FormController
      */
     private function creditToAccount(object $document): void
     {
-        $app = Factory::getApplication();
-        $orderId = (int) $document->id_order;
+        $payIn = OrderDocumentIssue::payIn(document: $document);
+        [$sentence, $kind] = OrderDocumentIssue::payInSaid(payIn: $payIn, document: $document, html: true);
 
-        try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $db->setQuery(
-                'SELECT ' . $db->quoteName('id_user') . ' FROM ' . $db->quoteName('#__alfa_orders')
-                . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId,
-            );
-            $entry = CustomerCreditLedger::applyCreditNote(
-                document: $document,
-                userId:   (int) $db->loadResult(),
-            );
-            // Both figures at the note's scale, as the line that announced the
-            // note states its total.
-            $money = DocumentMoney::formatter($document);
-            $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_CREDITED', $money((float) $document->total_tax_incl), $money((float) $entry->balance_after)),
-                'success',
-            );
-        } catch (Throwable $e) {
-            $waits = self::creditNoteWaits(documentId: (int) $document->id);
-
-            // Owed nothing: the credit is already in the account, or was
-            // refunded. The ledger refused a second credit; nothing failed.
-            if ($waits === false && $e instanceof CreditNoteRefusedException) {
-                $app->enqueueMessage(
-                    Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_ALREADY_PAID_IN', htmlspecialchars((string) $document->number_formatted, ENT_QUOTES, 'UTF-8')),
-                    'notice',
-                );
-
-                return;
-            }
-
-            // The document is committed; the missing wallet leg must
-            // survive the one-shot flash message somewhere durable.
-            CustomerCreditLedger::ensureLogger();
-            Log::add(
-                entry:    sprintf(
-                    'Credit note %s (order %d): wallet credit of %s FAILED - %s',
-                    (string) $document->number_formatted,
-                    $orderId,
-                    (string) $document->total_tax_incl,
-                    $e->getMessage(),
-                ),
-                priority: Log::ERROR,
-                category: 'com_alfa.credit',
-            );
-            // Staff read the ledger's plain reason, or this screen's
-            // own sentence when the write itself failed; the log
-            // line above keeps the technical message. Escaped once:
-            // the message queue renders HTML. A note that still waits
-            // is told so and how it is settled; that sentence goes on
-            // after the reason, so it ends the reason itself. A note
-            // that no longer stands waits for nothing: its reason is
-            // framed as a refusal before numbering is.
-            $reason = $e instanceof CreditNoteRefusedException ? $e->reason() : Text::_('COM_ALFA_CREDIT_ACCOUNT_WRITE_FAILED');
-            $app->enqueueMessage(
-                $waits === true
-                    ? Text::sprintf('COM_ALFA_CREDIT_ACCOUNT_FAILED', htmlspecialchars(rtrim($reason, '.'), ENT_QUOTES, 'UTF-8'))
-                    : Text::sprintf('COM_ALFA_CREDIT_WALLET_REFUSED', htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')),
-                'warning',
-            );
-        }
-    }
-
-    /**
-     * Whether a credit note still waits for its customer credit, asked once a pay-in did not land.
-     *
-     * Read afresh: the note may have been voided, paid in or refunded since
-     * the caller read it. True while the note stands and is owed something;
-     * false once it stands and is owed nothing; null when it no longer stands
-     * (voided, or gone). A state that cannot be read is taken for a note that
-     * waits, which is what it was when the pay-in began.
-     *
-     * @param int $documentId The credit note.
-     *
-     *
-     * @since   2.0.0
-     */
-    private static function creditNoteWaits(int $documentId): ?bool
-    {
-        try {
-            $note = DocumentHelper::getById($documentId);
-
-            if ($note === null || (int) $note->status === DocumentHelper::STATUS_VOIDED) {
-                return null;
-            }
-
-            return CustomerCreditLedger::creditNoteOwed(documentId: $documentId)->isPositive();
-        } catch (Throwable) {
-            return true;
-        }
+        Factory::getApplication()->enqueueMessage($sentence, $kind);
     }
 
     /**
@@ -2083,12 +1880,10 @@ class OrderController extends FormController
         // Back to the order's own form, as a save goes back to it: its id is held.
         $this->setRedirect($this->getRedirectUrlToItem($orderId));
 
-        $document = DocumentHelper::getById(RequestScalar::int($this->input, 'id_document'));
-
-        if ($document === null
-            || (int) $document->id_order !== $orderId
-            || ($document->credit_destination ?? null) !== CustomerCreditLedger::CREDIT_NOTE_DESTINATION) {
-            $app->enqueueMessage(Text::_('COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'), 'warning');
+        try {
+            $document = OrderDocumentIssue::waitingCreditNote(orderId: $orderId, documentId: RequestScalar::int($this->input, 'id_document'));
+        } catch (RefusedException $e) {
+            $app->enqueueMessage($e->refusal->markup(), 'warning');
 
             return;
         }
@@ -2100,88 +1895,6 @@ class OrderController extends FormController
         }
 
         $this->creditToAccount(document: $document);
-    }
-
-    /**
-     * Refuse a credit note that the customer's credit account cannot take.
-     *
-     * Asked under the order lock, before the note is numbered, by every act of
-     * this screen that numbers a note for the account: Issue, and the
-     * replacement of a note that was sent there. The ledger's one contract
-     * answers. A check it could not make refuses the note as every other
-     * answer of that check does, in the ledger's plain words, and every
-     * refusal reaches staff inside the one sentence that frames them.
-     *
-     * @param int $orderId The order the note is issued on.
-     * @param int $userId The order's customer.
-     * @param int $currencyId The currency the order stores.
-     * @param string $currencyCode The note's currency code, as a refusal names it.
-     * @param float $amount The note's total, tax included.
-     *
-     *
-     * @throws DocumentRefusedException When the account cannot take the note.
-     *
-     * @since   2.0.0
-     */
-    private static function assertAccountTakesCredit(int $orderId, int $userId, int $currencyId, string $currencyCode, float $amount): void
-    {
-        try {
-            $refusal = CustomerCreditLedger::creditNoteRefusal(
-                userId:       $userId,
-                orderId:      $orderId,
-                currencyId:   $currencyId,
-                currencyCode: $currencyCode,
-                amount:       $amount,
-            );
-        } catch (DocumentRefusedException $unchecked) {
-            $refusal = $unchecked->operatorText();
-        }
-
-        if ($refusal !== null) {
-            throw new DocumentRefusedException(message: $refusal, key: 'COM_ALFA_CREDIT_WALLET_REFUSED', values: [$refusal]);
-        }
-    }
-
-    /**
-     * The account's answer for a replacement, asked inside the Void & Replace act.
-     *
-     * Handed to the act, which asks it once the source is voided and before
-     * the replacement is numbered, under the order lock: what the source held
-     * on the order, and what the account gave back for it, no longer count
-     * against the replacement that restates them. A source that was not sent
-     * to the customer's credit account asks nothing.
-     *
-     * @param object $source The source document, as the act locked it.
-     * @param object $preview The replacement's preview.
-     *
-     *
-     * @throws DocumentRefusedException When the account cannot take the replacement.
-     * @throws RuntimeException When the order is gone.
-     *
-     * @since   2.0.0
-     */
-    private static function assertAccountTakesReplacement(object $source, object $preview): void
-    {
-        if (($source->credit_destination ?? null) !== CustomerCreditLedger::CREDIT_NOTE_DESTINATION) {
-            return;
-        }
-
-        $orderId = (int) $source->id_order;
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $db->setQuery(
-            'SELECT ' . $db->quoteName('id_user') . ', ' . $db->quoteName('id_currency')
-            . ' FROM ' . $db->quoteName('#__alfa_orders')
-            . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId,
-        );
-        $order = $db->loadObject() ?? throw new RuntimeException("order #{$orderId} not found.");
-
-        self::assertAccountTakesCredit(
-            orderId:      $orderId,
-            userId:       (int) $order->id_user,
-            currencyId:   (int) $order->id_currency,
-            currencyCode: (string) $preview->currency_code,
-            amount:       (float) $preview->totals->incl,
-        );
     }
 
     /**
@@ -2328,7 +2041,7 @@ class OrderController extends FormController
 
             $draft['charges'] = $this->postedIssueCharges(orderId: $orderId, isCredit: $isCredit, correctsId: $correctsId);
 
-            // Kept for every type (design section 8). A credit's issue ignores them (
+            // Kept for every type. A credit's issue ignores them (
             // its buyer is its corrected document's), but they are what the
             // operator typed, and come back for a switch to a sales type.
             foreach (['buyer_name', 'buyer_vat_number', 'buyer_tax_office', 'buyer_activity', 'buyer_email'] as $field) {
@@ -2350,7 +2063,7 @@ class OrderController extends FormController
             // The refusal is already on screen; a draft that cannot be read
             // back is not kept rather than half kept.
             Log::add(
-                entry:    'Issue modal draft for order ' . $orderId . ' was not kept: ' . $e->getMessage(),
+                entry:    'Issue modal draft for order ' . $orderId . ' was not kept: ' . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.documents',
             );
@@ -2523,7 +2236,7 @@ class OrderController extends FormController
      * Every text shown back is escaped: a refusal's detail can carry charge
      * names, and the message queue renders HTML.
      *
-     * IT MUTATES NO ORDER STATE (section 10). Issuing a correction records document
+     * IT MUTATES NO ORDER STATE. Issuing a correction records document
      * truth; the order's own quantities, prices and payments are changed
      * through the order's own workflow and never as a side effect of this.
      *
@@ -2571,12 +2284,7 @@ class OrderController extends FormController
                     Text::sprintf(
                         'COM_ALFA_CORRECTION_UNAVAILABLE',
                         htmlspecialchars(
-                            match (true) {
-                                $proposal->reason === CorrectionStrategies::REASON_CREDIT_UNAVAILABLE
-                                    => Text::sprintf('COM_ALFA_CREDIT_UNAVAILABLE_UNRECORDED', $proposal->detail),
-                                $proposal->detail !== '' => $proposal->detail,
-                                default => Text::_('COM_ALFA_CORRECTION_REASON_' . strtoupper($proposal->reason)),
-                            },
+                            IncrementalCorrection::refusalSentence(proposal: $proposal),
                             ENT_QUOTES,
                             'UTF-8',
                         ),
@@ -2591,11 +2299,11 @@ class OrderController extends FormController
             $success = true;
 
             $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', (string) $result->issued->number_formatted),
+                Text::sprintf('COM_ALFA_DOCUMENTS_ISSUED_OK', htmlspecialchars((string) $result->issued->number_formatted, ENT_QUOTES, 'UTF-8')),
                 'success',
             );
         } catch (Throwable $e) {
-            $app->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(DocumentWords::said($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $returnUrl : $formUrl, false));
@@ -2627,7 +2335,7 @@ class OrderController extends FormController
      * account is sent there too. The account is asked as at Issue, before the
      * replacement is numbered: inside the act, once the source is voided, so
      * what the source held no longer counts against the replacement
-     * (assertAccountTakesReplacement()); a refusal undoes the whole act. The
+     * (OrderDocumentIssue::accountTakesReplacement()); a refusal undoes the whole act. The
      * replacement is then paid in as an issued note is: once the act is
      * committed, as a step of its own (creditToAccount()). The void took back
      * whatever the account held for the source, so the account ends with the
@@ -2638,7 +2346,7 @@ class OrderController extends FormController
      */
     public function replaceDocument(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $this->input;
 
         $this->checkToken();
@@ -2695,13 +2403,13 @@ class OrderController extends FormController
                 fingerprint:     RequestScalar::string($input, 'fingerprint'),
                 user:            $app->getIdentity(),
                 buyer:           $buyer,
-                beforeNumbering: self::assertAccountTakesReplacement(...),
+                beforeNumbering: OrderDocumentIssue::accountTakesReplacement(...),
             );
             $success = true;
             $app->setUserState($stateKey, null);
 
             $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_REPLACEMENT_ISSUED_OK', (string) $replacement->number_formatted),
+                Text::sprintf('COM_ALFA_REPLACEMENT_ISSUED_OK', htmlspecialchars((string) $replacement->number_formatted, ENT_QUOTES, 'UTF-8')),
                 'success',
             );
 
@@ -2712,11 +2420,9 @@ class OrderController extends FormController
             }
         } catch (Throwable $e) {
             // Kept, so the redisplayed modal previews what was typed afresh.
-            // A refusal the issuer can put in the operator's words is shown in
-            // them; its technical message stays the exception's and the log's.
             // Escaped: the issuer's words can carry a buyer's or a line's name.
             $app->setUserState($stateKey, ['buyer' => $buyer, 'reason' => $reason]);
-            $app->enqueueMessage(htmlspecialchars(DocumentRefusedException::in($e)?->operatorText() ?? $e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(DocumentWords::said($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $returnUrl : $formUrl . '&kept=1', false));
@@ -2738,7 +2444,7 @@ class OrderController extends FormController
      */
     public function previewReplacement(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $this->input;
 
         $this->checkToken();
@@ -2810,6 +2516,8 @@ class OrderController extends FormController
      */
     private function postedReplacementBuyer(int $sourceId): array
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $source = DocumentHelper::getById($sourceId);
 
         // No source: the service refuses it by name.
@@ -2817,7 +2525,7 @@ class OrderController extends FormController
             return [];
         }
 
-        $kept = (array) Factory::getApplication()->getUserState('com_alfa.edit.order.replacement.' . $sourceId, []);
+        $kept = (array) $app->getUserState('com_alfa.edit.order.replacement.' . $sourceId, []);
 
         try {
             $displayed = VoidAndReplace::buyerOf($source, \is_array($kept['buyer'] ?? null) ? $kept['buyer'] : null);
@@ -2873,9 +2581,11 @@ class OrderController extends FormController
      */
     public function cancelReplacement(): void
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $orderID = RequestScalar::int($this->input, 'id_order');
 
-        Factory::getApplication()->setUserState('com_alfa.edit.order.replacement.' . RequestScalar::int($this->input, 'id_source'), null);
+        $app->setUserState('com_alfa.edit.order.replacement.' . RequestScalar::int($this->input, 'id_source'), null);
 
         $this->setRedirect(Route::_(
             "index.php?option={$this->option}"
@@ -2920,9 +2630,11 @@ class OrderController extends FormController
      */
     public function cancelDocument(): void
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $orderID = RequestScalar::int($this->input, 'id_order');
 
-        Factory::getApplication()->setUserState('com_alfa.edit.order.document.' . $orderID, null);
+        $app->setUserState('com_alfa.edit.order.document.' . $orderID, null);
 
         $this->setRedirect(Route::_(
             "index.php?option={$this->option}"

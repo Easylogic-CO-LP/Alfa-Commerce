@@ -62,7 +62,8 @@ $typeBadge = [
                         <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
                 <?php else : ?>
-                <table class="table table-striped" id="documentList">
+                <div class="table-responsive">
+                <table class="table table-striped" id="documentList" data-name="com_alfa.documents">
                     <thead>
                     <tr>
                         <th scope="col" class="w-10">
@@ -163,6 +164,7 @@ $typeBadge = [
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

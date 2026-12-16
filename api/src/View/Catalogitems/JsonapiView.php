@@ -11,6 +11,11 @@ namespace Alfa\Component\Alfa\Api\View\Catalogitems;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
+use Alfa\Component\Alfa\Api\Model\CatalogitemsModel;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
@@ -24,6 +29,10 @@ use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
  * quantities, `stockStatus` the stock verdict (in_stock, backorder or
  * out_of_stock) and `cartState` the add-to-cart verdict. Both lists carry
  * the verdicts, which the site models have already computed per row.
+ *
+ * `labels` is the list of labels the storefront shows on the product (the product page's for the item, the card's for
+ * the list), each {key, name, corner}, read only: the New label, the shop's labels the product ticks, its own labels
+ * (custom-1, custom-2 and so on, in the product's order).
  *
  * @since  2.0.0
  */
@@ -62,6 +71,9 @@ class JsonApiView extends BaseApiView
         'quantity_max',
         'quantity_step',
         'price',
+        'discount_rules',
+        'featured',
+        'labels',
         'categories',
         'manufacturers',
         'medias',
@@ -93,8 +105,68 @@ class JsonApiView extends BaseApiView
         'stockStatus',
         'is_virtual',
         'price',
+        'featured',
         'medias',
+        'labels',
         'variant',
         'cartState',
     ];
+
+    /**
+     * The list, and meta.prices-pending when the caller's own prices are not in the price index yet: the list was then
+     * neither sorted nor narrowed by a price or a discount rule (ItemsModel::pricesPending()); the prices it carries are
+     * the caller's own.
+     *
+     * A filter[search] that matched more products than one search reads lists the products of the first matches only
+     * (ItemsModel::getSearchLimit()), and meta.warnings says so, {code: search_limit, detail, parameter: filter[search]},
+     * beside the answer's other warnings, so a caller narrows the search instead of taking the list for every match. One
+     * that could not read every product while the shop builds its search index (ItemsModel::searchPartial()) says so
+     * the same way, code search_partial: the list may lack products that match.
+     *
+     * @param array|null $items The items, prepared; read from the model when null.
+     *
+     * @return string The document.
+     *
+     * @since  3.0.0
+     */
+    public function displayList(?array $items = null)
+    {
+        $model = Models::of($this->getModel(), CatalogitemsModel::class);
+
+        if ($items === null) {
+            $items = [];
+
+            foreach ($model->getItems() ?: [] as $item) {
+                $items[] = $this->prepareItem($item);
+            }
+        }
+
+        if ($model->pricesPending()) {
+            ApiDocument::of($this->getDocument())->addMeta('prices-pending', true);
+        }
+
+        $searchLimit = $model->getSearchLimit();
+
+        if ($searchLimit !== null) {
+            // addMeta() replaces a key: the warnings already given (the page bound's) are kept before this one.
+            $document = ApiDocument::of($this->getDocument());
+            $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
+                'code' => 'search_limit',
+                'detail' => Text::sprintf('COM_ALFA_API_SEARCH_LIMIT', $searchLimit),
+                'parameter' => 'filter[search]',
+            ]]);
+        }
+
+        if ($model->searchPartial()) {
+            // The same way: after the warnings already given.
+            $document = ApiDocument::of($this->getDocument());
+            $document->addMeta('warnings', [...(array) ($document->toArray()['meta']['warnings'] ?? []), [
+                'code' => 'search_partial',
+                'detail' => Text::sprintf('COM_ALFA_ITEMS_LIST_SEARCH_PARTIAL', WordIndex::LIVE_ITEMS),
+                'parameter' => 'filter[search]',
+            ]]);
+        }
+
+        return parent::displayList($items);
+    }
 }

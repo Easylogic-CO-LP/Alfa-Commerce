@@ -30,6 +30,8 @@ use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
+use Joomla\Registry\Registry;
+use SimpleXMLElement;
 use Throwable;
 
 defined('_JEXEC') or die;
@@ -46,7 +48,7 @@ class FieldsHelper
 {
     /**
      * Prefix used for every fieldset injected by prepareForm(). Views detect
-     * alfa-injected fieldsets via str_starts_with($name, self::FIELDSET_PREFIX).
+     * injected fieldsets via str_starts_with($name, self::FIELDSET_PREFIX).
      */
     public const FIELDSET_PREFIX = 'formfield_group_';
 
@@ -59,7 +61,7 @@ class FieldsHelper
 
     /**
      * The key of a form field's params that holds its Layout setting, the layout its stored value is shown with
-     * ({@see self::render()}); the field form saves it there with the plugin's own params (2.2.1). Never `layout`:
+     * ({@see self::render()}); the field form saves it there with the plugin's own params. Never `layout`:
      * the checkout form gives that param to Joomla's field as the layout of its input.
      *
      * @since  2.2.1
@@ -247,7 +249,7 @@ class FieldsHelper
         // Bucket fields by group id. Ungrouped (0) first. A SYSTEM field whose
         // group is disabled is not hidden with the group (the identity it
         // carries is what the order needs), so it renders ungrouped, at the top.
-        $buckets = [0 => []];
+        $buckets = [];
         foreach ($fields as $field) {
             $gid = (int) ($field->group_id ?? 0);
 
@@ -258,15 +260,16 @@ class FieldsHelper
             $buckets[$gid][] = $field;
         }
 
+        // The ungrouped fields lead.
+        if (isset($buckets[0])) {
+            $buckets = [0 => $buckets[0]] + $buckets;
+        }
+
         $xml = new DOMDocument('1.0', 'UTF-8');
         $fieldsNode = $xml->appendChild(new DOMElement('form'))->appendChild(new DOMElement('fields'));
         $fieldsNode->setAttribute('name', $bucket);
 
         foreach ($buckets as $gid => $groupFields) {
-            if (!$groupFields) {
-                continue;
-            }
-
             // Skip fields whose group exists but is disabled.
             if ($gid !== 0 && isset($groups[$gid]) && (int) $groups[$gid]->state === 0) {
                 continue;
@@ -295,11 +298,11 @@ class FieldsHelper
 
             foreach ($groupFields as $field) {
                 // A field whose plugin cannot be used in this request is never a silent no-op: a required one refuses
-                // the form, an optional one is left out and logged (2.2.1).
+                // the form, an optional one is left out and logged.
                 try {
                     $plugin = self::boot($field->type ?? '');
                 } catch (Throwable $unavailable) {
-                    self::unavailable(field: $field, fieldset: $fieldset, context: $context, customerId: $customerId, reason: $unavailable->getMessage());
+                    self::unavailable(field: $field, fieldset: $fieldset, context: $context, customerId: $customerId, reason: ErrorText::of($unavailable));
 
                     continue;
                 }
@@ -324,7 +327,7 @@ class FieldsHelper
                     Log::add(
                         'onAlfaFormFieldsPrepareDom threw in plugin "' . $plugin->id
                         . '" for field #' . (int) ($field->id ?? 0) . ' in context "' . $context . '": '
-                        . $e->getMessage(),
+                        . ErrorText::of($e),
                         Log::ERROR,
                         'com_alfa.cart',
                     );
@@ -348,7 +351,7 @@ class FieldsHelper
 
     /**
      * Return the fieldset stdClass objects produced by prepareForm() that are
-     * routed to a given UI slot. Pass $target = null to get every alfa-injected
+     * routed to a given UI slot. Pass $target = null to get every injected
      * fieldset regardless of routing.
      *
      * @return object[]
@@ -376,10 +379,10 @@ class FieldsHelper
     /**
      * Render the full UI slot for $target: the static fields declared in the
      * consumer's XML <fieldset name="$target"> first (loose at the top), then
-     * each alfa-injected group routed to $target as its own sub-fieldset with
+     * each injected group routed to $target as its own sub-fieldset with
      * the group title/description as legend.
      *
-     * Pass $target = null to render every alfa-injected group regardless of
+     * Pass $target = null to render every injected group regardless of
      * routing (useful for forms like the frontend cart where there are no
      * static fields to render alongside).
      * @since  1.0.0
@@ -392,7 +395,7 @@ class FieldsHelper
         // dynamic groups. With $target = null there is no static fieldset to pull from.
         $static = $target !== null ? $form->getFieldset($target) : [];
 
-        // Grouped fields: alfa-injected fieldsets created by prepareForm(), one per
+        // Grouped fields: injected fieldsets created by prepareForm(), one per
         // #__alfa_form_field_groups row, tagged with target="$target" so we pull only
         // the groups routed to this UI slot. Each becomes its own sub-fieldset with the
         // group title/description as legend. $target = null pulls every alfa group.
@@ -418,7 +421,8 @@ class FieldsHelper
 
         $layout = new FileLayout(
             'fieldshelper.grouped_fields',
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
 
         return (string) $layout->render([
@@ -529,7 +533,7 @@ class FieldsHelper
         // the identity capture from the guests it exists for.
         $query->where('(a.is_system = 1 OR (' . $userDimension . ' AND ' . $groupDimension . '))');
 
-        $query->order('COALESCE(g.ordering, 0) ASC, a.ordering ASC');
+        $query->order('COALESCE(g.ordering, 0) ASC, a.ordering ASC, a.id ASC');
 
         $db->setQuery($query);
         $fields = $db->loadObjectList() ?: [];
@@ -597,20 +601,32 @@ class FieldsHelper
      */
     private static function resolveLayoutPath(string $layoutValue, string $type): ?string
     {
+        // The type and the chosen layout are stored values: a type that names no plugin, or a template or a layout
+        // that is a path, is never read. The field draws nothing, and the log says why.
+        try {
+            $id = PluginId::from('alfa-form-fields', $type);
+        } catch (InvalidArgumentException) {
+            self::layoutRefused(sprintf('A checkout field of the type "%s" is not drawn: its type names no plugin.', $type));
+
+            return null;
+        }
+
         $template = null;
         $name = 'default';
 
-        if ($layoutValue !== '') {
-            if (str_contains($layoutValue, ':')) {
-                [$prefix, $rawName] = explode(':', $layoutValue, 2);
-                $template = ($prefix !== '' && $prefix !== '_') ? $prefix : null;
-                if ($rawName !== '') {
-                    $name = $rawName;
-                }
-            } else {
-                // Back-compat: bare layout name without prefix.
-                $name = $layoutValue;
+        // The stored value is "_:<layout>" (the plugin's own) or "<template>:<layout>" (FieldLayoutField).
+        if (str_contains($layoutValue, ':')) {
+            [$prefix, $rawName] = explode(':', $layoutValue, 2);
+            $template = ($prefix !== '' && $prefix !== '_') ? $prefix : null;
+            if ($rawName !== '') {
+                $name = $rawName;
             }
+        }
+
+        if (($template !== null && preg_match('/^[\w-]+$/', $template) !== 1) || !PluginLayoutHelper::isLayoutName($name) || str_contains($name, ':')) {
+            self::layoutRefused(sprintf('A checkout field of the type "%s" is not drawn: its chosen layout "%s" is no layout of a template.', $id->element, $layoutValue));
+
+            return null;
         }
 
         $candidates = [];
@@ -618,19 +634,15 @@ class FieldsHelper
         if ($template !== null) {
             // Explicit template override chosen by admin.
             $candidates[] = JPATH_SITE . '/templates/' . $template
-                          . '/html/plg_alfa-form-fields_' . $type . '/' . $name . '.php';
+                          . '/html/plg_alfa-form-fields_' . $id->element . '/' . $name . '.php';
         } else {
             // No explicit template: the plugin helper resolves the active
-            // template's override, else the plugin's default (2.2.0).
-            try {
-                $candidates[] = AlfaPluginHelper::get()->layoutPath(PluginId::from('alfa-form-fields', $type), $name);
-            } catch (InvalidArgumentException) {
-                // A type that names no plugin has no layout of its own.
-            }
+            // template's override, else the plugin's default.
+            $candidates[] = AlfaPluginHelper::get()->layoutPath($id, $name);
         }
 
         // Last-resort fallback: plugin's default.php for this type.
-        $candidates[] = JPATH_PLUGINS . '/alfa-form-fields/' . $type . '/tmpl/default.php';
+        $candidates[] = JPATH_PLUGINS . '/alfa-form-fields/' . $id->element . '/tmpl/default.php';
 
         foreach ($candidates as $path) {
             if ($path && is_file($path)) {
@@ -639,6 +651,24 @@ class FieldsHelper
         }
 
         return null;
+    }
+
+    /**
+     * Say in the log why a checkout field is not drawn.
+     *
+     * @param string $message The reason, in English.
+     *
+     *
+     * @since  3.0.0
+     */
+    private static function layoutRefused(string $message): void
+    {
+        try {
+            AlfaLog::register();
+            Log::add($message, Log::WARNING, 'com_alfa');
+        } catch (Throwable) {
+            // The field is left out whether or not the log can be written.
+        }
     }
 
     /**
@@ -696,7 +726,7 @@ class FieldsHelper
      * NOT a destination. Nothing about shipping or tax reads this.
      *
      * The default place may be a region or a town: the code is its country's
-     * (PlaceTree::countryOf(), 2.2.1).
+     * (PlaceTree::countryOf()).
      *
      * @return string The alpha-2 code, or '' when the shop has not said.
      *
@@ -718,8 +748,108 @@ class FieldsHelper
             return '';
         }
 
-        // The country of the default place: a region or a town carries no country code of its own (2.2.1).
+        // The country of the default place: a region or a town carries no country code of its own.
         return PlaceTree::countryOf(placeId: $placeId)['code2'] ?? '';
+    }
+
+    /**
+     * The region a telephone number with no country code is read against: one rule for the REST API, the
+     * storefront checkout, the order and customer screens and every back office telephone field.
+     *
+     * In order, and never a guess:
+     *   1. the country of the place field the same section of the submission carries: an order's delivery country
+     *      for its delivery details, the invoice country for its invoice details, else the delivery country;
+     *   2. the phone field's own Default region;
+     *   3. the shop's default country ({@see self::shopRegionCode()}).
+     * '' when none of them says: a national number is then refused, never read against a country nobody chose. A
+     * number that starts with + or 00 carries its own country ({@see self::phoneTyped()}).
+     *
+     * @param SimpleXMLElement $element The phone field's element (its default_region attribute, and its group).
+     * @param Registry|null $input The whole submission, as Joomla hands it to a filter or a rule; null when there is none.
+     *
+     * @return string An ISO 3166-1 alpha-2 code in capitals, or ''.
+     *
+     * @since  3.0.0
+     */
+    public static function phoneRegion(SimpleXMLElement $element, ?Registry $input = null): string
+    {
+        $sent = self::sectionCountry(element: $element, input: $input);
+
+        return $sent !== '' ? $sent : self::phoneDefaultRegion(fieldRegion: (string) ($element['default_region'] ?? ''));
+    }
+
+    /**
+     * Steps 2 and 3 of {@see self::phoneRegion()}, for a surface that has no submission to read (the storefront's
+     * phone widget, a stored number shown): the field's own Default region, else the shop's default country.
+     *
+     * @param string $fieldRegion The field's Default region as stored, '' for none.
+     *
+     * @return string An ISO 3166-1 alpha-2 code in capitals, or ''.
+     *
+     * @since  3.0.0
+     */
+    public static function phoneDefaultRegion(string $fieldRegion): string
+    {
+        $explicit = strtoupper(trim($fieldRegion));
+
+        return $explicit !== '' ? $explicit : self::shopRegionCode();
+    }
+
+    /**
+     * A typed telephone number with a leading 00 read as +: 00 is read as the international prefix, the same
+     * as +, for every region and with none, so "0030 694 123 4567" is "+30 694 123 4567". Anything else is handed back
+     * trimmed and unchanged.
+     *
+     * @param string $value The number as typed.
+     *
+     * @since  3.0.0
+     */
+    public static function phoneTyped(string $value): string
+    {
+        $value = trim($value);
+
+        return str_starts_with($value, '00') ? '+' . substr($value, 2) : $value;
+    }
+
+    /**
+     * The country of the place field in the phone field's own section of the submission, the invoice section
+     * falling back to the delivery section's; '' when the submission carries none.
+     *
+     * @param SimpleXMLElement $element The phone field's element.
+     * @param Registry|null $input The whole submission.
+     *
+     * @since  3.0.0
+     */
+    private static function sectionCountry(SimpleXMLElement $element, ?Registry $input): string
+    {
+        $column = RoleRegistry::column(RoleRegistry::COUNTRY);
+
+        if ($input === null || $column === null) {
+            return '';
+        }
+
+        $group = implode('.', array_map('strval', $element->xpath('ancestor::fields[@name]/@name') ?: []));
+        $keys = [$group !== '' ? $group . '.' . $column : $column];
+
+        if ($group === self::BILLING_FIELDS_KEY) {
+            $keys[] = self::FIELDS_KEY . '.' . $column;
+        }
+
+        foreach ($keys as $key) {
+            $placeId = $input->get($key);
+
+            if (!is_numeric($placeId) || (int) $placeId <= 0) {
+                continue;
+            }
+
+            $code = strtoupper((string) (PlaceTree::countryOf(placeId: (int) $placeId)['code2'] ?? ''));
+
+            if ($code !== '') {
+                return $code;
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -977,7 +1107,7 @@ class FieldsHelper
             ->select('a.id, a.state, a.ordering')
             ->from($db->quoteName('#__alfa_form_field_groups', 'a'))
             ->whereIn($db->quoteName('a.id'), array_map('intval', $ids))
-            ->order('a.ordering ASC');
+            ->order('a.ordering ASC, a.id ASC');
 
         // MULTILINGUAL: title + description in the active language (the translatable
         // columns now live in the per-language tables).
@@ -996,7 +1126,7 @@ class FieldsHelper
     }
 
     /**
-     * Boot the alfa-form-fields plugin for this field type through the plugin helper (2.2.0, mode B), its ambient
+     * Boot the alfa-form-fields plugin for this field type through the plugin helper (targeted), its ambient
      * subscriptions (the Choice field's onBeforeCompileHead) engaged once through Joomla's own import in place of a
      * second registration by hand.
      *
@@ -1044,7 +1174,7 @@ class FieldsHelper
      *
      * A field the form must demand (required in the context and shown to this customer) is not left out: it is added
      * as a hidden field that refuses every submission, naming the field ({@see UnavailableRule}), so the form fails
-     * closed instead of storing the record without it (2.2.1). Staff read the plugin and the reason in the log,
+     * closed instead of storing the record without it. Staff read the plugin and the reason in the log,
      * and on an administrator screen; the visitor reads only that the field cannot be filled in now. An optional field
      * is left out, logged once per field type in the request.
      *

@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
@@ -134,7 +135,7 @@ final class LanguagePacks
         try {
             $errors = MaintenanceState::active() ? [] : SyncHelper::syncLanguageSchema()['errors'];
         } catch (Throwable $e) {
-            $errors = ['sync' => $e->getMessage()];
+            $errors = ['sync' => ErrorText::of($e)];
         }
 
         if ($errors !== []) {
@@ -150,7 +151,7 @@ final class LanguagePacks
                 $app->enqueueMessage(Text::sprintf('COM_ALFA_LANGUAGE_PACK_NO_JOOMLA_LANGUAGE', $tag, implode(', ', $missing)), 'warning');
             }
         } catch (Throwable $e) {
-            self::log(message: $element . ': Joomla\'s own ' . $tag . ' language could not be checked: ' . $e->getMessage());
+            self::log(message: $element . ': Joomla\'s own ' . $tag . ' language could not be checked: ' . ErrorText::of($e));
         }
     }
 
@@ -163,7 +164,7 @@ final class LanguagePacks
      * installed manifest, and the files stay. So the files are read from the file extensions' manifests first and
      * looked for afterwards: a pack whose rows are gone but whose files stayed, or could not be listed, is uninstalled
      * with files left. A pack Joomla did not uninstall is not uninstalled; a pack row with no readable package manifest
-     * is not attempted (Joomla cannot uninstall it either) and is reported apart (since 2.1.4).
+     * is not attempted (Joomla cannot uninstall it either) and is reported apart.
      *
      * @return array{removed: string[], files_left: string[], failed: string[], no_manifest: string[], reasons: array<string, string[]>} By outcome.
      *
@@ -190,7 +191,7 @@ final class LanguagePacks
                 $installer->setDatabase(self::db());
                 $removed = $installer->uninstall('package', $extensionId);
             } catch (Throwable $e) {
-                self::log(message: $pack['element'] . ': not uninstalled: ' . $e->getMessage());
+                self::log(message: $pack['element'] . ': not uninstalled: ' . ErrorText::of($e));
                 $removed = false;
             }
 

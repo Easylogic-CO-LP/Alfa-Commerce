@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\HTML\HTMLHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\BackorderPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
@@ -20,14 +21,17 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
 /**
- * The Combination Studio body: identity, prices (full matrix + adjust
- * deltas), logistics overrides (blank = inherit) and per-language text
+ * The Combination Studio body: identity, prices (the discount rules switch,
+ * full matrix + adjust deltas), logistics overrides (blank = inherit) and per-language text
  * overrides using the item form's REAL MultilingualEditor fields. The
  * variant's own gallery renders in the popup template around this layout.
  *
  * @var array $displayData
  *   - object $combination Combination row (+price_rows, media_ids, translations, value labels)
  *   - array  $descriptors Override descriptors (ItemFieldsAdminHelper::getCombinationOverrideDescriptors)
+ *   - array  $methods     The variant's shipping and payment lists, by kind (shipment, payment): each its choice
+ *                         (inherit, all, only), ids, and the methods it may name by the one rule of the record
+ *                         pickers (id => {name}, marked); a kind absent when the window does not offer it
  *   - array  $languages   Content languages [{tag,key,title}]
  *   - object $escaper     View for ->escape()
  */
@@ -38,6 +42,7 @@ $view = $displayData['escaper'];
 
 $combinationId = (int) $combination->id;
 $base = 'jform[combinations][' . $combinationId . ']';
+$methodLists = (array) ($displayData['methods'] ?? []);
 
 // Parent item values shown as placeholders (a blank combination field inherits
 // the item); falls back to the given text when the item has no value.
@@ -72,24 +77,25 @@ foreach ($textFields as $descriptor) {
 $galleryForm = $displayData['galleryForm'] ?? null;
 
 // Split the scalar overrides into the SAME captioned groups the main product
-// uses (Dimensions vs everything-stock), so Logistics reads identically.
-$dimensionNames = ['weight', 'width', 'height', 'depth'];
+// uses (Dimensions vs everything-stock), so Logistics reads identically. A
+// virtual product ships nothing: its descriptors hold no dimensions at all
+// (getCombinationOverrideDescriptors(virtual: true)), so none is drawn here or
+// counted in the tab badges below, and the persist loop leaves the columns
+// alone, as it skips keys the editor never posted.
 $stockOverrides = [];
 $dimensionOverrides = [];
 
-// A virtual product ships nothing, so its variants have no dimensions to
-// override. Decided HERE rather than with a showon rule: this popup emits raw
-// HTML and deliberately ignores showon (core showon.js crashes on missing
-// targets). Not rendering them also leaves the columns alone on save; the
-// persist loop skips keys the editor never posted.
-$itemIsVirtual = !empty($displayData['item']->is_virtual);
+// The variant's own discount rules switch sits with its prices, as the product's does, not among the stock overrides.
+$rulesDescriptor = null;
 
 foreach ($scalarFields as $descriptor) {
-    if (in_array($descriptor->name, $dimensionNames, true)) {
-        if ($itemIsVirtual) {
-            continue;
-        }
+    if ($descriptor->name === 'discount_rules') {
+        $rulesDescriptor = $descriptor;
 
+        continue;
+    }
+
+    if (in_array($descriptor->name, \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::COMBINATION_DIMENSION_FIELDS, true)) {
         $dimensionOverrides[] = $descriptor;
     } else {
         $stockOverrides[] = $descriptor;
@@ -105,9 +111,37 @@ $quantityRuleText = static function (mixed $value): string {
     return ($rule === null || QuantityDecimal::isZero(a: $rule)) ? '' : QuantityDecimal::display(a: $rule);
 };
 
+// What the variant holds of its own, counted as the variants table counts it: a badge on each tab with how many
+// (none at 0), and on each field with its own value a note and a button that gives it back to the product, cleared on
+// Save (combinations.js).
+$own = \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::ownValues(combination: $combination, descriptors: $descriptors);
+$ownLanguages = [];
+
+foreach ($own['fields'] as $ownField) {
+    $ownLanguages[$ownField['field']][] = preg_match('/\(([^()]*)\)$/', $ownField['label'], $m) === 1 ? $m[1] : '';
+}
+
+$tabTitle = static function (string $key, string $tab) use ($own, $view): string {
+    $count = (int) ($own['tabs'][$tab] ?? 0);
+
+    return $view->escape(Text::_($key)) . ($count > 0
+        ? ' <span class="badge bg-secondary studio-own-count" data-own-count="' . $tab . '" title="' . $view->escape(Text::_('COM_ALFA_COMBINATION_TAB_OWN_DESC')) . '">' . $count . '</span>'
+        : '');
+};
+
+// The note and the button of a field with a value of its own: one per field, its languages named for a text.
+$ownNote = static function (string $field, string $tab, bool $text) use ($ownLanguages, $view): string {
+    $languages = array_filter($ownLanguages[$field] ?? []);
+
+    return '<span class="studio-own" data-own-note>'
+        . '<span class="badge bg-info-subtle text-info-emphasis">' . $view->escape($text && $languages ? Text::sprintf('COM_ALFA_COMBINATION_OWN_VALUE_IN', implode(', ', $languages)) : Text::_('COM_ALFA_COMBINATION_OWN_VALUE')) . '</span>'
+        . ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-own-clear data-own-tab="' . $tab . '" data-own-weight="' . max(1, \count($ownLanguages[$field] ?? [])) . '">'
+        . Text::_('COM_ALFA_COMBINATION_AS_PRODUCT') . '</button></span>';
+};
+
 // One override control (select for option fields, number otherwise), blank =
 // inherit the item (its value shows as the placeholder).
-$renderOverride = static function (object $descriptor) use ($base, $view, $combination, $parentPlaceholder, $item, $quantityRules, $quantityRuleText): string {
+$renderOverride = static function (object $descriptor) use ($base, $view, $combination, $parentPlaceholder, $item, $quantityRules, $quantityRuleText, $ownLanguages, $ownNote): string {
     $name = $descriptor->name;
     $current = $combination->{$name};
 
@@ -140,8 +174,13 @@ $renderOverride = static function (object $descriptor) use ($base, $view, $combi
             . ' placeholder="' . $parentPlaceholder($name, Text::_('COM_ALFA_COMBINATION_OVR_INHERIT')) . '">';
     }
 
-    return '<div>' . $label . $control . '</div>';
+    if (!isset($ownLanguages[$name])) {
+        return '<div>' . $label . $control . '</div>';
+    }
+
+    return '<div data-own-value>' . $label . ' ' . $ownNote($name, 'combo-logistics', false) . $control . '</div>';
 };
+
 
 // REAL item-form fields for the text overrides: same MultilingualEditor UX as
 // the item itself. Requiredness/defaults are stripped: blank = inherit.
@@ -154,6 +193,9 @@ foreach ($textFields as $descriptor) {
     // Strip showon rules inherited from item.xml; their switch fields are
     // not part of this form, and core showon.js crashes on missing targets.
     $textForm->setFieldAttribute($descriptor->name, 'showon', '');
+    // The variant's own help where an empty text means the product's, not the shop's (the item form's
+    // variant_description), as the other fields of this window take it (getCombinationOverrideDescriptors()).
+    $textForm->setFieldAttribute($descriptor->name, 'description', (string) ($textForm->getFieldAttribute($descriptor->name, 'variant_description') ?: $textForm->getFieldAttribute($descriptor->name, 'description')));
     // Point the editor at THIS combination's translations, not the item's: its
     // setup() reads flat lang values straight from the DB by the form's id, so
     // it must read #__alfa_item_combinations_<lang>, not #__alfa_items_<lang>.
@@ -164,6 +206,35 @@ foreach ($textFields as $descriptor) {
 // The field loads its saved values from the DB keyed by the form's 'id' (the
 // per-field bind is ignored by setup()), so aim the form at this combination.
 $textForm->bind(['id' => $combinationId]);
+
+// A text field, with its note and button when it has a text of its own in a language.
+$renderText = static function (string $name, string $tab) use ($ownLanguages, $ownNote, $textForm): string {
+    $field = $textForm->renderField($name);
+
+    return isset($ownLanguages[$name]) ? '<div data-own-value>' . $field . $ownNote($name, $tab, true) . '</div>' : $field;
+};
+
+// The variant's discount rules switch, drawn as the product's: the radio buttons of the item form's field, with
+// "As the product" first. That choice posts the inherit value and is chosen while the variant stores none.
+$rulesForm = null;
+
+if ($rulesDescriptor !== null) {
+    $rulesForm = new Form('com_alfa.combination.rules.' . $combinationId, ['control' => $base]);
+    $rulesForm->loadFile(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/item.xml', false, '//field[@name="discount_rules"]');
+
+    $rulesField = dom_import_simplexml($rulesForm->getFieldXml('discount_rules'));
+    $asProduct = $rulesField->ownerDocument->createElement('option', 'COM_ALFA_COMBINATION_DISCOUNT_RULES_AS_PRODUCT');
+    $asProduct->setAttribute('value', $rulesDescriptor->inherit_value);
+    $rulesField->insertBefore($asProduct, $rulesField->firstChild);
+
+    $rulesForm->setFieldAttribute('discount_rules', 'default', $rulesDescriptor->inherit_value);
+    $rulesForm->setFieldAttribute('discount_rules', 'description', 'COM_ALFA_COMBINATION_DISCOUNT_RULES_DESC');
+    // The variant's price rows below preview under the choice it holds: prices.js finds it by this attribute.
+    $rulesForm->setFieldAttribute('discount_rules', 'data-price-variant-rules', (string) $combinationId);
+
+    $storedRules = $combination->discount_rules ?? null;
+    $rulesForm->bind(['discount_rules' => $storedRules === null ? $rulesDescriptor->inherit_value : (string) (int) $storedRules]);
+}
 
 // Field-plugin action buttons for THIS variant (onGetFieldActions, context
 // 'combination'): every field participating in the combination may offer
@@ -209,7 +280,7 @@ try {
                 <span class="icon-cogs" aria-hidden="true"></span> <?php echo Text::_('COM_ALFA_FIELD_ACTIONS'); ?>:
             </span>
             <?php
-            $actionButton = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+            $actionButton = new \Joomla\CMS\Layout\FileLayout('actions.button', null, ['component' => 'com_alfa', 'client' => 1]);
 
             foreach ($combinationActions as $entry) {
                 echo $actionButton->render([
@@ -229,30 +300,35 @@ try {
 
     <?php if ($nameDescriptor !== null) : ?>
         <div class="studio-section studio-name form-vertical">
-            <?php echo $textForm->renderField('name'); ?>
+            <?php echo $renderText('name', ''); ?>
         </div>
     <?php endif; ?>
 
     <?php echo HTMLHelper::_('uitab.startTabSet', 'combinationStudioTabs', ['active' => 'combo-general', 'recall' => false]); ?>
 
     <?php // General: identity + descriptions?>
-    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-general', Text::_('COM_ALFA_TAB_ITEM')); ?>
+    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-general', $tabTitle('COM_ALFA_TAB_ITEM', 'combo-general')); ?>
         <div class="studio-section">
             <h5><?php echo Text::_('COM_ALFA_COMBINATION_IDENTITY'); ?></h5>
-            <div class="studio-grid">
-                <div>
-                    <label class="form-label small mb-0 text-muted"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></label>
-                    <input type="text" class="form-control form-control-sm" name="<?php echo $base; ?>[sku]"
-                           value="<?php echo $view->escape($combination->sku); ?>"
-                           placeholder="<?php echo $parentPlaceholder('sku', '-'); ?>">
+            <?php // The three codes share the width in thirds, as on the product form, and stack on a phone. ?>
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <label class="form-label small mb-0 text-muted" for="studio-sku-<?php echo $combinationId; ?>"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></label>
+                    <?php // The box the variants grid and the items list's windows draw a variant's SKU with. ?>
+                    <?php echo \Joomla\CMS\Layout\LayoutHelper::render('combinations.sku', [
+                        'combination' => $combination,
+                        'base'        => $base,
+                        'placeholder' => (string) ($item->sku ?? ''),
+                        'id'          => 'studio-sku-' . $combinationId,
+                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                 </div>
-                <div>
+                <div class="col-12 col-md-4">
                     <label class="form-label small mb-0 text-muted"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_GTIN'); ?></label>
                     <input type="text" class="form-control form-control-sm" name="<?php echo $base; ?>[gtin]"
                            value="<?php echo $view->escape($combination->gtin); ?>"
                            placeholder="<?php echo $parentPlaceholder('gtin', '-'); ?>">
                 </div>
-                <div>
+                <div class="col-12 col-md-4">
                     <label class="form-label small mb-0 text-muted"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_MPN'); ?></label>
                     <input type="text" class="form-control form-control-sm" name="<?php echo $base; ?>[mpn]"
                            value="<?php echo $view->escape($combination->mpn); ?>"
@@ -265,14 +341,14 @@ try {
                 <h5><?php echo Text::_('COM_ALFA_COMBINATION_TEXTS'); ?></h5>
                 <p class="studio-hint"><?php echo Text::_('COM_ALFA_COMBINATION_TEXTS_DESC'); ?></p>
                 <?php foreach ($descFields as $descriptor) : ?>
-                    <?php echo $textForm->renderField($descriptor->name); ?>
+                    <?php echo $renderText($descriptor->name, 'combo-general'); ?>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php // Logistics: stock then dimensions, mirroring the main product?>
-    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-logistics', Text::_('COM_ALFA_TAB_ITEM_LOGISTICS')); ?>
+    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-logistics', $tabTitle('COM_ALFA_TAB_ITEM_LOGISTICS', 'combo-logistics')); ?>
         <div class="studio-section">
             <div class="row">
                 <div class="col-lg-6">
@@ -299,8 +375,23 @@ try {
                         }
 
                         $figureOf = static fn (float $quantity): string => $view->escape(InventoryAvailabilityService::formatQuantity(value: $quantity));
+
+                        // A tracked variant's figure at a location: the box the items list's stock window draws for
+                        // it too (combinations.locationstock), under this window's own keys; reserved has its column.
+                        $locationStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.locationstock', null, ['component' => 'com_alfa', 'client' => 1]);
+                        $stockBox = static fn (array $stockLocation, string $align): string => $locationStockLayout->render([
+                            'locationId'   => (int) $stockLocation['location_id'],
+                            'enabled'      => !empty($stockLocation['published']),
+                            'figures'      => ['physical' => (float) $stockLocation['physical'], 'reserved' => (float) $stockLocation['reserved']],
+                            'name'         => 'jform[combination_inventory_stock]',
+                            'baselineName' => 'jform[combination_inventory_stock_baseline]',
+                            'reserved'     => false,
+                            'align'        => $align,
+                            'label'        => ($combination->label ?? '') . ', ' . $stockLocation['title'],
+                        ]);
                         ?>
                         <?php if ($hasBreakdown) : ?>
+                            <div class="table-responsive">
                             <table class="table table-sm mt-2 mb-1">
                                 <thead><tr>
                                     <th><?php echo Text::_('COM_ALFA_INVENTORY_HEADING_LOCATION'); ?></th>
@@ -322,12 +413,7 @@ try {
                                         </td>
                                         <td class="text-end">
                                             <?php if ($tracksStock) : ?>
-                                                <input type="number" step="any" class="form-control form-control-sm text-end"
-                                                       name="jform[combination_inventory_stock][<?php echo $stockLocationId; ?>]"
-                                                       value="<?php echo $figureOf((float) $stockLocation['physical']); ?>">
-                                                <input type="hidden"
-                                                       name="jform[combination_inventory_stock_baseline][<?php echo $stockLocationId; ?>]"
-                                                       value="<?php echo $figureOf((float) $stockLocation['physical']); ?>">
+                                                <?php echo $stockBox($stockLocation, 'text-end'); ?>
                                             <?php else : ?>
                                                 <input type="number" step="any" class="form-control form-control-sm text-end"
                                                        name="jform[combination_opening_stock][<?php echo $stockLocationId; ?>]"
@@ -335,11 +421,12 @@ try {
                                             <?php endif; ?>
                                         </td>
                                         <td class="text-end text-muted"><?php echo $figureOf((float) $stockLocation['reserved']); ?></td>
-                                        <td class="text-end text-muted"><?php echo $stockLocation['published'] ? $figureOf((float) $stockLocation['available']) : '&mdash;'; ?></td>
+                                        <td class="text-end text-muted"><?php echo $stockLocation['published'] ? $figureOf((float) $stockLocation['available']) : '-'; ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                                 </tbody>
                             </table>
+                            </div>
                             <div class="form-text">
                                 <?php echo $tracksStock
                                     ? Text::_('COM_ALFA_INVENTORY_STOCK_BREAKDOWN_HINT')
@@ -353,15 +440,10 @@ try {
                             <div class="mb-2">
                                 <label class="form-label small mb-0 text-muted"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?></label>
                                 <?php if ($tracksStock) : ?>
-                                    <input type="number" step="any" class="form-control form-control-sm"
-                                           name="jform[combination_inventory_stock][<?php echo $soleLocationId; ?>]"
-                                           value="<?php echo $figureOf((float) $soleLocation['physical']); ?>">
-                                    <input type="hidden"
-                                           name="jform[combination_inventory_stock_baseline][<?php echo $soleLocationId; ?>]"
-                                           value="<?php echo $figureOf((float) $soleLocation['physical']); ?>">
+                                    <?php echo $stockBox($soleLocation, ''); ?>
                                     <div class="form-text">
                                         <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_RESERVED'); ?> <?php echo $figureOf((float) $soleLocation['reserved']); ?>
-                                        - <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_AVAILABLE'); ?> <?php echo $soleLocation['published'] ? $figureOf((float) $soleLocation['available']) : '&mdash;'; ?>
+                                        - <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_AVAILABLE'); ?> <?php echo $soleLocation['published'] ? $figureOf((float) $soleLocation['available']) : '-'; ?>
                                     </div>
                                 <?php else : ?>
                                     <input type="number" step="any" class="form-control form-control-sm"
@@ -390,10 +472,43 @@ try {
                             </div>
                         <?php endif; ?>
 
+                        <?php // The variant's shipping and payment lists: as the product's, every method, or the chosen methods
+                              // only (ItemMethods), one block per kind. No shipping list for a virtual product, as no
+                              // dimensions; a virtual product is paid for, so its payment list shows. The methods
+                              // select shows while the chosen methods are the choice (combinations.js). ?>
+                        <?php foreach (MethodKind::cases() as $kind) : ?>
+                            <?php $methodList = $methodLists[$kind->value] ?? null; ?>
+                            <?php if (!\is_array($methodList) || ($kind === MethodKind::Shipment && !empty($item->is_virtual))) : ?>
+                                <?php continue; ?>
+                            <?php endif; ?>
+                            <div class="studio-grid mt-2" data-studio-methods="<?php echo $kind->value; ?>">
+                                <div>
+                                    <label class="form-label small mb-0 text-muted" for="studio-<?php echo $kind->scopeName(); ?>-<?php echo $combinationId; ?>"
+                                           title="<?php echo $view->escape(Text::_($kind->textKey('COM_ALFA_FORM_DESC_ITEM_{KINDS}'))); ?>"><?php echo Text::_($kind->textKey('COM_ALFA_FORM_LBL_ITEM_{KINDS}')); ?></label>
+                                    <select class="form-select form-select-sm" id="studio-<?php echo $kind->scopeName(); ?>-<?php echo $combinationId; ?>"
+                                            name="<?php echo $base; ?>[<?php echo $kind->scopeName(); ?>]" data-studio-methods-scope>
+                                        <?php foreach (['inherit' => 'COM_ALFA_COMBINATION_{KINDS}_AS_PRODUCT', 'all' => 'COM_ALFA_ITEM_{KINDS}_ALL', 'only' => 'COM_ALFA_ITEM_{KINDS}_ONLY'] as $choice => $key) : ?>
+                                            <option value="<?php echo $choice; ?>"<?php echo $methodList['choice'] === $choice ? ' selected' : ''; ?>><?php echo Text::_($kind->textKey($key)); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div data-studio-methods-only<?php echo $methodList['choice'] === 'only' ? '' : ' hidden'; ?>>
+                                    <label class="form-label small mb-0 text-muted" for="studio-<?php echo $kind->listName(); ?>-<?php echo $combinationId; ?>"
+                                           title="<?php echo $view->escape(Text::_($kind->textKey('COM_ALFA_FORM_DESC_ITEM_{KINDS}_ONLY'))); ?>"><?php echo Text::_($kind->textKey('COM_ALFA_FORM_LBL_ITEM_{KINDS}_ONLY')); ?></label>
+                                    <select class="form-select form-select-sm" id="studio-<?php echo $kind->listName(); ?>-<?php echo $combinationId; ?>"
+                                            name="<?php echo $base; ?>[<?php echo $kind->listName(); ?>][]" multiple size="<?php echo min(6, max(2, \count($methodList['methods']))); ?>">
+                                        <?php foreach ($methodList['methods'] as $method) : ?>
+                                            <option value="<?php echo (int) $method->id; ?>"<?php echo \in_array((int) $method->id, $methodList['ids'], true) ? ' selected' : ''; ?>><?php echo $view->escape((string) ($method->name ?? $method->id)); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+
                         <?php if ($stockMessageFields) : ?>
                             <div class="form-vertical mt-2">
                                 <?php foreach ($stockMessageFields as $descriptor) : ?>
-                                    <?php echo $textForm->renderField($descriptor->name); ?>
+                                    <?php echo $renderText($descriptor->name, 'combo-logistics'); ?>
                                 <?php endforeach; ?>
                             </div>
                         <?php endif; ?>
@@ -403,23 +518,30 @@ try {
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php // Pricing?>
-    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-pricing', Text::_('COM_ALFA_TAB_ITEM_PRICING')); ?>
+    <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-pricing', $tabTitle('COM_ALFA_TAB_ITEM_PRICING', 'combo-pricing')); ?>
         <div class="studio-section">
             <p class="studio-hint"><?php echo Text::_('COM_ALFA_COMBINATION_PRICES_DESC'); ?></p>
+            <?php if ($rulesForm !== null) : ?>
+                <?php if (isset($ownLanguages['discount_rules'])) : ?>
+                    <div data-own-value><?php echo $rulesForm->renderField('discount_rules'); ?><?php echo $ownNote('discount_rules', 'combo-pricing', false); ?></div>
+                <?php else : ?>
+                    <?php echo $rulesForm->renderField('discount_rules'); ?>
+                <?php endif; ?>
+            <?php endif; ?>
             <?php echo AlfapricesField::renderPrices(
                 controlBase: 'jform[combination_prices][' . $combinationId . ']',
                 rows: (array) ($combination->price_rows ?? []),
                 showModify: true,
                 itemId: (int) $combination->item_id,
+                combinationId: $combinationId,
             ); ?>
         </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
-    <?php // Media: the variant's own gallery?>
+    <?php // Media: the variant's own gallery, as the product's Images tab draws its own?>
     <?php if ($galleryForm !== null) : ?>
-        <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-media', Text::_('COM_ALFA_MEDIA_TAB_ITEM_LABEL')); ?>
-            <div class="studio-section">
-                <p class="studio-hint"><?php echo Text::_('COM_ALFA_COMBINATION_GALLERY_DESC'); ?></p>
+        <?php echo HTMLHelper::_('uitab.addTab', 'combinationStudioTabs', 'combo-media', $tabTitle('COM_ALFA_MEDIA_TAB_ITEM_LABEL', 'combo-media')); ?>
+            <div class="row">
                 <?php echo $galleryForm->renderField('medias'); ?>
             </div>
         <?php echo HTMLHelper::_('uitab.endTab'); ?>
@@ -460,6 +582,7 @@ try {
             <?php if (!$ownDownloads) : ?>
                 <p class="text-muted"><?php echo Text::_('COM_ALFA_DOWNLOADS_NONE'); ?></p>
             <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-sm align-middle">
                     <thead><tr>
                         <th><?php echo Text::_('COM_ALFA_DOWNLOADS_COL_TITLE'); ?></th>
@@ -502,6 +625,7 @@ try {
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
             <?php endif; ?>
 
             <div class="row g-2 align-items-end mt-1">

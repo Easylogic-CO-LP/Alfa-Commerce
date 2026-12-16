@@ -211,10 +211,37 @@ class ExecuteToolActionEvent extends AbstractEvent
     }
 
     /**
-     * Record that the action failed, without throwing.
+     * Name the job the action queued (or joined), a task of the Background screen: the REST API answers it, where
+     * the Tools screen opens its progress page ({@see self::setLocation()}).
+     *
+     * @param int $job The job's task id.
+     *
+     * @since  3.0.0
+     */
+    public function setJob(int $job): static
+    {
+        $this->arguments['job'] = $job;
+
+        return $this;
+    }
+
+    /**
+     * The job the action queued or joined, or 0 when it queued none.
+     *
+     * @since  3.0.0
+     */
+    public function getJob(): int
+    {
+        return (int) ($this->arguments['job'] ?? 0);
+    }
+
+    /**
+     * Say that the action did not finish, without throwing, in words for whoever ran it: the page prints them and the
+     * REST API answers them (409).
      *
      * A maintenance tool reporting "could not reach the search server" is a normal
-     * outcome the merchant needs to read, not a stack trace.
+     * outcome the merchant needs to read, not a stack trace. An exception nobody expected is not one: let it be
+     * thrown, for its text may be the database's, and the API answers it with a plain sentence and logs the reason.
      *
      * @param string $error Already-translated text.
      *

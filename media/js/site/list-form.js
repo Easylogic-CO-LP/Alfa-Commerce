@@ -1,5 +1,6 @@
 /**
  * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
@@ -13,7 +14,7 @@
  * through pagination. So empty controls are disabled for the duration of the submit.
  *
  * BOUND TO A LIFECYCLE, NOT TO A MOMENT. This behaviour used to be an inline script that ran
- * once on DOMContentLoaded and captured the form node it found. The filters module re-renders
+ * once on DOMContentLoaded and captured the form node it found. A filters module re-renders
  * the listing by replacing `#alfa-app`'s innerHTML, which destroys that node: from the first
  * dynamic filter apply onward the replacement form had no override at all, and every search
  * submitted from it published the six empty parameters again. `joomla:updated` is the CMS's
@@ -27,26 +28,45 @@
  * anything ever round-trips this subtree through its own innerHTML, where an attribute would
  * come back set on a node whose listeners did not.
  *
- * THE RESULTS ARE BROUGHT TO THE SHOPPER (2.2.0, design 2.20; 2.2.2). revealResults() scrolls the results region
- * (`[data-results]`, the pagination and the list) so that its top sits right under the page's sticky header, every
- * time a new result set comes in, wherever the region was, instantly under prefers-reduced-motion and smoothly
- * otherwise; then it gives the region the focus without scrolling again, so keyboard and screen-reader users land on the
- * results and hear the region's name, the pagination's count. The header's height is the template's
- * --alfa-scroll-offset when the template sets it; when it does not, it is measured (headerOffset()) before the scroll and
- * again where the scroll ends, and the place corrected once. It runs once for each new result set: after the filters
- * module's swap (`alfa:results:updated`), and on a page the server marked (`data-results-reveal`: a later page reached
- * by its link, a submitted filter), once its layout is final (the window's load), unless the shopper came back to that
- * page by a reload or the back button. Never on `joomla:updated` alone or on a card's reload: a variant or a quantity
- * changed in a card is the same results, and moves nothing.
+ * THE RESULTS ARE BROUGHT TO THE SHOPPER. revealResults() brings the top of the list right under the page's sticky
+ * header every time a new result set comes in: the listing's form (the search, the sort and the number per page) when
+ * it stands right above the results region (`[data-results]`, the pagination and the list), else the region itself
+ * (headOf()). Brought alone, the region left the form just above it, behind the header. Nothing moves when that top is
+ * in view already: below the header and no lower than 40% of the window's height, which is where it is for most live
+ * filtering, the filters sitting beside the results. Otherwise the page glides there in one
+ * movement (glide()), instantly under prefers-reduced-motion. On a page the server marked the region takes the focus
+ * without scrolling, so keyboard and screen-reader users land on the results and hear the region's name, the
+ * pagination's count. After a filters module's swap the focus stays on the control the shopper is on (a ticked
+ * option, in the panel or in the column beside the results); the module tells a screen reader the new count through
+ * its own status line. The header's height is the template's --alfa-scroll-offset when the template sets it; when it
+ * does not, it is measured (Alfa.headerOffset(), header-offset.js) on every frame of the movement, so a header that
+ * folds while the page goes down, or comes back while it goes up, is followed as it changes and the movement ends
+ * right under what stays of it, with no correction afterwards. It runs once for each new result set: after a
+ * filters module's swap (`alfa:results:updated`), and on a page the server marked (`data-results-reveal`: a later page
+ * reached by its link, a submitted filter), once its layout is final (the window's load), unless the shopper came back
+ * to that page by a reload or the back button. Never on `joomla:updated` alone or on a card's reload: a variant or a
+ * quantity changed in a card is the same results, and moves nothing.
  */
 
 (function () {
     'use strict';
 
     var FORM_SELECTOR = 'form#adminForm';
-    var STRIPPED = 'data-alfa-stripped';
+    var STRIPPED = 'data-list-stripped';
     var REGION_SELECTOR = '[data-results]';
     var MARKED_SELECTOR = '[data-results][data-results-reveal]';
+
+    /** How far down the window, as a share of its height, the results' top still counts as in view. */
+    var IN_VIEW = 0.4;
+
+    /** How long the header must hold still, in ms, once the movement's time is over, for the movement to end. */
+    var SETTLE = 200;
+
+    /** The longest the movement goes on following the header after its own time, in ms. */
+    var FOLLOW_MAX = 1000;
+
+    /** How often, in ms, the movement looks again for the elements the header is made of (Alfa.headerBoxes()). */
+    var BOXES_AGAIN = 100;
 
     /** Forms whose behaviour is already installed. Entries die with their nodes. */
     var installed = new WeakSet();
@@ -136,111 +156,164 @@
     }
 
     /**
-     * The height the page's sticky header covers at the viewport's top: the template's --alfa-scroll-offset (the
-     * region's scroll-margin-top) when the template sets it; otherwise measured now, from the boxes of the page's
-     * elements outside the region: those whose position is sticky or fixed, that reach into the viewport's top 8 px,
-     * that are no taller than half the viewport (a cookie wall's backdrop or an open off-canvas menu is a layer, not a
-     * header) and that are on screen (visible, and not moved wholly out of the viewport sideways, as a closed side
-     * menu often is): the lowest bottom among them. The boxes, not a hit test at the top edge: right after a smooth scroll a
-     * hit test there can find nothing but the page itself.
+     * What is brought right under the sticky header: the top of the list as the shopper reads it. That is the listing's
+     * own form (the search, the sort and the number per page) when it comes before the results region in the page,
+     * stands above it in the page's flow (not sticky, not fixed, not beside it) and is close enough that the region's
+     * top still lands in view with it (no lower than 40% of the window's height under the header); otherwise the region
+     * itself. The form of the same listing: inside the shop's root the region is in (.alfa-app, the class every part of
+     * the shop is drawn under; on the component's page its wrapper, which a filters module replaces as a whole).
      *
      * @param {Element} region The results region.
+     * @param {number}  header The header's height as measured now (Alfa.headerOffset()).
      *
-     * @return {number} Pixels from the viewport's top.
+     * @return {Element} The form or the region.
      */
-    function headerOffset(region) {
-        var style = window.getComputedStyle(region);
+    function headOf(region, header) {
+        var form = (region.closest('.alfa-app') || document).querySelector(FORM_SELECTOR);
 
-        if (style.getPropertyValue('--alfa-scroll-offset').trim() !== '') {
-            return parseFloat(style.scrollMarginTop) || 0;
+        if (!form || form.contains(region) || !(form.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            return region;
         }
 
-        var band = 8;
-        var half = window.innerHeight / 2;
-        var bottom = 0;
-        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
-            acceptNode: function (node) {
-                return node === region ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
-            },
-        });
+        var position = window.getComputedStyle(form).position;
+        var box = form.getBoundingClientRect();
+        var gap = region.getBoundingClientRect().top - box.top;
 
-        for (var node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (node.contains(region)) {
-                continue;
-            }
-
-            var box = node.getBoundingClientRect();
-
-            if (box.top > band || box.bottom <= bottom || box.height > half || box.width === 0) {
-                continue;
-            }
-
-            var computed = window.getComputedStyle(node);
-
-            if ((computed.position === 'sticky' || computed.position === 'fixed')
-                && computed.visibility !== 'hidden' && computed.visibility !== 'collapse'
-                && box.right > 0 && box.left < window.innerWidth) {
-                bottom = box.bottom;
-            }
-        }
-
-        return bottom;
+        return position !== 'sticky' && position !== 'fixed' && box.height > 0 && gap > 0
+            && header + gap <= Math.max(header, window.innerHeight * IN_VIEW)
+            ? form
+            : region;
     }
 
     /**
-     * Call back once the page's scroll has come to rest: at the scroll's end, or soon after when no scroll happens
-     * (already in place) or the browser has no scrollend event; whichever comes first, once, the other then dropped.
-     * Not at all when the shopper takes over meanwhile (a wheel, a touch or a key): the place is theirs from then on.
+     * Where the page's scroll puts the top of the list (headOf()) right under the sticky header as the header stands
+     * now, within the scroll the page has. The header is measured for the region: its scroll-margin-top is the room a
+     * template states (--alfa-scroll-offset), and the header never holds the region.
      *
-     * @param {Function} done What to run.
+     * @param {Element}   head   What is brought under the header: the listing's form or the region.
+     * @param {Element}   region The results region.
+     * @param {Element[]} boxes  The elements the header is made of (Alfa.headerBoxes()).
+     *
+     * @return {number} The scroll position, in pixels.
      */
-    function whenScrollEnds(done) {
-        var timer = 0;
+    function placeOf(head, region, boxes) {
+        var page = document.scrollingElement || document.documentElement;
+        var place = window.scrollY + head.getBoundingClientRect().top - window.Alfa.headerOffset(region, boxes);
+
+        return Math.max(0, Math.min(page.scrollHeight - page.clientHeight, place));
+    }
+
+    /**
+     * Slow at the start and at the end, as the browser's own smooth scroll.
+     *
+     * @param {number} t The share of the movement's time gone, 0 to 1.
+     *
+     * @return {number} The share of the way gone.
+     */
+    function ease(t) {
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    /**
+     * Move the page in one movement until the top of the list (headOf()) sits right under the sticky header. The place is worked
+     * out again on every frame from the header as it stands then, so a header that changes because the page moves is
+     * followed while it changes: one that folds a band away on the way down and brings it back on the way up, one a
+     * template fixes past a point. The movement then ends under what stays of the header, never with a jump after it.
+     * Its time grows with the distance, under a half second, none under prefers-reduced-motion; past it the page keeps
+     * following the header frame by frame until the header has held still for a moment (a header folds as it sees the
+     * page move, a frame or two late, and slides for a while), a second at the most. It stops at once when the shopper
+     * takes over (a wheel, a touch or a key): the place is theirs from then on. Each frame measures only the sticky and
+     * fixed elements found before (Alfa.headerBoxes()), which are looked for again every tenth of a second, so a header
+     * that a template makes fixed on the way is followed too without walking the page on every frame.
+     *
+     * @param {Element}   head   What is brought under the header: the listing's form or the region.
+     * @param {Element}   region The results region.
+     * @param {Element[]} boxes  The elements the header is made of, as found when the movement was decided.
+     */
+    function glide(head, region, boxes) {
+        var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var from = window.scrollY;
+        var target = placeOf(head, region, boxes);
+        var duration = reduced ? 0 : Math.min(450, Math.max(200, Math.sqrt(Math.abs(target - from)) * 10));
+        var started = 0;
+        var settled = 0;
+        var found = 0;
+        var frame = 0;
         var takeovers = ['wheel', 'touchstart', 'keydown'];
         var stop = function () {
-            window.clearTimeout(timer);
-            window.removeEventListener('scrollend', finish);
+            window.cancelAnimationFrame(frame);
             takeovers.forEach(function (name) {
                 window.removeEventListener(name, stop, true);
             });
         };
-        var finish = function () {
-            stop();
-            done();
+        var step = function (now) {
+            if (!started) {
+                started = settled = found = now;
+            }
+
+            if (now - found >= BOXES_AGAIN) {
+                boxes = window.Alfa.headerBoxes(region);
+                found = now;
+            }
+
+            var progress = duration > 0 ? Math.min(1, (now - started) / duration) : 1;
+            var place = placeOf(head, region, boxes);
+
+            // The movement's own time, and every change of the header after it, keep it going.
+            if (progress < 1 || Math.abs(place - target) > 0.5) {
+                settled = now;
+            }
+
+            target = place;
+
+            var y = from + (target - from) * ease(progress);
+
+            if (Math.abs(y - window.scrollY) >= 0.5) {
+                window.scrollTo({ top: y, behavior: 'instant' });
+            }
+
+            if (now - settled < SETTLE && now - started < duration + FOLLOW_MAX) {
+                frame = window.requestAnimationFrame(step);
+            } else {
+                stop();
+            }
         };
 
-        window.addEventListener('scrollend', finish);
         takeovers.forEach(function (name) {
             window.addEventListener(name, stop, { capture: true, passive: true });
         });
-        timer = window.setTimeout(finish, 900);
+        frame = window.requestAnimationFrame(step);
     }
 
     /**
-     * Bring the results region's top under the page's sticky header and focus it; its name (the pagination's count)
-     * is what the focus announces. Where the scroll ends the header is measured again and the place corrected once: a
-     * header that becomes sticky or fixed only once the page has scrolled (a bar under a static top bar, a header a
-     * template's script fixes past a threshold) covers the region's top only then.
+     * Bring the top of the list (headOf(): the listing's form right above the results, else the results region) under
+     * the page's sticky header unless it is in view already, and on a page the server marked focus the region; its
+     * name (the pagination's count) is what the focus announces. In view is below the header, and no lower than 40% of
+     * the window's height (or than the header's bottom, when the header reaches lower).
      *
      * @param {Element|null} region The results region.
+     * @param {boolean}      focus  Whether the region takes the focus: a page load yes, a filters swap no (the shopper
+     *                              stays on the control they are on).
      */
-    function revealResults(region) {
+    function revealResults(region, focus) {
         if (!region) {
             return;
         }
 
-        var behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+        if (focus) {
+            region.focus({ preventScroll: true });
+        }
 
-        window.scrollTo({ top: window.scrollY + region.getBoundingClientRect().top - headerOffset(region), behavior: behavior });
-        region.focus({ preventScroll: true });
+        var boxes = window.Alfa.headerBoxes(region);
+        var header = window.Alfa.headerOffset(region, boxes);
+        var head = headOf(region, header);
+        var top = head.getBoundingClientRect().top;
 
-        whenScrollEnds(function () {
-            var gap = region.getBoundingClientRect().top - headerOffset(region);
+        if (top >= header - 1 && top <= Math.max(header, window.innerHeight * IN_VIEW)) {
+            return;
+        }
 
-            if (Math.abs(gap) > 1) {
-                window.scrollTo({ top: window.scrollY + gap, behavior: 'instant' });
-            }
-        });
+        glide(head, region, boxes);
     }
 
     /**
@@ -273,9 +346,10 @@
         initFilterForm(event.target);
     });
 
-    // A new result set swapped in: the region inside the replaced container, once per swap.
+    // A new result set swapped in: the region inside the replaced container, once per swap, brought into view; the
+    // focus stays where the shopper is.
     document.addEventListener('alfa:results:updated', function (event) {
-        revealResults(event.target && event.target.querySelector ? event.target.querySelector(REGION_SELECTOR) : null);
+        revealResults(event.target && event.target.querySelector ? event.target.querySelector(REGION_SELECTOR) : null, false);
     });
 
     if (document.readyState === 'loading') {
@@ -288,13 +362,13 @@
 
     // A page the server marked is revealed once its layout is final: an image above the region (a subcategory tile)
     // that arrives after the scroll began would leave the region short of the top. Not when the shopper came back to
-    // the page by a reload or the back button (2.2.2): the scroll the browser restores is theirs.
+    // the page by a reload or the back button: the scroll the browser restores is theirs.
     if (!returnedToPage()) {
         if (document.readyState === 'complete') {
-            revealResults(document.querySelector(MARKED_SELECTOR));
+            revealResults(document.querySelector(MARKED_SELECTOR), true);
         } else {
             window.addEventListener('load', function () {
-                revealResults(document.querySelector(MARKED_SELECTOR));
+                revealResults(document.querySelector(MARKED_SELECTOR), true);
             }, { once: true });
         }
     }

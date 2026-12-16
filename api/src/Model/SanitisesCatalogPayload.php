@@ -11,9 +11,13 @@ namespace Alfa\Component\Alfa\Api\Model;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Site\Helper\PriceUnits;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
+use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
@@ -54,7 +58,7 @@ trait SanitisesCatalogPayload
      */
     protected function applyPricingContext(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->getInput();
         $session = $app->getSession();
 
@@ -72,11 +76,11 @@ trait SanitisesCatalogPayload
      * method credentials.
      *
      * @param object $item Item assembled by a site model, modified in place.
-     *
+     * @param bool $isListing True for an item of the catalogue list (a card), false for the product's own resource.
      *
      * @since  2.0.0
      */
-    protected function sanitiseCatalogItem(object $item): void
+    protected function sanitiseCatalogItem(object $item, bool $isListing): void
     {
         // The scale an option's money delta is stated at: the priced result's currency, read before it is converted.
         $scale = ($item->price ?? null) instanceof PriceResult || ($item->price ?? null) instanceof Money
@@ -108,6 +112,11 @@ trait SanitisesCatalogPayload
             ));
         }
 
+        // The labels the storefront shows on the product in this context (Labels): key, name and corner each; one Not
+        // shown automatically there is not stated. A discount's sale tag is the discount's, stated in the price's
+        // breakdown with its tag fields.
+        $item->labels = Labels::forWire(labels: \is_array($item->labels ?? null) ? $item->labels : [], isListing: $isListing);
+
         // The resolver's verdict, flattened to plain scalars/arrays.
         if (isset($item->variant) && \is_object($item->variant)) {
             $variant = $item->variant;
@@ -126,6 +135,18 @@ trait SanitisesCatalogPayload
             ];
         }
 
+        // Each category the product is in, with its place in the tree: its ancestors from the top-level
+        // category down, each {id, name, alias, state}, an ancestor the visitor may not see by its id and state only,
+        // and its level (1 for a top-level category). One read of the categories per request (CategoryAncestry).
+        if (isset($item->categories) && \is_array($item->categories)) {
+            foreach ($item->categories as $categoryId => $entry) {
+                if (\is_array($entry)) {
+                    $ancestors = CategoryAncestry::ancestors(categoryId: (int) $categoryId, storefront: true);
+                    $item->categories[$categoryId] = $entry + ['ancestors' => $ancestors, 'level' => \count($ancestors) + 1];
+                }
+            }
+        }
+
         $this->projectFieldGraph(item: $item, scale: $scale);
 
         // Rendered HTML surfaces and the plugin payload bag are storefront-only.
@@ -142,9 +163,9 @@ trait SanitisesCatalogPayload
      * ({@see PublishedDecimal}). Its formatted text is the storefront's, in the
      * Auto form. minor_units is set only when the value sits on the scale. The
      * savings are on one basis, tax excluded (savings.basis "tax_excluded": the
-     * base less the subtotal, 2.2.0), whatever the storefront prints beside its
+     * base less the subtotal), whatever the storefront prints beside its
      * tax-included figures; the discounts' total states the same figure under
-     * the same label (discounts.basis, A-INT-3), and a rule's own fixed amount
+     * the same label (discounts.basis), and a rule's own fixed amount
      * names the basis it is stated on.
      *
      * @param PriceResult $price The priced result.
@@ -177,7 +198,7 @@ trait SanitisesCatalogPayload
      * An option's amount is a money delta ('+', '-') at the priced result's
      * currency scale, never fewer decimals ("5.00", "0.125"), or a percentage
      * ('%', '-%') in its own digits ("10"). With no priced result no scale is
-     * stated, and a delta keeps its own digits. In catalogue-only mode (2.2.2) an
+     * stated, and a delta keeps its own digits. In catalogue-only mode an
      * option's amount is null, as the product's price is: no price leaves the
      * server for a shop that sells nothing online.
      *
@@ -210,13 +231,14 @@ trait SanitisesCatalogPayload
             $item->fields = array_values(array_map(
                 static fn ($f): array => [
                     'id' => (int) ($f->id ?? 0),
-                    'field_name' => $f->field_name ?? '',
                     'name' => $f->display_name ?? '',
                     'type' => $f->type ?? '',
                     'informational' => (int) ($f->informational ?? 0),
                     'required' => (int) ($f->required ?? 0),
                     'filterable' => (int) ($f->filterable ?? 0),
                     'show_on_listing' => (int) ($f->show_on_listing ?? 0),
+                    // An informational field's place on the product page; null for a field the customer chooses.
+                    'placement' => FieldPlacement::of($f)?->value,
                     'ordering' => (int) ($f->ordering ?? 0),
                     'params' => $pick($f->params_decoded ?? $f->params ?? [], $fieldParamKeys),
                     'values' => array_values(array_filter(array_map($value, $f->values ?? []))),

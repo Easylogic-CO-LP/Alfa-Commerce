@@ -13,12 +13,15 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\PlacementEventContext;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\PlacementLine;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Service\Cart\CartOpener;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
 use Alfa\Component\Alfa\Site\Service\Cart\OpenedCart;
 use Alfa\Component\Alfa\Site\Service\Cart\ShippingQuote;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingChargeBasis;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 
 defined('_JEXEC') or die;
 
@@ -165,6 +168,19 @@ final class PlacementCart
     }
 
     /**
+     * Evaluate this placement as though this payment method were chosen: the order is totalled with its fee, the
+     * method THIS submission names, and the cart row is not written.
+     *
+     * @param int $paymentMethodId The payment method this submission chose.
+     *
+     * @since  3.0.0
+     */
+    public function assumePayment(int $paymentMethodId): void
+    {
+        $this->cart->computation->assumePayment($paymentMethodId);
+    }
+
+    /**
      * The address ids the order will record.
      *
      * Placement-local on purpose: the order freezes its own copies of these,
@@ -232,6 +248,23 @@ final class PlacementCart
         return $this->cart->configuration->breakdown($item, $lineId, $quantity, $this->cart->hydrator->current()->subject()->priceContext());
     }
 
+    /**
+     * The selection rows the order freezes for a line: its stored rows as its
+     * product judges them now, the same reading the line was priced from (a
+     * field the product's visibility rules hide is left out).
+     *
+     * @param object $item The configured product on the line.
+     * @param int $lineId The line.
+     *
+     * @return array<int, array{value_id: ?int, payload: ?string}>
+     *
+     * @since  3.0.0
+     */
+    public function lineRows(object $item, int $lineId): array
+    {
+        return $this->cart->configuration->rowsOf($item, $lineId);
+    }
+
     // money, rules, contributions
 
     /** @return Money What the carrier charged, before any shipping rule. @since 2.0.0 */
@@ -269,6 +302,22 @@ final class PlacementCart
         return $this->cart->computation->totals()->shipmentTaxChain();
     }
 
+    /** @return ShippingTaxMode How the carrier's charge was taxed: the method's Shipping tax. @since 3.0.0 */
+    public function shipmentTaxMode(): ShippingTaxMode
+    {
+        return $this->cart->computation->totals()->shipmentTaxMode();
+    }
+
+    /**
+     * @return ShippingTaxPart[] The carrier's charge at each rate when it is split over several; empty when it is at one
+     *                           rate or untaxed.
+     * @since 3.0.0
+     */
+    public function shipmentTaxParts(): array
+    {
+        return $this->cart->computation->totals()->shipmentTaxParts();
+    }
+
     /** @return Money What the purchase comes to. @since 2.0.0 */
     public function grandTotal(): Money
     {
@@ -295,7 +344,7 @@ final class PlacementCart
 
     // offered methods
 
-    /** @return bool Whether any payment method could be offered at all. @since 2.0.0 */
+    /** @return bool Whether the cart names a payment method at all: the shop publishes one. @since 2.0.0 */
     public function hasPaymentCandidates(): bool
     {
         return $this->cart->computation->methods()->hasPaymentCandidates();
@@ -324,7 +373,22 @@ final class PlacementCart
         return $this->cart->computation->methods()->paymentsIgnoringShipping();
     }
 
-    /** @return bool Whether any carrier could be offered at all. @since 2.0.0 */
+    /**
+     * Why the cart is offered no method of a kind, as far as its products are the reason
+     * ({@see \Alfa\Component\Alfa\Site\Service\Cart\CartMethods::unavailableReasons()}).
+     *
+     * @param MethodKind $kind The kind of method.
+     *
+     * @return list<string>
+     *
+     * @since  3.0.0
+     */
+    public function unavailableReasons(MethodKind $kind): array
+    {
+        return $this->cart->computation->methods()->unavailableReasons($kind);
+    }
+
+    /** @return bool Whether the cart names a carrier at all: it holds goods that ship. @since 2.0.0 */
     public function hasShipmentCandidates(): bool
     {
         return $this->cart->computation->methods()->hasShipmentCandidates();

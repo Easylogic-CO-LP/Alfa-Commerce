@@ -3,7 +3,7 @@
 /**
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
- * @copyright  (C) 2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
@@ -12,8 +12,10 @@ namespace Alfa\Plugin\AlfaItemFields\Choice\Extension;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemListPrepareEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemViewEvent;
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceBuilder;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ValueFacetGroupsEvent;
 use Alfa\Component\Alfa\Administrator\Plugin\ItemFieldsPlugin;
 use Alfa\Plugin\AlfaItemFields\Choice\Color\ChoiceColors;
@@ -34,6 +36,13 @@ use LogicException;
  * tmpl or of a template override; the item page never draws text.
  * Per-value swatch presentation (hex color, image) lives in the value's
  * params (declared by params/value.xml); core stores it opaquely.
+ *
+ * On the product page an informational field is drawn where the field definition's placement says
+ * (FieldPlacement, through $event->placement()): under the title, the price or the short description, in the
+ * description after its text, beside add to cart, in the buy box, a row of the Specifications section (spec-row), or
+ * nowhere by itself. A selector is always drawn in the buy form: a field the customer chooses has no placement, and in
+ * catalogue-only mode core lists its values read only in the Specifications section (ReadOnlyFields). A card knows no
+ * placement.
  *
  * Frontend rendering / validation / filter handlers land with the site
  * stages; this class stays the single home for them.
@@ -76,8 +85,8 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
      * inputs are named sel[fieldId] so a change re-fetches the item component.
      *
      * Variant and option fields render their selector in the buy form;
-     * informational fields render their values read-only into the
-     * Specifications slot.
+     * informational fields render their values read-only where their
+     * placement puts them.
      *
      * @param ItemViewEvent $event Item view event.
      *
@@ -195,8 +204,8 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
      * change re-fetches the item/card), an option field an opt[] selector (a
      * change re-prices it), both in the buy form; the card's 'text' mode draws
      * the same values read-only in the buy form with no selector declared. An
-     * informational field renders its values read-only into the Specifications
-     * slot, on the product page and the card alike.
+     * informational field renders its values read-only where its placement puts
+     * them on the product page, and into the Specifications slot of the card.
      *
      * @param ItemViewEvent|ItemListPrepareEvent $event The surface event (both
      *                                                  expose getField/getItem,
@@ -241,17 +250,18 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
         }
 
         // Informational field, a read-only specs surface (no selector, no input):
-        // the value(s) this item carries for the field, in the Specifications slot
-        // of the product page and of the card alike.
+        // the value(s) this item carries for the field, where the field's placement
+        // puts them on the product page, in the Specifications slot of the card.
         if (!empty($field->informational)) {
             $infoValues = self::informationalValuesFor($item, $field);
 
             if ($infoValues !== []) {
-                $event->specifications()
-                    ->setLayout('spec-default')
+                self::specificationSlot($event)
+                    ->setLayout(self::specificationLayout($event, $field))
                     ->setData([
                         'field' => $field,
                         'values' => $infoValues,
+                        'title' => $field->display_name,
                     ]);
             }
 
@@ -301,6 +311,37 @@ final class Choice extends ItemFieldsPlugin implements SubscriberInterface
                 'inStock' => $selectable,     // options aren't combination-stock gated
                 'unavailableMode' => self::DEFAULT_UNAVAILABLE_DISPLAY, // inert: options never unavailable
             ]);
+    }
+
+    /**
+     * The slot an informational field's values are drawn in: the slot the field's placement names on the product
+     * page, the Specifications slot on a card.
+     *
+     * @param ItemViewEvent|ItemListPrepareEvent $event The surface event.
+     *
+     * @since  3.0.0
+     */
+    private static function specificationSlot($event): SurfaceBuilder
+    {
+        return $event instanceof ItemViewEvent ? $event->placement() : $event->specifications();
+    }
+
+    /**
+     * The layout an informational field's values are drawn with: the cells of a table row in the Specifications
+     * section, else the label and the values in one line.
+     *
+     * @param ItemViewEvent|ItemListPrepareEvent $event The surface event.
+     * @param object $field The informational field's definition (->informational, ->placement).
+     *
+     * @since  3.0.0
+     */
+    private static function specificationLayout($event, object $field): string
+    {
+        if (!$event instanceof ItemViewEvent) {
+            return 'spec-default';
+        }
+
+        return FieldPlacement::of($field) === FieldPlacement::SpecificationsSection ? 'spec-row' : 'spec-default';
     }
 
     /**

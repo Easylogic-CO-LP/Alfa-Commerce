@@ -15,6 +15,7 @@ use \Joomla\CMS\Factory;
 use \Joomla\CMS\Uri\Uri;
 use \Joomla\CMS\Router\Route;
 use \Joomla\CMS\Language\Text;
+use \Joomla\CMS\Layout\LayoutHelper;
 use \Joomla\CMS\Language\LanguageHelper;
 
 $wa = $this->document->getWebAssetManager();
@@ -64,6 +65,7 @@ $previewBaseUri    = Uri::base(true) . '/index.php?option=com_alfa&task=ordersta
 				<?php echo $this->form->renderField('color'); ?>
 				<?php echo $this->form->renderField('bg_color'); ?>
 				<?php echo $this->form->renderField('stock_operation'); ?>
+				<?php echo $this->form->renderField('customer_can_cancel'); ?>
 
 				<?php echo $this->form->renderField('id'); ?>
 
@@ -106,7 +108,7 @@ $previewBaseUri    = Uri::base(true) . '/index.php?option=com_alfa&task=ordersta
 	<?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'emails', Text::_('COM_ALFA_FORM_FIELDSET_ORDER_STATUS_EMAILS')); ?>
 		<fieldset class="adminform">
 
-			<?php // Help note: how layouts + positions + tokens fit together.
+			<?php // Help note: how layouts and positions fit together.
 			      // Collapsed <details> (not a banner) so it sits quietly above
 			      // the recipient tabs; applies to both. ?>
 			<details class="mb-3">
@@ -114,10 +116,9 @@ $previewBaseUri    = Uri::base(true) . '/index.php?option=com_alfa&task=ordersta
 					<span class="icon-info-circle" aria-hidden="true"></span>
 					<?php echo Text::_('COM_ALFA_ORDEREMAIL_POSITIONS_NOTE_TITLE'); ?>
 				</summary>
-				<div class="mt-2">
-					<?php // %1$s = active admin template element (e.g. 'atum') so
-					      // the override steps name the real template + exact path. ?>
-					<?php echo Text::sprintf('COM_ALFA_ORDEREMAIL_POSITIONS_NOTE_BODY', Factory::getApplication()->getTemplate()); ?>
+				<div class="alfa-fold-body">
+					<?php // What a layout and a position are; the manual holds the rest. ?>
+					<?php echo Text::_('COM_ALFA_ORDEREMAIL_POSITIONS_NOTE_BODY'); ?>
 				</div>
 			</details>
 
@@ -164,6 +165,7 @@ foreach ($this->form->getFieldsets() as $fieldset) {
     <?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
 	<?php echo $this->form->renderControlFields(); ?>
+	<?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>
 

@@ -11,7 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 
 \defined('_JEXEC') or die;
 
-use Joomla\CMS\Language\Text;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use RuntimeException;
 use Throwable;
 
@@ -21,8 +21,10 @@ use Throwable;
  * The message stays the technical one: logs, every other caller and the suites
  * read it, so nothing it says is lost. The operator's sentence travels beside
  * it as a language key and its values, and is translated only where a screen
- * shows it. That screen escapes it, as it escapes every refusal: the values
- * are catalogue data.
+ * shows it: one sentence or more, whole, that says what was not done, why and
+ * what to do. That screen escapes it, as it escapes every refusal: the values
+ * are catalogue data. A screen and a REST answer show whatever a document
+ * service threw through {@see DocumentWords}, which finds this in its chain.
  *
  * @since  2.0.0
  */
@@ -31,7 +33,8 @@ final class DocumentRefusedException extends RuntimeException
     /**
      * @param string $message The technical refusal, as logged.
      * @param string $key The operator sentence's language key.
-     * @param array $values Its values, in placeholder order.
+     * @param array $values Its values, in placeholder order: literals, or parameters of
+     *                      {@see \Alfa\Component\Alfa\Administrator\Helper\NotificationText}.
      * @param Throwable|null $previous The cause, if any.
      *
      * @since   2.0.0
@@ -68,6 +71,18 @@ final class DocumentRefusedException extends RuntimeException
     }
 
     /**
+     * The refusal of a document that is not there, or not any more.
+     *
+     * @param int $documentId The document.
+     *
+     * @since   3.0.0
+     */
+    public static function gone(int $documentId): self
+    {
+        return new self(message: "document #{$documentId} does not exist.", key: 'COM_ALFA_DOCUMENTS_NOT_FOUND');
+    }
+
+    /**
      * The operator's sentence, translated. Not escaped: the screen showing it does.
      *
      *
@@ -75,7 +90,7 @@ final class DocumentRefusedException extends RuntimeException
      */
     public function operatorText(): string
     {
-        return Text::sprintf($this->key, ...$this->values);
+        return StaffWords::of($this->key, ...$this->values);
     }
 
     /**

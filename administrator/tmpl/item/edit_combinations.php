@@ -9,28 +9,38 @@
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaLimits;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Router\Route;
+use Joomla\CMS\Layout\LayoutHelper;
 
 // Stock column: every figure comes from the stock records, read once for the
 // whole grid. A combination that tracks stock gets an input only when a single
 // figure can express its stock (one enabled location, stock held nowhere else);
 // the input posts back with the figure it was rendered with, so an untouched
 // figure moves nothing on save. Otherwise the cell is a read-only summary that
-// opens the Studio, where stock is edited per location.
+// opens the Studio on its Stock tab, where stock is edited per location; each
+// location's figure under it opens the Studio at that location's box. Each row's
+// cell is drawn by the layout combinations.quickstock, as the items list's stock
+// window draws it.
 $stockDb = Factory::getContainer()->get('DatabaseDriver');
 $stockByCombination = ItemFieldsAdminHelper::combinationStockByLocation(itemId: (int) $this->item->id);
 $enabledLocationIds = LocationPolicy::enabledIds(db: $stockDb);
-$stockLocationTitles = $stockDb->setQuery(
-    $stockDb->getQuery(true)
+$stockLocationTitles = KeyedColumn::read(
+    db: $stockDb,
+    query: $stockDb->getQuery(true)
         ->select($stockDb->quoteName(['id', 'title']))
         ->from($stockDb->quoteName('#__alfa_inventory_locations')),
-)->loadAssocList('id', 'title') ?: [];
+    key: 'id',
+    column: 'title',
+);
 $itemStockTracking = $this->item->manage_stock ?? null;
 
 /**
@@ -55,6 +65,8 @@ $wa->useStyle('com_alfa.combinations')
     // The per-row name override reuses MultilingualTextField's flag-pin chrome
     // (.ml-field-stack / .ml-field-item / .ml-field-flag).
     ->useStyle('com_alfa.multilingual-fields')
+    // An empty name in another language shows the default language's name of the variant, kept live as it is typed.
+    ->useScript('com_alfa.multilingual-fields')
     // The grid filters reuse core's fancy multiselect (choices.js with
     // search), the same component joomla.form.field.list-fancy-select renders.
     ->useScript('webcomponent.field-fancy-select')
@@ -64,25 +76,65 @@ $wa->useStyle('com_alfa.combinations')
     ->useStyle('com_alfa.showon-builder')
     ->useScript('com_alfa.showon-builder')
     // Drag-to-reorder handles for the option + variation lists (vendored).
-    ->useScript('com_alfa.sortable');
+    ->useScript('com_alfa.sortable')
+    // The popups of this screen (the unsaved-changes guard, a refusal, the bulk questions): the administrator's own.
+    ->useScript('com_alfa.dialogs');
 
+// A field's "New value" in the Generate, Options and Specifications popups (layout itemfield.newvalue), for a user who
+// may edit item fields, as the button itself.
+if (AlfaHelper::can(section: 'itemfields', action: 'edit')) {
+    $wa->useScript('com_alfa.field-new-value');
+}
+
+Text::script('COM_ALFA_COMBINATION_DIRTY_TITLE');
 Text::script('COM_ALFA_COMBINATION_DIRTY_GUARD');
+Text::script('COM_ALFA_COMBINATION_DIRTY_CHANGED');
+Text::script('COM_ALFA_COMBINATION_DIRTY_ROW');
+Text::script('COM_ALFA_COMBINATION_DIRTY_ROW_FIELD');
+Text::script('COM_ALFA_COMBINATION_DIRTY_ROW_ADDED');
+Text::script('COM_ALFA_COMBINATION_DIRTY_ROW_REMOVED');
+Text::script('COM_ALFA_COMBINATION_DIRTY_ORDER');
+Text::script('COM_ALFA_COMBINATION_DIRTY_LANGUAGE');
+Text::script('COM_ALFA_COMBINATION_DIRTY_OTHER');
+Text::script('JACTION_DELETE');
+Text::script('COM_ALFA_COMBINATION_DIRTY_SAVE_NOW');
 Text::script('COM_ALFA_COMBINATION_NAV_DIRTY');
+Text::script('COM_ALFA_COMBI_REFUSED_TITLE');
+Text::script('JCLOSE');
+Text::script('COM_ALFA_TAB_ITEM_COMBINATIONS');
+Text::script('JCANCEL');
 Text::script('COM_ALFA_COMBI_GENERATE_NONE');
 Text::script('COM_ALFA_COMBI_BULK_STOCK_PROMPT');
+Text::script('COM_ALFA_COMBI_BULK_STOCK');
+Text::script('COM_ALFA_COMBI_BULK_STOCK_TITLE');
+Text::script('COM_ALFA_COMBI_BULK_STOCK_NONE_TRACKED');
+Text::script('COM_ALFA_COMBI_BULK_STOCK_NO_LOCATION');
+Text::script('COM_ALFA_COMBI_BULK_STOCK_EMPTY');
+Text::script('COM_ALFA_ITEM_COMBINATIONS_STOCK');
 Text::script('COM_ALFA_COMBI_BULK_DELETE_CONFIRM');
+// The popups' titles and actions: the bulk delete, a refused delete, leaving a variant with unsaved changes.
+Text::script('COM_ALFA_COMBI_BULK_DELETE_TITLE');
+Text::script('COM_ALFA_COMBI_DELETE_REFUSED_TITLE');
+Text::script('COM_ALFA_COMBINATION_NAV_DIRTY_TITLE');
+Text::script('COM_ALFA_COMBINATION_NAV_DIRTY_GO');
 Text::script('COM_ALFA_SHOWON_BADGE_CUSTOM');
 Text::script('COM_ALFA_SHOWON_BADGE_GLOBAL');
 Text::script('COM_ALFA_SHOWON_BADGE_INVALID');
 Text::script('COM_ALFA_SHOWON_ALWAYS');
 Text::script('COM_ALFA_SHOWON_SET');
 Text::script('COM_ALFA_SHOWON_EDIT');
+Text::script('COM_ALFA_MEDIA_MIME_NOT_SUPPORTED');
+Text::script('COM_ALFA_MEDIA_FILE_TOO_LARGE');
+
+// A file picked in a variant's Image cell is checked as the Images tab checks one, before the form keeps it for its
+// Save: the shop's image types and the server's upload limit.
+$this->getDocument()->addScriptOptions('com_alfa.mimes', MediaHelper::resolveAllowedMimes(ComponentHelper::getParams('com_alfa')->get('media_mime')));
+$this->getDocument()->addScriptOptions('com_alfa.maxUploadSize', MediaLimits::upload());
 
 $combinations = is_array($this->itemCombinations ?? null) ? $this->itemCombinations : [];
 $descriptors = is_array($this->combinationOverrideFields ?? null) ? $this->combinationOverrideFields : [];
 $allFields = is_array($this->itemFieldsData ?? null) ? $this->itemFieldsData : [];
 
-$scalarNames = array_keys(array_filter($descriptors, static fn ($d) => !$d->multilingual));
 
 // Every field is uniform: variations come from choice (non-informational)
 // fields, informational fields carry specs. A field's plugin adds Configure
@@ -135,7 +187,8 @@ $emptyPanel = static function (string $message, bool $link = true) use ($fieldsT
     echo \Joomla\CMS\Layout\LayoutHelper::render(
         'combinations.empty',
         ['message' => $message, 'tour' => $fieldsTour, 'link' => $link],
-        JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+        null,
+        ['component' => 'com_alfa', 'client' => 1],
     );
 };
 
@@ -143,7 +196,7 @@ $emptyPanel = static function (string $message, bool $link = true) use ($fieldsT
 // variant dimension, an option row or an informational pick. Drives the ShowOn
 // dangling check (a rule gating on a field NOT present reads as "Always shown"),
 // from data already loaded: no extra query.
-$presentFieldNames = [];
+$presentFieldIds = [];
 
 foreach ($allFields as $eligibleField) {
     if (
@@ -151,7 +204,7 @@ foreach ($allFields as $eligibleField) {
         || !empty($eligibleField->selected_value_ids)
         || in_array((int) $eligibleField->id, $comboFieldIds, true)
     ) {
-        $presentFieldNames[] = (string) ($eligibleField->field_name ?? '');
+        $presentFieldIds[] = (int) $eligibleField->id;
     }
 }
 
@@ -170,7 +223,7 @@ $showonDisplay = \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper
     itemId: (int) $this->item->id,
     fields: array_merge($optionFields, $infoFields),
     allFields: $allFields,
-    presentFieldNames: $presentFieldNames,
+    presentFieldIds: $presentFieldIds,
     roleRank: $fieldRoleRank,
 );
 
@@ -267,12 +320,20 @@ $nameControl = static function ($combination) use ($contentLanguages, $singleLan
         $expanded = $expanded || $valueFor($secondary) !== '';
     }
 
+    // An empty name shows faintly what a visitor of its language reads: in another language the default language's
+    // name of the variant while it has one, else the product's own name (the inherit note); the box stays empty.
+    $defaultSuffix = \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getDefaultLanguageTag();
+    $defaultName = $valueFor(['suffix' => $defaultSuffix]);
+
     foreach ($contentLanguages as $index => $language) {
+        $isDefault = $language['suffix'] === $defaultSuffix;
+        $placeholder = !$isDefault && $defaultName !== '' ? $esc($defaultName) : $inherit;
         $items .= '<div class="ml-field-item' . ($index > 0 ? ' is-secondary' : '') . '">'
             . '<input type="text" class="form-control form-control-sm" title="' . $tip . '"'
             . ' name="' . $base . '[name_' . $language['suffix'] . ']"'
             . ' value="' . $esc($valueFor($language)) . '"'
-            . ' placeholder="' . $inherit . '">';
+            . ' placeholder="' . $placeholder . '"'
+            . ($isDefault ? ' data-ml-default' : ' data-ml-fallback="' . $inherit . '"') . '>';
 
         if (!$singleLanguage) {
             $items .= $language['img'] !== null
@@ -300,48 +361,45 @@ foreach ($combinations as $usedCombination) {
 
 // Operation cycler: ONE button in front of the amount showing the CURRENT
 // operation; clicking cycles + -> - -> +% -> -% (stored in the hidden input).
-$opCycle = static function (string $name, ?string $current): string {
-    $current = in_array($current, ['+', '-', '%', '-%'], true) ? $current : '+';
-    $labels = ['+' => '+', '-' => '−', '%' => '+%', '-%' => '−%'];
-
-    return '<span class="op-cycle">'
-        . '<button type="button" data-op-cycle title="' . $labels[$current] . '">' . $labels[$current] . '</button>'
-        . '<input type="hidden" name="' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '" value="' . htmlspecialchars($current, ENT_QUOTES, 'UTF-8') . '">'
-        . '</span>';
-};
+$opCycle = static fn (string $name, ?string $current): string => \Alfa\Component\Alfa\Administrator\Helper\CycleButton::operation(name: $name, current: $current);
 
 // Generic value cycler (same chrome as op-cycle): a prefix button that walks a
-// fixed value->label map. Used for the quick mode (price/adjust) and the adjust
-// target (net/gross). $extra adds attributes on the wrapper (e.g. data-quick-mode).
-$cycle = static function (string $name, ?string $current, array $options, string $extra = ''): string {
-    $values = array_keys($options);
-    $current = in_array($current, $values, true) ? $current : ($values[0] ?? '');
-    $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+// fixed value->label map, here the net/gross base of an option's amount.
+$cycle = static fn (string $name, ?string $current, array $options, string $extra = ''): string => \Alfa\Component\Alfa\Administrator\Helper\CycleButton::values(
+    name: $name,
+    current: $current,
+    options: $options,
+    extra: $extra,
+);
 
-    return '<span class="op-cycle" data-cycle data-cycle-values="' . $esc(implode(',', $values)) . '"'
-        . ' data-cycle-labels="' . $esc(json_encode($options)) . '"' . ($extra !== '' ? ' ' . $extra : '') . '>'
-        . '<button type="button" title="' . $esc($options[$current] ?? $current) . '">' . $esc($options[$current] ?? $current) . '</button>'
-        . '<input type="hidden" name="' . $esc($name) . '" value="' . $esc($current) . '">'
-        . '</span>';
-};
-
-// Default start/final target for a NEW quick adjust (global config).
+// Default start/final target for a NEW option amount (global config).
 $adjustTargetDefault = \Joomla\CMS\Component\ComponentHelper::getParams('com_alfa')->get('combination_adjust_target', 'final');
 $adjustTargetDefault = in_array($adjustTargetDefault, ['start', 'final'], true) ? $adjustTargetDefault : 'final';
 
 // Live final-price preview for the quick edit: the item's any-context pricing
-// coefficients (final = a*net + b) + its base net price, computed ONCE here. The
-// grid derives each row's final CLIENT-SIDE (no per-row server cost).
-$priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::rowPreview((int) $this->item->id, []);
-$priceCoef['baseNet'] = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::baseNet((int) $this->item->id);
+// coefficients (final = a*net + b) + its base net price, computed ONCE here, with one
+// more set for each discount rules switch the variants hold. The grid derives each
+// row's final CLIENT-SIDE (no per-row server cost).
+$priceCoef = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::gridCoefficients(itemId: (int) $this->item->id, combinations: $combinations);
+
 \Joomla\CMS\Factory::getApplication()->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', $priceCoef);
 
-// Whether any discount runs in the any-context preview: gates the read-only
-// "after discounts" figure beside each row's final (same idea as the Prices panel).
-$hasDiscounts = !empty($priceCoef['discounts']);
-
 // Shared renderer for field-plugin action buttons (option/variation rows).
-$actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+$actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', null, ['component' => 'com_alfa', 'client' => 1]);
+
+// Each row's price cell: the layout the items list's price window draws its cells with too, read as Joomla reads a
+// component's layouts (an administrator template's html/layouts/com_alfa override first).
+$quickPriceLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickprice', null, ['component' => 'com_alfa', 'client' => 1]);
+
+// Each row's stock cell: the layout the items list's stock window draws its cells with too.
+$quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock', null, ['component' => 'com_alfa', 'client' => 1]);
+
+// Each row's variant name and its SKU box: the layouts the items list's price and stock windows draw theirs with too
+// (the SKU box also in the variant's Edit window).
+$variantLayout = new \Joomla\CMS\Layout\FileLayout('combinations.variant', null, ['component' => 'com_alfa', 'client' => 1]);
+$skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['component' => 'com_alfa', 'client' => 1]);
+// A variant's Edit window (the Studio), opened by its row's Edit button and by its label.
+$studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $this->item->id, combinationId: $combinationId);
 ?>
 
 <div class="row">
@@ -352,7 +410,7 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
 
             <input type="hidden" name="jform[deleted_combination_ids]" id="deleted-combination-ids" value="">
 
-            <div class="alfa-combi-tools" data-field-settings data-item-id="<?php echo (int) $this->item->id; ?>">
+            <div class="combi-tools" data-field-settings data-item-id="<?php echo (int) $this->item->id; ?>">
 
                 <!-- Variations -->
                 <?php // data-variations-panel: the stable anchor the product tour highlights,
@@ -375,7 +433,12 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                                     <ul class="dropdown-menu">
                                         <li><button type="button" class="dropdown-item" data-bulk-state="1"><?php echo Text::_('COM_ALFA_COMBINATIONS_BULK_ENABLED'); ?></button></li>
                                         <li><button type="button" class="dropdown-item" data-bulk-state="0"><?php echo Text::_('COM_ALFA_COMBINATIONS_BULK_DISABLED'); ?></button></li>
-                                        <li><button type="button" class="dropdown-item" data-bulk-stock><?php echo Text::_('COM_ALFA_COMBI_BULK_STOCK'); ?></button></li>
+                                        <?php // The window's boxes: one per enabled stock location, named (one, labelled plainly, on a shop with one). ?>
+                                        <li><button type="button" class="dropdown-item" data-bulk-stock
+                                                    data-bulk-stock-locations="<?php echo $this->escape(json_encode(array_map(
+                                                        static fn (int $id): array => ['id' => $id, 'title' => (string) ($stockLocationTitles[$id] ?? ('#' . $id))],
+                                                        $enabledLocationIds,
+                                                    ), JSON_UNESCAPED_UNICODE)); ?>"><?php echo Text::_('COM_ALFA_COMBI_BULK_STOCK'); ?></button></li>
                                         <li><hr class="dropdown-divider"></li>
                                         <li><button type="button" class="dropdown-item text-danger" data-bulk-delete><?php echo Text::_('JACTION_DELETE'); ?></button></li>
                                     </ul>
@@ -440,254 +503,175 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                             <p class="tools-hint mb-0"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_EMPTY'); ?></p>
                         </div>
                     <?php else : ?>
-                        <table class="table table-sm align-middle mb-0 alfa-combinations">
-                            <thead>
-                            <tr>
-                                <th class="w-1"></th>
-                                <th class="w-1"><input type="checkbox" class="form-check-input" id="combi-select-all" aria-label="<?php echo $this->escape(Text::_('JGLOBAL_CHECK_ALL')); ?>" data-select-all></th>
-                                <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT'); ?></th>
-                                <th class="w-15">
-                                    <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_NAME'); ?>
-                                    <span class="icon-info-circle alfa-quick-info" aria-hidden="true"
-                                          title="<?php echo $this->escape(Text::_('COM_ALFA_COMBINATION_NAME_TIP')); ?>"></span>
-                                </th>
-                                <th class="w-15"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></th>
-                                <th class="w-10"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?></th>
-                                <th class="w-10">
-                                    <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_ADJUST'); ?>
-                                    <span class="icon-info-circle alfa-quick-info" aria-hidden="true"
-                                          title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_ANYCONTEXT_DESC')); ?>"></span>
-                                </th>
-                                <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_CUSTOMIZED'); ?></th>
-                                <th class="w-5 text-center"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_DEFAULT'); ?></th>
-                                <th class="w-5 text-center"><?php echo Text::_('JSTATUS'); ?></th>
-                                <th class="w-10 text-end"></th>
-                            </tr>
-                            </thead>
-                            <tbody data-sortable-combinations>
-                            <?php foreach ($combinations as $combination) :
-                                $combinationId = (int) $combination->id;
-                                $base = 'jform[combinations][' . $combinationId . ']';
-
-                                // Summary chips: what does this variant customize?
-                                $priceRows = (array) ($combination->price_rows ?? []);
-                                $priceCount = count(array_filter($priceRows, static fn ($r) => ((array) $r)['_mode'] !== 'adjust'));
-                                $adjustCount = count($priceRows) - $priceCount;
-                                $mediaCount = (int) ($combination->media_count ?? 0);
-                                $overrideCount = count(array_filter($scalarNames, static fn ($n) => $combination->{$n} !== null));
-                                $textCount = count((array) ($combination->translations ?? []));
-
-                                // Quick edit owns at most ONE simple (any-context) row, of
-                                // either mode (price or adjust). Two or more rows (or a
-                                // single CONDITIONED row) are the Studio's business and
-                                // lock the grid edit (it must never clobber/confuse them).
-                                $isAnyContext = static fn (array $r): bool => !(int) ($r['currency_id'] ?? 0)
-                                    && !(int) ($r['country_id'] ?? 0)
-                                    && !(int) ($r['usergroup_id'] ?? 0)
-                                    && !(int) ($r['user_id'] ?? 0)
-                                    && trim((string) ($r['quantity_start'] ?? '')) === ''
-                                    && trim((string) ($r['quantity_end'] ?? '')) === ''
-                                    && empty($r['publish_up'])
-                                    && empty($r['publish_down']);
-
-                                $quickRow = null;
-                                $quickLocked = false;
-
-                                if (count($priceRows) >= 2) {
-                                    $quickLocked = true;
-                                } elseif (count($priceRows) === 1) {
-                                    $single = (array) $priceRows[array_key_first($priceRows)];
-
-                                    if ($isAnyContext($single)) {
-                                        $quickRow = $single;
-                                    } else {
-                                        $quickLocked = true;
-                                    }
-                                }
-
-                                $quickMode = (($quickRow['_mode'] ?? 'adjust') === 'price') ? 'price' : 'adjust';
-                                $quickOperation = in_array($quickRow['operation'] ?? null, ['+', '-', '%', '-%'], true) ? $quickRow['operation'] : '+';
-                                $quickTarget = in_array($quickRow['override_type'] ?? '', ['start', 'final'], true)
-                                    ? $quickRow['override_type'] : $adjustTargetDefault;
-                                // A 'price' row carrying its own sale is charged the sale (the
-                                // engine's sale rule); the "after discounts" figure follows it.
-                                $quickSaleValue = ($quickMode === 'price' && $quickRow !== null) ? trim((string) ($quickRow['override_value'] ?? '')) : '';
-                                $quickSaleType = $quickSaleValue === '' ? '' : ((($quickRow['override_type'] ?? '') === 'final') ? 'final' : 'start');
-                                ?>
-                                <tr data-combination-id="<?php echo $combinationId; ?>" data-values="<?php echo $this->escape($combination->signature); ?>" data-tuple="<?php echo implode('-', array_map('intval', (array) ($combination->value_ids ?? []))); ?>">
-                                    <td class="text-center"><span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span></td>
-                                    <td><input type="checkbox" class="form-check-input" id="combi-select-<?php echo $combinationId; ?>" aria-label="<?php echo $this->escape($combination->label); ?>" data-select-row></td>
-                                    <td>
-                                        <span class="variant-label"><?php echo $this->escape($combination->label); ?></span>
-                                        <div class="signature"><?php echo $this->escape($combination->signature); ?></div>
-                                    </td>
-                                    <td><?php echo $nameControl($combination); ?></td>
-                                    <td>
-                                        <input type="text" class="form-control form-control-sm" name="<?php echo $base; ?>[sku]"
-                                               value="<?php echo $this->escape($combination->sku); ?>"
-                                               placeholder="<?php echo $this->escape(($this->item->sku ?? '') !== '' ? $this->item->sku : '-'); ?>">
-                                    </td>
-                                    <td>
-                                        <?php
-                                        // The combination's own tracking setting when it has one,
-                                        // else the product's; no setting at all means not tracked.
-                                        $unitStock = $stockByCombination[$combinationId] ?? [];
-                                        $tracksStock = (int) ($combination->manage_stock ?? $itemStockTracking ?? 0) === 1;
-                                        $gridLocationId = $tracksStock
-                                            ? ItemFieldsAdminHelper::gridStockLocation(unitRows: $unitStock, enabledLocationIds: $enabledLocationIds)
-                                            : null;
-                                        ?>
-                                        <?php if (!$tracksStock) : ?>
-                                            <!-- No stock is counted for this variant; tracking is switched
-                                                 on in its Edit, together with the quantity on hand. -->
-                                            <span class="chip" data-open-edit role="button" tabindex="0"><?php echo Text::_('COM_ALFA_COMBI_STOCK_NOT_TRACKED'); ?></span>
-                                        <?php elseif ($gridLocationId !== null) : ?>
-                                            <?php $gridFigure = InventoryAvailabilityService::formatQuantity(value: (float) ($unitStock[$gridLocationId]['physical'] ?? 0.0)); ?>
-                                            <input type="number" step="any" class="form-control form-control-sm" name="<?php echo $base; ?>[stock]"
-                                                   value="<?php echo $this->escape($gridFigure); ?>">
-                                            <input type="hidden" name="<?php echo $base; ?>[stock_baseline]"
-                                                   value="<?php echo $this->escape($gridFigure); ?>">
-                                        <?php else : ?>
-                                            <?php
-                                            // Stock at several locations: the quantities live in the
-                                            // Studio; the cell shows the totals (physical / available /
-                                            // reserved) and the per-location split rides the tooltip.
-                                            $chipPhysical = 0.0;
-                                            $chipAvailable = 0.0;
-                                            $chipReserved = 0.0;
-                                            $parts = [];
-
-                                            foreach ($unitStock as $locId => $figures) {
-                                                $chipPhysical += $figures['physical'];
-                                                $chipReserved += $figures['reserved'];
-
-                                                if (\in_array((int) $locId, $enabledLocationIds, true)) {
-                                                    $chipAvailable += $figures['physical'] - $figures['reserved'];
-                                                }
-                                            }
-
-                                            foreach (array_unique(array_merge($enabledLocationIds, array_keys($unitStock))) as $locId) {
-                                                $parts[] = ($stockLocationTitles[$locId] ?? ('#' . $locId)) . ': '
-                                                    . InventoryAvailabilityService::formatQuantity(value: (float) ($unitStock[$locId]['physical'] ?? 0.0));
-                                            }
-                                            ?>
-                                            <!-- Per-location quantities: the grid must not clobber them;
-                                                 the chip opens this row's Edit (same doctrine as price). -->
-                                            <span class="quick-adjust is-locked" data-open-edit role="button" tabindex="0"
-                                                  title="<?php echo $this->escape(implode(' - ', $parts) . ' - ' . Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK_LOCKED_DESC')); ?>">
-                                                <span class="icon-lock" aria-hidden="true"></span>
-                                                <strong><?php echo $this->escape(InventoryAvailabilityService::formatQuantity(value: $chipPhysical)); ?></strong>
-                                                <small class="text-muted">
-                                                    <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_AVAILABLE'); ?> <?php echo $this->escape(InventoryAvailabilityService::formatQuantity(value: $chipAvailable)); ?>
-                                                    - <?php echo Text::_('COM_ALFA_INVENTORY_ABBR_RESERVED'); ?> <?php echo $this->escape(InventoryAvailabilityService::formatQuantity(value: $chipReserved)); ?>
-                                                </small>
-                                            </span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <?php if ($quickLocked) : ?>
-                                            <!-- 2+ price rows: the grid must not clobber them; the chip opens
-                                                 this row's Edit, where the full price matrix is managed. -->
-                                            <span class="quick-adjust is-locked" data-open-edit role="button" tabindex="0"
-                                                  title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_LOCKED_DESC')); ?>">
-                                                <span class="icon-lock" aria-hidden="true"></span>
-                                                <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_LOCKED'); ?>
-                                            </span>
-                                        <?php else : ?>
-                                            <!-- Quick edit of the single any-context row: a full price
-                                                 OR a +/-/% adjust on the item price. The op-cycle and
-                                                 the net/final target show only in adjust mode. All three
-                                                 are the same cycle-button chrome. -->
-                                            <span class="quick-adjust" data-quick-sale-type="<?php echo $this->escape($quickSaleType); ?>" data-quick-sale-value="<?php echo $this->escape($quickSaleValue); ?>">
-                                                <?php echo $cycle($base . '[quick][mode]', $quickMode, [
-                                                    'adjust' => Text::_('COM_ALFA_PRICES_MODE_ADJUST'),
-                                                    'price' => Text::_('COM_ALFA_PRICES_MODE_PRICE'),
-                                                ], 'data-quick-mode'); ?>
-                                                <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
-                                                    <?php echo $opCycle($base . '[quick][operation]', $quickOperation); ?>
-                                                </span>
-                                                <input type="number" step="0.00000001" class="form-control form-control-sm" data-quick-value
-                                                       name="<?php echo $base; ?>[quick][value]"
-                                                       value="<?php echo $quickRow !== null ? $this->escape($quickRow['value']) : ''; ?>"
-                                                       placeholder="&mdash;">
-                                                <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
-                                                    <?php echo $cycle($base . '[quick][target]', $quickTarget, [
-                                                        'final' => Text::_('COM_ALFA_PRICES_TARGET_GROSS'),
-                                                        'start' => Text::_('COM_ALFA_PRICES_TARGET_NET'),
-                                                    ]); ?>
-                                                </span>
-                                                <!-- Final (gross, BEFORE discounts), editable: typing here
-                                                     back-computes the net value/adjust. Not posted (the net
-                                                     value is the source). Same meaning as the Prices panel. -->
-                                                <input type="number" step="any" class="form-control form-control-sm quick-final"
-                                                       id="combi-final-<?php echo $combinationId; ?>" data-quick-final
-                                                       title="<?php echo $this->escape(Text::_('COM_ALFA_PRICES_FINAL')); ?>"
-                                                       placeholder="<?php echo $this->escape(Text::_('COM_ALFA_PRICES_FINAL')); ?>">
-                                                <?php if ($hasDiscounts) : ?>
-                                                    <!-- Read-only "after discounts" figure (JS-filled value),
-                                                         label over price like the Prices panel. Shown only while
-                                                         discounts run. Informational, never posted. -->
-                                                    <span class="quick-after" data-quick-after hidden>
-                                                        <span class="quick-after-label"><?php echo $this->escape(Text::_('COM_ALFA_PRICES_DISCOUNTED')); ?></span>
-                                                        <strong class="quick-after-value" data-quick-after-value></strong>
-                                                    </span>
-                                                <?php endif; ?>
-                                            </span>
-                                            <!-- The cell as rendered: the save writes only the fields
-                                                 changed on this page. -->
-                                            <input type="hidden" name="<?php echo $base; ?>[quick_baseline][mode]" value="<?php echo $this->escape($quickMode); ?>">
-                                            <input type="hidden" name="<?php echo $base; ?>[quick_baseline][operation]" value="<?php echo $this->escape($quickOperation); ?>">
-                                            <input type="hidden" name="<?php echo $base; ?>[quick_baseline][value]" value="<?php echo $quickRow !== null ? $this->escape($quickRow['value']) : ''; ?>">
-                                            <input type="hidden" name="<?php echo $base; ?>[quick_baseline][target]" value="<?php echo $this->escape($quickTarget); ?>">
-                                            <?php $quickCharged = $quickSaleValue !== '' ? \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::chargedPrice(itemId: (int) $this->item->id, combinationId: $combinationId) : null; ?>
-                                            <?php if ($quickCharged !== null) : ?>
-                                                <!-- The row's custom discount, kept by every grid save: what the
-                                                     shop charges for the variant, from the engine's own price. -->
-                                                <small class="d-block text-muted" data-quick-sale-charged>
-                                                    <?php echo Text::sprintf('COM_ALFA_COMBI_QUICK_SALE_CHARGED', $this->escape($quickCharged->format())); ?>
-                                                </small>
-                                            <?php endif; ?>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <?php if ($priceCount) : ?>
-                                            <span class="chip is-set"><?php echo Text::plural('COM_ALFA_COMBINATION_CHIP_PRICES', $priceCount); ?></span>
-                                        <?php endif; ?>
-                                        <?php if ($adjustCount) : ?>
-                                            <span class="chip is-set"><?php echo Text::plural('COM_ALFA_COMBINATION_CHIP_ADJUSTS', $adjustCount); ?></span>
-                                        <?php endif; ?>
-                                        <?php if ($mediaCount) : ?>
-                                            <span class="chip is-set"><?php echo Text::plural('COM_ALFA_COMBINATION_CHIP_IMAGES', $mediaCount); ?></span>
-                                        <?php endif; ?>
-                                        <?php if ($overrideCount + $textCount) : ?>
-                                            <span class="chip is-set"><?php echo Text::plural('COM_ALFA_COMBINATION_CHIP_OVERRIDES', $overrideCount + $textCount); ?></span>
-                                        <?php endif; ?>
-                                        <?php if (!$priceCount && !$adjustCount && !$mediaCount && !($overrideCount + $textCount)) : ?>
-                                            <span class="chip"><?php echo Text::_('COM_ALFA_COMBINATION_CHIP_INHERITS'); ?></span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td class="text-center">
-                                        <input type="radio" class="form-check-input" name="jform[combinations_default]"
-                                               value="<?php echo $combinationId; ?>" <?php echo (int) $combination->default_on === 1 ? 'checked' : ''; ?>>
-                                    </td>
-                                    <td class="text-center">
-                                        <input type="checkbox" class="form-check-input" name="<?php echo $base; ?>[state]" value="1"
-                                               <?php echo (int) $combination->state === 1 ? 'checked' : ''; ?>>
-                                    </td>
-                                    <td class="text-end">
-                                        <button type="button" class="btn btn-sm btn-primary" data-studio-open
-                                                data-src="<?php echo Route::_('index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component&id=' . (int) $this->item->id . '&combination_id=' . $combinationId, false); ?>"
-                                                data-label="<?php echo $this->escape($combination->label); ?>">
-                                            <span class="icon-edit" aria-hidden="true"></span> <?php echo Text::_('JACTION_EDIT'); ?>
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-outline-danger" data-combination-remove aria-label="<?php echo Text::_('JACTION_DELETE'); ?>">
-                                            <span class="icon-trash" aria-hidden="true"></span>
-                                        </button>
-                                    </td>
+                        <?php // Only the table scrolls sideways on a narrow screen, not the page. Its columns take no fixed
+                              // share of the width: each takes what its cells need, the room left going to the cells
+                              // that use it (the stock, the price), so from 1280 wide the table fits its panel
+                              // (combinations.css: boxes fill their column, headings and price parts wrap). ?>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0 combinations">
+                                <thead>
+                                <tr>
+                                    <th class="w-1"></th>
+                                    <th class="combi-control"><input type="checkbox" class="form-check-input" id="combi-select-all" aria-label="<?php echo $this->escape(Text::_('JGLOBAL_CHECK_ALL')); ?>" data-select-all></th>
+                                    <?php // The two controls of a row, beside its selection as in Joomla's lists: an icon over each, its
+                                          // word for a screen reader and in its tip. The house marks the variant the product page
+                                          // opens with, as Joomla's Menus mark the page the site opens with. ?>
+                                    <th class="combi-control" title="<?php echo $this->escape(Text::_('COM_ALFA_COMBI_DEFAULT_HEADING')); ?>">
+                                        <span class="icon-home" aria-hidden="true"></span>
+                                        <span class="visually-hidden"><?php echo Text::_('COM_ALFA_COMBI_DEFAULT_HEADING'); ?></span>
+                                    </th>
+                                    <th class="combi-control" title="<?php echo $this->escape(Text::_('JSTATUS')); ?>">
+                                        <span class="icon-publish" aria-hidden="true"></span>
+                                        <span class="visually-hidden"><?php echo Text::_('JSTATUS'); ?></span>
+                                    </th>
+                                    <th class="variant-image-cell"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_IMAGE'); ?></th>
+                                    <th>
+                                        <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT'); ?>
+                                        <?php // Said once for the column: the tags under a variant are what it holds of its own. ?>
+                                        <span class="icon-info-circle quick-info" aria-hidden="true"
+                                              title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT_DESC')); ?>"></span>
+                                        <span class="visually-hidden"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT_DESC'); ?></span>
+                                    </th>
+                                    <th>
+                                        <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_NAME'); ?>
+                                        <span class="icon-info-circle quick-info" aria-hidden="true"
+                                              title="<?php echo $this->escape(Text::_('COM_ALFA_COMBINATION_NAME_TIP')); ?>"></span>
+                                    </th>
+                                    <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></th>
+                                    <th>
+                                        <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?>
+                                        <?php // Said once for the column: each variant's card opens its stock, where it is changed. ?>
+                                        <span class="icon-lock quick-info" aria-hidden="true"
+                                              title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK_LOCKED_DESC')); ?>"></span>
+                                        <span class="visually-hidden"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK_LOCKED_DESC'); ?></span>
+                                    </th>
+                                    <th>
+                                        <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_ADJUST'); ?>
+                                        <span class="icon-info-circle quick-info" aria-hidden="true"
+                                              title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_ANYCONTEXT_DESC')); ?>"></span>
+                                    </th>
+                                    <th class="text-end"></th>
                                 </tr>
-                            <?php endforeach; ?>
-                            </tbody>
-                        </table>
+                                </thead>
+                                <tbody data-sortable-combinations>
+                                <?php foreach ($combinations as $combination) :
+                                    $combinationId = (int) $combination->id;
+                                    $base = 'jform[combinations][' . $combinationId . ']';
+
+                                    // What the variant holds of its own, counted as its Edit window's tabs count it.
+                                    $own = ItemFieldsAdminHelper::ownValues(combination: $combination, descriptors: $descriptors);
+                                    $mediaCount = $own['images'];
+                                    $ownTab = '';
+
+                                    // The tag of its own values opens the window on the first tab holding one; a name of its
+                                    // own alone, above the tabs, leaves the window on its tab.
+                                    foreach (['combo-general', 'combo-logistics', 'combo-pricing'] as $tab) {
+                                        if ($ownTab === '' && \in_array($tab, array_column($own['fields'], 'tab'), true)) {
+                                            $ownTab = $tab;
+                                        }
+                                    }
+                                    ?>
+                                    <tr data-combination-id="<?php echo $combinationId; ?>"<?php echo (int) ($combination->manage_stock ?? $itemStockTracking ?? 0) === 1 ? ' data-keeps-stock' : ''; ?> data-values="<?php echo $this->escape($combination->signature); ?>" data-tuple="<?php echo implode('-', array_map('intval', (array) ($combination->value_ids ?? []))); ?>">
+                                        <td class="text-center"><span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span></td>
+                                        <td class="combi-control"><input type="checkbox" class="form-check-input" id="combi-select-<?php echo $combinationId; ?>" aria-label="<?php echo $this->escape($combination->label); ?>" data-select-row></td>
+                                        <td class="combi-control">
+                                            <input type="radio" class="form-check-input" name="jform[combinations_default]"
+                                                   value="<?php echo $combinationId; ?>" <?php echo (int) $combination->default_on === 1 ? 'checked' : ''; ?>
+                                                   aria-label="<?php echo $this->escape(Text::sprintf('COM_ALFA_COMBI_DEFAULT_RADIO', $combination->label)); ?>">
+                                        </td>
+                                        <td class="combi-control">
+                                            <?php // Joomla's published button (a green check, a grey cross) over the state the row posts, so
+                                                  // it is never taken for the selection box beside it; combinations.js turns it. ?>
+                                            <?php $published = (int) $combination->state === 1; ?>
+                                            <input type="hidden" name="<?php echo $base; ?>[state]" value="<?php echo $published ? '1' : '0'; ?>" data-published-value>
+                                            <button type="button" class="tbody-icon" data-published-toggle aria-pressed="<?php echo $published ? 'true' : 'false'; ?>"
+                                                    title="<?php echo $this->escape(Text::_($published ? 'JLIB_HTML_UNPUBLISH_ITEM' : 'JLIB_HTML_PUBLISH_ITEM')); ?>"
+                                                    data-title-on="<?php echo $this->escape(Text::_('JLIB_HTML_UNPUBLISH_ITEM')); ?>"
+                                                    data-title-off="<?php echo $this->escape(Text::_('JLIB_HTML_PUBLISH_ITEM')); ?>">
+                                                <span class="<?php echo $published ? 'icon-publish' : 'icon-unpublish'; ?>" aria-hidden="true"></span>
+                                                <span class="visually-hidden"><?php echo $this->escape(Text::sprintf('COM_ALFA_COMBI_STATE_LABEL', $combination->label)); ?></span>
+                                            </button>
+                                        </td>
+                                        <td class="variant-image-cell">
+                                            <?php // The variant's first image, which opens its window on the Images tab, or a drop zone whose
+                                                  // file the product's form posts with its Save, stored then as the variant's image. ?>
+                                            <?php echo LayoutHelper::render('combinations.image', [
+                                                'combinationId' => $combinationId,
+                                                'mediaCount'    => $mediaCount,
+                                                'first'         => $combination->media_first ?? null,
+                                                'label'         => (string) $combination->label,
+                                            ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                        </td>
+                                        <td>
+                                            <?php // The label opens the variant's Edit window, as a Joomla list's title opens its edit. ?>
+                                            <?php echo $variantLayout->render(['combination' => $combination, 'badge' => false, 'open' => true]); ?>
+                                            <?php // What it holds of its own, each tag opening the window on the tab that holds it; none
+                                                  // when it follows the product in everything (the column's heading says so). ?>
+                                            <?php $tags = array_values(array_filter([
+                                                ['tab' => 'combo-pricing', 'words' => $own['prices'] ? Text::plural('COM_ALFA_COMBINATION_CHIP_PRICES', $own['prices']) : '', 'fields' => ''],
+                                                ['tab' => 'combo-pricing', 'words' => $own['adjusts'] ? Text::plural('COM_ALFA_COMBINATION_CHIP_ADJUSTS', $own['adjusts']) : '', 'fields' => ''],
+                                                ['tab' => 'combo-media', 'words' => $mediaCount ? Text::plural('COM_ALFA_COMBINATION_CHIP_IMAGES', $mediaCount) : '', 'fields' => ''],
+                                                ['tab' => $ownTab, 'words' => $own['fields'] ? Text::plural('COM_ALFA_COMBINATION_CHIP_OVERRIDES', \count($own['fields'])) : '', 'fields' => implode(', ', array_column($own['fields'], 'label'))],
+                                            ], static fn (array $tag): bool => $tag['words'] !== '')); ?>
+                                            <?php if ($tags) : ?>
+                                                <span class="variant-chips">
+                                                    <?php foreach ($tags as $tag) : ?>
+                                                        <button type="button" class="chip" data-open-edit data-open-tab="<?php echo $tag['tab']; ?>"
+                                                                <?php echo $tag['fields'] !== '' ? 'title="' . $this->escape($tag['fields']) . '" aria-label="' . $this->escape($tag['words'] . ': ' . $tag['fields']) . '"' : ''; ?>><?php echo $this->escape($tag['words']); ?></button>
+                                                    <?php endforeach; ?>
+                                                </span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td><?php echo $nameControl($combination); ?></td>
+                                        <td>
+                                            <?php echo $skuLayout->render([
+                                                'combination' => $combination,
+                                                'base'        => $base,
+                                                'placeholder' => (string) ($this->item->sku ?? ''),
+                                            ]); ?>
+                                        </td>
+                                        <td>
+                                            <?php echo $quickStockLayout->render([
+                                                'combination'        => $combination,
+                                                'itemTracking'       => $itemStockTracking,
+                                                'unitStock'          => $stockByCombination[$combinationId] ?? [],
+                                                'enabledLocationIds' => $enabledLocationIds,
+                                                'locationTitles'     => $stockLocationTitles,
+                                                'base'               => $base,
+                                                'openEdit'           => true,
+                                            ]); ?>
+                                        </td>
+                                        <td>
+                                            <?php echo $quickPriceLayout->render([
+                                                'combination'  => $combination,
+                                                'itemId'       => (int) $this->item->id,
+                                                'base'         => $base,
+                                                'priceCoef'    => $priceCoef,
+                                                'openEdit'     => true,
+                                            ]); ?>
+                                        </td>
+                                        <td class="text-end">
+                                            <?php // Two icon buttons of one size, named with the variant, in one group that never stacks. ?>
+                                            <?php $editName = Text::sprintf('COM_ALFA_COMBI_EDIT_VARIANT', $combination->label); ?>
+                                            <?php $deleteName = Text::sprintf('COM_ALFA_COMBI_DELETE_VARIANT', $combination->label); ?>
+                                            <span class="combi-row-actions">
+                                                <button type="button" class="btn btn-sm btn-primary" data-studio-open
+                                                        data-src="<?php echo $studioSrc($combinationId); ?>"
+                                                        data-label="<?php echo $this->escape($combination->label); ?>"
+                                                        aria-label="<?php echo $this->escape($editName); ?>" title="<?php echo $this->escape($editName); ?>">
+                                                    <span class="icon-edit" aria-hidden="true"></span>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-danger" data-combination-remove
+                                                        aria-label="<?php echo $this->escape($deleteName); ?>" title="<?php echo $this->escape($deleteName); ?>">
+                                                    <span class="icon-trash" aria-hidden="true"></span>
+                                                </button>
+                                            </span>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
                     <?php endif; ?>
                 </div>
 
@@ -762,13 +746,13 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                                         ?>
                                         <div class="settings-row" data-option-item="<?php echo $valueId; ?>">
                                             <span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span>
-                                            <span class="chip is-set"><?php echo $this->escape($poolValue->display_name); ?></span>
+                                            <span class="chip"><?php echo $this->escape($poolValue->display_name); ?></span>
                                             <span class="quick-adjust">
                                                 <?php echo $opCycle('jform[options][' . $valueId . '][operation]', $optionRow->operation); ?>
                                                 <input type="number" step="0.00000001" class="form-control form-control-sm row-amount"
                                                        name="jform[options][<?php echo $valueId; ?>][amount]"
                                                        value="<?php echo $optionRow->amount !== null ? $this->escape($optionRow->amount) : ''; ?>"
-                                                       placeholder="&mdash;">
+                                                       placeholder="-">
                                                 <?php
                                                 // Net/gross base for a fixed-amount delta. Defaults from the
                                                 // global config; a percentage ignores it.
@@ -878,7 +862,7 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                                         ?>
                                         <div class="settings-row" data-info-item="<?php echo $valueId; ?>">
                                             <span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span>
-                                            <span class="chip is-set"><?php echo $this->escape($poolValue->display_name); ?></span>
+                                            <span class="chip"><?php echo $this->escape($poolValue->display_name); ?></span>
                                             <input type="hidden" name="jform[info_values][]" value="<?php echo $valueId; ?>">
                                             <button type="button" class="btn btn-sm btn-outline-danger" data-info-remove
                                                     aria-label="<?php echo Text::_('JACTION_DELETE'); ?>">
@@ -955,14 +939,16 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                 // ONE shared Studio dialog for every variant: core bootstrap
                 // modal, exactly like the order-edit popups (native
                 // modal-header carries the variant title, set on open). A
-                // single lazy iframe means zero per-variant page weight.
+                // single lazy iframe means zero per-variant page weight. The
+                // dialog takes most of the viewport, so the editor's tabs and
+                // field grids render as on a full screen, not stacked as on a phone.
                 echo HTMLHelper::_(
                     'bootstrap.renderModal',
                     'combinationStudioModal',
                     [
                         'title' => Text::_('COM_ALFA_TITLE_COMBINATION_EDIT'),
-                        'width' => '80%',
-                        'bodyHeight' => '70vh',
+                        'modalWidth' => 90,
+                        'bodyHeight' => 70,
                     ],
                     '<iframe id="combination-frame" src="about:blank" title="" loading="lazy"'
                     . ' style="width:100%;height:70vh;border:0;display:block"></iframe>',
@@ -990,6 +976,7 @@ $actionButtonLayout = new \Joomla\CMS\Layout\FileLayout('actions.button', JPATH_
                 );
                 ?>
             <?php endif; ?>
+
         </fieldset>
     </div>
 </div>

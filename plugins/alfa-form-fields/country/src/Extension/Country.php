@@ -10,10 +10,9 @@
 namespace Alfa\Plugin\AlfaFormFields\Country\Extension;
 
 use Alfa\Component\Alfa\Administrator\Event\Fields\PrepareDomEvent;
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\FormFieldsPlugin;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use DOMElement;
-use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
@@ -27,7 +26,7 @@ defined('_JEXEC') or die;
  * evaluated against.
  *
  * A place is offered when it and every parent place are published (the
- * market rule of CategoryPickerPolicy). A saved address that holds a place
+ * market rule of RecordPickerPolicy). A saved address that holds a place
  * no longer offered keeps its label, chooses nothing and asks the customer
  * to choose again (CountryField and its layout); validate="options" refuses
  * the old place when the form is sent.
@@ -71,7 +70,7 @@ final class Country extends FormFieldsPlugin
         FormHelper::addFieldPrefix('Alfa\\Plugin\\AlfaFormFields\\Country\\Field');
         $node->setAttribute('filter', 'integer');
         $node->setAttribute('validate', 'options');
-        $node->setAttribute('data-alfa-delivery-place', '1');
+        $node->setAttribute('data-delivery-place', '1');
 
         $placeholder = $node->ownerDocument->createElement('option');
         $placeholder->setAttribute('value', '');
@@ -110,10 +109,10 @@ final class Country extends FormFieldsPlugin
     }
 
     /**
-     * The published places in tree order (each country followed by its
-     * regions, siblings by name), read once per request. A place under a
-     * parent place that is not published is not reached (the tree is walked
-     * from the countries down), the market rule of CategoryPickerPolicy.
+     * The published places in tree order (each country followed by the places inside it, each level by name in the
+     * language of the page), read once per request from the published countries down, one read per level on the
+     * parent and state key ({@see PlaceTree::offered()}). A place under a parent place that is not published is not
+     * reached, the market rule of RecordPickerPolicy.
      *
      * @return object[] Rows with id, name, parent_id and depth.
      *
@@ -121,28 +120,13 @@ final class Country extends FormFieldsPlugin
      */
     public static function publishedPlaces(): array
     {
-        static $places = null;
-
-        if ($places === null) {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $rows = $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'name', 'parent_id']))
-                    ->from($db->quoteName('#__alfa_places'))
-                    ->where($db->quoteName('state') . ' = 1')
-                    ->order($db->quoteName('name') . ' ASC'),
-            )->loadObjectList() ?: [];
-
-            $places = AlfaHelper::addHierarchyData($rows, 'name', ', ');
-        }
-
-        return $places;
+        return PlaceTree::offered();
     }
 
     /**
-     * The display label of a place: its name, followed by its country for a
-     * region ("Larisa, Greece"). An unpublished place still resolves, so a
-     * stored address keeps its label.
+     * The display label of a place in the language of the page: its name, followed by the places above it up to the
+     * country ("Larisa, Thessaly, Greece"). An unpublished place still resolves, so a stored address keeps its label.
+     * Only the place's own chain is read.
      *
      * @param int $placeId The #__alfa_places id.
      *
@@ -152,29 +136,6 @@ final class Country extends FormFieldsPlugin
      */
     public static function placeLabel(int $placeId): string
     {
-        static $places = null;
-
-        if ($placeId <= 0) {
-            return '';
-        }
-
-        if ($places === null) {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $places = $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'name', 'parent_id']))
-                    ->from($db->quoteName('#__alfa_places')),
-            )->loadObjectList('id') ?: [];
-        }
-
-        $label = [];
-        $current = $placeId;
-
-        while ($current > 0 && isset($places[$current]) && count($label) < 5) {
-            $label[] = (string) $places[$current]->name;
-            $current = (int) $places[$current]->parent_id;
-        }
-
-        return implode(', ', $label);
+        return $placeId > 0 ? PlaceTree::label(placeId: $placeId) : '';
     }
 }

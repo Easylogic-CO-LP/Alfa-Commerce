@@ -76,7 +76,12 @@ $hasProduct = (!$isNew && !empty($this->orderItem->id_item) && (int) $this->orde
 
 // The line's item-field surfaces (configuration half of the popup), prepared
 // by getOrderItemConfig, pre-seeded from the frozen snapshot. Empty on new items.
-$configSurfaces = $this->configItem->surfaces[ItemSurface::BuyForm->value] ?? [];
+// The back office draws every selector: a field the storefront leaves to a
+// template override (its manual slot) is drawn here after the buy form's.
+$configSurfaces = [
+    ...($this->configItem->surfaces[ItemSurface::BuyForm->value] ?? []),
+    ...($this->configItem->surfaces[ItemSurface::Manual->value] ?? []),
+];
 
 // CSRF token for AJAX calls
 $token   = Session::getFormToken();
@@ -123,7 +128,7 @@ $this->getDocument()->addScriptOptions('com_alfa.orderItem', [
                 ])
                 : null,
 			'is_new'      => $isNew,
-		], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+		], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
         <!-- CONFIGURATION (the customer's own field surfaces, seeded from -->
         <!-- the frozen snapshot: variants / options / payload widgets).   -->
@@ -189,8 +194,9 @@ $this->getDocument()->addScriptOptions('com_alfa.orderItem', [
             // rate and is passed beside the gross unit only.
             $lineQuantity = !$isNew ? ($this->orderItem->quantity ?? 0) : 0;
             $amountOf = static fn ($value) => is_object($value) ? $value->getAmount() : ($value ?? 0);
-            $formatUnit = static fn ($unit, $total, $rate = null): string => $lineCurrency && $unit !== null && $unit !== ''
-                ? $lineCurrency->formatUnit(unit: $unit, lineTotal: $amountOf($total), quantity: $lineQuantity, rate: $rate)
+            // The stored price the line was priced at, where it carries one, is the unit it prints.
+            $formatUnit = static fn ($unit, $stored, $total, $rate = null): string => $lineCurrency && $unit !== null && $unit !== ''
+                ? $lineCurrency->formatLineUnit(unit: $unit, stored: $stored, lineTotal: $amountOf($total), quantity: $lineQuantity, rate: $rate)
                 : '';
 
             // The line's stored manual discount and its tick. The popup opens
@@ -245,8 +251,8 @@ $this->getDocument()->addScriptOptions('com_alfa.orderItem', [
                 <h6 class="text-muted mt-3 mb-2"><?php echo Text::_('COM_ALFA_ORDER_ITEM_CURRENT_TERMS'); ?></h6>
                 <dl class="row small mb-0">
                     <dt class="col-6"><?php echo Text::_('COM_ALFA_ORDER_ITEM_UNIT_PRICE'); ?></dt>
-                    <dd class="col-6 text-end mb-1"><?php echo $this->escape($formatUnit($this->orderItem->unit_price_tax_incl_stored, $this->orderItem->total_price_tax_incl ?? null, $storedCustom)); ?>
-                        <span class="text-muted">(<?php echo $this->escape($formatUnit($this->orderItem->unit_price_tax_excl_stored, $this->orderItem->total_price_tax_excl ?? null)); ?>)</span></dd>
+                    <dd class="col-6 text-end mb-1"><?php echo $this->escape($formatUnit($this->orderItem->unit_price_tax_incl_stored, $this->orderItem->stated_unit_tax_incl ?? null, $this->orderItem->total_price_tax_incl ?? null, $storedCustom)); ?>
+                        <span class="text-muted">(<?php echo $this->escape($formatUnit($this->orderItem->unit_price_tax_excl_stored, $this->orderItem->stated_unit_tax_excl ?? null, $this->orderItem->total_price_tax_excl ?? null)); ?>)</span></dd>
                     <dt class="col-6"><?php echo Text::_('COM_ALFA_ORDER_ITEM_DISCOUNT'); ?></dt>
                     <dd class="col-6 text-end mb-1"><?php echo $this->escape(AlfaHelper::percentDisplay(value: $this->orderItem->discount_percent ?? 0)); ?>
                         <span class="text-muted">(<?php echo $this->escape($format($this->orderItem->discount_amount_tax_incl ?? null)); ?>)</span></dd>
@@ -270,7 +276,7 @@ $this->getDocument()->addScriptOptions('com_alfa.orderItem', [
                     'amount'       => $typed('custom_unit_price_tax_incl'),
                     // A unit rate may carry Alfa's eight decimal places, whatever the currency's scale.
                     'step'         => '0.' . str_repeat('0', Currency::SCALE_MAX - 1) . '1',
-                ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 				<?php echo $this->form->renderField('quantity'); ?>
 

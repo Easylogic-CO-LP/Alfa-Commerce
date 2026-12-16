@@ -1,21 +1,24 @@
 <?php
 
 /**
- * @package     Joomla.Site
- * @subpackage  mod_alfa_filters
- *
- * @copyright   Copyright (C) 2025 Your Name. All rights reserved.
- * @license     GNU General Public License version 2 or later
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
 namespace Alfa\Module\AlfaFilters\Site\Dispatcher;
 
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Module\AlfaFilters\Site\Helper\AlfaFiltersHelper;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\WebAsset\WebAssetManager;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
+use RuntimeException;
 use stdClass;
 
 defined('_JEXEC') or die;
@@ -45,7 +48,7 @@ class Dispatcher extends AbstractModuleDispatcher
     {
         parent::__construct($module, $app, $input);
 
-        $this->wa = $this->app->getDocument()->getWebAssetManager();
+        $this->wa = WebApp::of($this->app)->getDocument()->getWebAssetManager();
     }
 
     // Dispatch
@@ -59,6 +62,11 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     public function dispatch(): void
     {
+        // The module's title in the page's language, when its Title per language has one there and the site publishes
+        // more than one content language: Joomla's chrome prints the title once the module is drawn, and a language left
+        // empty, or a site of one language, keeps Joomla's own title.
+        $this->module->title = MultilingualHelper::textOrFallback(map: (new Registry($this->module->params))->get('title_i18n'), fallback: (string) $this->module->title);
+
         // Make com_alfa language strings available even on non-component pages
         // so filter labels resolve correctly wherever the module is positioned.
         $this->app->getLanguage()->load('com_alfa', JPATH_SITE);
@@ -173,6 +181,8 @@ class Dispatcher extends AbstractModuleDispatcher
         $data['getMinMax'] = AlfaFiltersHelper::getMinMaxPrice();
         $data['form_fields'] = AlfaFiltersHelper::getFormFields($moduleId);
         $data['sectionOrder'] = AlfaFiltersHelper::getSectionOrder($params, $data['alfa_filters']);
+        $data['groupSettings'] = AlfaFiltersHelper::getGroupSettings($params);
+        $data['resultCount'] = AlfaFiltersHelper::getResultCount();
 
         return $data;
     }
@@ -193,40 +203,53 @@ class Dispatcher extends AbstractModuleDispatcher
     {
         $instanceClass = '.mod-alfa-filters-' . $moduleId;
 
-        $checkboxColor = $params->get('checkbox_color', '#007bff');
-        $checkboxColorBefore = $params->get('checkbox_color_before', '#0056b3');
-        $checkboxColorDisabled = $params->get('checkbox_color_disabled', '#cccccc');
-        $submitColor = $params->get('submit_color', '#007bff');
-        $submitColorHover = $params->get('submit_color_hover', '#0056b3');
-        $filterBtnColor = $params->get('filter_btn_color', '#0056b3');
-        $subcategoryToggle = $params->get('subcategory_toggle_color', '#0056b3');
-        $submit_color_text = $params->get('submit_color_text', '#FFFFFF');
-        // Empty means "follow the site". Defaulting these to black is what kept the
-        // panel's writing black on a dark page: the value was emitted into the
-        // instance's own custom properties, so it beat every stylesheet under it.
-        $filter_text_color = $params->get('filter_text_color', '') ?: 'var(--alfa-surface-color, inherit)';
-        $subcategory_hover_toggle_color = $params->get('subcategory_hover_toggle_color', '#0056b3');
-        $filter_text_color_hover = $params->get('filter_text_color_hover', '') ?: 'var(--alfa-filters-accent)';
-        $slider_color = $params->get('slider_color', '#1a1a1a');
-
         // Everything the merchant can set on this instance. Each is emitted ONLY when
         // it holds a value: a declaration written unconditionally beats the module's
         // own light/dark values and the storefront palette alike, which is how an
-        // unset setting would silently become a hardcoded one.
+        // unset setting would silently become a hardcoded one. An empty colour leaves
+        // the stylesheet's own, the storefront's colour for the part's role.
         $len = static fn (string $v): string => trim($v) === '' ? '' : max(0, min(80, (int) $v)) . 'px';
+
+        // The column beside the products has a background only where a Background colour is chosen, light or dark,
+        // and with it its inset, so the filters never touch the painted edge: the setting's number, else 1rem.
+        $columnPadding = $len((string) $params->get('column_padding', '')) ?: '1rem';
+        $columnPaint = static fn (string $colour): array => trim($colour) === '' ? [] : [
+            '--alfa-filters-column-surface' => 'var(--alfa-filters-surface)',
+            '--alfa-filters-column-padding' => $columnPadding,
+        ];
 
         $styleCss = '';
 
         foreach ([
             '--alfa-filters-panel-padding' => $len((string) $params->get('panel_padding', '')),
-            // The inline half of the same setting, so the desktop actions bar (a sibling
-            // of the form) can take the inset the form takes and the two resets align.
+            // The inline half of the same setting, for the foot of the panel over the page, which reaches
+            // out to the panel's edges.
             '--alfa-filters-panel-padding-inline' => $len((string) $params->get('panel_padding', '')),
             '--alfa-filters-surface' => trim((string) $params->get('style_surface', '')),
             '--alfa-filters-text-secondary' => trim((string) $params->get('style_muted', '')),
+            // The same colour for the texts that recede (the reset links, a group's empty message, the price
+            // labels, the number beside a colour swatch that cannot show all its colours), which read the
+            // muted token. A list's Show more link keeps the text's colour.
+            '--alfa-filters-text-muted' => trim((string) $params->get('style_muted', '')),
+            // The parts: the checkboxes (a ticked one, their border, one that cannot be ticked because a field's
+            // display rule disables its group), the results button, the button that opens the panel, the
+            // subcategory toggle, a filter's text and its text under the pointer, the price slider's chosen range.
+            '--mod-alfa-filters-checkbox-color' => trim((string) $params->get('checkbox_color', '')),
+            '--mod-alfa-filters-checkbox-color-before' => trim((string) $params->get('checkbox_color_before', '')),
+            '--mod-alfa-filters-checkbox-color-disabled' => trim((string) $params->get('checkbox_color_disabled', '')),
+            '--mod-alfa-filters-submit-color' => trim((string) $params->get('submit_color', '')),
+            '--mod-alfa-filters-submit-color-hover' => trim((string) $params->get('submit_color_hover', '')),
+            '--mod-alfa-filters-submit-color-text' => trim((string) $params->get('submit_color_text', '')),
+            '--mod-alfa-filters-toggler-color' => trim((string) $params->get('filter_btn_color', '')),
+            '--mod-alfa-filters-subcategory-toggle-color' => trim((string) $params->get('subcategory_toggle_color', '')),
+            '--alfa-filters-toggle-color-hover' => trim((string) $params->get('subcategory_hover_toggle_color', '')),
+            '--alfa-filters-text' => trim((string) $params->get('filter_text_color', '')),
+            '--mod-alfa-filters-filter-text-color-hover' => trim((string) $params->get('filter_text_color_hover', '')),
+            '--alfa-filters-track-active-color' => trim((string) $params->get('slider_color', '')),
             '--alfa-filters-border' => trim((string) $params->get('style_hairline', '')),
             '--alfa-filters-radius-base' => $len((string) $params->get('style_radius', '')),
-        ] as $token => $value) {
+            '--alfa-filters-column-margin' => $len((string) $params->get('column_margin', '')),
+        ] + $columnPaint((string) $params->get('style_surface', '')) as $token => $value) {
             if ($value !== '') {
                 $styleCss .= $token . ':' . $value . ';';
             }
@@ -253,6 +276,7 @@ class Dispatcher extends AbstractModuleDispatcher
             '--alfa-filters-track-active-color' => 'slider_color',
             '--alfa-filters-surface' => 'style_surface',
             '--alfa-filters-text-secondary' => 'style_muted',
+            '--alfa-filters-text-muted' => 'style_muted',
             '--alfa-filters-border' => 'style_hairline',
         ] as $token => $param) {
             $value = trim((string) $params->get($param . '_dark', ''));
@@ -262,13 +286,17 @@ class Dispatcher extends AbstractModuleDispatcher
             }
         }
 
+        // A dark Background paints the column in dark mode, also when no light one is chosen.
+        foreach ($columnPaint((string) $params->get('style_surface_dark', '')) as $token => $value) {
+            $darkCss .= $token . ':' . $value . ';';
+        }
+
         if ($darkCss !== '') {
             $this->wa->addInlineStyle(
                 ':is(:root[data-theme="dark"],:root[data-theme-default="dark"]:not([data-theme])) '
                 . $instanceClass . '{' . $darkCss . '}'
                 . '@media (prefers-color-scheme:dark){'
-                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme]),'
-                . ':root:not([data-theme]):not([data-theme-default])) '
+                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme])) '
                 . $instanceClass . '{' . $darkCss . '}}',
             );
         }
@@ -281,34 +309,22 @@ class Dispatcher extends AbstractModuleDispatcher
         $offsetV = $offsetVertical . $offsetVerticalUnit;
         $offsetH = $offsetHorizontal . $offsetHorizontalUnit;
 
-        $loadingAnimation = match ((string) $params->get('loadingAnimation', 'pulsate')) {
-            'spinner' => 'alfa-filters-spinner 0.8s linear infinite',
+        $loadingAnimation = match ((string) $params->get('loadingAnimation', 'spinner')) {
+            'spinner' => 'filters-spinner 0.8s linear infinite',
             'none' => '',
-            default => 'alfa-filters-pulsate 0.7s ease-in-out infinite',
+            default => 'filters-pulsate 0.7s ease-in-out infinite',
         };
 
         // CSS custom properties scoped to this module instance
         $this->wa->addInlineStyle(<<<CSS
                 {$instanceClass} {
-                    --mod-alfa-filters-checkbox-color:           {$checkboxColor};
-                    --mod-alfa-filters-checkbox-color-before:    {$checkboxColorBefore};
-                    --mod-alfa-filters-checkbox-color-disabled:  {$checkboxColorDisabled};
-                    --mod-alfa-filters-submit-color:             {$submitColor};
-                    --mod-alfa-filters-submit-color-hover:       {$submitColorHover};
                     --mod-alfa-filters-form-height:              calc(100% - 3em);
                     --mod-alfa-filters-vertical-offset:          {$offsetV};
                     --mod-alfa-filters-horizontal-offset:        {$offsetH};
                     --mod-alfa-filters-toggler-width:            clamp(180px, 10vw, 220px);
                     --mod-alfa-filters-toggler-height:           clamp(45px,  5vw,  55px);
-                    --mod-alfa-filters-toggler-color:            {$filterBtnColor};
                     --mod-alfa-filters-loading-animation:        {$loadingAnimation};
-                    --mod-alfa-filters-subcategory-toggle-color: {$subcategoryToggle};
-                    --alfa-filters-thumb-size:                             22px;
-                    --mod-alfa-filters-submit-color-text:        {$submit_color_text};
-                    --alfa-filters-text:                                   {$filter_text_color};
-                    --alfa-filters-toggle-color-hover:                     {$subcategory_hover_toggle_color};
-                    --mod-alfa-filters-filter-text-color-hover:  {$filter_text_color_hover};
-                  	--alfa-filters-track-active-color: {$slider_color};
+                    --alfa-filters-thumb-size:                   22px;
                     {$styleCss}
                 }
             CSS);
@@ -323,57 +339,64 @@ class Dispatcher extends AbstractModuleDispatcher
                     @media (min-width: {$responsiveChange}px) {
 
                         /* Remove overlay backdrop */
-                        {$instanceClass} .alfa-filters-offcanvas-wrapper.alfa-filters-offcanvas {
+                        {$instanceClass} .filters-offcanvas-wrapper.filters-offcanvas {
                             position: unset;
                             background: unset;
                         }
 
                         /* Hide the mobile header */
-                        {$instanceClass} .alfa-filters-offcanvas .alfa-filters-header {
+                        {$instanceClass} .filters-offcanvas .filters-header {
                             display: none;
                         }
 
-                        /* ...and give desktop its own reset in the slot the header leaves.
-                           THE FORM'S OWN INLINE INSET, from the same setting: the bar is a
-                           SIBLING of the form, not a child, so the panel padding insets the
-                           sections and not the bar; without this, Reset All hangs outside
-                           the per-section reset links it is supposed to line up with.
-                           Inline only. The bar is 0px tall until the button inside it is
-                           revealed, and block padding would open a gap above the first
-                           section. */
-                        {$instanceClass} .alfa-filters-offcanvas .alfa-filters-actions {
+                        /* ...and give desktop its own reset in the slot the header leaves. The bar
+                           and the form sit side by side in the column's box, whose inset (if any)
+                           holds them both, so Reset All lines up with the per-section reset links
+                           with no inset of its own. */
+                        {$instanceClass} .filters-offcanvas .filters-actions {
                             display: flex;
                             justify-content: flex-end;
-                            padding-inline: var(--alfa-filters-panel-padding-inline);
                         }
 
                         /* Hide the open/close toggle */
-                        {$instanceClass} .alfa-filters-offcanvas-toggler {
+                        {$instanceClass} .filters-offcanvas-toggler {
                             display: none;
                         }
 
-                        /* Reset all slide-in transforms so the panel renders inline */
-                        {$instanceClass} .alfa-filters-offcanvas.fromLeft  .alfa-filters-wrapper-inner,
-                        {$instanceClass} .alfa-filters-offcanvas.zoomIn    .alfa-filters-wrapper-inner,
-                        {$instanceClass} .alfa-filters-offcanvas.fromRight .alfa-filters-wrapper-inner,
-                        {$instanceClass} .alfa-filters-offcanvas.fromTop   .alfa-filters-wrapper-inner {
+                        /* The panel's foot in the column: the actions bar above carries Clear
+                           all, and results applied live are already beside the panel, so a
+                           live foot has nothing left to offer. Applied on submit, its button
+                           stays the submit. */
+                        {$instanceClass} .af-foot .af-reset-all,
+                        {$instanceClass} .af-foot[data-af-applies="live"] {
+                            display: none;
+                        }
+
+                        /* Reset all slide-in transforms so the panel renders inline. The column's
+                           background, inset and margin are its own tokens: none unless the
+                           module's settings give them. */
+                        {$instanceClass} .filters-offcanvas.fromLeft  .filters-wrapper-inner,
+                        {$instanceClass} .filters-offcanvas.zoomIn    .filters-wrapper-inner,
+                        {$instanceClass} .filters-offcanvas.fromRight .filters-wrapper-inner,
+                        {$instanceClass} .filters-offcanvas.fromTop   .filters-wrapper-inner {
                             width:       100%;
                             height:      100%;
-                            background:  var(--alfa-filters-surface);
+                            background:  var(--alfa-filters-column-surface);
+                            padding:     var(--alfa-filters-column-padding);
                             transform:   none;
                             will-change: unset;
                             contain:     unset;
                             transition:  width 0.25s ease;
                             align-self:  unset;
-                            margin:      0;
+                            margin:      var(--alfa-filters-column-margin);
                             z-index:     unset;
                         }
 
                         /* Clear the visible-state transform override */
-                        {$instanceClass} .alfa-filters-offcanvas.alfa-filters-offcanvas--visible-inner.fromLeft  .alfa-filters-wrapper-inner,
-                        {$instanceClass} .alfa-filters-offcanvas.alfa-filters-offcanvas--visible-inner.zoomIn    .alfa-filters-wrapper-inner,
-                        {$instanceClass} .alfa-filters-offcanvas.alfa-filters-offcanvas--visible-inner.fromRight .alfa-filters-wrapper-inner,
-                        {$instanceClass} .alfa-filters-offcanvas.alfa-filters-offcanvas--visible-inner.fromTop   .alfa-filters-wrapper-inner {
+                        {$instanceClass} .filters-offcanvas.filters-offcanvas--visible-inner.fromLeft  .filters-wrapper-inner,
+                        {$instanceClass} .filters-offcanvas.filters-offcanvas--visible-inner.zoomIn    .filters-wrapper-inner,
+                        {$instanceClass} .filters-offcanvas.filters-offcanvas--visible-inner.fromRight .filters-wrapper-inner,
+                        {$instanceClass} .filters-offcanvas.filters-offcanvas--visible-inner.fromTop   .filters-wrapper-inner {
                             transform: unset;
                         }
 
@@ -383,7 +406,7 @@ class Dispatcher extends AbstractModuleDispatcher
                         }
 
                         /* Remove the overlay pseudo-element */
-                        {$instanceClass} .alfa-filters-offcanvas::after {
+                        {$instanceClass} .filters-offcanvas::after {
                             display: none !important;
                         }
                     }
@@ -406,12 +429,21 @@ class Dispatcher extends AbstractModuleDispatcher
         $responsiveChange = (int) $params->get('responsiveChange', 800);
         $fixedBtn = (int) $params->get('fixed_btn', 0);
 
+        // The visitor's currency, as the shop writes amounts in it, for what a screen reader says of the price
+        // slider's thumbs (the component's Alfa.formatMoney); none while the shop has no currency to price in.
+        try {
+            $currency = PriceContext::fromSession()->currency()->toArray();
+        } catch (RuntimeException) {
+            $currency = null;
+        }
+
         $this->wa->addInlineScript(
             "window.alfaFiltersModules = window.alfaFiltersModules || {};\n" .
             "window.alfaFiltersModules[{$moduleId}] = {\n" .
             '    dynamicFiltering: ' . ($dynamic ? 'true' : 'false') . ",\n" .
             "    responsiveChange: {$responsiveChange},\n" .
-            "    fixedPos:         {$fixedBtn}\n" .
+            "    fixedPos:         {$fixedBtn},\n" .
+            '    currency:         ' . json_encode($currency, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) . "\n" .
             '};',
         );
     }

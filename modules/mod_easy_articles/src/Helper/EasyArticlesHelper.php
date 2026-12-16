@@ -10,6 +10,9 @@
 namespace Easy\Module\EasyArticles\Site\Helper;
 
 use Closure;
+use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Categories\Categories;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\PageCache\IsExcludedEvent;
@@ -18,6 +21,7 @@ use Joomla\CMS\Helper\ModuleHelper;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Joomla\CMS\MVC\Factory\MVCFactoryServiceInterface;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
@@ -27,8 +31,10 @@ use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
+use LogicException;
 use stdClass;
 use Throwable;
+use UnexpectedValueException;
 
 defined('_JEXEC') or die;
 
@@ -52,18 +58,6 @@ final class EasyArticlesHelper
     public const SOURCE_FEATURED = 'featured';
     public const SOURCE_MOST_READ = 'most_read';
     public const SOURCE_RECENTLY_READ = 'recently_read';
-
-    /**
-     * @var int Screens up to this width are tablets: the second column count / slides-per-view applies.
-     * @since  1.0.0
-     */
-    public const TABLET = 1023;
-
-    /**
-     * @var int Screens up to this width are phones: the third column count / slides-per-view applies.
-     * @since  1.0.0
-     */
-    public const MOBILE = 767;
 
     /**
      * @var string Session key of the visitor's recently read articles, shared by
@@ -96,15 +90,6 @@ final class EasyArticlesHelper
         'a.ordering DESC' => ['a.ordering', 'DESC'],
         'fp.ordering ASC' => ['fp.ordering', 'ASC'],
         'random' => ['', ''],
-    ];
-
-    /**
-     * @var array<int, array{key: string, max: int}> The module's two breakpoints, widest first: what a card setting may be set again for.
-     * @since  1.0.0
-     */
-    public const BREAKPOINTS = [
-        ['key' => 'tablet', 'max' => self::TABLET],
-        ['key' => 'mobile', 'max' => self::MOBILE],
     ];
 
     /**
@@ -269,11 +254,11 @@ final class EasyArticlesHelper
         if (\count($categoryIds) === 1) {
             $category = Categories::getInstance('Content')->get((int) $categoryIds[0]);
 
-            return $category ? Route::_(RouteHelper::getCategoryRoute((int) $category->id, $category->language)) : '';
+            return $category ? Route::_(RouteHelper::getCategoryRoute((int) $category->id, $category->language), false) : '';
         }
 
         if ($categoryIds === [] && $source === self::SOURCE_FEATURED) {
-            return Route::_('index.php?option=com_content&view=featured');
+            return Route::_('index.php?option=com_content&view=featured', false);
         }
 
         return '';
@@ -343,7 +328,7 @@ final class EasyArticlesHelper
         try {
             $items = $model->getItems();
         } catch (Throwable $e) {
-            Log::add('mod_easy_articles could not read articles: ' . $e->getMessage(), Log::ERROR, 'mod_easy_articles');
+            self::logError('mod_easy_articles could not read articles: ' . $e->getMessage());
 
             return [];
         }
@@ -374,7 +359,7 @@ final class EasyArticlesHelper
      * visitor always reads fresh. What belongs to one visitor's session (recently
      * read) and a random order are never cached. A page that shows a visitor's
      * own recently read articles is never stored by Joomla's page cache either:
-     * the next visitor would be shown them (2.2.1).
+     * the next visitor would be shown them.
      *
      * @param int $moduleId Module instance id.
      * @param Registry $params Module parameters (owncache, cache_time).
@@ -409,7 +394,11 @@ final class EasyArticlesHelper
         // One entry per module and query; the cache keeps languages apart itself.
         $cache->modeparams = md5(serialize([$moduleId, $categoryIds, $source, $limit, $ordering]));
 
-        $items = ModuleHelper::moduleCache((object) ['id' => $moduleId, 'module' => 'mod_easy_articles'], $params, $cache);
+        // Joomla keeps the entry for the module's cache_time, and for the site's own cache time where the module holds
+        // none (the copy the installer makes holds no settings): such a module keeps it for the manifest's default.
+        $cacheParams = clone $params;
+        $cacheParams->def('cache_time', 900);
+        $items = ModuleHelper::moduleCache((object) ['id' => $moduleId, 'module' => 'mod_easy_articles'], $cacheParams, $cache);
 
         return \is_array($items) ? $items : [];
     }
@@ -443,17 +432,27 @@ final class EasyArticlesHelper
     private static function createModel(): ArticlesModel
     {
         $app = Factory::getApplication();
+        // com_content's own Articles model, made by its MVC factory as its own listings make it.
+        $content = $app->bootComponent('com_content');
 
-        /** @var ArticlesModel $model */
-        $model = $app->bootComponent('com_content')->getMVCFactory()
-            ->createModel('Articles', 'Site', ['ignore_request' => true]);
+        if (!$content instanceof MVCFactoryServiceInterface) {
+            throw new UnexpectedValueException('com_content booted as ' . get_debug_type($content) . ', which has no MVC factory.');
+        }
+
+        $model = $content->getMVCFactory()->createModel('Articles', 'Site', ['ignore_request' => true]);
+
+        if (!$model instanceof ArticlesModel) {
+            throw new UnexpectedValueException(\sprintf('The model %s was asked for; %s came.', ArticlesModel::class, get_debug_type($model)));
+        }
 
         // Under ignore_request populateState() never runs: the state is exactly
-        // what is set here and by the caller.
+        // what is set here and by the caller. The page's language is the site's
+        // language filter (the Language Filter plugin turns it on); no other
+        // application has one, so there every language shows.
         $model->setState('params', clone ComponentHelper::getParams('com_content'));
         $model->setState('filter.published', 1);
         $model->setState('filter.access', true);
-        $model->setState('filter.language', $app->getLanguageFilter());
+        $model->setState('filter.language', $app instanceof SiteApplication && $app->getLanguageFilter());
         $model->setState('load_tags', false);
 
         return $model;
@@ -524,11 +523,34 @@ final class EasyArticlesHelper
         try {
             $children = (array) $db->setQuery($query)->loadColumn();
         } catch (Throwable $e) {
-            Log::add('mod_easy_articles could not read subcategories: ' . $e->getMessage(), Log::ERROR, 'mod_easy_articles');
+            self::logError('mod_easy_articles could not read subcategories: ' . $e->getMessage());
             $children = [];
         }
 
         return array_values(array_unique(array_map('intval', array_merge($categoryIds, $children))));
+    }
+
+    /**
+     * The application serving this web request: the document, the input and the session the module reads are a web
+     * application's. The module runs only while one serves a page, the module's edit screen or a tab's fetch; anywhere
+     * else this stops with an error that says so, instead of calling a method the application does not have.
+     *
+     * @param CMSApplicationInterface|null $app The application the caller holds (a dispatcher's), or null for Joomla's.
+     *
+     *
+     * @throws LogicException When it is not a web application (a command-line run).
+     *
+     * @since  2.3.0
+     */
+    public static function webApplication(?CMSApplicationInterface $app = null): CMSWebApplicationInterface
+    {
+        $app ??= Factory::getApplication();
+
+        if (!$app instanceof CMSWebApplicationInterface) {
+            throw new LogicException('This runs while a web request is served; the application is ' . get_debug_type($app) . '.');
+        }
+
+        return $app;
     }
 
     // Recently read
@@ -543,7 +565,7 @@ final class EasyArticlesHelper
      */
     public static function recordRead(): void
     {
-        $app = Factory::getApplication();
+        $app = self::webApplication();
         $input = $app->getInput();
 
         if ($input->getCmd('option') !== 'com_content' || $input->getCmd('view') !== 'article') {
@@ -591,7 +613,9 @@ final class EasyArticlesHelper
      */
     private static function readIds(): array
     {
-        $ids = Factory::getApplication()->getSession()->get(self::READ_SESSION_KEY, []);
+        $app = self::webApplication();
+
+        $ids = $app->getSession()->get(self::READ_SESSION_KEY, []);
 
         return array_values(array_filter(array_map('intval', (array) $ids)));
     }
@@ -621,11 +645,12 @@ final class EasyArticlesHelper
 
         $moduleId = (int) $module->id;
         $display = self::displayOptions($params);
-        // The tab: the module's settings, then its own - a grid or a slider, the slider's
-        // settings on every device, and its cards, named after their place.
-        $resolved = CardLook::resolve(levels: [$display['level'], $group['look'] ?? []], breakpoints: self::BREAKPOINTS);
+        // The tab: the module's settings, then its own, a grid or a slider, the slider's
+        // settings on every screen, and its cards, named after their place.
+        $screens = Screens::of($params);
+        $resolved = CardLook::resolve(levels: [$display['level'], $group['look'] ?? []], screens: $screens);
         $display['mode'] = $resolved['']['display'];
-        $display['bands'] = CardLook::bands($resolved, self::BREAKPOINTS);
+        $display['bands'] = CardLook::bands(resolved: $resolved, screens: $screens);
         $display['card'] = CardLook::shown($resolved) + ['place' => $moduleId . '-' . $group['key']];
 
         ob_start();
@@ -733,7 +758,7 @@ final class EasyArticlesHelper
 
         return [
             'title' => (string) $article->title,
-            'link' => Route::_(RouteHelper::getArticleRoute($article->id . ':' . $article->alias, (int) $article->catid, $article->language)),
+            'link' => Route::_(RouteHelper::getArticleRoute($article->id . ':' . $article->alias, (int) $article->catid, $article->language), false),
             'image' => $image,
             'date' => $card['date'] && $published !== ''
                 ? ['iso' => HTMLHelper::_('date', $published, 'c'), 'text' => HTMLHelper::_('date', $published, Text::_('DATE_FORMAT_LC3'))]
@@ -746,7 +771,7 @@ final class EasyArticlesHelper
     }
 
     /**
-     * The module's own settings (CardLook), for every screen and per breakpoint: how a
+     * The module's own settings (CardLook), on each of its screens: how a
      * tab shows its cards (a grid or a slider, its columns or cards per view, its gap)
      * and how the cards look. A tab lays its own over them.
      *
@@ -776,18 +801,19 @@ final class EasyArticlesHelper
     public static function lookCss(int $moduleId, Registry $params, array $groups): string
     {
         $level = self::displayOptions($params)['level'];
+        $screens = Screens::of($params);
         $places = [];
 
         foreach ($groups as $group) {
-            $places[$moduleId . '-' . $group['key']] = CardLook::resolve(levels: [$level, $group['look'] ?? []], breakpoints: self::BREAKPOINTS);
+            $places[$moduleId . '-' . $group['key']] = CardLook::resolve(levels: [$level, $group['look'] ?? []], screens: $screens);
         }
 
-        return CardLook::css(places: $places, breakpoints: self::BREAKPOINTS);
+        return CardLook::css(places: $places, screens: $screens);
     }
 
     /**
-     * The per-instance CSS of the grids: every tab's gap and columns on wide screens,
-     * then what changes at the module's two widths (per tab, since a tab may set its own).
+     * The per-instance CSS of the grids: every tab's gap and columns, then what changes on
+     * each of the module's other screens (per tab, since a tab may set its own).
      *
      * @param int $moduleId Module instance id.
      * @param Registry $params Module parameters.
@@ -800,42 +826,75 @@ final class EasyArticlesHelper
     public static function responsiveCss(int $moduleId, Registry $params, array $groups): string
     {
         $level = self::displayOptions($params)['level'];
+        $screens = Screens::of($params);
         $rules = [];
 
         foreach ($groups as $group) {
             // The child combinator: a panel of this module's own, never one of a module nested inside it.
             $selector = '.mod-easy-articles-' . $moduleId . ' > [data-panel="' . preg_replace('/[^A-Za-z0-9_-]/', '', (string) $group['key']) . '"]';
-            $before = [];
+            $resolved = CardLook::resolve(levels: [$level, $group['look'] ?? []], screens: $screens);
+            $declared = [];
 
-            foreach (CardLook::resolve(levels: [$level, $group['look'] ?? []], breakpoints: self::BREAKPOINTS) as $device => $there) {
+            foreach ($screens as $screen) {
+                $there = $resolved[$screen['key']];
                 $now = ['--mod-easy-articles-gap' => (int) $there['gap'] . 'px', '--mod-easy-articles-columns' => (string) (int) $there['columns']];
                 $rule = '';
 
-                foreach (array_diff_assoc($now, $before) as $property => $value) {
+                foreach (array_diff_assoc($now, $declared[$screen['parent']] ?? []) as $property => $value) {
                     $rule .= $property . ':' . $value . ';';
                 }
 
                 // Tabs that say the same share the rule.
                 if ($rule !== '') {
-                    $rules[$device][rtrim($rule, ';')][] = $selector;
+                    $rules[$screen['key']][rtrim($rule, ';')][] = $selector;
                 }
 
-                $before = $now;
+                $declared[$screen['key']] = $now;
             }
         }
 
         $out = '';
 
-        foreach (array_merge([['key' => '', 'max' => 0]], self::BREAKPOINTS) as $breakpoint) {
+        foreach ($screens as $screen) {
             $css = '';
 
-            foreach ($rules[$breakpoint['key']] ?? [] as $body => $selectors) {
+            foreach ($rules[$screen['key']] ?? [] as $body => $selectors) {
                 $css .= implode(',', $selectors) . '{' . $body . '}';
             }
 
-            if ($css !== '') {
-                $out .= (int) $breakpoint['max'] > 0 ? '@media (max-width:' . (int) $breakpoint['max'] . 'px){' . $css . '}' : $css;
-            }
+            $out .= Screens::onwards($screen, $css);
+        }
+
+        return $out;
+    }
+
+    /**
+     * The per-instance CSS of the sliders: the arrows and the dots are hidden on each screen a slider lists as going
+     * without them (the slider's layout). The same for every slider of the module, fetched yet or not, and for no
+     * other module's. A module with no other screens draws neither where they are not wanted.
+     *
+     * @param int $moduleId Module instance id.
+     * @param Registry $params Module parameters.
+     *
+     * @return string CSS.
+     *
+     * @since  3.0.0
+     */
+    public static function sliderCss(int $moduleId, Registry $params): string
+    {
+        $screens = Screens::of($params);
+
+        if (\count($screens) === 1 || !self::usesSlider($params)) {
+            return '';
+        }
+
+        // A slider is this module's by its cards: one of a module nested inside it has others.
+        $rule = '.mod-easy-articles-' . $moduleId . '[data-mod-easy-articles] .slider[data-no-%s~="%s"]:where(:has([data-look^="' . $moduleId . '-"])) > %s';
+        $out = '';
+
+        foreach ($screens as $screen) {
+            $name = $screen['key'] === '' ? 'desktop' : $screen['key'];
+            $out .= Screens::alone($screen, sprintf($rule, 'arrows', $name, '.arrow') . ',' . sprintf($rule, 'dots', $name, '.dots') . '{display:none}');
         }
 
         return $out;
@@ -855,7 +914,7 @@ final class EasyArticlesHelper
         $level = self::displayOptions($params)['level'];
 
         foreach (self::tabRows($params) as $row) {
-            if (CardLook::resolve(levels: [$level, $row['look']], breakpoints: [])['']['display'] === 'slider') {
+            if (CardLook::resolve(levels: [$level, $row['look']], screens: [Screens::ALL])['']['display'] === 'slider') {
                 return true;
             }
         }
@@ -1073,7 +1132,7 @@ final class EasyArticlesHelper
     }
 
     /**
-     * One value of the request, through Joomla's filter, or null when the request sends a list in its place (2.2.1): a
+     * One value of the request, through Joomla's filter, or null when the request sends a list in its place: a
      * list handed on to a typed parameter fails with an error page that names a file of the site, so it is refused
      * before any use.
      *
@@ -1094,8 +1153,23 @@ final class EasyArticlesHelper
     }
 
     /**
+     * Write an error line to the module's own log file (administrator/logs/mod_easy_articles.php). The module registers
+     * its category itself, each time before it writes: no other extension knows it, and the page and the tab asked for
+     * on demand reach this line alike. Registering again with the same options is one registration.
+     *
+     * @param string $message The line.
+     *
+     * @since  2.3.0
+     */
+    private static function logError(string $message): void
+    {
+        Log::addLogger(['text_file' => 'mod_easy_articles.php'], Log::ALL, ['mod_easy_articles']);
+        Log::add($message, Log::ERROR, 'mod_easy_articles');
+    }
+
+    /**
      * Answer a request that sent a list where one value is expected: 400, with this module's sentence and no file of the
-     * site named (2.2.1).
+     * site named.
      *
      * @since  2.2.1
      */

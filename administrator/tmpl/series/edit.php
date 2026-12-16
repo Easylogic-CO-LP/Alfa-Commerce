@@ -9,9 +9,9 @@
 
 defined('_JEXEC') or die;
 
-use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 
 $wa = $this->getDocument()->getWebAssetManager();
@@ -80,10 +80,9 @@ $hasDocuments = !empty($this->item->id) && (int) ($this->item->next_number ?? 1)
                 <span class="icon-info-circle" aria-hidden="true"></span>
                 <?php echo Text::_('COM_ALFA_DOCUMENT_POSITIONS_NOTE_TITLE'); ?>
             </summary>
-            <div class="mt-2">
-                <?php // %1$s = active admin template element (e.g. 'atum') so
-                      // the override steps name the real template + exact path. ?>
-                <?php echo Text::sprintf('COM_ALFA_DOCUMENT_POSITIONS_NOTE_BODY', Factory::getApplication()->getTemplate()); ?>
+            <div class="alfa-fold-body">
+                <?php // What a layout, a position and a section are; the manual holds the rest. ?>
+                <?php echo Text::_('COM_ALFA_DOCUMENT_POSITIONS_NOTE_BODY'); ?>
             </div>
         </details>
 
@@ -125,4 +124,5 @@ foreach ($this->form->getFieldsets() as $fieldset) {
     <input type="hidden" name="task" value=""/>
     <?php echo $this->form->getInput('id'); ?>
     <?php echo HTMLHelper::_('form.token'); ?>
+    <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 </form>

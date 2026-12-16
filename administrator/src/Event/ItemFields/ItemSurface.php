@@ -33,13 +33,13 @@ enum ItemSurface: string
     /** The full description block (item-full-description). */
     case FullDescription = 'full-description';
 
-    /** The selector slot inside the buy form (item-fields-surfaces). The default. */
+    /** The selector slot inside the buy form (item-fields-surfaces). */
     case BuyForm = 'buy-form';
 
-    /** The payment methods area on the product page (a payment method's default slot). */
+    /** The payment methods area on the product page (where a payment method's own part goes). */
     case PaymentMethods = 'payment-methods';
 
-    /** The shipment methods area on the product page (a shipment method's default slot). */
+    /** The shipment methods area on the product page (where a shipment method's own part goes). */
     case ShipmentMethods = 'shipment-methods';
 
     /** Next to the add-to-cart button (by cart.wrapper): extra control/note. */
@@ -48,4 +48,19 @@ enum ItemSurface: string
     /** Read-only specifications block: informational fields render here, after
         the interactive (variation/option) selectors. */
     case Specifications = 'specifications';
+
+    /** After the price block (item-price), before the stock line: a note, a unit, a badge. */
+    case Price = 'price';
+
+    /** The Specifications section of the page sections, under the two columns: a label and value table, one
+        row per contribution (the layout draws the cells of a table row). */
+    case SpecificationsSection = 'specifications-section';
+
+    /** The page sections under the two columns: each contribution is a section of its own, its layout data
+        carrying the section's title (and optionally its key), its layout drawing the body. */
+    case Sections = 'sections';
+
+    /** A slot no template prints: the field's surface exists for a template override that prints it where it
+        wants (through the item's fields, or Surface::render on this slot), and nowhere by itself. */
+    case Manual = 'manual';
 }

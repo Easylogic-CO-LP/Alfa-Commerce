@@ -13,6 +13,12 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
+use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
@@ -44,13 +50,15 @@ class PlacesModel extends AlfaListModel
                 'ordering', 'a.ordering',
                 'created_by', 'a.created_by',
                 'modified_by', 'a.modified_by',
-                'name', 'a.name',
+                'name',
                 'state', 'a.state',
                 'currency_id', 'a.currency_id',
-                'currency_name', 'currency.name',
                 'parent_id', 'a.parent_id',
                 'code2', 'a.code2',
                 'code3', 'a.code3',
+                'source',
+                'country',
+                'tree',
             ];
         }
 
@@ -70,7 +78,7 @@ class PlacesModel extends AlfaListModel
      * @throws Exception
      * @since  1.0.0
      */
-    protected function populateState($ordering = 'a.id', $direction = 'DESC')
+    protected function populateState($ordering = 'tree', $direction = 'ASC')
     {
         parent::populateState($ordering, $direction);
     }
@@ -90,17 +98,19 @@ class PlacesModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Compile the store id.
-        $id .= ':' . $this->getState('filter.search');
-        $id .= ':' . $this->getState('filter.state');
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
-     * Build an SQL query to load the list data.
+     * Build an SQL query to load the list data: the places with their name in the language of the request (the
+     * places' language tables), joined to what a filter, the search or the order reads and to nothing else. The names
+     * a row shows beside its own (its currency's, its editor's) are read for the page's rows once the page is chosen
+     * ({@see self::getItems()}): joined here, a table of a few rows becomes a hash join on MySQL 8, which loses the
+     * tree index's order, so the page was chosen by reading and sorting every place of the list. The text the list
+     * keeps of what the countries and regions list gave a place (source_record) is not read.
      *
-     * @return DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */
@@ -114,26 +124,21 @@ class PlacesModel extends AlfaListModel
         $query->select(
             $this->getState(
                 'list.select',
-                'DISTINCT a.*',
+                'a.id, a.code2, a.code3, a.subdivision_code, a.currency_id, a.parent_id, a.state, a.ordering, a.checked_out,'
+                . ' a.checked_out_time, a.created_by, a.modified_by, a.source_key, a.source_retired',
             ),
         );
         $query->from('`#__alfa_places` AS a');
 
-        // Join over the users for the checked out user
-        $query->select('uc.name AS uEditor');
-        $query->join('LEFT', '#__users AS uc ON uc.id=a.checked_out');
-
-        // Join over the user field 'created_by'
-        $query->select('`created_by`.name AS `created_by`');
-        $query->join('LEFT', '#__users AS `created_by` ON `created_by`.id = a.`created_by`');
-
-        // Join over the user field 'modified_by'
-        $query->select('`modified_by`.name AS `modified_by`');
-        $query->join('LEFT', '#__users AS `modified_by` ON `modified_by`.id = a.`modified_by`');
-
-        // Join over the currency for its display name
-        $query->select('`currency`.name AS `currency_name`');
-        $query->join('LEFT', '#__alfa_currencies AS `currency` ON `currency`.id = a.`currency_id`');
+        // MULTILINGUAL: the name in the language of the request, else the default language's.
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $query,
+            mainAlias:         'a',
+            mainPrimaryColumn: 'id',
+            langTableBase:     PlaceImport::TABLE,
+            langPrimaryColumn: PlaceImport::LANG_PK,
+            fields:            ['name'],
+        );
 
         // Filter by published state
         $published = $this->getState('filter.state');
@@ -144,27 +149,76 @@ class PlacesModel extends AlfaListModel
             $query->where('(a.state IN (0, 1))');
         }
 
-        // Filter by search in title
-        $search = $this->getState('filter.search');
+        // Where a place comes from: the countries and regions list, the shop itself, or the list no longer has it.
+        $source = (string) $this->getState('filter.source');
 
-        // TODO: where doesnt find subplaces on search
-        if (!empty($search)) {
+        if ($source === 'list') {
+            $query->where($db->quoteName('a.source_key') . ' IS NOT NULL');
+        } elseif ($source === 'own') {
+            $query->where($db->quoteName('a.source_key') . ' IS NULL');
+        } elseif ($source === 'retired') {
+            $query->where($db->quoteName('a.source_retired') . ' IS NOT NULL');
+        }
+
+        // The tree order: each country by its name in the language of the request, followed by the places inside it,
+        // at every depth (PlaceOrder). The page is read through the index on language and path, never the whole table;
+        // until the language's order is built, the places come in the order of their ids, as they do for the REST API
+        // unless a client asks for another.
+        $suffix = MultilingualHelper::getCurrentLanguageTag();
+        $defaultOrder = Factory::getApplication()->isClient('api') ? 'id' : 'tree';
+        $order = new PlaceOrder(db: Factory::getContainer()->get('DatabaseDriver'));
+        $tree = (string) $this->state->get('list.ordering', $defaultOrder) === 'tree' && $order->built(suffix: $suffix);
+
+        if ($tree) {
+            $query->join('INNER', $db->quoteName(PlaceOrder::TABLE, 'tree') . ' ON ' . $db->quoteName('tree.id_place') . ' = ' . $db->quoteName('a.id')
+                . ' AND ' . $db->quoteName('tree.language') . ' = ' . $db->quote($suffix));
+            $query->select($db->quoteName('tree.depth', 'tree_depth'));
+        }
+
+        // The places inside one country, at every level: what a country row's count of regions opens. In the tree
+        // order they are one range of its index: the paths between the country's own and the country's own and a 1.
+        $country = (int) $this->getState('filter.country');
+        $countryPath = $tree && $country > 0 ? $order->pathOf(placeId: $country, suffix: $suffix) : null;
+
+        if ($countryPath !== null) {
+            $query->where($db->quoteName('tree.path') . ' >= 0x' . bin2hex($countryPath . "\x00"))
+                ->where($db->quoteName('tree.path') . ' < 0x' . bin2hex($countryPath . "\x01"));
+        } elseif ($country > 0) {
+            $query->whereIn($db->quoteName('a.id'), PlaceTree::inside(placeId: $country) ?: [0]);
+        }
+
+        // Search: id:<number>, a country's two or three letters, a region's ISO 3166-2 code or its beginning (its
+        // country's two letters and the hyphen, and more), or a part of the name in the language of the request, at
+        // any depth.
+        $search = trim((string) $this->getState('filter.search'));
+
+        if ($search !== '') {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $search = $db->Quote('%' . $db->escape($search, true) . '%');
-                $query->where('( a.name LIKE ' . $search . ' )');
+                $upper = strtoupper($search);
+                $code = $db->quote($upper);
+                $like = $db->quote('%' . $db->escape($search, true) . '%');
+                $prefix = preg_match('/^[A-Z]{2}-[A-Z0-9]{0,3}$/', $upper) === 1
+                    ? ' OR ' . $db->quoteName('subdivision_code') . ' LIKE ' . $db->quote($db->escape($upper, true) . '%')
+                    : '';
+                // HAVING: `name` is the COALESCE alias from the language join, not a column at WHERE time.
+                $query->having('(' . $db->quoteName('name') . ' LIKE ' . $like . ' OR ' . $db->quoteName('code2') . ' = ' . $code
+                    . ' OR ' . $db->quoteName('code3') . ' = ' . $code . ' OR ' . $db->quoteName('subdivision_code') . ' = ' . $code . $prefix . ')');
             }
         }
 
-        // Add the list ordering clause.
-        $orderCol = $this->state->get('list.ordering', 'id');
-        $orderDirn = $this->state->get('list.direction', 'ASC');
+        // Add the list ordering clause: the tree's own, or the column chosen after the places' parents.
+        $orderCol = (string) $this->state->get('list.ordering', $defaultOrder);
+        $orderDirn = strtoupper((string) $this->state->get('list.direction', 'ASC')) === 'DESC' ? 'DESC' : 'ASC';
 
-        $query->order('a.parent_id ASC');
-
-        if ($orderCol && $orderDirn) {
-            $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+        if ($tree) {
+            $query->order($db->quoteName('tree.path') . ' ' . $orderDirn);
+        } elseif ($orderCol === 'tree' || $orderCol === '') {
+            $query->order('a.parent_id ASC')->order($db->quoteName('a.id') . ' ASC');
+        } else {
+            $query->order('a.parent_id ASC')->order($db->quoteName($orderCol) . ' ' . $orderDirn);
+            $this->orderByKeyLast($query, $orderCol, $orderDirn);
         }
 
         return $query;
@@ -180,10 +234,76 @@ class PlacesModel extends AlfaListModel
     {
         $items = parent::getItems();
 
-        // Hierarchy enrichment drops rows whose ancestors fall outside the
-        // current page, fatal to API pagination; admin grids page from root.
-        if (!empty($items) && !Factory::getApplication()->isClient('api')) {
-            $items = AlfaHelper::addHierarchyData($items);
+        if (empty($items)) {
+            return $items;
+        }
+
+        $db = $this->getDatabase();
+        $api = Factory::getApplication()->isClient('api');
+        $inherited = [];
+        $chains = [];
+        $names = [];
+
+        // Depth for the grid's indent, the tree's own in its order, and the trail of the places above each row (its
+        // country first) for a search or a filter, from each row's own chain, read for the page's rows only: a row's
+        // parents sit on other pages as often as not. The API returns the rows as they are.
+        if (!$api) {
+            $ids = array_map(static fn (object $item): int => (int) $item->id, $items);
+            PlaceTree::prime(placeIds: $ids);
+
+            foreach ($ids as $id) {
+                $chains[$id] = array_reverse(PlaceTree::placesFor(placeId: $id));
+            }
+
+            $names = PlaceTree::names(placeIds: $chains === [] ? [] : array_merge(...array_values($chains)));
+
+            // A place without a currency of its own shows the one of the nearest place above it that has one.
+            foreach ($items as $item) {
+                if ((int) $item->currency_id === 0 && (int) $item->parent_id > 0 && ($currency = PlaceTree::currencyOf(placeId: (int) $item->id)) > 0) {
+                    $inherited[(int) $item->id] = $currency;
+                }
+            }
+        }
+
+        // The names the page shows beside its rows' own, for the page's rows only: each row's currency (its own, and
+        // on the screen the one it takes from above) and, on the screen, the name of whoever has a row open.
+        $currencyIds = array_values(array_unique(array_filter([
+            ...array_map(static fn (object $item): int => (int) $item->currency_id, $items),
+            ...array_values($inherited),
+        ])));
+        $currencyNames = $currencyIds === [] ? [] : KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
+                ->select($db->quoteName(['id', 'name']))
+                ->from($db->quoteName('#__alfa_currencies'))
+                ->whereIn($db->quoteName('id'), $currencyIds),
+            key: 'id',
+            column: 'name',
+        );
+        $editorIds = $api ? [] : array_values(array_unique(array_filter(array_map(static fn (object $item): int => (int) $item->checked_out, $items))));
+        $editors = $editorIds === [] ? [] : KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
+                ->select($db->quoteName(['id', 'name']))
+                ->from($db->quoteName('#__users'))
+                ->whereIn($db->quoteName('id'), $editorIds),
+            key: 'id',
+            column: 'name',
+        );
+
+        foreach ($items as $item) {
+            $item->currency_name = $currencyNames[(int) $item->currency_id] ?? null;
+
+            if ($api) {
+                continue;
+            }
+
+            $item->uEditor = $editors[(int) $item->checked_out] ?? null;
+            $item->currency_inherited = (string) ($currencyNames[$inherited[(int) $item->id] ?? 0] ?? '');
+            $chain = $chains[(int) $item->id] ?? [(int) $item->id];
+            $item->depth = isset($item->tree_depth) ? (int) $item->tree_depth : max(0, \count($chain) - 1);
+            $item->path = implode(' / ', array_map(static fn (int $place): string => $names[$place] ?? '', $chain));
+            $item->trail = implode(', ', array_map(static fn (int $place): string => $names[$place] ?? '', \array_slice($chain, 0, -1)));
         }
 
         return $items;

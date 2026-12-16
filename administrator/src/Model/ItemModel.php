@@ -16,28 +16,57 @@ use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
 use Alfa\Component\Alfa\Administrator\Event\Items\ItemAfterSaveEvent;
 use Alfa\Component\Alfa\Administrator\Event\Items\ItemPrepareFormEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldParams;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteResult;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuUnit;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\BackorderPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryCommands;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityNotice;
@@ -49,16 +78,34 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitRetirementException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
+use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
+use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
+use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
+use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
+use Closure;
+use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
+use Joomla\Database\ParameterType;
 use RuntimeException;
+use SimpleXMLElement;
 use stdClass;
 use Throwable;
 
@@ -90,6 +137,31 @@ use Throwable;
  */
 class ItemModel extends AlfaAdminModel
 {
+    use HasFeaturedTrait;
+
+    /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
+    /**
+     * What the last save of this model came to.
+     *
+     * @since  3.0.0
+     */
+    private ?ItemWriteResult $written = null;
+
+    /**
+     * The steps of the product's graph a REST write sends with it, laid on the write the save builds.
+     *
+     * @var (Closure(ItemWriteService): void)|null
+     * @since  3.0.0
+     */
+    private ?Closure $graph = null;
+
     /**
      * @var string Alias to manage history control
      */
@@ -100,7 +172,7 @@ class ItemModel extends AlfaAdminModel
     /**
      * The admin-contract entity of this screen.
      *
-     * ORDERING FACTS a contract handler must know (decided at migration):
+     * ORDERING FACTS a contract handler must know:
      * - onAlfaAdminBeforeSave fires AFTER this model's own pre-parent steps, which strip
      *   stock, available_quantity, inventory_stock, backorder and min_qty out of $data:
      *   a handler neither sees nor overrides those; they belong to the inventory domain.
@@ -111,10 +183,11 @@ class ItemModel extends AlfaAdminModel
      *   with the opening stock of a switch to tracked. A save that moves the product into
      *   or out of the archive leaves state out of $data (a new product is written
      *   unpublished): publish() makes the move once the save is done.
-     * - onAlfaAdminAfterSave fires right after the ROW write, before multilingual, media,
-     *   prices, associations, item-fields, combinations, stock and projections. A handler
-     *   that needs the FINISHED item listens to onItemAfterSave (the domain event at the
-     *   end of save()) instead.
+     * - onAlfaAdminAfterSave fires once the whole save has committed (the row, multilingual,
+     *   media, prices, associations, item-fields, combinations, stock and the archive move are
+     *   one transaction), never after a rollback, with the record read as committed; inside a
+     *   caller's transaction, at the caller's commit. onItemAfterSave, the domain event, is
+     *   heard at the same commit.
      * - save() re-invokes getForm() to merge multilingual data, so the form/prepare-data
      *   pair dispatches a second time during a save request; handlers must be idempotent.
      *
@@ -122,6 +195,20 @@ class ItemModel extends AlfaAdminModel
      * @since  2.0.0
      */
     protected string $alfaEntity = 'item';
+
+    /**
+     * @var string The save is one transaction: a row that cannot be stored leaves nothing of it.
+     * @since  3.0.0
+     */
+    protected string $alfaSaveFailed = 'COM_ALFA_ITEM_SAVE_ROLLED_BACK';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
 
     /**
      * How many times publish() judges a selection that crosses the archive when
@@ -146,25 +233,465 @@ class ItemModel extends AlfaAdminModel
     private const QUANTITY_RULES = ['quantity_min', 'quantity_step', 'quantity_max'];
 
     /**
-     * Method to get the record form.
-     *
-     * @param array $data Data for the form.
-     * @param bool $loadData True if the form is to load its own data (default case), false if not.
-     *
-     * @return Form|bool A Form object on success, false on failure
+     * @var array<int, object|false> The records getItem() read, by id.
      *
      * @since  1.0.0
      */
+    protected $item = [];
 
-    protected $item = null;
-    protected $batch_copymove = false;
+    /**
+     * Products are moved between categories by the category batch command, so the core copy/move branch is off. No
+     * command name turns it off: AdminModel::batch() copies or moves only under a name.
+     *
+     * @var string
+     *
+     * @since  1.0.0
+     */
+    protected $batch_copymove = '';
 
     protected $batch_commands = [
         'category_id' => 'batchCategory',
         'manufacturer_id' => 'batchManufacturer',
+        'label_add' => 'batchLabelAdd',
+        'label_remove' => 'batchLabelRemove',
         'user_id' => 'batchUser',
         'usergroup_id' => 'batchUserGroup',
     ];
+
+    /**
+     * Where the batch puts the labels it adds: a corner and places of the card and of the product page, NULL each for
+     * the label's own (ItemLabels::choice()); read from the batch's label_place before its commands run.
+     *
+     * @var array{corner: string|null, list_slot: string|null, item_slot: string|null}
+     * @since  3.0.0
+     */
+    private array $batchLabelPlace = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
+
+    /**
+     * The main category the batch gives (category_main), 0 for each product's own; read from the batch before its
+     * commands run.
+     *
+     * @since  3.0.0
+     */
+    private int $batchMain = 0;
+
+    /**
+     * What the batch does with each of the products' lists it is given, by the list's field (category_id,
+     * manufacturer_id); read from the batch before its commands run (batchListAction()).
+     *
+     * @var array<string, string>
+     * @since  3.0.0
+     */
+    private array $batchActions = ['category_id' => self::BATCH_ADD, 'manufacturer_id' => self::BATCH_ADD];
+
+    /**
+     * The batch's actions on a product's list: give the records, take them away, or make them the list in place of the
+     * ones it has (an archived or trashed record a product has stays with it, as the product form keeps it).
+     *
+     * @since  3.0.0
+     */
+    public const BATCH_ADD = 'add';
+
+    /** @since  3.0.0 */
+    public const BATCH_REMOVE = 'remove';
+
+    /** @since  3.0.0 */
+    public const BATCH_REPLACE = 'replace';
+
+    /**
+     * The products' lists a batch adds to, removes from or replaces, by the batch field of their records: the field that
+     * says what to do with them, the junction table that holds a product's list, its record column and the records'
+     * table.
+     *
+     * @var array<string, array{action: string, junction: string, column: string, table: string}>
+     * @since  3.0.0
+     */
+    public const BATCH_LISTS = [
+        'category_id' => ['action' => 'category_action', 'junction' => '#__alfa_items_categories', 'column' => 'category_id', 'table' => '#__alfa_categories'],
+        'manufacturer_id' => ['action' => 'manufacturer_action', 'junction' => '#__alfa_items_manufacturers', 'column' => 'manufacturer_id', 'table' => '#__alfa_manufacturers'],
+    ];
+
+    /**
+     * The batch fields whose new choices the one rule of the record pickers judges (RecordPickerPolicy), besides the
+     * categories: the junction table that holds a product's choices, its record column, the dialog's label and the
+     * primary column of the records' language tables.
+     *
+     * @var array<string, array{0: string, 1: string, 2: string, 3: string}>
+     * @since  3.0.0
+     */
+    private const BATCH_NEW_CHOICES = [
+        'manufacturer_id' => ['#__alfa_items_manufacturers', 'manufacturer_id', 'COM_ALFA_BATCH_MANUFACTURER_LABEL', 'id_manufacturer'],
+        'label_add' => [ItemLabels::TABLE, 'label_id', 'COM_ALFA_BATCH_LABEL_ADD_LABEL', 'id_label'],
+    ];
+
+    /**
+     * The tables of the batch fields that are lists of ids.
+     *
+     * @since  3.0.0
+     */
+    private const BATCH_ID_TABLES = [
+        'category_id' => '#__alfa_categories',
+        'manufacturer_id' => '#__alfa_manufacturers',
+        'label_add' => '#__alfa_labels',
+        'label_remove' => '#__alfa_labels',
+        'user_id' => '#__users',
+        'usergroup_id' => '#__usergroups',
+    ];
+
+    /**
+     * The Products list's Batch dialog: its commands; category_action and manufacturer_action, what the batch does with
+     * the categories and the manufacturers; category_main, the main category it gives; and label_place, the corner and
+     * the places of the card and of the product page of the labels label_add gives.
+     *
+     * @return list<string>
+     *
+     * @since  3.0.0
+     */
+    public function batchFields(): array
+    {
+        return [...parent::batchFields(), 'category_action', 'manufacturer_action', 'category_main', 'label_place'];
+    }
+
+    /**
+     * The Products list's Batch values, judged before anything is written: each list of ids names rows of its table; a
+     * category, a manufacturer or a label newly given must be one its picker offers (RecordPickerPolicy), one a product
+     * already holds is kept; category_action and manufacturer_action, add, remove or replace, said whenever the list
+     * (or, for the categories, a main category) is sent; category_main, a category or empty for each
+     * product's own, and a batch that would take a product's main category away without giving a new one is refused
+     * (batchCategoryPlan()); label_place, an object of corner, list_slot and item_slot, each a corner or a place the
+     * dialog offers or empty for the label's own, and naming one only beside label_add.
+     *
+     * @param array $commands The dialog's fields, as posted.
+     * @param list<int> $pks The products.
+     *
+     * @return array{0: array, 1: list<Refusal>}
+     *
+     * @since  3.0.0
+     */
+    protected function judgeBatch(array $commands, array $pks): array
+    {
+        $refusals = [];
+
+        // What to do with a list is said whenever the list is sent (the categories' too with a main category): a batch
+        // never takes one meaning for another (the dialog always sends it, Add as it starts).
+        foreach (self::BATCH_LISTS as $listField => $list) {
+            $sent = (\array_key_exists($listField, $commands) && $commands[$listField] !== [''])
+                || ($listField === 'category_id' && !\in_array($commands['category_main'] ?? null, [null, '', 0, '0'], true));
+            [$this->batchActions[$listField], $actionRefusals] = self::batchListAction(field: $list['action'], value: $commands[$list['action']] ?? null, required: $sent);
+            array_push($refusals, ...$actionRefusals);
+        }
+
+        foreach (self::BATCH_ID_TABLES as $field => $table) {
+            if (!\array_key_exists($field, $commands)) {
+                continue;
+            }
+
+            [$commands[$field], $listRefusals] = $this->batchIdList(value: $commands[$field], field: $field, table: $table);
+            array_push($refusals, ...$listRefusals);
+
+            // A category newly given must be available, a category held is kept: judged for every product. Records
+            // taken away are any the products have.
+            $removing = ($this->batchActions[$field] ?? self::BATCH_ADD) === self::BATCH_REMOVE;
+
+            if ($field === 'category_id' && $listRefusals === [] && $commands[$field] !== [''] && !$removing) {
+                $tree = RecordPickerPolicy::categoryTree();
+                $refused = [];
+
+                foreach ($pks as $id) {
+                    $held = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
+                    $refused += RecordPickerPolicy::refusedNewCategories(posted: $commands[$field], stored: (array) $held, tree: $tree);
+                }
+
+                if ($refused !== []) {
+                    $refusals[] = new Refusal(code: 'refused', sentence: RecordPickerPolicy::categoryRefusal(refused: $refused), pointer: '/batch/category_id');
+                }
+            }
+
+            // A manufacturer or a label newly given must be one its picker offers: never one archived or in the trash.
+            if (isset(self::BATCH_NEW_CHOICES[$field]) && $listRefusals === [] && $commands[$field] !== [''] && !$removing) {
+                [$junction, $column, $label, $langPk] = self::BATCH_NEW_CHOICES[$field];
+                $reasons = RecordPickerPolicy::reasonsOf(db: $this->alfaDriver(), table: $table, ids: $commands[$field]);
+                $refused = [];
+
+                foreach ($pks as $id) {
+                    $refused += RecordPickerPolicy::refusedNew(
+                        posted: $commands[$field],
+                        stored: (array) AlfaHelper::getAssocsFromDb($id, $junction, 'item_id', $column),
+                        reasonOf: static fn (int $recordId): ?string => \array_key_exists($recordId, $reasons) ? $reasons[$recordId] : RecordPickerPolicy::MISSING,
+                    );
+                }
+
+                if ($refused !== []) {
+                    $refusals[] = new Refusal(
+                        code: 'refused',
+                        sentence: RecordPickerPolicy::refusalOf(field: rtrim(Text::_($label), ': '), refused: $refused, names: self::recordNames(table: $table, langPk: $langPk, ids: array_keys($refused))),
+                        pointer: '/batch/' . $field,
+                    );
+                }
+            }
+        }
+
+        // The main category, and what the categories' action leaves each product: judged once the lists are.
+        if ($refusals === []) {
+            [$this->batchMain, $planRefusals] = $this->batchCategoryPlan(commands: $commands, action: $this->batchActions['category_id'], pks: $pks);
+            array_push($refusals, ...$planRefusals);
+
+            // The main category alone runs the categories' command: it names no list of its own.
+            if ($this->batchMain > 0 && !\array_key_exists('category_id', $commands)) {
+                $commands['category_id'] = [''];
+            }
+        }
+
+        $adding = \array_key_exists('label_add', $commands) && $commands['label_add'] !== [''];
+        [$this->batchLabelPlace, $placeRefusals] = self::batchLabelPlaceOf(value: $commands['label_place'] ?? null, adding: $adding);
+
+        return [$commands, [...$refusals, ...$placeRefusals]];
+    }
+
+    /**
+     * What the batch does with one of the products' lists (category_action, manufacturer_action): add, remove or
+     * replace, required whenever the batch sends the list (left out otherwise).
+     *
+     * @param string $field The action's field.
+     * @param mixed $value Its value.
+     * @param bool $required Whether the batch sends the list.
+     *
+     * @return array{0: string, 1: list<Refusal>}
+     *
+     * @since  3.0.0
+     */
+    private static function batchListAction(string $field, mixed $value, bool $required): array
+    {
+        if (($value === null || $value === '') && !$required) {
+            return [self::BATCH_ADD, []];
+        }
+
+        if (!\is_string($value) || !\in_array($value, [self::BATCH_ADD, self::BATCH_REMOVE, self::BATCH_REPLACE], true)) {
+            return [self::BATCH_ADD, [new Refusal(code: 'invalid', sentence: Text::sprintf('COM_ALFA_BATCH_ACTION_SEND', $field), pointer: '/batch/' . $field)]];
+        }
+
+        return [$value, []];
+    }
+
+    /**
+     * What the batch does with each product's categories and its main category, judged before anything is written:
+     * category_main a category (a whole number above 0, or its digits), one the category picker offers when a product
+     * does not have it, or empty for each product's own; never among the categories a remove takes away. A main
+     * category is always among a product's categories (the batch adds it when it is missing), so a remove or a replace
+     * that would leave a product without its main category, and gives none, is refused, naming the products.
+     *
+     * @param array $commands The batch, its lists already judged.
+     * @param string $action The categories' action.
+     * @param list<int> $pks The products.
+     *
+     * @return array{0: int, 1: list<Refusal>} The main category, 0 for each product's own, and the refusals.
+     *
+     * @since  3.0.0
+     */
+    private function batchCategoryPlan(array $commands, string $action, array $pks): array
+    {
+        $given = 0;
+        $sent = $commands['category_main'] ?? null;
+
+        if ($sent !== null && $sent !== '' && $sent !== 0 && $sent !== '0') {
+            $main = self::batchId(value: $sent);
+
+            if ($main === null) {
+                return [0, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_CATEGORY_MAIN_SEND'), pointer: '/batch/category_main')]];
+            }
+
+            if ($this->batchRowsOf(table: '#__alfa_categories', ids: [$main]) === []) {
+                return [0, [new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_BATCH_NO_RECORD', $main), pointer: '/batch/category_main')]];
+            }
+
+            $given = $main;
+        }
+
+        $listed = \array_key_exists('category_id', $commands) && $commands['category_id'] !== [''] ? array_map('intval', (array) $commands['category_id']) : [];
+
+        // A batch that names no category and no main category leaves every product's as it is.
+        if ($listed === [] && $given === 0) {
+            return [0, []];
+        }
+
+        if ($given > 0 && $action === self::BATCH_REMOVE && \in_array($given, $listed, true)) {
+            return [0, [new Refusal(code: 'refused', sentence: Text::_('COM_ALFA_BATCH_CATEGORY_MAIN_REMOVED'), pointer: '/batch/category_main')]];
+        }
+
+        $tree = RecordPickerPolicy::categoryTree(db: $this->alfaDriver());
+        $mains = $this->batchMainsOf(pks: $pks);
+        $refusedNew = [];
+        $losing = [];
+
+        foreach ($this->batchListsAfter(listField: 'category_id', pks: $pks, action: $action, listed: $listed) as $id => [$held, $after]) {
+            $main = $mains[$id] ?? 0;
+
+            if ($given > 0) {
+                $refusedNew += RecordPickerPolicy::refusedNewCategories(posted: [$given], stored: $held, tree: $tree);
+            }
+
+            if ($given === 0 && $main > 0 && \in_array($main, $held, true) && !\in_array($main, $after, true)) {
+                $losing[] = $id;
+            }
+        }
+
+        $refusals = [];
+
+        if ($refusedNew !== []) {
+            $refusals[] = new Refusal(code: 'refused', sentence: RecordPickerPolicy::categoryRefusal(refused: $refusedNew), pointer: '/batch/category_main');
+        }
+
+        if ($losing !== []) {
+            $names = self::recordNames(table: '#__alfa_items', langPk: 'id_item', ids: $losing);
+            $named = array_map(static fn (int $id): string => ($names[$id] ?? '') !== '' ? $names[$id] . ' (' . $id . ')' : (string) $id, $losing);
+            $refusals[] = new Refusal(code: 'refused', sentence: Text::sprintf('COM_ALFA_BATCH_CATEGORY_MAIN_TAKEN', StaffWords::few($named)), pointer: '/batch/category_main');
+        }
+
+        return [$given, $refusals];
+    }
+
+    /**
+     * Each product's main category (id_category_default, 0 for none), by product id.
+     *
+     * @param list<int> $pks The products.
+     *
+     * @return array<int, int>
+     *
+     * @since  3.0.0
+     */
+    private function batchMainsOf(array $pks): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $pks), static fn (int $id): bool => $id > 0));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = $this->alfaDriver();
+
+        return array_map('intval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)->select($db->quoteName(['id', 'id_category_default']))->from($db->quoteName('#__alfa_items'))->whereIn($db->quoteName('id'), $ids),
+            key: 'id',
+            column: 'id_category_default',
+        ));
+    }
+
+    /**
+     * One of the products' lists (BATCH_LISTS: their categories, their manufacturers) before and after the batch's action
+     * on it, by product id: the records listed added, taken away, or put in place of the ones the product has; on a
+     * replace, a record it has that the list's picker does not offer (archived, in the trash, or inside such a
+     * category; gone) stays with it, as the product form keeps it (RecordPickerPolicy).
+     *
+     * @param string $listField The list's batch field (category_id, manufacturer_id).
+     * @param list<int> $pks The products.
+     * @param string $action The batch's action on the list.
+     * @param list<int> $listed The records the batch lists.
+     *
+     * @return array<int, array{0: list<int>, 1: list<int>}> By product: [what it has, what it will have].
+     *
+     * @since  3.0.0
+     */
+    private function batchListsAfter(string $listField, array $pks, string $action, array $listed): array
+    {
+        ['junction' => $junction, 'column' => $column, 'table' => $table] = self::BATCH_LISTS[$listField];
+        $held = [];
+
+        foreach (array_values(array_filter(array_map('intval', $pks), static fn (int $id): bool => $id > 0)) as $id) {
+            $held[$id] = array_values(array_unique(array_map('intval', (array) AlfaHelper::getAssocsFromDb($id, $junction, 'item_id', $column))));
+        }
+
+        $offered = [];
+
+        if ($action === self::BATCH_REPLACE && $held !== []) {
+            $all = array_values(array_unique(array_merge([], ...array_values($held))));
+
+            if ($all !== []) {
+                $db = $this->alfaDriver();
+                $tree = $listField === 'category_id' ? RecordPickerPolicy::categoryTree(db: $db) : [];
+                $reasons = $listField === 'category_id' ? [] : RecordPickerPolicy::reasonsOf(db: $db, table: $table, ids: $all);
+
+                foreach ($all as $id) {
+                    $reason = $listField === 'category_id'
+                        ? RecordPickerPolicy::categoryReason(id: $id, tree: $tree)
+                        : (\array_key_exists($id, $reasons) ? $reasons[$id] : RecordPickerPolicy::MISSING);
+                    $offered[$id] = RecordPickerPolicy::offered($reason);
+                }
+            }
+        }
+
+        $lists = [];
+
+        foreach ($held as $id => $has) {
+            $after = $listed === [] ? $has : match ($action) {
+                self::BATCH_REMOVE => array_diff($has, $listed),
+                self::BATCH_REPLACE => [...$listed, ...array_filter($has, static fn (int $record): bool => !($offered[$record] ?? false))],
+                default => [...$has, ...$listed],
+            };
+            $lists[$id] = [$has, array_values(array_unique(array_map('intval', $after)))];
+        }
+
+        return $lists;
+    }
+
+    /**
+     * Where the batch puts the labels it adds, label_place {"corner": "top-left", "list_slot": "", "item_slot": ""}: each
+     * a corner or a place the dialog offers, or empty (null or left out) for the label's own; naming one only beside
+     * label_add.
+     *
+     * @param mixed $value The field's value.
+     * @param bool $adding Whether the batch adds labels.
+     *
+     * @return array{0: array{corner: string|null, list_slot: string|null, item_slot: string|null}, 1: list<Refusal>}
+     *
+     * @since  3.0.0
+     */
+    private static function batchLabelPlaceOf(mixed $value, bool $adding): array
+    {
+        $place = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
+
+        if ($value === null) {
+            return [$place, []];
+        }
+
+        if (!\is_array($value) || ($value !== [] && array_is_list($value))) {
+            return [$place, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_LABEL_PLACE_OBJECT'), pointer: '/batch/label_place')]];
+        }
+
+        $refusals = [];
+        $named = false;
+
+        foreach (array_keys($value) as $key) {
+            if (!\array_key_exists((string) $key, $place)) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_LABEL_PLACE_KEY'), pointer: '/batch/label_place/' . $key);
+            }
+        }
+
+        foreach (array_keys($place) as $key) {
+            $sent = $value[$key] ?? null;
+
+            if ($sent === null || $sent === '') {
+                continue;
+            }
+
+            $named = true;
+            $kept = \is_string($sent) ? ItemLabels::choice(corner: $sent, listSlot: $sent, itemSlot: $sent)[$key] : null;
+
+            if ($kept === null) {
+                $refusals[] = new Refusal(code: 'invalid', sentence: Text::_($key === 'corner' ? 'COM_ALFA_BATCH_LABEL_CORNER' : 'COM_ALFA_BATCH_LABEL_SLOT'), pointer: '/batch/label_place/' . $key);
+
+                continue;
+            }
+
+            $place[$key] = $kept;
+        }
+
+        if ($named && !$adding) {
+            $refusals[] = new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_LABEL_PLACE_ALONE'), pointer: '/batch/label_place');
+        }
+
+        return [$place, $refusals];
+    }
 
     /**
      * Batch command: set the allowed users for each selected item in the
@@ -235,10 +762,11 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
-     * Batch command: set the manufacturers for each selected item in the
-     * #__alfa_items_manufacturers join table.
+     * Batch command: the manufacturers of each checked product, by the batch's action (add, remove or replace: judged
+     * with the batch's other values), an archived or trashed manufacturer a product has staying with it on a replace
+     * (batchListsAfter()).
      *
-     * @param array $value The manufacturer ids to assign (single empty value = no change).
+     * @param array $value The manufacturer ids the batch lists (a single empty value: none).
      * @param array $pks The item ids being processed.
      * @param array $contexts The context for each item.
      *
@@ -249,14 +777,16 @@ class ItemModel extends AlfaAdminModel
     protected function batchManufacturer($value, $pks, $contexts)
     {
         $app = Factory::getApplication();
+        $listed = array_values(array_filter(array_map('intval', (array) $value), static fn (int $id): bool => $id > 0));
+        $action = $this->batchActions['manufacturer_id'];
 
-        if (sizeof($value) == 1 && $value[0] == '') {
+        if ($listed === []) {
             $app->enqueueMessage(Text::_('COM_ALFA_MANUFACTURERS_NOT_CHANGED'), 'info');
 
             return true;
         }
 
-        // The batch rule (2.2.0): every item marked owed its rebuild by one statement and written in the same
+        // The batch rule: every item marked owed its rebuild by one statement and written in the same
         // transaction, so a catalogue job sees a mark only with its change; then rebuilt per chunk under its locks with
         // its mark cleared, so a request that stops after the commit leaves each item not yet rebuilt marked.
         $db = $this->alfaDriver();
@@ -264,9 +794,13 @@ class ItemModel extends AlfaAdminModel
 
         try {
             ProjectionManager::mark(itemIds: $pks);
+            // The brand is in the products' search words when the shop's search covers brand names: owed with the change.
+            if (SearchScope::fromConfig()->manufacturers) {
+                WordIndex::owe(itemIds: $pks);
+            }
 
-            foreach ($pks as $id) {
-                AlfaHelper::setAssocsToDb($id, $value, '#__alfa_items_manufacturers', 'item_id', 'manufacturer_id');
+            foreach ($this->batchListsAfter(listField: 'manufacturer_id', pks: array_map('intval', $pks), action: $action, listed: $listed) as $id => [, $after]) {
+                AlfaHelper::setAssocsToDb($id, $after, '#__alfa_items_manufacturers', 'item_id', 'manufacturer_id');
             }
 
             TransactionState::commitLevel(db: $db);
@@ -277,20 +811,161 @@ class ItemModel extends AlfaAdminModel
         }
 
         // Manufacturer ids and per-language names are copied into every item's
-        // search document, so the set membership change must be projected.
-        (new ProjectionManager())->syncItems($pks);
+        // search document, so the set membership change must be projected: now, or
+        // by the background work when the work policy leaves it there.
+        if (!(new ProjectionManager())->syncItems($pks)) {
+            $this->alfaSayCatalogueFollows();
+        }
 
-        $app->enqueueMessage(Text::_('COM_ALFA_MANUFACTURERS_SET_SUCCESSFULLY'), 'info');
+        $app->enqueueMessage(Text::_(match ($action) {
+            self::BATCH_REMOVE => 'COM_ALFA_BATCH_MANUFACTURERS_REMOVED',
+            self::BATCH_REPLACE => 'COM_ALFA_BATCH_MANUFACTURERS_REPLACED',
+            default => 'COM_ALFA_BATCH_MANUFACTURERS_ADDED',
+        }), 'info');
 
         return true;
     }
 
     /**
-     * Batch command: set the categories for each selected item in the
-     * #__alfa_items_categories join table, then clear the cache for every
-     * category affected (both the previously assigned and the newly assigned ones).
+     * Batch command: give the selected products these labels (the Products list's batch), in the corner and at the
+     * places of the card and of the product page the batch chose, each else the label's own. A product that already
+     * ticks one keeps its row, and takes the corner or the places the batch chose; what the batch left as the label's
+     * stays its own choice.
      *
-     * @param array $value The category ids to assign (single empty value = no change).
+     * @param array $value The label ids to add (a single empty value = no change).
+     * @param array $pks The item ids being processed.
+     * @param array $contexts The context for each item.
+     *
+     * @return bool True on success.
+     *
+     * @since  3.0.0
+     */
+    protected function batchLabelAdd($value, $pks, $contexts)
+    {
+        $labelIds = array_values(array_filter(array_map('intval', (array) $value), static fn (int $id): bool => $id > 0));
+
+        if ($labelIds === []) {
+            return true;
+        }
+
+        $itemIds = array_map('intval', $pks);
+        $db = $this->alfaDriver();
+        $db->transactionStart(asSavepoint: true);
+
+        try {
+            ItemLabels::add(db: $db, itemIds: $itemIds, rows: array_fill_keys($labelIds, $this->batchLabelPlace));
+            ItemLabels::place(
+                db: $db,
+                itemIds: $itemIds,
+                labelIds: $labelIds,
+                corner: $this->batchLabelPlace['corner'],
+                listSlot: $this->batchLabelPlace['list_slot'],
+                itemSlot: $this->batchLabelPlace['item_slot'],
+            );
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_ITEMS_LABELS_ADDED'), 'info');
+
+        return true;
+    }
+
+    /**
+     * Batch command: take these labels off the selected products (the Products list's batch).
+     *
+     * @param array $value The label ids to remove (a single empty value = no change).
+     * @param array $pks The item ids being processed.
+     * @param array $contexts The context for each item.
+     *
+     * @return bool True on success.
+     *
+     * @since  3.0.0
+     */
+    protected function batchLabelRemove($value, $pks, $contexts)
+    {
+        $labelIds = array_values(array_filter(array_map('intval', (array) $value), static fn (int $id): bool => $id > 0));
+
+        if ($labelIds === []) {
+            return true;
+        }
+
+        ItemLabels::remove(db: $this->alfaDriver(), itemIds: array_map('intval', $pks), labelIds: $labelIds);
+        Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_ITEMS_LABELS_REMOVED'), 'info');
+
+        return true;
+    }
+
+    /**
+     * The refusal of a save that would newly choose records their picker does not offer (RecordPickerPolicy): one
+     * archived, in the trash or gone that the product does not hold; null when the save may go on.
+     *
+     * @param string $label The language key of the field's label.
+     * @param string $table The records' table.
+     * @param string $langPk The primary column of its language tables.
+     * @param array $posted The ids the save asks for.
+     * @param array $stored The ids the product holds now.
+     *
+     * @since  3.0.0
+     */
+    private static function newChoiceRefusal(string $label, string $table, string $langPk, array $posted, array $stored): ?string
+    {
+        $reasons = RecordPickerPolicy::reasonsOf(db: Factory::getContainer()->get('DatabaseDriver'), table: $table, ids: $posted);
+        $refused = RecordPickerPolicy::refusedNew(
+            posted: $posted,
+            stored: $stored,
+            reasonOf: static fn (int $id): ?string => \array_key_exists($id, $reasons) ? $reasons[$id] : RecordPickerPolicy::MISSING,
+        );
+
+        return $refused === [] ? null : RecordPickerPolicy::refusalOf(
+            field: Text::_($label),
+            refused: $refused,
+            names: self::recordNames(table: $table, langPk: $langPk, ids: array_keys($refused)),
+        );
+    }
+
+    /**
+     * The names of records in the default content language, by id: a record without one is left out.
+     *
+     * @param string $table The records' table (#__alfa_manufacturers, #__alfa_labels).
+     * @param string $langPk The primary column of its language tables (id_manufacturer, id_label).
+     * @param int[] $ids The records.
+     *
+     * @return array<int, string>
+     *
+     * @since  3.0.0
+     */
+    private static function recordNames(string $table, string $langPk, array $ids): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+
+        return array_map('strval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
+                ->select($db->quoteName([$langPk, 'name']))
+                ->from($db->quoteName($table . '_' . MultilingualHelper::getDefaultLanguageTag()))
+                ->whereIn($db->quoteName($langPk), $ids),
+            key: $langPk,
+            column: 'name',
+        ));
+    }
+
+    /**
+     * Batch command: the categories of each checked product, by the batch's action (add, remove or replace: judged with
+     * the batch's other values, batchCategoryPlan()), and its main category: the one the batch gives, else its own; a
+     * main category is always among a product's categories, added when it is missing. An archived or trashed category
+     * a product has stays with it on a replace. Then the cache of every category the products had or have is cleared.
+     *
+     * @param array $value The category ids the batch lists (a single empty value: none).
      * @param array $pks The item ids being processed.
      * @param array $contexts The context for each item.
      *
@@ -301,41 +976,52 @@ class ItemModel extends AlfaAdminModel
     protected function batchCategory($value, $pks, $contexts)
     {
         $app = Factory::getApplication();
+        $listed = array_values(array_filter(array_map('intval', (array) $value), static fn (int $id): bool => $id > 0));
+        $action = $this->batchActions['category_id'];
+        $main = $this->batchMain;
 
-        if (sizeof($value) == 1 && $value[0] == '') {
+        if ($listed === [] && $main === 0) {
             $app->enqueueMessage(Text::_('COM_ALFA_CATEGORIES_NOT_CHANGED'), 'info');
 
             return true;
         }
 
-        // A category newly given to a product must be available (CategoryPickerPolicy): refused for the whole
-        // batch, before anything is written; a category a product already holds is kept.
-        $tree = CategoryPickerPolicy::tree();
-        $refused = [];
-
-        foreach ($pks as $id) {
-            $held = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
-            $refused += CategoryPickerPolicy::refusedNew(posted: (array) $value, stored: (array) $held, tree: $tree);
-        }
-
-        if ($refused !== []) {
-            $this->setError(CategoryPickerPolicy::refusal(refused: $refused));
-
-            return false;
-        }
-
-        // The batch rule (2.2.0), as batchManufacturer(): the marks by one statement, committed with the write.
+        // The batch rule, as batchManufacturer(): the marks by one statement, committed with the write.
         $db = $this->alfaDriver();
-        $affectedCategories = [];
+        $affectedCategories = [...$listed, $main];
         $db->transactionStart(asSavepoint: true);
 
         try {
             ProjectionManager::mark(itemIds: $pks);
+            // The categories are in the products' search words when the shop's search covers category names.
+            if (SearchScope::fromConfig()->categories) {
+                WordIndex::owe(itemIds: $pks);
+            }
 
-            foreach ($pks as $id) {
-                $oldCats = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
-                $affectedCategories = array_merge($affectedCategories, array_map('intval', $oldCats));
-                AlfaHelper::setAssocsToDb($id, $value, '#__alfa_items_categories', 'item_id', 'category_id');
+            $mains = $this->batchMainsOf(pks: array_map('intval', $pks));
+
+            foreach ($this->batchListsAfter(listField: 'category_id', pks: array_map('intval', $pks), action: $action, listed: $listed) as $id => [$held, $after]) {
+                $ownMain = $mains[$id] ?? 0;
+                $keptMain = $main > 0 ? $main : $ownMain;
+
+                // The main category is among the product's categories.
+                if ($keptMain > 0 && !\in_array($keptMain, $after, true)) {
+                    $after[] = $keptMain;
+                }
+
+                $affectedCategories = [...$affectedCategories, ...$held];
+                AlfaHelper::setAssocsToDb($id, $after, '#__alfa_items_categories', 'item_id', 'category_id');
+
+                if ($main > 0 && $main !== $ownMain) {
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->update($db->quoteName('#__alfa_items'))
+                            ->set($db->quoteName('id_category_default') . ' = :main')
+                            ->where($db->quoteName('id') . ' = :id')
+                            ->bind(':main', $main, ParameterType::INTEGER)
+                            ->bind(':id', $id, ParameterType::INTEGER),
+                    )->execute();
+                }
             }
 
             TransactionState::commitLevel(db: $db);
@@ -345,22 +1031,50 @@ class ItemModel extends AlfaAdminModel
             throw $e;
         }
 
-        // Clear cache for all affected categories (old + new)
-        $affectedCategories = array_unique(array_merge($affectedCategories, array_map('intval', $value)));
-        foreach ($affectedCategories as $catId) {
+        foreach (array_unique($affectedCategories) as $catId) {
             if ($catId > 0) {
                 CategoryHelper::clearCache($catId);
             }
         }
 
         // The item's categories feed its search document facets AND, through the
-        // default category, its inherited audience. One call for the whole batch.
-        (new ProjectionManager())->syncItems($pks);
+        // default category, its inherited audience. One call for the whole batch,
+        // now or by the background work when the work policy leaves it there.
+        if (!(new ProjectionManager())->syncItems($pks)) {
+            $this->alfaSayCatalogueFollows();
+        }
         VisibilityNotifier::changed(itemIds: $pks);
 
-        $app->enqueueMessage(Text::_('COM_ALFA_CATEGORIES_SET_SUCCESSFULLY'), 'info');
+        if ($listed !== []) {
+            $app->enqueueMessage(Text::_(match ($action) {
+                self::BATCH_REMOVE => 'COM_ALFA_BATCH_CATEGORIES_REMOVED',
+                self::BATCH_REPLACE => 'COM_ALFA_BATCH_CATEGORIES_REPLACED',
+                default => 'COM_ALFA_BATCH_CATEGORIES_ADDED',
+            }), 'info');
+        }
+
+        if ($main > 0) {
+            $app->enqueueMessage(Text::_('COM_ALFA_BATCH_CATEGORY_MAIN_SET'), 'info');
+        }
 
         return true;
+    }
+
+    /**
+     * Prepare a form this model loads: the rows of the product's own labels get the look's fields of label_look.xml
+     * (LabelLook::rows()) before anything reads them, then the forms' preparation of every Alfa edit form.
+     *
+     * @param Form $form The form.
+     * @param mixed $data The data expected for the form.
+     * @param string $group The plugin group to import.
+     *
+     * @since  3.0.0
+     */
+    protected function preprocessForm(Form $form, $data, $group = 'content')
+    {
+        LabelLook::rows(form: $form, field: 'own_labels');
+
+        parent::preprocessForm($form, $data, $group);
     }
 
     /**
@@ -392,6 +1106,9 @@ class ItemModel extends AlfaAdminModel
 
         $this->applyLowStockVisibility(form: $form);
         $this->applyStockActionGlobalLabel(form: $form);
+        $this->showShopStockMessages(form: $form);
+        $this->offerNewLabelCorner(form: $form);
+        $this->describeNewUntil(form: $form);
         $this->showQuantityRulesExactly(form: $form);
 
         // Feature plugins (`alfa` group, imported at component boot) inject
@@ -405,13 +1122,13 @@ class ItemModel extends AlfaAdminModel
                 'itemId' => (int) ($data['id'] ?? $this->getState($this->getName() . '.id', 0)),
             ]);
 
-            // A display phase (2.2.0, mode A, isolated): a listener that throws is logged and the next one runs.
+            // A display phase (broadcast, isolated): a listener that throws is logged and the next one runs.
             $plugins = AlfaPluginHelper::get();
             $plugins->importGroup('alfa');
             $plugins->dispatchIsolated($event);
         } catch (Throwable $e) {
             Log::add(
-                entry:    'onItemPrepareForm listener failed: ' . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                entry:    'onItemPrepareForm listener failed: ' . ErrorText::of($e) . "\n" . $e->getTraceAsString(),
                 priority: Log::ERROR,
                 category: 'com_alfa',
             );
@@ -445,7 +1162,7 @@ class ItemModel extends AlfaAdminModel
      */
     private function applyLowStockVisibility(Form $form): void
     {
-        $globalThreshold = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
+        $globalThreshold = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 5);
 
         // Untracked stock can never cross a threshold, so the whole cluster
         // follows manage_stock exactly like backorders and safety stock do.
@@ -468,10 +1185,10 @@ class ItemModel extends AlfaAdminModel
      * So the sentinel keeps its value and borrows only the wording: the option
      * is relabelled with Joomla's own "Use Global (x)" string, naming whatever
      * the shop is currently set to. One option, one meaning, no schema change.
-     *
-     * Deliberately applied to the model's form instance, not the XML file: the
-     * combination Studio loads that file separately, and there `-1` means
-     * "follow the ITEM", not the shop; the same label would be a lie.
+     * A variant's window names it the same ({@see ItemFieldsAdminHelper::stockActionGlobalText()}):
+     * a variant that stores `-1` skips its product and follows the shop too
+     * (VariantHelper::overlay()), and its own "As the product" choice is the
+     * one that follows the product.
      *
      * @param Form $form The item form to adjust in place.
      *
@@ -487,19 +1204,104 @@ class ItemModel extends AlfaAdminModel
         }
 
         $inherit = $xml->xpath('//field[@name="stock_action"]/option[@value="' . StockVisibilityPolicy::ACTION_INHERIT . '"]');
+        $global = ItemFieldsAdminHelper::stockActionGlobalText(options: array_map(
+            static fn (SimpleXMLElement $option): object => (object) ['value' => (string) $option['value'], 'text' => (string) $option],
+            $xml->xpath('//field[@name="stock_action"]/option') ?: [],
+        ));
 
-        if (!$inherit) {
+        if ($inherit && $global !== null) {
+            $inherit[0][0] = $global;
+        }
+    }
+
+    /**
+     * States the shop's stock messages under the product's own.
+     *
+     * An empty product message shows the shop's (Options), and an editor holds no placeholder, so the shop's text is
+     * named under each editor instead: plain and short, the HTML left out. The form instance is changed, not the XML
+     * file: the variant Studio reads that file too, and a variant's empty message is the product's, not the shop's.
+     *
+     * @param Form $form The item form to adjust in place.
+     *
+     * @since  3.0.0
+     */
+    private function showShopStockMessages(Form $form): void
+    {
+        $params = ComponentHelper::getParams('com_alfa');
+
+        foreach (['stock_low_message', 'stock_zero_message'] as $name) {
+            // A form the model already handed out keeps its line: it is not added twice.
+            if ((string) $form->getFieldAttribute(name: $name, attribute: 'type') === '' || (string) $form->getFieldAttribute(name: $name, attribute: 'translateDescription') === 'false') {
+                continue;
+            }
+
+            $stored = (string) $params->get($name, ComponentOptions::defaults()[$name] ?? '');
+            $shop = (string) HTMLHelper::_('string.truncate', $stored, 160, true, false);
+            $line = $shop === ''
+                ? Text::_('COM_ALFA_ITEM_STOCK_MESSAGE_SHOP_DEFAULT_NONE')
+                : Text::sprintf('COM_ALFA_ITEM_STOCK_MESSAGE_SHOP_DEFAULT', htmlspecialchars($shop, ENT_QUOTES, 'UTF-8'));
+
+            $form->setFieldAttribute(name: $name, attribute: 'description', value: Text::_((string) $form->getFieldAttribute(name: $name, attribute: 'description'))
+                . '<span class="d-block">' . $line . '</span>');
+            $form->setFieldAttribute(name: $name, attribute: 'translateDescription', value: 'false');
+        }
+    }
+
+    /**
+     * Offers the New label's corner on the product's Labels tab only while the label sits in the image somewhere.
+     *
+     * The label's places are the shop's (Options, General, Products) and may change with the display settings, the
+     * layout or the template, so the product's New choice names none of them. The corner's first choice names the
+     * corner the label keeps. A product's corner stays stored while the field is not offered.
+     *
+     * @param Form $form The item form to adjust in place.
+     *
+     * @since  3.0.0
+     */
+    private function offerNewLabelCorner(Form $form): void
+    {
+        // A form the model already handed out without the field keeps it out.
+        if ((string) $form->getFieldAttribute(name: 'new_label_corner', attribute: 'type') === '') {
             return;
         }
 
-        $global = (new StockVisibilityPolicy())->globalAction();
-        $named = $xml->xpath('//field[@name="stock_action"]/option[@value="' . $global . '"]');
+        $label = Labels::newLabel();
 
-        if (!$named) {
+        if ($label->inImage()) {
+            $form->setFieldAttribute(name: 'new_label_corner', attribute: 'inherit', value: $label->corner->value);
+        } else {
+            $form->removeField(name: 'new_label_corner');
+        }
+    }
+
+    /**
+     * States under New until what the product counts as new for without a date of its own: the shop's days (Options,
+     * General, Products), else none.
+     *
+     * The line is the product's state now, not a description of the field, so it stands on a line of its own, set apart.
+     *
+     * @param Form $form The item form to adjust in place.
+     *
+     * @since  3.0.0
+     */
+    private function describeNewUntil(Form $form): void
+    {
+        $name = NewProducts::UNTIL_COLUMN;
+
+        // Read on the item screen only: a REST write builds the form to filter what it sends. A form the model already
+        // handed out keeps its line: it is not added twice.
+        if (!Factory::getApplication()->isClient('administrator')
+            || (string) $form->getFieldAttribute(name: $name, attribute: 'type') === ''
+            || (string) $form->getFieldAttribute(name: $name, attribute: 'translateDescription') === 'false') {
             return;
         }
 
-        $inherit[0][0] = Text::sprintf('JGLOBAL_USE_GLOBAL_VALUE', Text::_((string) $named[0]));
+        $shopDays = NewProducts::days();
+        $line = $shopDays > 0 ? Text::plural('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_SHOP', $shopDays) : Text::_('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_NONE');
+
+        $form->setFieldAttribute(name: $name, attribute: 'description', value: Text::_((string) $form->getFieldAttribute(name: $name, attribute: 'description'))
+            . '<span class="d-block mt-1 fst-italic">' . htmlspecialchars($line, ENT_QUOTES, 'UTF-8') . '</span>');
+        $form->setFieldAttribute(name: $name, attribute: 'translateDescription', value: 'false');
     }
 
     /**
@@ -543,7 +1345,7 @@ class ItemModel extends AlfaAdminModel
         );
 
         if (empty($data)) {
-            $data = ($this->item === null ? $this->getItem() : $this->item);
+            $data = $this->getItem();
         }
 
         return $data;
@@ -582,8 +1384,29 @@ class ItemModel extends AlfaAdminModel
             $item->allowedUsers = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_items_users', 'item_id', 'user_id');
             $item->allowedUserGroups = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_items_usergroups', 'item_id', 'usergroup_id');
 
-            // The related products, in their order, as the Related tab's rows (2.2.2).
+            // The shipping and payment methods the product is shipped and paid with ([] for every method), and the
+            // choice its form shows for each.
+            foreach (MethodKind::cases() as $kind) {
+                $item->{$kind->listName()} = ItemMethods::forItems($this->getDatabase(), $kind, [(int) $item->id])[(int) $item->id]->item ?? [];
+                $item->{$kind->scopeName()} = ItemMethods::productChoice($item->{$kind->listName()});
+            }
+
+            // The related products, in their order, as the Related tab's rows.
             $item->related = RelatedItems::rows(db: $this->getDatabase(), itemId: (int) $item->id);
+
+            // The product's labels (ItemLabels): the Labels tab's ticks with their choices (by label id: on, hidden,
+            // corner, item_slot), the New label's corner and its own labels, each with its period (label_settings). Its
+            // choice for the New label is a column of the row (new_label). The labels it turns off where their
+            // categories would show them are stated apart too, as the REST API reads and writes them (hidden_labels).
+            $labelRows = ItemLabels::rowsOf(db: $this->getDatabase(), itemIds: [(int) $item->id]);
+            $item->{ItemLabels::HIDDEN_FIELD} = $labelRows['hidden'][(int) $item->id] ?? [];
+            $item->labels = ItemLabels::formValue(rows: $labelRows['ticks'][(int) $item->id] ?? [], hidden: $item->{ItemLabels::HIDDEN_FIELD});
+            $labelSettings = ItemLabels::settingsOf($item->label_settings ?? null);
+            $item->new_label_corner = $labelSettings['new']['corner'];
+            $item->own_labels = $labelSettings['own'];
+
+            // The product's own page sections, as the Sections tab's rows.
+            $item->sections = ItemSections::rows(db: $this->getDatabase(), itemId: (int) $item->id);
 
             // get media origin (cat, man, item...)
             $item->medias = MediaHelper::getMediaData(
@@ -598,20 +1421,241 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
-     * Method to save the form data.
+     * The stock figures a write states, kept only when its caller named them (one rule for every writer, the REST
+     * update included): a stock figure is an instruction to the inventory service, so one the caller did
+     * not send (a figure backfilled from the stored row, as a PATCH or a read-modify-write does) is dropped, and the
+     * derived available quantity and the edit form's rendering baseline are never taken from a caller.
+     *
+     * @api READ ONLY: an item write's data with the stock figures its caller did not name removed; hand save() the
+     *      result.
+     *
+     * @param array<string, mixed> $data The write's data.
+     * @param list<string> $sent The keys the caller named.
+     *
+     * @return array<string, mixed>
+     *
+     * @since  3.0.0
+     */
+    public static function withoutUnsentStock(array $data, array $sent): array
+    {
+        foreach (['stock', 'inventory_stock'] as $key) {
+            if (!\in_array($key, $sent, true)) {
+                unset($data[$key]);
+            }
+        }
+
+        unset($data['available_quantity'], $data['inventory_stock_baseline']);
+
+        return $data;
+    }
+
+    /**
+     * The state of the product's own prices the writer read, when it sent one ({@see self::expectPricesState()}).
+     *
+     * @since  3.0.0
+     */
+    private ?string $expectedPricesState = null;
+
+    /**
+     * Refuse the next save's prices when the product's own prices no longer have the state the writer read them in
+     * ({@see PricesState::assertUnchanged()}): the save then throws PricesStateChanged, rolled back whole.
+     *
+     * @param string $state The state the writer read.
+     *
+     * @since  3.0.0
+     */
+    public function expectPricesState(string $state): void
+    {
+        $this->expectedPricesState = $state;
+    }
+
+    /**
+     * The state of the product's stock the writer read, when it sent one ({@see self::expectStockState()}).
+     *
+     * @since  3.0.0
+     */
+    private ?string $expectedStockState = null;
+
+    /**
+     * Refuse the next save when the product's stock no longer has the state the writer read it in
+     * ({@see StockState::assertUnchanged()}): the save then throws StockStateChanged, rolled back whole.
+     *
+     * @param string $state The state the writer read.
+     *
+     * @since  3.0.0
+     */
+    public function expectStockState(string $state): void
+    {
+        $this->expectedStockState = $state;
+    }
+
+    /**
+     * The product the next save copies, when the REST API's copy names it ({@see self::expectCopyOf()}); 0 otherwise.
+     *
+     * @since  3.0.0
+     */
+    private int $copyOf = 0;
+
+    /**
+     * The next save makes a new product, a copy of that one (ItemWriteService::asCopyOf()), as the form's Save as Copy
+     * makes it; the REST API's copy route names the original this way.
+     *
+     * @param int $originalId The product copied.
+     *
+     * @since  3.0.0
+     */
+    public function expectCopyOf(int $originalId): void
+    {
+        $this->copyOf = $originalId;
+    }
+
+    /**
+     * The item screen's and the REST API's save: the request read into the item write (ItemWriteService), the one way
+     * a product is saved; its refusals stay the model's errors and its warnings are queued as messages. A copy is the
+     * product the REST API's copy names ({@see self::expectCopyOf()}), or the one the form's Save as Copy posts (task
+     * save2copy with the original's id, as Joomla's forms post it).
+     *
+     * @param array $data The form data, validated.
+     *
+     * @return bool True on success, False on error.
+     *
+     * @since  1.0.0
+     */
+    public function save($data)
+    {
+        $input = Factory::getApplication()->getInput();
+        $id = (int) ($data['id'] ?? 0);
+        $uploaded = $input->files->get('jform');
+        $write = ($id > 0 ? ItemWriteService::change(id: $id) : ItemWriteService::create())
+            ->validated(data: $data, form: $input->post->get('jform', [], 'array'))
+            ->files(files: $uploaded['uploads'] ?? [])
+            ->combinationImages(files: $uploaded['combination_images'] ?? []);
+
+        $copyOf = $this->copyOf > 0 ? $this->copyOf : (RequestScalar::cmd($input, 'task') === 'save2copy' ? RequestScalar::int($input, 'id') : 0);
+
+        if ($copyOf > 0) {
+            $write->asCopyOf(originalId: $copyOf);
+        }
+
+        if ($this->graph !== null) {
+            ($this->graph)($write);
+        }
+
+        $this->written = $write->save(model: $this);
+
+        foreach ($this->written->warnings as $warning) {
+            Factory::getApplication()->enqueueMessage($warning['message'], $warning['type']);
+        }
+
+        return $this->written->saved;
+    }
+
+    /**
+     * Store the images the variants grid's Image cells sent with the product's form, each as its variant's next image,
+     * through the store the variant's own gallery is written by (MediaHelper::saveMedia(), origin combination). Only a
+     * current variant of this product takes one: an id the product does not hold now (another product's variant, one
+     * removed or archived) stores nothing and is said. A file that did not arrive whole is said and stored nowhere; a
+     * file the store refuses (not an image of an allowed type, a plugin's refusal) is said by the store.
+     *
+     * @param int $itemId The product saved.
+     * @param array $files The files as posted, by variant id.
+     * @param ItemWriteService $write The write, for its warnings.
+     *
+     * @since  3.0.0
+     */
+    private function saveCombinationImages(int $itemId, array $files, ItemWriteService $write): void
+    {
+        $posted = [];
+
+        foreach ($files as $combinationId => $file) {
+            // A cell left empty posts no file.
+            if ((int) $combinationId > 0 && \is_array($file) && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $posted[(int) $combinationId] = $file;
+            }
+        }
+
+        if ($posted === [] || $itemId <= 0) {
+            return;
+        }
+
+        $db = $this->alfaDriver();
+        $own = array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__alfa_item_combinations'))
+                ->where($db->quoteName('item_id') . ' = ' . $itemId)
+                ->whereIn($db->quoteName('id'), array_keys($posted))
+                ->where(CombinationState::currentSql(column: $db->quoteName('state'))),
+        )->loadColumn() ?: []);
+
+        foreach ($posted as $combinationId => $file) {
+            if (!\in_array($combinationId, $own, true)) {
+                $write->warn(msg: Text::sprintf('COM_ALFA_COMBINATION_IMAGE_NOT_VARIANT', $combinationId));
+
+                continue;
+            }
+
+            if ((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || (string) ($file['tmp_name'] ?? '') === '') {
+                $write->warn(msg: Text::sprintf(
+                    'COM_ALFA_COMBINATION_IMAGE_NOT_STORED',
+                    htmlspecialchars(InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId), ENT_QUOTES, 'UTF-8'),
+                ));
+
+                continue;
+            }
+
+            // After the images the variant has: its first when it has none, as its cell offered it.
+            MediaHelper::saveMedia(
+                mediaData:    ['new-0' => [
+                    'source' => 'blob:dropped', 'thumbnail' => 'blob:dropped', 'alt' => '', 'type' => 'image',
+                    'position' => \count(MediaHelper::getMediaData(origin: 'combination', itemIDs: $combinationId)),
+                ]],
+                droppedMedia: [$file],
+                itemId:       $combinationId,
+                mediaOrigin:  'combination',
+            );
+        }
+    }
+
+    /**
+     * The product's graph a REST write sends with it (its item fields' values, options, specifications, combinations
+     * and their stock): the steps laid on the write this model's save builds, so the product and its graph are saved
+     * in one transaction ({@see ItemWriteService}).
+     *
+     * @param Closure(ItemWriteService): void $steps The steps.
+     *
+     * @since  3.0.0
+     */
+    public function expectGraph(Closure $steps): void
+    {
+        $this->graph = $steps;
+    }
+
+    /**
+     * What the last save of this model came to, for a caller that reports it (the REST API's meta.warnings).
+     *
+     * @since  3.0.0
+     */
+    public function written(): ?ItemWriteResult
+    {
+        return $this->written;
+    }
+
+    /**
+     * The item save, run by ItemWriteService::save().
      *
      * Extends the parent save() to also maintain the price index.
      *
      * CALL ORDER: the price index sync MUST be the very last step because
      * it reads all associated data committed in the steps before it:
      *
-     *   0. the item's lock and mark - the rebuild owed, recorded before any write (2.2.0)
+     *   0. the item's lock and mark - the rebuild owed, recorded before any write
      *   1. parent::save()           - writes the #__alfa_items row
      *   2. setPrices()              - writes #__alfa_items_prices rows
      *   3. setAssocsToDb() x 4     - writes categories, manufacturers, users, usergroups
      *   4. ProjectionManager        - reads everything above, writes every projection, clears the mark
      *
-     * ONE TRANSACTION (2.2.1): steps 1 to 3, with the translations, media,
+     * ONE TRANSACTION: steps 1 to 3, with the translations, media,
      * options, downloads, combinations, stock and the archive move, are committed
      * together, or rolled back together and the save answers false with the
      * sentence. Step 4, the category caches, the visibility event, onItemAfterSave
@@ -633,8 +1677,9 @@ class ItemModel extends AlfaAdminModel
      * the list's Archive is. Otherwise publish() makes the move after everything
      * else, projections included, so the inventory service judges it under its own
      * locks with what this save changed; a refusal there leaves the product where
-     * it was while the rest of the save stands, and publish() reports it as an
-     * error. A save that posts any other state for an archived product is refused
+     * it was while the rest of the save stands, and the save's warnings say why
+     * (an error, as the screen's messages and the REST API's meta.warnings read
+     * it). A save that posts any other state for an archived product is refused
      * whole: an archived product returns to the active catalogue only through
      * restoreArchived(). The row write itself never crosses the archive either
      * way (ItemTable::store()), so an archive or a restore that commits while the
@@ -651,27 +1696,31 @@ class ItemModel extends AlfaAdminModel
      * stock of an existing product is recorded by the inventory service, so every
      * cached stock verdict is rebuilt.
      *
-     * @param array $data The form data.
+     * @internal ItemWriteService::save() runs it: an extension saves a product through the service.
+     *
+     * @param ItemWriteService $write The write: the data, the form as posted, the uploaded files, a copy's original.
      *
      * @return bool True on success, False on error.
      *
-     * @since  1.0.0
+     * @since  3.0.0
      */
-    public function save($data)
+    public function write(ItemWriteService $write): bool
     {
-        $app = Factory::getApplication();
-        $input = $app->getInput();
+        $data = $write->data();
         $table = $this->getTable();
 
         // Recover the per-language flat keys (e.g. name_en_gb) and other undeclared
         // keys the form filter drops, without overwriting any validated field or
         // resurrecting the housekeeping fields the form unsets. Recovered
         // per-language values are safehtml-cleaned like their base field.
-        $rawData = $input->post->get('jform', [], 'array');
+        $rawData = $write->form();
         $form = $this->getForm(data: $data, loadData: false) ?: null;
         $data = MultilingualHelper::mergeValidatedFormData(validated: $data, raw: $rawData, form: $form);
 
         $pk = (int) ($data['id'] ?? (int) $this->getState($this->getName() . '.id'));
+
+        // The SKUs the product and its combinations hold before the save: one they keep is never refused for it.
+        $skusBefore = SkuIndex::skusOf(itemId: $pk);
 
         // STOCK INTENT. The stock field never writes a column: a posted figure is an
         // instruction to the inventory service, applied after the row save. A shop
@@ -708,20 +1757,21 @@ class ItemModel extends AlfaAdminModel
         // Inventory POLICY columns (config, not quantities), written explicitly
         // after the save. The backorder action is stored in the one normalised
         // form every reader resolves: an action, '' to follow the shop, or NULL for
-        // anything else. An empty safety stock persists as NULL (the global default).
+        // anything else (a product that has none, saved by a write that does not name it, keeps NULL). An empty
+        // safety stock persists as NULL (the global default).
         $policyValues = null;
 
         if (\array_key_exists('backorder', $data) || \array_key_exists('min_qty', $data)) {
             $policyValues = [
-                'backorder' => BackorderPolicy::normaliseStoredValue(value: $data['backorder'] ?? ''),
+                'backorder' => $pk > 0 && !isset($data['backorder']) ? null : BackorderPolicy::normaliseStoredValue(value: $data['backorder'] ?? ''),
                 'min_qty' => trim((string) ($data['min_qty'] ?? '')) === '' ? null : (float) $data['min_qty'],
             ];
         }
 
         unset($data['backorder'], $data['min_qty']);
 
-        // A negative dimension or weight is stored as 0. One the save leaves out (a REST write that does not send
-        // it) is not touched: a new item takes the column's default, an existing one keeps what it has (2.2.1).
+        // The form refuses a negative dimension or weight; data that comes past it is stored as 0. One the save leaves
+        // out (a REST write that does not send it) is not touched: a new item takes the column's default, an existing one keeps what it has.
         foreach (['width', 'height', 'depth', 'weight'] as $measure) {
             if (isset($data[$measure]) && $data[$measure] < 0) {
                 $data[$measure] = 0;
@@ -732,7 +1782,7 @@ class ItemModel extends AlfaAdminModel
             ['robots' => $data['robots'] ?? ''],
         );
 
-        $newDropped = $input->files->get('jform')['uploads'] ?? [];
+        $newDropped = $write->uploads();
 
         // A NEW category of the product, or a new default category, must be available (not archived or trashed,
         // not inside an archived or trashed category); a category the product already holds is kept.
@@ -743,7 +1793,7 @@ class ItemModel extends AlfaAdminModel
                 . ' WHERE ' . $db->quoteName('id') . ' = ' . $pk,
             )->loadResult()
             : 0;
-        $categoryRefusal = CategoryPickerPolicy::refusalForSave(
+        $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
             recordId:     $pk,
             posted:       array_merge((array) ($data['categories'] ?? []), [(int) ($data['id_category_default'] ?? 0)]),
             table:        '#__alfa_items_categories',
@@ -752,26 +1802,124 @@ class ItemModel extends AlfaAdminModel
         );
 
         if ($categoryRefusal !== null) {
-            return $this->refuseSave(messages: [$categoryRefusal]);
+            return $this->refuseSave(messages: [$categoryRefusal], pointer: '/categories');
         }
 
-        // RELATED PRODUCTS (2.2.2), judged before the transaction: the product itself, a product named twice or one that
-        // does not exist is refused and nothing is saved. A copy has no id yet, so none of its rows can name it. A form
-        // with no row carries no list, which empties the links as it empties the other lists.
-        $relatedIds = RelatedItems::posted(posted: $data['related'] ?? []);
-        $relatedRefusals = RelatedItems::refusals(db: $db, itemId: $pk, ids: $relatedIds);
+        // A NEW manufacturer of the product must be one its picker offers (RecordPickerPolicy): never one archived or
+        // in the trash; one the product holds is kept whatever its state.
+        $manufacturerRefusal = \array_key_exists('manufacturers', $data) ? self::newChoiceRefusal(
+            label: 'COM_ALFA_FORM_LBL_MANUFACTURERS',
+            table: '#__alfa_manufacturers',
+            langPk: 'id_manufacturer',
+            posted: (array) $data['manufacturers'],
+            stored: $pk > 0 ? (array) AlfaHelper::getAssocsFromDb($pk, '#__alfa_items_manufacturers', 'item_id', 'manufacturer_id') : [],
+        ) : null;
+
+        if ($manufacturerRefusal !== null) {
+            return $this->refuseSave(messages: [$manufacturerRefusal], pointer: '/manufacturers');
+        }
+
+        // A row of the Sections tab may newly replace only a page section its Replaces picker offers: not one archived
+        // or in the trash, nor one whose categories do not reach the categories the product has after this save, where
+        // the row would not show. A section a stored row replaces is kept.
+        $sectionsRefused = ItemSections::refusedNewReplacing(
+            db: $db,
+            posted: $data['sections'] ?? [],
+            stored: ItemSections::rows(db: $db, itemId: $pk),
+            categoryIds: array_map('intval', [
+                (int) ($data['id_category_default'] ?? $storedDefault),
+                ...(\array_key_exists('categories', $data) ? (array) $data['categories'] : (array) ($pk > 0 ? AlfaHelper::getAssocsFromDb($pk, '#__alfa_items_categories', 'item_id', 'category_id') : [])),
+            ]),
+        );
+
+        if ($sectionsRefused !== []) {
+            return $this->refuseSave(messages: [RecordPickerPolicy::refusalOf(
+                field: Text::_('COM_ALFA_FORM_LBL_ITEM_SECTIONS'),
+                refused: $sectionsRefused,
+                names: PageSectionRecords::pickerNames(db: $db, ids: array_keys($sectionsRefused)),
+            )], pointer: '/sections');
+        }
+
+        // RELATED PRODUCTS, judged before the transaction: a link the product cannot take (itself, a product named
+        // twice or one that does not exist, a combination or a value that is not the linked product's) is refused and
+        // nothing is saved. A copy has no id yet, so none of its rows can name it. A form with no row carries no list,
+        // which empties the links as it empties the other lists.
+        $relatedLinks = RelatedItems::posted(posted: $data['related'] ?? []);
+        $relatedRefusals = RelatedItems::refusals(db: $db, itemId: $pk, links: $relatedLinks);
 
         if ($relatedRefusals !== []) {
-            return $this->refuseSave(messages: $relatedRefusals);
+            $this->setError(new RelatedLinksRefusedException(refusals: $relatedRefusals));
+
+            return false;
         }
 
-        // A thumbnail the gallery names must be an image file of the media folders (2.2.1, MediaHelper::thumbnailRefusals()):
+        // THE SHIPPING AND PAYMENT LISTS, judged before the transaction (ItemMethods): "only these" with no method
+        // chosen is refused, never stored as every method, and so is a method the form does not offer.
+        foreach (MethodKind::cases() as $kind) {
+            $methodsRefusal = \array_key_exists($kind->scopeName(), $data)
+                ? ItemMethods::choiceRefusal(
+                    db: $this->alfaDriver(),
+                    kind: $kind,
+                    choice: (string) $data[$kind->scopeName()],
+                    ids: $data[$kind->listName()] ?? [],
+                    held: $pk > 0 ? (ItemMethods::forItems($this->alfaDriver(), $kind, [$pk])[$pk]->item ?? []) : [],
+                )
+                : null;
+
+            if ($methodsRefusal !== null) {
+                $this->setError($methodsRefusal);
+
+                return false;
+            }
+        }
+
+        // THE LABELS, judged before the transaction (ItemLabels): the labels the product ticks with their corners and
+        // places of the product page, and its own labels with the New label's corner, which travel with the row as its
+        // label_settings column (the New label's choice is a column of the row, new_label); an own label whose period
+        // ends before it starts is refused and nothing is saved. A write that posts no ticks leaves them as they are;
+        // one that posts none of the settings' fields leaves the column as it is.
+        $labelRows = \array_key_exists('labels', $data) ? ItemLabels::posted(labels: $data['labels']) : null;
+        $labelsHidden = \array_key_exists('labels', $data) ? ItemLabels::hiddenPosted(labels: $data['labels']) : null;
+        $labelSettingsKeys = ['new_label_corner', 'own_labels'];
+
+        // A label newly ticked must be one the Labels tab offers (RecordPickerPolicy): never one archived or in the
+        // trash. One the product ticks is kept, whatever its state, until it is unticked.
+        $labelRefusal = $labelRows !== null ? self::newChoiceRefusal(
+            label: 'COM_ALFA_FORM_LBL_ITEM_LABELS',
+            table: '#__alfa_labels',
+            langPk: 'id_label',
+            posted: array_keys($labelRows),
+            stored: $pk > 0 ? array_keys(ItemLabels::forItems(db: $this->alfaDriver(), itemIds: [$pk])[$pk] ?? []) : [],
+        ) : null;
+
+        if ($labelRefusal !== null) {
+            return $this->refuseSave(messages: [$labelRefusal], pointer: '/labels');
+        }
+
+        if (array_intersect_key($data, array_flip($labelSettingsKeys)) !== []) {
+            // A write that posts some of the fields (a REST PATCH, a New label corner not offered) keeps the stored
+            // values of the others.
+            $stored = ItemLabels::settingsOf($pk > 0 && array_diff($labelSettingsKeys, array_keys($data)) !== [] ? ($this->getItem($pk)->label_settings ?? null) : null);
+            $data[ItemLabels::SETTINGS_COLUMN] = ItemLabels::settingsPosted(
+                newCorner: \array_key_exists('new_label_corner', $data) ? $data['new_label_corner'] : $stored['new']['corner'],
+                own:       \array_key_exists('own_labels', $data) ? $data['own_labels'] : $stored['own'],
+            );
+            $labelRefusals = ItemLabels::refusals(settings: $data[ItemLabels::SETTINGS_COLUMN]);
+
+            if ($labelRefusals !== []) {
+                return $this->refuseSave(messages: $labelRefusals, pointer: '/own_labels');
+            }
+        }
+
+        unset($data['new_label_corner'], $data['own_labels']);
+
+        // A thumbnail the gallery names must be an image file of the media folders (MediaHelper::thumbnailRefusals()):
         // a save naming any other is refused before anything is written, from the form and the API alike, so the
         // gallery keeps the thumbnails it stores.
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            return $this->refuseSave(messages: $thumbnailRefusals);
+            return $this->refuseSave(messages: $thumbnailRefusals, pointer: '/media', escaped: true);
         }
 
         // PRE-FLIGHT: every stock, tracking and combination refusal that can be
@@ -787,24 +1935,87 @@ class ItemModel extends AlfaAdminModel
             stockBaseline:  $stockBaseline,
         );
 
+        // The stock figures the write sends, else its switch of tracking, which the plan refused.
         if ($stockPlan['refusals'] !== []) {
-            return $this->refuseSave(messages: $stockPlan['refusals']);
+            return $this->refuseSave(messages: $stockPlan['refusals'], pointer: $stockProvided ? '/stock' : ($locationStock !== null ? '/inventory_stock' : '/manage_stock'), escaped: true);
         }
 
-        // A price row of a deleted place is never widened to every place (2.2.1).
+        // A price row of a deleted place is never widened to every place.
         if ($pk > 0 && \is_array($data['prices'] ?? null)) {
             $widened = PriceRowPlaces::widenedFromDeleted(itemId: $pk, combinationId: null, rows: $data['prices']);
 
             if ($widened !== []) {
-                return $this->refuseSave(messages: [PriceRowPlaces::refusal(widened: $widened)]);
+                return $this->refuseSave(messages: [PriceRowPlaces::refusal(widened: $widened)], pointer: '/prices');
+            }
+        }
+
+        // A price is stored exactly as typed: a row whose figure is not a number, or has more decimals or digits
+        // than the column holds, is refused here, naming the row, before anything is written.
+        $priceRefusals = self::priceRefusals(rows: \is_array($data['prices'] ?? null) ? $data['prices'] : []);
+
+        if ($priceRefusals !== []) {
+            return $this->refuseSave(messages: $priceRefusals, pointer: '/prices', escaped: true);
+        }
+
+        // The variants' price cells a screen posts with the product's prices, and nothing else of the variants (the
+        // items list's price window): judged by the grid's own rule before anything is written.
+        $priceCells = $pk > 0 ? ItemFieldsAdminHelper::priceCells(payload: \is_array($data['combination_price_cells'] ?? null) ? $data['combination_price_cells'] : []) : [];
+
+        if ($priceCells !== []) {
+            // Judged against the product's prices as this save leaves them.
+            $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $priceCells, deletedCombinationIds: '', productRows: \is_array($data['prices'] ?? null) ? $data['prices'] : null);
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: array_values($cellRefusals), pointer: '/combination_price_cells', escaped: true);
+            }
+        }
+
+        // The variants' stock cells a screen posts alone (the items list's stock window): judged by the grid's own rule
+        // before anything is written.
+        $stockCells = $pk > 0 ? ItemFieldsAdminHelper::stockCells(payload: \is_array($data['combination_stock_cells'] ?? null) ? $data['combination_stock_cells'] : []) : [];
+
+        if ($stockCells !== []) {
+            $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $stockCells, deletedCombinationIds: '');
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: array_values($cellRefusals), pointer: '/combination_stock_cells', escaped: true);
+            }
+        }
+
+        // The variants' stock by location a screen posts alone on a shop with several locations (the stock window): judged
+        // by the variant's Edit window's own rule before anything is written.
+        $locationCells = $pk > 0 ? ItemFieldsAdminHelper::locationStockCells(payload: \is_array($data['combination_location_stock'] ?? null) ? $data['combination_location_stock'] : []) : [];
+
+        if ($locationCells !== []) {
+            $cellRefusals = ItemFieldsAdminHelper::locationStockRefusals(itemId: $pk, cells: $locationCells);
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: $cellRefusals, pointer: '/combination_location_stock', escaped: true);
+            }
+        }
+
+        // The variants' SKU boxes a screen posts beside their prices or stock (the items list's windows): only the SKUs
+        // changed on the page, a malformed one refused here before anything is written. A SKU another product or variant
+        // holds is refused by the registry at the end of the save, as the variants grid's is.
+        $skuCells = $pk > 0 ? ItemFieldsAdminHelper::changedSkus(
+            itemId: $pk,
+            cells: ItemFieldsAdminHelper::skuCells(payload: \is_array($data['combination_sku_cells'] ?? null) ? $data['combination_sku_cells'] : []),
+        ) : [];
+
+        if ($skuCells !== []) {
+            $cellRefusals = ItemFieldsAdminHelper::skuRefusals(itemId: $pk, skus: $skuCells, markup: true);
+
+            if ($cellRefusals !== []) {
+                return $this->refuseSave(messages: $cellRefusals, pointer: '/combination_sku_cells', escaped: true);
             }
         }
 
         // The posted quantity rules, parsed exactly and normalised in $data.
-        $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form);
+        $ruleAt = null;
+        $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form, at: $ruleAt);
 
         if ($ruleRefusals !== []) {
-            return $this->refuseSave(messages: $ruleRefusals);
+            return $this->refuseSave(messages: $ruleRefusals, pointer: $ruleAt ?? '/quantity_min', escaped: true);
         }
 
         // A move into the archive is made by publish() at the end of the save, never
@@ -813,7 +2024,7 @@ class ItemModel extends AlfaAdminModel
         $archiveMove = $this->postedArchiveMove(pk: $pk, data: $data);
 
         if ($archiveMove !== null && $archiveMove !== CombinationState::ARCHIVED) {
-            return $this->refuseSave(messages: [Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', $pk)]);
+            return $this->refuseSave(messages: [Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', $pk)], pointer: '/state');
         }
 
         if ($archiveMove === CombinationState::ARCHIVED && $pk > 0) {
@@ -824,11 +2035,11 @@ class ItemModel extends AlfaAdminModel
                     key:      'COM_ALFA_ITEM_ARCHIVE_STOCK_HELD',
                     itemId:   $pk,
                     blockers: $blockers,
-                )]);
+                )], pointer: '/state', escaped: true);
             }
 
             if (!$this->projectionsAgree(itemId: $pk)) {
-                return $this->refuseSave(messages: [Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE')]);
+                return $this->refuseSave(messages: [Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE')], pointer: '/state');
             }
         }
 
@@ -854,12 +2065,37 @@ class ItemModel extends AlfaAdminModel
         // URL ALIASES, judged before anything is written: a save that would put this product
         // on another one's address in any language is refused; an address it already shared
         // is kept and said after the save. A copy takes its own aliases, generated.
-        if (RequestScalar::cmd($input, 'task') === 'save2copy') {
+        if ($write->isCopy()) {
+            // A SKU names one product: a copy of a product keeps none of the SKU its original holds, and says so. The
+            // registry names the unit that holds it; a SKU the registry never took (a duplicate kept from before it) is
+            // the original's own when the copy still carries it, compared as the registry compares (letter case aside).
+            $copiedSku = trim((string) ($data['sku'] ?? ''));
+            $skuHolder = $copiedSku === '' ? null : SkuIndex::holder(sku: $copiedSku);
+
+            if ($skuHolder === null && $copiedSku !== '') {
+                $originalSku = trim((string) $db->setQuery(
+                    $db->getQuery(true)
+                        ->select($db->quoteName('sku'))
+                        ->from($db->quoteName('#__alfa_items'))
+                        ->where($db->quoteName('id') . ' = ' . $write->copyOf()),
+                )->loadResult());
+                $skuHolder = mb_strtolower($originalSku) === mb_strtolower($copiedSku) ? new SkuUnit(itemId: $write->copyOf(), combinationId: 0) : null;
+            }
+
+            if ($skuHolder !== null) {
+                $data['sku'] = '';
+                $write->warn(msg: Text::sprintf(
+                    'COM_ALFA_SKU_COPY_LEFT_EMPTY',
+                    SkuIndex::shown(sku: $copiedSku),
+                    htmlspecialchars(InventoryUnitException::labelFor(itemId: $skuHolder->itemId, combinationId: $skuHolder->combinationId), ENT_QUOTES, 'UTF-8'),
+                ));
+            }
+
             $data = MultilingualHelper::releaseCopiedAliases(
                 data:              $data,
                 tableName:         '#__alfa_items',
                 primaryColumnName: 'id_item',
-                originalId:        RequestScalar::int($input, 'id'),
+                originalId:        $write->copyOf(),
                 aliasFields:       MultilingualAliasConfig::FIELDS['#__alfa_items'],
             );
         }
@@ -873,7 +2109,7 @@ class ItemModel extends AlfaAdminModel
         );
 
         if ($aliasClashes['refuse'] !== []) {
-            return $this->refuseSave(messages: $aliasClashes['refuse']);
+            return $this->refuseSave(messages: $aliasClashes['refuse'], pointer: $aliasClashes['at'], escaped: true);
         }
 
         // A new item's rebuild mark travels in its insert (an existing item's is written right before the save).
@@ -881,7 +2117,7 @@ class ItemModel extends AlfaAdminModel
             $data['projection_dirty_at'] = ProjectionManager::markNow();
         }
 
-        // Alfa's before-save is asked before the item's lock and transaction (2.1.4, design 0.2), so its listeners run
+        // Alfa's before-save is asked before the item's lock and transaction, so its listeners run
         // under neither. Plugin code still runs inside the transaction: Joomla's onContentBeforeSave (in
         // AdminModel::save()), Joomla's Table events and the media plugins' events of the image writes
         // (onAlfaMediaValidate, onAlfaMediaBeforeProcess, onAlfaMediaAfterProcess). What such a listener writes on this
@@ -898,8 +2134,9 @@ class ItemModel extends AlfaAdminModel
         // inside it): DDL commits implicitly.
         MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_items', primaryColumnName: 'id_item', data: $data);
         ItemFieldsAdminHelper::ensureCombinationLangSchema();
+        ItemSections::ensureSchema();
 
-        // The rebuild this save owes is recorded before its first write (2.2.0): an existing item's mark in a
+        // The rebuild this save owes is recorded before its first write: an existing item's mark in a
         // statement of its own right before the transaction, a new item's in its insert. The item's lock is taken right
         // before the mark and held through the save's commit and the rebuild of step 4, so no other rebuild clears the
         // mark while this save is still to commit. A save that dies leaves the mark, which a tick turns into the
@@ -908,7 +2145,7 @@ class ItemModel extends AlfaAdminModel
         $itemLock = new IndexRebuildLock();
         $locked = $pk > 0 ? array_keys($itemLock->acquire(itemIds: [$pk]), IndexRebuildLock::GRANTED, true) : [];
 
-        // ONE TRANSACTION for the whole save (2.2.1): the row, its translations, media, prices, categories,
+        // ONE TRANSACTION for the whole save: the row, its translations, media, prices, categories,
         // manufacturers, audiences, options, downloads, combinations, stock and archive move are committed together,
         // or none of them is. What follows a save (the catalogue rebuild, the category caches, the visibility event,
         // onItemAfterSave, and Joomla's and Alfa's after-save events) runs at its commit and never after a rollback.
@@ -923,6 +2160,9 @@ class ItemModel extends AlfaAdminModel
         try {
             if ($pk > 0) {
                 ProjectionManager::mark(itemIds: [$pk]);
+                // Its search words are owed with the save: a search reads it live until the rebuild of step 4 writes
+                // them (a new item has none yet).
+                WordIndex::owe(itemIds: [$pk]);
             }
 
             $db->transactionStart(true);
@@ -964,7 +2204,7 @@ class ItemModel extends AlfaAdminModel
                     $trackingError = $refusal;
                 }
 
-                $this->reportTrackingChange(itemId: $currentId, result: $trackingChange, error: $trackingError);
+                $this->reportTrackingChange(itemId: $currentId, result: $trackingChange, error: $trackingError, write: $write);
             }
 
             // MULTILINGUAL: persist per-language translations (name, alias, short_desc,
@@ -979,7 +2219,7 @@ class ItemModel extends AlfaAdminModel
             );
 
             foreach ($aliasClashes['warn'] as $warning) {
-                $app->enqueueMessage($warning, 'warning');
+                $write->warn($warning, 'warning');
             }
 
             if (!empty($data['media'])) {
@@ -991,6 +2231,7 @@ class ItemModel extends AlfaAdminModel
                     itemId:         $currentId,
                     mediaOrigin:    $this->name,
                     customFileName: $data['alias_' . $defaultLangTag] ?? '',
+                    copiedFrom:     $write->isCopy() ? $write->copyOf() : 0,
                 );
             }
 
@@ -1016,7 +2257,26 @@ class ItemModel extends AlfaAdminModel
             // non-array), because [] means "delete every price row". Without the
             // coalesce a body that omits prices raised an undefined-key warning
             // straight into the API's JSON response.
+            // Prices changed since the writer read them are refused, under a lock on them until the commit.
+            if ($this->expectedPricesState !== null && $pk > 0) {
+                PricesState::assertUnchanged(db: $db, itemId: $pk, expected: $this->expectedPricesState);
+            }
+
+            // Stock that moved since the writer read it is refused, under a lock on its records until the commit.
+            if ($this->expectedStockState !== null && $pk > 0) {
+                StockState::assertUnchanged(db: $db, itemId: $pk, expected: $this->expectedStockState);
+            }
+
             $this->setPrices($currentId, $data['prices'] ?? null);
+
+            if (\is_array($data['prices'] ?? null)) {
+                // The price check's stored result is out of date from this change: one write, no check here.
+                PriceAuditStore::markStale(db: $db);
+            }
+
+            // What the product sells for or has to sell may have changed with this save (its prices, its own fields,
+            // its combinations): recorded in the save's transaction, for the REST API's filter[changed_since].
+            CommerceChange::mark(db: $db, itemIds: [$currentId]);
 
             // Step 3: save all associations
             // Get old categories BEFORE overwriting so we can clear their cache too
@@ -1035,28 +2295,39 @@ class ItemModel extends AlfaAdminModel
             AlfaHelper::setAssocsToDb($currentId, $data['allowedUsers'] ?? [], '#__alfa_items_users', 'item_id', 'user_id');
             AlfaHelper::setAssocsToDb($currentId, $data['allowedUserGroups'] ?? [], '#__alfa_items_usergroups', 'item_id', 'usergroup_id');
 
-            // The related products, in the posted order (2.2.2): each written only while its product exists, so a
-            // product deleted since the check above leaves no link.
-            RelatedItems::replace(db: $db, itemId: (int) $currentId, ids: $relatedIds);
+            // The shipping and payment methods the product is shipped and paid with: every method (no row) or the
+            // chosen ones. A write that does not post a kind's choice leaves its list as it is.
+            foreach (MethodKind::cases() as $kind) {
+                if (\array_key_exists($kind->scopeName(), $data)) {
+                    ItemMethods::replace(
+                        db:            $db,
+                        kind:          $kind,
+                        itemId:        (int) $currentId,
+                        combinationId: 0,
+                        methodIds:     ItemMethods::posted(kind: $kind, choice: (string) $data[$kind->scopeName()], ids: $data[$kind->listName()] ?? [], combination: false),
+                    );
+                }
+            }
 
-            // ITEM FIELDS: no wizard step; option values are ADDED via the
-            // picker popup (item.addOptions), informational values save via
-            // their popup (item.saveFieldSettings), combinations via the
-            // explicit generator. The item save persists the LIST edits:
-            // option deltas + deferred option removals (variants-grid mechanics).
-            ItemFieldsAdminHelper::saveItemOptions(
-                itemId:          $currentId,
-                payload:         (array) ($data['options'] ?? []),
-                deletedValueIds: (string) ($data['deleted_option_value_ids'] ?? ''),
-            );
-            ItemFieldsAdminHelper::deleteItemInfoValues(
-                itemId:          $currentId,
-                deletedValueIds: (string) ($data['deleted_info_value_ids'] ?? ''),
-            );
-            ItemFieldsAdminHelper::saveItemInfoOrder(
-                itemId:          $currentId,
-                orderedValueIds: (array) ($data['info_values'] ?? []),
-            );
+            // The related products, in the posted order: each written only while its product (and its combination)
+            // exists, so one deleted since the check above leaves no link.
+            RelatedItems::replace(db: $db, itemId: (int) $currentId, links: $relatedLinks);
+
+            // The labels, as the Labels tab posted them: those given one by one and those it turns off.
+            if ($labelRows !== null) {
+                ItemLabels::replace(db: $db, itemId: (int) $currentId, rows: $labelRows, hidden: $labelsHidden);
+            }
+
+            // The product's own page sections, as the Sections tab posted them: a form with no row carries no list,
+            // which empties them as it empties the other lists; a REST PATCH and a change built in code that leave the
+            // key out keep the stored rows (ItemWriteService::KEPT_WHEN_ABSENT lays them back, as the related products).
+            ItemSections::replace(db: $db, itemId: (int) $currentId, rows: ItemSections::posted($data['sections'] ?? []));
+
+            // ITEM FIELDS: options and specifications are ADDED by their pickers (item.addOptions, item.addInfoValues),
+            // combinations by the generator. The item save writes the LIST edits through the one way they are written
+            // (ItemOptionService): the options' price changes, order and removals, and the specifications' removals
+            // and order. A refused option list leaves both lists as they were and says why; the rest of the save stands.
+            $this->saveOptionLists(itemId: (int) $currentId, data: $data, write: $write);
             // Per-item GROUP order: the option/info field groups, dragged by header.
             ItemFieldsAdminHelper::saveItemFieldOrder(
                 itemId:          $currentId,
@@ -1096,6 +2367,21 @@ class ItemModel extends AlfaAdminModel
                     defaultId:              (string) ($data['combinations_default'] ?? ''),
                     deletedCombinationIds:  (string) ($data['deleted_combination_ids'] ?? ''),
                 );
+
+                // The variants' price cells alone, judged before the transaction.
+                ItemFieldsAdminHelper::savePriceCells(itemId: $currentId, payload: $priceCells);
+
+                // The variants' stock cells alone, judged before the transaction, through the stock ledger.
+                ItemFieldsAdminHelper::saveStockCells(itemId: $currentId, payload: $stockCells);
+
+                // The variants' stock by location alone, likewise, by the variant's Edit window's writer; a variant it
+                // did not apply (it stopped keeping stock meanwhile) is said as a warning.
+                foreach (ItemFieldsAdminHelper::saveLocationStockCells(itemId: $currentId, cells: $locationCells) as $notApplied) {
+                    Factory::getApplication()->enqueueMessage($notApplied, 'warning');
+                }
+
+                // The variants' changed SKUs alone; the registry below judges them with the rest of the product's.
+                ItemFieldsAdminHelper::writeSkus(itemId: $currentId, skus: $skuCells);
             } catch (RuntimeException $combinationError) {
                 if ($levelLost()) {
                     throw $combinationError;
@@ -1103,16 +2389,21 @@ class ItemModel extends AlfaAdminModel
 
                 Log::add(
                     entry:    'Item ' . $currentId . ' saved, but its combination changes were refused: '
-                              . $combinationError->getMessage(),
+                              . ErrorText::of($combinationError),
                     priority: Log::ERROR,
                     category: 'com_alfa.inventory',
                 );
 
-                $app->enqueueMessage(
-                    msg:  Text::sprintf('COM_ALFA_ITEM_SAVED_VARIANTS_NOT_CHANGED', $combinationError->getMessage()),
+                $write->warn(
+                    msg:  Text::sprintf('COM_ALFA_ITEM_SAVED_VARIANTS_NOT_CHANGED', self::reasonOf(failure: $combinationError)),
                     type: 'error',
                 );
             }
+
+            // VARIANT IMAGES: an image dropped in a variant's Image cell of the grid travels with the product's form and
+            // is stored here, with the product, as the variant's next image. A form closed without saving sent
+            // nothing, so nothing of it was ever written.
+            $this->saveCombinationImages(itemId: (int) $currentId, files: $write->combinationUploads(), write: $write);
 
             // STOCK ADAPTER (see the extraction above): converge the item-level
             // unit to the changed figures through the kernel. It runs only for a
@@ -1155,7 +2446,7 @@ class ItemModel extends AlfaAdminModel
 
                     Log::add(
                         entry:    'Item ' . $currentId . ' saved, but its stock could not be adjusted: '
-                                  . $stockError->getMessage(),
+                                  . ErrorText::of($stockError),
                         priority: Log::ERROR,
                         category: 'com_alfa.inventory',
                     );
@@ -1163,14 +2454,14 @@ class ItemModel extends AlfaAdminModel
                     // Stock reserved after the pre-flight is refused by the kernel under
                     // the record's lock; the operator reads the floor it keeps. Its
                     // sentence is complete, so it follows the saved notice whole.
-                    $app->enqueueMessage(
+                    $write->warn(
                         msg:  match (true) {
                             $stockError instanceof InventoryIntegrityException => $this->inventoryRefusalMessage(error: $stockError),
                             $stockError instanceof InventoryReservedFloorException => Text::sprintf(
                                 'COM_ALFA_ITEM_SAVED_STOCK_NOT_CHANGED',
                                 $this->inventoryRefusalMessage(error: $stockError),
                             ),
-                            default => Text::sprintf('COM_ALFA_ITEM_SAVED_STOCK_REFUSED', $stockError->getMessage()),
+                            default => Text::sprintf('COM_ALFA_ITEM_SAVED_STOCK_REFUSED', self::reasonOf(failure: $stockError)),
                         },
                         type: 'error',
                     );
@@ -1201,7 +2492,7 @@ class ItemModel extends AlfaAdminModel
 
                     Log::add(
                         entry:    'Item ' . $currentId . ' saved, but its sale rule change was not recorded: '
-                                  . $recordError->getMessage(),
+                                  . ErrorText::of($recordError),
                         priority: Log::ERROR,
                         category: 'com_alfa.inventory',
                     );
@@ -1209,17 +2500,26 @@ class ItemModel extends AlfaAdminModel
             }
 
             // The move into the archive held out of the row write, made as the list
-            // makes it, inside this save's transaction; publish() reports a refusal and
-            // removes an archived product from the projections.
+            // makes it, inside this save's transaction; publish() removes an archived
+            // product from the projections. A refused move leaves the product where it
+            // was while the rest of the save stands: the save's warning says why.
             $archived = false;
 
             if ($archiveMove !== null) {
                 $moved = [$currentId];
 
                 $archived = $this->publish(pks: $moved, value: $archiveMove);
+
+                if (!$archived) {
+                    $write->warn(msg: (string) $this->getError(), type: 'error');
+                }
             }
 
-            // What follows the save, once it has committed (2.2.1).
+            // The product's SKUs and its combinations' in the registry, in this transaction: a SKU another product or
+            // variant holds refuses the save, and nothing of it is kept.
+            SkuIndex::keep(itemId: $currentId, before: $skusBefore);
+
+            // What follows the save, once it has committed.
             PostCommit::defer(
                 db: $db,
                 label: 'the item save of #' . $currentId,
@@ -1258,14 +2558,14 @@ class ItemModel extends AlfaAdminModel
                             'isNew' => $pk <= 0,
                         ]);
 
-                        // An after phase (2.2.0, mode A, isolated).
+                        // An after phase (broadcast, isolated).
                         $plugins = AlfaPluginHelper::get();
                         $plugins->importGroup('alfa');
                         $plugins->dispatchIsolated($event);
                     } catch (Throwable $e) {
                         Log::add(
                             entry:    'onItemAfterSave listener failed for item ' . $currentId . ': '
-                                      . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                                      . ErrorText::of($e) . "\n" . $e->getTraceAsString(),
                             priority: Log::ERROR,
                             category: 'com_alfa',
                         );
@@ -1281,13 +2581,38 @@ class ItemModel extends AlfaAdminModel
             // existing item, written before it, stays and is cleared by the next rebuild.
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
+            // A SKU in use is the merchant's to change: the refusal is said as it is, never as a failed save.
+            if ($e instanceof SkuInUseException) {
+                $this->setError(RefusedException::ofModel(refusal: $e->refusal));
+
+                return false;
+            }
+
+            // Prices or stock changed since they were read: the writer is told so, by the refusal itself.
+            if ($e instanceof PricesStateChanged || $e instanceof StockStateChanged) {
+                throw $e;
+            }
+
+            // Another write held the same rows (two creates of one SKU at once): nothing was kept, and the same save
+            // sent again finds them free, so the caller is told to send it again rather than that the save failed.
+            if (MysqlError::busy(error: $e)) {
+                $this->setError(new ItemSaveBusyException(
+                    refusal: new Refusal(code: 'busy', sentence: Text::_('COM_ALFA_ITEM_SAVE_BUSY'), status: Refusal::CONFLICT),
+                    previous: $e,
+                ));
+
+                return false;
+            }
+
             Log::add(
-                entry:    'Item ' . ($pk > 0 ? '#' . $pk : '(new)') . ' was not saved; its save was rolled back: ' . $e->getMessage(),
+                entry:    'Item ' . ($pk > 0 ? '#' . $pk : '(new)') . ' was not saved; its save was rolled back: ' . ErrorText::of($e),
                 priority: Log::ERROR,
                 category: 'com_alfa',
             );
 
-            return $this->refuseSave(messages: [Text::_('COM_ALFA_ITEM_SAVE_ROLLED_BACK')]);
+            $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ITEM_SAVE_ROLLED_BACK'), previous: $e));
+
+            return false;
         } finally {
             $itemLock->release(itemIds: $locked);
         }
@@ -1306,7 +2631,7 @@ class ItemModel extends AlfaAdminModel
      *
      * Non-fatal: sync failures are logged but never block the publish operation.
      *
-     * THE BATCH RULE (2.2.0). The products the write changes (those not in the target state yet) are marked owed
+     * THE BATCH RULE. The products the write changes (those not in the target state yet) are marked owed
      * their rebuild by one statement (per 1,000 ids) in the state write's transaction, then rebuilt or removed a chunk of 100 at a time under the items' locks, each mark cleared
      * by compare-and-set: a request that stops after the commit leaves every item not yet rebuilt marked for the
      * catalogue job. A batch takes no lock before its mark: it cannot hold a thousand locks.
@@ -1336,20 +2661,18 @@ class ItemModel extends AlfaAdminModel
      *
      * @param array $pks An array of item primary keys.
      * @param int $value The target state: 1=publish, 0=unpublish, 2=archive, -2=trash.
-     * @param bool $queueRefusal Also show a refusal in the message queue: the list's
-     *                           state tasks report only a count, never the model error.
-     *                           delete() reports it through its own error instead.
      *
-     * @return bool True on success.
+     * @return bool True on success; false when nothing was changed, the model's error saying why.
      *
      * @since  1.0.0
      */
-    public function publish(&$pks, $value = 1, bool $queueRefusal = true)
+    public function publish(&$pks, $value = 1)
     {
         $value = (int) $value;
         $db = $this->alfaDriver();
         $requested = (array) $pks;
         $ids = array_values(array_filter(array_map('intval', $requested), static fn (int $pk): bool => $pk > 0));
+        $result = false;
 
         // A selection that crosses nothing is written in the transaction that
         // locked its rows and read their states. One that crosses goes to the
@@ -1365,11 +2688,16 @@ class ItemModel extends AlfaAdminModel
                 $crossing = $this->archiveCrossing(ids: $ids, value: $value);
 
                 if ($crossing === []) {
-                    // The batch rule (2.2.0): the items marked owed their rebuild by one statement in the state
+                    // The batch rule: the items marked owed their rebuild by one statement in the state
                     // write's transaction, so the change is never committed unmarked.
                     $this->markChanging(ids: $ids, value: $value);
                     // Let Joomla handle the actual state change in the database
                     $result = parent::publish(pks: $pks, value: $value);
+
+                    // Whether the products sell changed with their state (filter[changed_since]).
+                    if ($result) {
+                        CommerceChange::mark(db: $db, itemIds: $ids);
+                    }
                 }
 
                 TransactionState::commitLevel(db: $db);
@@ -1385,15 +2713,8 @@ class ItemModel extends AlfaAdminModel
 
             // Any state but the archive, asked for an archived product: refused whole.
             if ($value !== CombinationState::ARCHIVED) {
-                $refusal = Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', implode(', #', $crossing));
+                $refusal = Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', StaffWords::few($crossing, ', #'));
                 $this->setError(error: $refusal);
-
-                if ($queueRefusal) {
-                    Factory::getApplication()->enqueueMessage(msg: $refusal, type: 'error');
-                }
-
-                // Nothing changed: an empty list keeps the list's state task from reporting a count.
-                $pks = [];
 
                 return false;
             }
@@ -1453,20 +2774,11 @@ class ItemModel extends AlfaAdminModel
                 }
 
                 // The state write reported its own reason; nothing changed.
-                $pks = [];
-
                 return false;
             }
 
             if ($refusal !== null) {
                 $this->setError(error: $refusal);
-
-                if ($queueRefusal) {
-                    Factory::getApplication()->enqueueMessage(msg: $refusal, type: 'error');
-                }
-
-                // Nothing changed: an empty list keeps the list's state task from reporting a count.
-                $pks = [];
 
                 return false;
             }
@@ -1493,8 +2805,11 @@ class ItemModel extends AlfaAdminModel
         $projectionManager = new ProjectionManager();
 
         if ((int) $value === 1) {
-            // Re-published: rebuild the batch's projection rows so the items re-enter the catalog.
-            $projectionManager->syncItems(itemIds: $itemIds);
+            // Re-published: rebuild the batch's projection rows so the items re-enter the catalog, now or by the
+            // background work when the work policy leaves them there.
+            if (!$projectionManager->syncItems(itemIds: $itemIds)) {
+                $this->alfaSayCatalogueFollows();
+            }
         } else {
             // Unpublished, trashed or archived: remove them from the catalog immediately.
             $projectionManager->deleteForItems(itemIds: $itemIds);
@@ -1513,12 +2828,24 @@ class ItemModel extends AlfaAdminModel
         // Cleared unconditionally rather than only for items that have
         // categories: clearCache() cleans the whole group in one call whatever
         // id it is given, over-invalidating is harmless, and under-invalidating
-        // is the defect being fixed. Measured on the demo: a trashed product
-        // kept being counted (34 served against 33 recomputed), and a DELETED
-        // one kept its place too.
+        // keeps a trashed or deleted product counted.
         CategoryHelper::clearCache();
 
         return true;
+    }
+
+    /**
+     * A product featured or taken off the featured ones from the list changed a field of its own: it is marked changed
+     * (filter[changed_since]) in the transaction of the change, as its save marks it.
+     *
+     * @param int[] $ids The products whose flag changed.
+     *
+     *
+     * @since  3.0.0
+     */
+    protected function featuredChanged(array $ids): void
+    {
+        CommerceChange::mark(db: $this->alfaDriver(), itemIds: $ids);
     }
 
     /**
@@ -1646,7 +2973,7 @@ class ItemModel extends AlfaAdminModel
                     // archived, the detail goes to the log, and the request goes on.
                     Log::add(
                         entry:    'Product ' . $itemId . ' was not restored to the active catalogue: '
-                                  . $e::class . ': ' . $e->getMessage(),
+                                  . $e::class . ': ' . ErrorText::of($e),
                         priority: Log::ERROR,
                         category: 'com_alfa.inventory',
                     );
@@ -1721,7 +3048,7 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
-     * Mark owed their rebuild the products a state write is about to change (2.2.0, the batch rule): those whose state
+     * Mark owed their rebuild the products a state write is about to change (the batch rule): those whose state
      * is not the target yet, read in the write's transaction, by one statement per 1,000 ids. A product already in the
      * target state is left out of the write by the framework (AdminModel::publish()) and out of the rebuild after it,
      * so it is not marked either.
@@ -1813,12 +3140,14 @@ class ItemModel extends AlfaAdminModel
      * @param array $data The save data; each posted rule is replaced by its exact
      *                    canonical form (NULL for no maximum).
      * @param Form|null $form The item form, for the field labels.
+     * @param string|null $at Set to the JSON pointer of the rule refused (/quantity_min, /quantity_step,
+     *                        /quantity_max).
      *
      * @return list<string> The refusals; empty when the rules may be saved.
      *
      * @since  2.0.0
      */
-    private function quantityRuleRefusals(int $pk, array &$data, ?Form $form): array
+    private function quantityRuleRefusals(int $pk, array &$data, ?Form $form, ?string &$at = null): array
     {
         $posted = array_values(array_filter(
             self::QUANTITY_RULES,
@@ -1861,6 +3190,7 @@ class ItemModel extends AlfaAdminModel
             if (!$blank && ($parsed === null || QuantityDecimal::isNegative(a: $parsed))) {
                 $label = $form instanceof Form ? (string) $form->getFieldAttribute(name: $rule, attribute: 'label') : '';
                 $refusals[] = Text::sprintf('COM_ALFA_ITEM_QUANTITY_RULE_INVALID', Text::_($label !== '' ? $label : $rule));
+                $at ??= '/' . $rule;
 
                 continue;
             }
@@ -1897,6 +3227,8 @@ class ItemModel extends AlfaAdminModel
             return [];
         }
 
+        // The rules together refuse: the first one this save changed is the field.
+        $at = '/' . $changed[0];
         $reason = $this->quantityRuleReason(
             min:  $rules['quantity_min'],
             step: $rules['quantity_step'],
@@ -2035,6 +3367,85 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
+     * The item screen's Options and Informational lists saved with the product, through ItemOptionService: each option
+     * still on the product takes its posted price change (an operation without a numeric amount, or a fixed amount's
+     * base outside start and final, is no price change, as the list's inputs mean it) and its posted place; the options
+     * removed in the list go; the specifications removed in the list go and the others take their posted order (one
+     * not posted keeps its place after them). The two lists are written as two steps: a refused option list leaves the
+     * specifications' changes standing, as the screen saves them apart.
+     *
+     * @param int $itemId The product.
+     * @param array $data The save's data: options, deleted_option_value_ids, info_values, deleted_info_value_ids.
+     * @param ItemWriteService $write The write, told the refusals.
+     *
+     * @since  3.0.0
+     */
+    private function saveOptionLists(int $itemId, array $data, ItemWriteService $write): void
+    {
+        $ids = static fn (mixed $list): array => array_values(array_unique(array_filter(array_map('intval', \is_array($list) ? $list : explode(',', (string) $list)), static fn (int $id): bool => $id > 0)));
+        $current = array_column(ItemOptionService::options(itemId: $itemId), 'value_id');
+        $deleted = array_values(array_intersect($ids($data['deleted_option_value_ids'] ?? ''), $current));
+        $options = ItemOptionService::of(itemId: $itemId);
+        $order = [];
+
+        if ($deleted !== []) {
+            $options->remove(valueIds: $deleted);
+        }
+
+        foreach ((array) ($data['options'] ?? []) as $valueId => $delta) {
+            $valueId = (int) $valueId;
+
+            // A row of an option no longer on the product (removed elsewhere since the form was drawn) is passed over.
+            if (!\in_array($valueId, $current, true) || \in_array($valueId, $deleted, true)) {
+                continue;
+            }
+
+            $delta = (array) $delta;
+            $operation = \in_array($delta['operation'] ?? '', ItemOptionService::OPERATIONS, true) ? (string) $delta['operation'] : null;
+            $amount = trim((string) ($delta['amount'] ?? ''));
+
+            if ($amount === '' || !is_numeric($amount)) {
+                $operation = null;
+            }
+
+            $applyOn = \in_array($delta['apply_on'] ?? '', ItemOptionService::APPLY_ON, true) ? (string) $delta['apply_on'] : null;
+            $options->change(valueId: $valueId, operation: $operation, amount: $operation === null ? null : $amount, applyOn: $applyOn);
+            $order[] = $valueId;
+        }
+
+        if ($order !== []) {
+            $options->order(valueIds: $order);
+        }
+
+        $result = $options->save();
+
+        if (!$result->saved) {
+            foreach ($result->refusals as $refusal) {
+                $write->warn($refusal->markup(), 'error');
+            }
+
+            $write->warn(Text::_('COM_ALFA_ITEM_OPTIONS_NOT_SAVED'), 'error');
+        }
+
+        $specifications = array_column(ItemOptionService::specifications(itemId: $itemId), 'value_id');
+        $removed = $ids($data['deleted_info_value_ids'] ?? '');
+        $posted = $ids($data['info_values'] ?? []);
+
+        if ($removed === [] && $posted === []) {
+            return;
+        }
+
+        $kept = array_values(array_diff($specifications, $removed));
+        $result = ItemOptionService::of(itemId: $itemId)
+            ->informational(valueIds: array_merge(array_values(array_intersect($posted, $kept)), array_values(array_diff($kept, $posted))))
+            ->save();
+
+        foreach ($result->refusals as $refusal) {
+            $write->warn($refusal->markup(), 'error');
+        }
+    }
+
+    /**
      * Apply the item form's changed stock figures through the inventory kernel.
      *
      * Extracted so the caller can catch a kernel refusal without swallowing
@@ -2111,49 +3522,46 @@ class ItemModel extends AlfaAdminModel
             return;
         }
 
-        $db = $this->alfaDriver();
-        $unapplied = false;
+        // One adjustment, the changed figures its lines: every location converges, or none does.
+        $adjustment = InventoryCommands::adjust()->source(type: 'catalog_edit', id: $itemId)->by(context: InventoryContext::ambient());
 
-        $db->transactionStart(asSavepoint: true);
-
-        try {
-            $service->lockItemStock(itemId: $itemId);
-
-            foreach ($targets as $locationId => $target) {
-                $applied = $service->adjustTo(
-                    itemId:        $itemId,
-                    combinationId: null,
-                    locationId:    (int) $locationId,
-                    target:        $target,
-                    sourceType:    'catalog_edit',
-                    sourceId:      $itemId,
-                    context:       InventoryContext::ambient(),
-                );
-
-                // Null means the product is no longer a stock unit of its own.
-                if ($applied === null) {
-                    $unapplied = true;
-
-                    break;
-                }
-            }
-
-            // The change stands whole or not at all: what the locations already
-            // converged would announce is discarded with a change that does not.
-            if ($unapplied) {
-                TransactionState::rollBackLevel(db: $db, failure: new RuntimeException('The product is no longer a stock unit of its own.'));
-            } else {
-                TransactionState::commitLevel(db: $db);
-            }
-        } catch (Throwable $e) {
-            TransactionState::rollBackLevel(db: $db, failure: $e);
-
-            throw $e;
+        foreach ($targets as $locationId => $target) {
+            $adjustment->set(itemId: $itemId, combinationId: null, locationId: (int) $locationId, quantity: (float) $target);
         }
 
-        if ($unapplied) {
+        $outcome = $adjustment->apply();
+
+        if ($outcome->applied) {
+            return;
+        }
+
+        // The product is no longer a stock unit of its own.
+        if ($outcome->unapplied) {
             throw new RuntimeException($this->unappliedStockReason(itemId: $itemId));
         }
+
+        // A figure the save's own check passed and the stock records refuse now: the floor in the inventory service's
+        // own sentence, any other reason in the save's words.
+        foreach ($outcome->problemsAsStated() as $problem) {
+            if (($problem['code'] ?? '') === 'reserved_floor') {
+                throw new InventoryReservedFloorException(
+                    itemId: $itemId,
+                    combinationId: 0,
+                    locationId: (int) $problem['location_id'],
+                    onHand: (float) $problem['on_hand'],
+                    reserved: (float) $problem['reserved'],
+                    requested: (float) $problem['requested'],
+                    minimum: (float) $problem['minimum'],
+                    command: 'adjust',
+                );
+            }
+        }
+
+        if ($outcome->problems !== []) {
+            throw new RuntimeException(implode(' ', $this->targetRefusals(problems: $outcome->problemsAsStated())));
+        }
+
+        throw $outcome->failure ?? new RuntimeException($this->unappliedStockReason(itemId: $itemId));
     }
 
     /**
@@ -2442,6 +3850,8 @@ class ItemModel extends AlfaAdminModel
                 itemId:                $pk,
                 payload:               (array) ($data['combinations'] ?? []),
                 deletedCombinationIds: (string) ($data['deleted_combination_ids'] ?? ''),
+                // The grid's price cells, judged against the product's prices as this save leaves them.
+                productRows:           \is_array($data['prices'] ?? null) ? $data['prices'] : null,
             ));
         }
 
@@ -2614,12 +4024,10 @@ class ItemModel extends AlfaAdminModel
     /**
      * Merchant messages for the problems InventoryService::validateTargets() found.
      *
-     * A unit with no stock records behind its figures, and a unit held until its
-     * figures are repaired, are worded by the integrity refusal's own text with the
-     * figures the problem carries. A figure below what active reservations hold on
-     * the location's stock record is worded by the reservation floor refusal's own
-     * text, which names the product as typed in the back office and is therefore
-     * escaped here, once, for the screen and the API that show it.
+     * A location, the integrity of the unit's figures and the reservation floor are
+     * worded as every stock editor words them, the names in them escaped once for the
+     * screen ({@see InventoryCommands::problemText()}); the codes of the whole product
+     * are worded here.
      *
      * @param array $problems Each {location_id, code}; for the integrity codes the stock
      *                        and available figures; for the reservation floor the item,
@@ -2631,67 +4039,22 @@ class ItemModel extends AlfaAdminModel
      */
     private function targetRefusals(array $problems): array
     {
-        if ($problems === []) {
-            return [];
-        }
-
-        $db = $this->getDatabase();
-        $locationIds = [];
-
-        foreach ($problems as $problem) {
-            $locationId = (int) (((array) $problem)['location_id'] ?? 0);
-
-            if ($locationId > 0) {
-                $locationIds[$locationId] = $locationId;
-            }
-        }
-
-        $titles = [];
-
-        if ($locationIds !== []) {
-            foreach ($db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'title']))
-                    ->from($db->quoteName('#__alfa_inventory_locations'))
-                    ->whereIn($db->quoteName('id'), array_values($locationIds)),
-            )->loadObjectList() ?: [] as $location) {
-                $titles[(int) $location->id] = (string) $location->title;
-            }
-        }
-
+        $titles = $problems === [] ? [] : InventoryCommands::locationTitles();
         $messages = [];
 
         foreach ($problems as $problem) {
             $problem = (array) $problem;
-            $locationId = (int) ($problem['location_id'] ?? 0);
             $code = (string) ($problem['code'] ?? '');
-            $label = $titles[$locationId] ?? ('#' . $locationId);
 
-            $messages[] = match ($code) {
-                'location_disabled' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_LOCATION_DISABLED', $label),
-                'not_a_location' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_NOT_A_LOCATION', '#' . $locationId),
-                'negative_floor' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_NEGATIVE', $label),
-                'ledger_missing',
-                'integrity_held' => InventoryIntegrityException::refusalText(
-                    stock:     isset($problem['stock']) ? (float) $problem['stock'] : null,
-                    available: isset($problem['available']) ? (float) $problem['available'] : null,
-                    held:      $code === 'integrity_held',
-                ),
+            $messages[] = InventoryCommands::problemText(
+                itemId:        (int) ($problem['item_id'] ?? 0),
+                combinationId: (int) ($problem['combination_id'] ?? 0),
+                problem:       $problem,
+                titles:        $titles,
+            ) ?? match ($code) {
                 'not_tracked' => Text::sprintf('COM_ALFA_ITEM_STOCK_NOT_APPLIED', Text::_('COM_ALFA_COMBI_STOCK_REASON_UNTRACKED')),
                 'identity_gone' => Text::sprintf('COM_ALFA_ITEM_STOCK_NOT_APPLIED', Text::_('COM_ALFA_COMBI_STOCK_REASON_GONE')),
                 'item_archived' => Text::sprintf('COM_ALFA_ITEM_STOCK_NOT_APPLIED', Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED')),
-                'reserved_floor' => htmlspecialchars(
-                    string:   InventoryReservedFloorException::refusalText(
-                        itemId:        (int) ($problem['item_id'] ?? 0),
-                        combinationId: (int) ($problem['combination_id'] ?? 0),
-                        locationId:    $locationId,
-                        onHand:        (float) ($problem['on_hand'] ?? 0.0),
-                        reserved:      (float) ($problem['reserved'] ?? 0.0),
-                        requested:     (float) ($problem['requested'] ?? 0.0),
-                    ),
-                    flags:    ENT_QUOTES,
-                    encoding: 'UTF-8',
-                ),
                 default => $code,
             };
         }
@@ -2712,23 +4075,22 @@ class ItemModel extends AlfaAdminModel
      * @param int $itemId The saved product.
      * @param array|null $result What InventoryService::changeTracking() returned; null when it threw.
      * @param Throwable|null $error What it threw, or null.
-     *
+     * @param ItemWriteService $write The write, whose warnings the save's caller shows (the screen's messages, the
+     *                                REST API's meta.warnings).
      *
      * @since  2.0.0
      */
-    private function reportTrackingChange(int $itemId, ?array $result, ?Throwable $error): void
+    private function reportTrackingChange(int $itemId, ?array $result, ?Throwable $error, ItemWriteService $write): void
     {
-        $app = Factory::getApplication();
-
         if ($error !== null) {
             Log::add(
                 entry:    'Item ' . $itemId . ' saved, but its stock tracking was not changed: '
-                          . $error->getMessage(),
+                          . ErrorText::of($error),
                 priority: Log::ERROR,
                 category: 'com_alfa.inventory',
             );
 
-            $app->enqueueMessage(
+            $write->warn(
                 msg:  Text::sprintf(
                     'COM_ALFA_ITEM_SAVED_TRACKING_REFUSED',
                     $this->inventoryRefusalMessage(error: $error),
@@ -2740,7 +4102,7 @@ class ItemModel extends AlfaAdminModel
         }
 
         if ((int) ($result['kept_rows'] ?? 0) > 0) {
-            $app->enqueueMessage(
+            $write->warn(
                 msg:  Text::sprintf(
                     'COM_ALFA_INVENTORY_TRACKING_OFF_STOCK_KEPT',
                     (int) $result['kept_rows'],
@@ -2784,8 +4146,8 @@ class ItemModel extends AlfaAdminModel
                 ),
                 InventoryTrackingException::TARGET => $this->targetRefusals(
                     problems: [['location_id' => (int) $error->locationId, 'code' => (string) $error->targetCode]],
-                )[0] ?? $error->getMessage(),
-                default => $error->getMessage(),
+                )[0] ?? ErrorText::of($error),
+                default => ErrorText::of($error),
             };
         }
 
@@ -2801,7 +4163,20 @@ class ItemModel extends AlfaAdminModel
             return htmlspecialchars(string: $error->operatorMessage(), flags: ENT_QUOTES, encoding: 'UTF-8');
         }
 
-        return $error->getMessage();
+        return self::reasonOf(failure: $error);
+    }
+
+    /**
+     * Why a part of a save was not done, for the sentence that says the rest was saved: the words of what refused it,
+     * or, for a failure of the database, that the log says why (the caller has written it there).
+     *
+     * @param Throwable $failure What stopped the part.
+     *
+     * @since  3.0.0
+     */
+    private static function reasonOf(Throwable $failure): string
+    {
+        return MysqlError::stopped($failure) ? Text::_('COM_ALFA_LOG_SAYS_WHY') : ErrorText::of($failure);
     }
 
     /**
@@ -2824,6 +4199,85 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
+     * The posted price rows a save refuses, each named by its row: a price or custom discount the DECIMAL(24,8)
+     * columns cannot store (not a number, more than eight decimals, or more than sixteen digits before the point), a
+     * custom discount on the price that is above the price, a price that would go below zero (PriceFloor: a price or a
+     * sale below zero, a variant's decrease by more than 100% or by more than the product's lowest price, an amount
+     * written with a sign), and a period whose end is not after its start.
+     *
+     * @param array $rows jform[prices] as the item screen's pre-save hook hands them, or the REST API's rows: the
+     *                    dates as stored, UTC text.
+     * @param array{net: string, final: string}|null $lowest The product's lowest price (PriceFloor::lowestOf()), for a
+     *                                                       variant's rows, each judged on its own base; null
+     *                                                       judges no decrease by an amount.
+     *
+     * @return string[] One refusal per figure, sale or period refused.
+     *
+     * @since  3.0.0
+     */
+    public static function priceRefusals(array $rows, ?array $lowest = null): array
+    {
+        $refusals = [];
+        $position = 0;
+        $shown = static fn (mixed $typed): string => htmlspecialchars(\is_scalar($typed) ? (string) $typed : '', ENT_QUOTES, 'UTF-8');
+
+        foreach ($rows as $row) {
+            $position++;
+            $row = \is_array($row) ? $row : [];
+            $figures = [];
+
+            foreach (['value', 'override_value'] as $column) {
+                $typed = $row[$column] ?? null;
+
+                try {
+                    $figures[$column] = StoredDecimal::ofTyped($typed);
+                } catch (InvalidArgumentException) {
+                    $refusals[] = Text::sprintf('COM_ALFA_ITEM_PRICE_INVALID', $position, $shown($typed));
+                }
+            }
+
+            // A custom discount on the price is a lower price, so a sale above the price is refused. A pinned final
+            // price is judged on its own, and an adjust row (the variant window's, or the REST API's mode) carries no sale.
+            $mode = ($row['_mode'] ?? $row['mode'] ?? 'price') === 'adjust' ? 'adjust' : 'price';
+            $pins = \in_array($row['override_type'] ?? '', ['start', 'final'], true) ? $row['override_type'] : 'start';
+
+            if (
+                $mode === 'price' && $pins === 'start' && isset($figures['value'], $figures['override_value'])
+                && ExactAmount::of($figures['override_value'])->compare(ExactAmount::of($figures['value'])) > 0
+            ) {
+                $refusals[] = Text::sprintf('COM_ALFA_PRICES_SALE_ABOVE_BASE', $position, $shown($row['override_value']), $shown($row['value']));
+            }
+
+            // A price comes down to zero, never below.
+            if ($mode === 'price') {
+                foreach (['value' => 'COM_ALFA_PRICES_VALUE_BELOW_ZERO', 'override_value' => 'COM_ALFA_PRICES_SALE_BELOW_ZERO'] as $column => $key) {
+                    if (isset($figures[$column]) && PriceFloor::belowZero(figure: $figures[$column])) {
+                        $refusals[] = Text::sprintf($key, $position, $shown($row[$column]));
+                    }
+                }
+            } elseif (isset($figures['value'])) {
+                // The base the change is taken off: the net price, or the final price with the product's tax.
+                $target = (string) ($row['adjust_target'] ?? $row['override_type'] ?? 'start') === 'final' ? 'final' : 'start';
+                $refusal = PriceFloor::changeRefusal(operation: \is_string($row['operation'] ?? null) ? $row['operation'] : null, figure: $figures['value'], lowest: $lowest, target: $target);
+
+                if ($refusal !== null) {
+                    $refusals[] = match ($refusal) {
+                        PriceFloor::PERCENT => Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', $position, $shown($row['value'])),
+                        PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', $position, $shown($row['value']), $shown(PriceFloor::shownLowest(lowest: (array) $lowest, target: $target))),
+                        default => Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', $position, $shown($row['value'])),
+                    };
+                }
+            }
+
+            if (!PublishPeriod::endsAfterStart(start: $row['publish_up'] ?? null, end: $row['publish_down'] ?? null)) {
+                $refusals[] = Text::sprintf('COM_ALFA_PRICES_PERIOD_END_BEFORE_START', $position);
+            }
+        }
+
+        return $refusals;
+    }
+
+    /**
      * Refuse a save before anything is written.
      *
      * The refusals are reported once, through the model error: the edit form's
@@ -2831,16 +4285,17 @@ class ItemModel extends AlfaAdminModel
      * with it.
      *
      * @param list<string> $messages The refusals.
+     * @param string $pointer The field they refuse, as a JSON pointer into the write's body
+     *                        ({@see self::refuseField()}).
+     * @param bool $escaped Whether the refusals are written for a page, the names in them already escaped.
      *
      * @return bool Always false.
      *
      * @since  2.0.0
      */
-    private function refuseSave(array $messages): bool
+    private function refuseSave(array $messages, string $pointer, bool $escaped = false): bool
     {
-        $this->setError(error: implode(' ', $messages));
-
-        return false;
+        return $this->refuseField(pointer: $pointer, sentence: implode(' ', $messages), escaped: $escaped);
     }
 
     /**
@@ -2991,9 +4446,31 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
-     * A product's name in the staff member's language, for a refusal that names it (UX-42); its number when it has none.
+     * Refuse a delete by the item rule that stops it: the refusal is a DeleteRefusedException, as the category,
+     * payment method and currency models refuse theirs, so the back office prints the same sentence as before and the
+     * REST delete answers 409 with it. Before, the sentence was a plain error, which the REST delete answered as a
+     * server fault (500).
+     *
+     * The exception's message is safe to print as HTML (the back office prints it so) and its plain sentence is what the
+     * REST delete answers: a sentence of plain text, which can carry a product's name, is escaped for the message; one
+     * already escaped for the screen (the stock held message, the archive's refusal) is unescaped for the plain text.
+     *
+     * @param string $sentence The refusal.
+     * @param bool $escaped Whether the sentence is already escaped for HTML.
+     *
+     * @since  3.0.0
+     */
+    private function refuseDelete(string $sentence, bool $escaped = false): void
+    {
+        $this->setError($escaped
+            ? new DeleteRefusedException($sentence, html_entity_decode($sentence, ENT_QUOTES | ENT_HTML5, 'UTF-8'))
+            : DeleteRefusedException::of(sentence: $sentence));
+    }
+
+    /**
+     * A product's name in the staff member's language, for a refusal that names it; its number when it has none.
      * The one rule for naming a product to staff: the item's own refusals, the Related tab's refusals and the title of
-     * its product picker (2.2.2).
+     * its product picker.
      *
      * @param int $itemId The product.
      *
@@ -3052,10 +4529,7 @@ class ItemModel extends AlfaAdminModel
         $db = $this->alfaDriver();
 
         // Permission first: a refused user never reaches the stock checks.
-        if (!$this->canDelete((object) [])) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -3078,17 +4552,17 @@ class ItemModel extends AlfaAdminModel
             $blockers = $service->retirementBlockers(itemId: $pk, combinationIds: null);
 
             if ($blockers !== []) {
-                $this->setError(error: $this->stockHeldMessage(
+                $this->refuseDelete(sentence: $this->stockHeldMessage(
                     key:      'COM_ALFA_ITEM_DELETE_STOCK_HELD',
                     itemId:   $pk,
                     blockers: $blockers,
-                ));
+                ), escaped: true);
 
                 return false;
             }
 
             if (!$this->projectionsAgree(itemId: $pk)) {
-                $this->setError(error: Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE'));
+                $this->refuseDelete(sentence: Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE'));
 
                 return false;
             }
@@ -3111,7 +4585,11 @@ class ItemModel extends AlfaAdminModel
         if ($orderHistory !== []) {
             $archive = array_keys($orderHistory);
 
-            if (!$this->publish(pks: $archive, value: CombinationState::ARCHIVED, queueRefusal: false)) {
+            // The archive's refusal (stock that arrived, or figures that diverged, after the read-only check above) is
+            // a refusal of the delete, answered 409 over the REST API with its sentence, as every other delete refusal.
+            if (!$this->publish(pks: $archive, value: CombinationState::ARCHIVED)) {
+                $this->refuseDelete(sentence: (string) ($this->getError() ?: Text::_('JLIB_APPLICATION_ERROR_DELETE')), escaped: true);
+
                 return false;
             }
 
@@ -3177,13 +4655,13 @@ class ItemModel extends AlfaAdminModel
         // is kept.
         $deletePks = $existing === [] ? $pks : $existing;
 
-        // Every delete veto, Alfa's and Joomla's, before the transaction and its locks (2.1.4, design 0.2): no plugin code
+        // Every delete veto, Alfa's and Joomla's, before the transaction and its locks: no plugin code
         // runs under them.
         if (!$this->alfaAskBeforeDelete(pks: (array) $deletePks)) {
             return false;
         }
 
-        // EACH PRODUCT'S REBUILD LOCK FIRST (2.2.0, A-C18-13), the one a save takes before its mark (C8), ascending and
+        // EACH PRODUCT'S REBUILD LOCK FIRST, the one a save takes before its mark, ascending and
         // with its wait, then the transaction, and the locks given back only once the transaction and what follows it
         // have ended: a rebuild or a save of a product being deleted waits for the delete and then finds the product
         // gone, at any isolation level. A lock not granted in its wait refuses the delete before anything is touched.
@@ -3194,7 +4672,7 @@ class ItemModel extends AlfaAdminModel
 
         if ($busy !== []) {
             $itemLock->release(itemIds: $locked);
-            $this->setError(error: Text::sprintf('COM_ALFA_ITEM_DELETE_BUSY', self::nameForStaff(itemId: (int) $busy[0]), (int) $busy[0]));
+            $this->refuseDelete(sentence: Text::sprintf('COM_ALFA_ITEM_DELETE_BUSY', self::nameForStaff(itemId: (int) $busy[0]), (int) $busy[0]));
 
             return false;
         }
@@ -3205,6 +4683,10 @@ class ItemModel extends AlfaAdminModel
             $db->transactionStart(true);
 
             try {
+                // A discount whose last named product is in the set would reach every product its other parts take
+                // in: the delete is refused, naming the rules.
+                RuleScopeGuard::assertScopesSurvive(db: $db, axis: RuleScopeGuard::AXIS_ITEM, ids: $existing);
+
                 foreach ($existing as $pk) {
                     $service->lockItemStock(itemId: $pk);
 
@@ -3213,7 +4695,7 @@ class ItemModel extends AlfaAdminModel
 
                         // Every close of this level discards what was deferred inside it.
                         TransactionState::rollBackLevel(db: $db, failure: new RuntimeException($refusal));
-                        $this->setError(error: $refusal);
+                        $this->refuseDelete(sentence: $refusal);
 
                         return false;
                     }
@@ -3227,10 +4709,10 @@ class ItemModel extends AlfaAdminModel
                     );
                 }
 
-                // THE PRICE INDEX ROWS GO THROUGH ITS WRITER, BEFORE THE PRODUCT ROWS (2.2.0, A-C18-5): the foreign key
+                // THE PRICE INDEX ROWS GO THROUGH ITS WRITER, BEFORE THE PRODUCT ROWS: the foreign key
                 // would otherwise take them with the product, and nothing would announce them. Inside this transaction, so
                 // the event follows its commit and a delete rolled back announces nothing.
-                // Its failure fails the delete (A-C18-14): nothing is removed behind the event's back.
+                // Its failure fails the delete: nothing is removed behind the event's back.
                 if ($existing !== []) {
                     try {
                         (new PriceIndexSyncService())->deleteForItems(
@@ -3270,7 +4752,7 @@ class ItemModel extends AlfaAdminModel
 
                 if ($surviving > 0) {
                     TransactionState::rollBackLevel(db: $db, failure: new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_DELETE')));
-                    $this->setError(error: Text::_('JLIB_APPLICATION_ERROR_DELETE'));
+                    $this->setError(error: new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_DELETE')));
 
                     return false;
                 }
@@ -3292,15 +4774,23 @@ class ItemModel extends AlfaAdminModel
                     )->execute();
                 }
 
+                // Their SKUs are free again.
+                SkuIndex::forget(itemIds: array_map('intval', $deletePks));
+
                 TransactionState::commitLevel(db: $db);
+            } catch (ScopeDeleteRefusedException $refused) {
+                TransactionState::rollBackLevel(db: $db, failure: $refused);
+                $this->refuseDelete(sentence: $refused->getMessage(), escaped: true);
+
+                return false;
             } catch (InventoryUnitRetirementException $retirement) {
                 TransactionState::rollBackLevel(db: $db, failure: $retirement);
 
-                $this->setError(error: $this->stockHeldMessage(
+                $this->refuseDelete(sentence: $this->stockHeldMessage(
                     key:      'COM_ALFA_ITEM_DELETE_STOCK_HELD',
                     itemId:   $retirement->itemId,
                     blockers: $retirement->blockers,
-                ));
+                ), escaped: true);
 
                 return false;
             } catch (Throwable $e) {
@@ -3308,10 +4798,10 @@ class ItemModel extends AlfaAdminModel
                 // on the server and in the driver's count.
                 TransactionState::rollBackLevel(db: $db, failure: $e);
 
-                // The removal met another writer (A-C18-14): nothing was deleted, and the merchant is told so.
+                // The removal met another writer: nothing was deleted, and the merchant is told so.
                 if ($e === $busyRemoval) {
-                    Log::add('Item delete: the price index rows of item(s) ' . implode(', ', $existing) . ' could not be removed, nothing was deleted: ' . $e->getMessage(), Log::WARNING, 'com_alfa');
-                    $this->setError(error: Text::sprintf('COM_ALFA_ITEM_DELETE_BUSY', self::nameForStaff(itemId: (int) $existing[0]), (int) $existing[0]));
+                    Log::add('Item delete: the price index rows of item(s) ' . implode(', ', $existing) . ' could not be removed, nothing was deleted: ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+                    $this->refuseDelete(sentence: Text::sprintf('COM_ALFA_ITEM_DELETE_BUSY', self::nameForStaff(itemId: (int) $existing[0]), (int) $existing[0]));
 
                     return false;
                 }
@@ -3345,6 +4835,11 @@ class ItemModel extends AlfaAdminModel
                 '#__alfa_items_manufacturers' => 'item_id',
                 '#__alfa_items_usergroups' => 'item_id',
                 '#__alfa_items_users' => 'item_id',
+                '#__alfa_discount_items' => 'item_id',
+                '#__alfa_discount_excluded_items' => 'item_id',
+                '#__alfa_tax_items' => 'item_id',
+                ItemLabels::TABLE => 'item_id',
+                StockAlerts::TABLE => 'id_item',
             ] as $table => $column) {
                 $db->setQuery(
                     $db->getQuery(true)
@@ -3353,9 +4848,15 @@ class ItemModel extends AlfaAdminModel
                 )->execute();
             }
 
-            // The related products (2.2.2), on both sides: the links the deleted products hold and the links other
+            // The products' own shipping and payment lists, their variants' included.
+            ItemMethods::deleteFor(db: $db, itemIds: $pks);
+
+            // The related products, on both sides: the links the deleted products hold and the links other
             // products hold to them. One statement of its own: the list above maps each table to one column.
             RelatedItems::deleteFor(db: $db, itemIds: $pks);
+
+            // The products' own page sections, with their texts.
+            ItemSections::deleteFor(db: $db, itemIds: $pks);
 
             // LIVE CART LINES HOLDING THE ITEM, and the clocks of the carts that
             // lose one. Cart storage is owned by CartRepository; this model states
@@ -3411,9 +4912,7 @@ class ItemModel extends AlfaAdminModel
             // Cleared unconditionally rather than only for items that have
             // categories: clearCache() cleans the whole group in one call whatever
             // id it is given, over-invalidating is harmless, and under-invalidating
-            // is the defect being fixed. Measured on the demo: a trashed product
-            // kept being counted (34 served against 33 recomputed), and a DELETED
-            // one kept its place too.
+            // keeps a trashed or deleted product counted.
             CategoryHelper::clearCache();
 
             return true;
@@ -3448,9 +4947,10 @@ class ItemModel extends AlfaAdminModel
         $query = $db->getQuery(true);
         $query
             ->select('*')
-            ->from('#__alfa_items_prices')
-            ->where('item_id = ' . $db->quote($id))
-            ->where($db->quoteName('combination_id') . ' IS NULL');
+            ->from($db->quoteName('#__alfa_items_prices'))
+            ->where($db->quoteName('item_id') . ' = :itemId')
+            ->where($db->quoteName('combination_id') . ' IS NULL')
+            ->bind(':itemId', $id, ParameterType::INTEGER);
 
         // Execute the query
         $db->setQuery($query);
@@ -3477,6 +4977,8 @@ class ItemModel extends AlfaAdminModel
             return false;
         }
 
+        // The rows change here: the pricing of this process reads them again.
+        PriceDataLoader::forgetLoaded();
         $db = $this->getDatabase();
 
         // Get the existing ITEM-LEVEL price IDs for the product. The
@@ -3515,17 +5017,17 @@ class ItemModel extends AlfaAdminModel
             $priceObject = new stdClass();
             $priceObject->id = isset($price['id']) ? intval($price['id']) : 0;
             $priceObject->item_id = $productId;
-            $priceObject->value = isset($price['value']) ? floatval($price['value']) : 0.0;
-            $priceObject->override_value = (trim((string) ($price['override_value'] ?? '')) !== '') ? floatval($price['override_value']) : null;
+            // Exact decimal text for the DECIMAL(24,8) columns: the typed figure on its digits, never
+            // through a float; a value that is not a number, or is finer or larger than the column holds, is refused.
+            $priceObject->value = StoredDecimal::ofTyped($price['value'] ?? null) ?? StoredDecimal::of(ExactAmount::of('0'));
+            $priceObject->override_value = StoredDecimal::ofTyped($price['override_value'] ?? null);
             $priceObject->override_type = in_array($price['override_type'] ?? '', ['start', 'final'], true) ? $price['override_type'] : 'start';
-            $priceObject->state = ((string) ($price['price_status'] ?? '1') === '1') ? 1 : 0;
+            // The form posts a row's state as price_status; the REST API and a stored row read back carry it as state.
+            $priceObject->state = ((string) ($price['price_status'] ?? $price['state'] ?? '1') === '1') ? 1 : 0;
             $priceObject->country_id = isset($price['country_id']) ? intval($price['country_id']) : 0;
             $priceObject->usergroup_id = isset($price['usergroup_id']) ? intval($price['usergroup_id']) : 0;
             $priceObject->user_id = isset($price['user_id']) ? intval($price['user_id']) : 0;
             $priceObject->currency_id = isset($price['currency_id']) ? intval($price['currency_id']) : 0;
-            $priceObject->modify = isset($price['modify']) ? intval($price['modify']) : 0;
-            $priceObject->modify_function = $price['modify_function'] ?? null;
-            $priceObject->modify_type = $price['modify_type'] ?? null;
             $priceObject->publish_up = !empty($price['publish_up']) ? Factory::getDate($price['publish_up'])->toSql() : null;
             $priceObject->publish_down = !empty($price['publish_down']) ? Factory::getDate($price['publish_down'])->toSql() : null;
             $priceObject->quantity_start = !empty($price['quantity_start']) ? intval($price['quantity_start']) : null;
@@ -3593,8 +5095,24 @@ class ItemModel extends AlfaAdminModel
             $table->stock_low = null;
         }
 
+        // The New label's choice: as the shop (NULL, the form's empty choice), always or never.
+        $table->{ItemLabels::NEW_COLUMN} = ItemLabels::newChoice($table->{ItemLabels::NEW_COLUMN} ?? null);
+
+        // New until: the product's own date as the shop, or none (NULL) for the shop's days.
+        if (empty($table->{NewProducts::UNTIL_COLUMN}) || (int) $table->{NewProducts::UNTIL_COLUMN} <= 0) {
+            $table->{NewProducts::UNTIL_COLUMN} = null;
+        }
+
+        // Featured or not: a REST write of false or null is not featured, never an empty value the column refuses.
+        $table->featured = (int) (bool) ($table->featured ?? 0);
+
         if ($table->id == 0 && empty($table->created_by)) {
             $table->created_by = $user->id;
+        }
+
+        // When the product was made (NewProducts counts from it): kept from its first save, never changed.
+        if ($table->id == 0 && empty($table->created)) {
+            $table->created = Factory::getDate()->toSql();
         }
 
         $table->modified = Factory::getDate()->toSql();

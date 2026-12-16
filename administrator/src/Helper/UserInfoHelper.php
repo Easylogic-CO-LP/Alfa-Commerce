@@ -11,9 +11,11 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\Database\ParameterType;
+use Throwable;
 
 /**
  * Helper for #__alfa_user_info operations.
@@ -221,6 +223,52 @@ class UserInfoHelper
         $db->insertObject('#__alfa_user_info', $row, 'id');
 
         return (int) $row->id;
+    }
+
+    /**
+     * A saved-info row as staff send it, validated against the same form the customer screen's User Info tab renders:
+     * the tab's save and the REST API's addresses run it.
+     *
+     * The form is built for the row's OWNER (the identity rules and per-user visibility are the customer's, not the
+     * admin's), and runs the identical authority as the storefront: fields a rule hides are pruned (so a hidden field
+     * cannot be demanded, nor smuggled in), and what remains is the FILTERED result.
+     *
+     * @param int $userId The owner's Joomla user id.
+     * @param array $posted The row as the tab posts it (uinfo): its fields under FieldsHelper::FIELDS_KEY.
+     * @param array $errors Filled with the validation messages, if any.
+     * @param string[] $laidBack The fields nobody sent, taken from the stored address: they stay as it holds them, the
+     *                           others are filtered ({@see StoredValues}).
+     *
+     * @return array The filtered field values; empty when validation failed.
+     *
+     * @since  3.0.0
+     */
+    public static function adminValues(int $userId, array $posted, array &$errors, array $laidBack = []): array
+    {
+        $form = self::adminForm(userId: $userId);
+        $posted[FieldsHelper::FIELDS_KEY] = SubmitAuthority::prune(
+            form: $form,
+            fields: FieldsHelper::getFields('cart.form', null, $userId),
+            values: (array) ($posted[FieldsHelper::FIELDS_KEY] ?? []),
+            group: FieldsHelper::FIELDS_KEY,
+        );
+
+        if (!$form->validate($posted)) {
+            foreach ($form->getErrors() as $error) {
+                $errors[] = $error instanceof Throwable ? ErrorText::of($error) : (string) $error;
+            }
+
+            return [];
+        }
+
+        $filtered = StoredValues::putBack(
+            form:     $form,
+            valid:    (array) $form->filter($posted),
+            stored:   $posted,
+            laidBack: array_map(static fn (string $name): string => FieldsHelper::FIELDS_KEY . '.' . $name, $laidBack),
+        );
+
+        return (array) ($filtered[FieldsHelper::FIELDS_KEY] ?? []);
     }
 
     /**

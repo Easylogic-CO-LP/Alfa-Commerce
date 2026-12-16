@@ -1,5 +1,12 @@
 <?php
 
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 defined('_JEXEC') or die;
 
 use Joomla\Registry\Registry;
@@ -35,6 +42,6 @@ foreach ($decoded as $v) {
     $labels[] = $lookup[(string) $v] ?? (string) $v;
 }
 
-echo '<span class="alfa-choice__display">'
+echo '<span class="choice__display">'
     . htmlspecialchars(implode(', ', $labels), ENT_QUOTES, 'UTF-8')
     . '</span>';

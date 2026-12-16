@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -19,7 +20,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * A named database lock, taken without waiting, held while a piece of work runs.
+ * A named database lock, held while a piece of work runs; taken without waiting unless the caller names a wait.
  *
  * The lock belongs to the database connection, so a request that dies frees
  * it, and the connection that holds it may take it again. Named locks are
@@ -41,6 +42,7 @@ trait NamedLock
      * @param string $label What the lock guards, for the log and the exception.
      * @param string $logCategory Where a failed release is logged.
      * @param callable $work Called with no arguments.
+     * @param int $wait Seconds to wait for another connection to release it; 0 does not wait.
      *
      * @return bool False when another connection holds the lock; the work did not run.
      *
@@ -48,12 +50,12 @@ trait NamedLock
      *
      * @since  2.0.0
      */
-    private static function runLocked(string $name, string $label, string $logCategory, callable $work): bool
+    private static function runLocked(string $name, string $label, string $logCategory, callable $work, int $wait = 0): bool
     {
         // The connection that takes the lock is the one that releases it.
         $db = Factory::getContainer()->get('DatabaseDriver');
         $quoted = $db->quote($name);
-        $got = $db->setQuery('SELECT GET_LOCK(' . $quoted . ', 0)')->loadResult();
+        $got = $db->setQuery('SELECT GET_LOCK(' . $quoted . ', ' . max(0, $wait) . ')')->loadResult();
 
         if ($got === null) {
             throw new RuntimeException('The ' . $label . ' could not be taken: the database returned no answer.');
@@ -75,7 +77,7 @@ trait NamedLock
                 $released = $db->setQuery('SELECT RELEASE_LOCK(' . $quoted . ')')->loadResult();
             } catch (Throwable $e) {
                 // The lock still ends with the connection, at the end of the request.
-                Log::add('The ' . $label . ' could not be released: ' . $e->getMessage(), Log::WARNING, $logCategory);
+                Log::add('The ' . $label . ' could not be released: ' . ErrorText::of($e), Log::WARNING, $logCategory);
             }
 
             if (!PostCommit::leaveLock($db, name: $quoted, stillHeld: OrderMoneyLock::stillHeld($db, $quoted))) {

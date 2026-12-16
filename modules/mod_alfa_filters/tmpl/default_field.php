@@ -1,6 +1,11 @@
 <?php
 
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * One item-field facet, drawn in the mode the field's plugin params ask for
  * (params.filter_render_as -> $renderAs).
  *
@@ -40,6 +45,7 @@ $groups ??= [];
 $activeGroups ??= [];
 $fieldType ??= '';
 $groupValues ??= false;   // already resolved by default_filters
+$groupLength ??= 0;       // the options shown before Show more; 0 shows them all
 
 // Grouping only happens where there is something to group. A field whose values carry no
 // colours renders exactly as it always did, so switching the setting on cannot empty a
@@ -55,6 +61,20 @@ if (!empty($facetGroups)) {
 }
 
 $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+
+// Past the group's length an option is marked data-af-more and waits behind Show more,
+// counted across the group chips and the plain values in the order they print; one more
+// than the length is simply shown, and a ticked option is never hidden. A dropdown keeps
+// every value in its list.
+$position = 0;
+$moreFrom = $renderAs !== 'select' && $groupLength > 0 && \count($facetGroups) + \count($fieldValues) > $groupLength + 1
+    ? $groupLength
+    : PHP_INT_MAX;
+$more = static function (bool $isChecked) use (&$position, $moreFrom): string {
+    $position++;
+
+    return $position > $moreFrom && !$isChecked ? ' data-af-more' : '';
+};
 
 $inputName = 'filter[fields][' . (int) $fieldId . '][]';
 
@@ -88,7 +108,7 @@ $chipInterior = static function (array $source) use ($fieldType): string {
             $isChecked = \in_array($token, array_map('strval', $activeGroups), true);
             $inputId = 'af-' . $moduleId . '-group-' . (int) $fieldId . '-' . preg_replace('/[^a-z0-9]/i', '', $token);
             ?>
-            <li class="af-item af-item-<?= $gIndex ?> depth-0" data-group-type="<?= $esc($group['type'] ?? '') ?>">
+            <li class="af-item af-item-<?= $gIndex ?> depth-0" data-group-type="<?= $esc($group['type'] ?? '') ?>"<?= $more($isChecked) ?>>
                 <?php // The MODULE owns every state-carrying attribute here: the control,
                       // its name, the token and the field id. A field type only ever draws
                       // the chip interior below, so nothing it returns can reach these.?>
@@ -135,7 +155,8 @@ $chipInterior = static function (array $source) use ($fieldType): string {
             multiple
             aria-label="<?= $esc($fieldLabel) ?>"
             data-placeholder="<?= $esc(Text::_('MOD_ALFAFILTERS_FILTER_SELECT_PLACEHOLDER')) ?>"
-            data-no-results="<?= $esc(Text::_('MOD_ALFAFILTERS_FILTER_SELECT_NO_RESULTS')) ?>">
+            data-no-results="<?= $esc(Text::_('MOD_ALFAFILTERS_FILTER_SELECT_NO_RESULTS')) ?>"
+            data-remove-label="<?= $esc(Text::_('MOD_ALFAFILTERS_FILTER_SELECT_REMOVE')) ?>">
         <?php foreach ($fieldValues as $valueId => $value) : ?>
             <?php $valueId = (int) $valueId; ?>
             <option value="<?= $valueId ?>"<?= \in_array($valueId, $activeValues, true) ? ' selected' : '' ?>>
@@ -157,7 +178,7 @@ $chipInterior = static function (array $source) use ($fieldType): string {
             $inputId = 'af-' . $moduleId . '-field-' . (int) $fieldId . '-' . $valueId;
             $interior = $renderAs === 'swatches' ? $chipInterior($value) : '';
             ?>
-            <li class="af-item af-item-<?= $vIndex ?> depth-0" data-id="<?= $valueId ?>">
+            <li class="af-item af-item-<?= $vIndex ?> depth-0" data-id="<?= $valueId ?>"<?= $more($isChecked) ?>>
                 <?php // The input is a SIBLING of the chip, not a child: the checked/focus
                       // skin is driven by `input:checked + .af-chip`. :has() would read
                       // better but its :checked invalidation is unreliable, so a chip
@@ -194,7 +215,7 @@ $chipInterior = static function (array $source) use ($fieldType): string {
             $isChecked = \in_array($valueId, $activeValues, true);
             $inputId = 'af-' . $moduleId . '-field-' . (int) $fieldId . '-' . $valueId;
             ?>
-            <li class="af-item af-item-<?= $vIndex ?> depth-0" data-id="<?= $valueId ?>">
+            <li class="af-item af-item-<?= $vIndex ?> depth-0" data-id="<?= $valueId ?>"<?= $more($isChecked) ?>>
                 <div class="af-option">
                     <input
                         type="checkbox"
@@ -203,10 +224,8 @@ $chipInterior = static function (array $source) use ($fieldType): string {
                         value="<?= $valueId ?>"
                         <?= $isChecked ? 'checked' : '' ?>
                     >
-                    <label class="af-label" for="<?= $esc($inputId) ?>"><?= $esc($value['name'] ?? '') ?></label>
-                    <?php if (!empty($value['count'])) : ?>
-                        <span class="af-count">(<?= (int) $value['count'] ?>)</span>
-                    <?php endif; ?>
+                    <?php // The count inside the label, so a screen reader reads it with the name.?>
+                    <label class="af-label" for="<?= $esc($inputId) ?>"><?= $esc($value['name'] ?? '') ?><?php if (!empty($value['count'])) : ?> <span class="af-count">(<?= (int) $value['count'] ?>)</span><?php endif; ?></label>
                 </div>
             </li>
         <?php endforeach; ?>

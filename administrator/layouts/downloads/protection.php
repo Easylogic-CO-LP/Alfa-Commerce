@@ -21,6 +21,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -48,7 +49,7 @@ try {
     $warning = $result === null ? null : $protection->warning($result);
 } catch (Throwable $e) {
     // The reason's own words go to the log, never to the page.
-    Log::add('Download store protection: the status could not be read: ' . $e->getMessage(), Log::ERROR, 'com_alfa.downloads');
+    Log::add('Download store protection: the status could not be read: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.downloads');
     $result = null;
     $warning = null;
     $failed = true;
@@ -83,7 +84,7 @@ if ($failed) {
     $text = Text::sprintf('COM_ALFA_DOWNLOADS_PROTECTION_VERIFIED', htmlspecialchars((string) $result->root, ENT_QUOTES, 'UTF-8'), htmlspecialchars($result->checked_at . ' UTC', ENT_QUOTES, 'UTF-8'));
 }
 ?>
-<div class="alert <?php echo $class; ?> alfa-download-protection" data-state="<?php echo htmlspecialchars($failed ? 'failed' : (string) ($result->state ?? 'none'), ENT_QUOTES, 'UTF-8'); ?>">
+<div class="alert <?php echo $class; ?> download-protection" data-state="<?php echo htmlspecialchars($failed ? 'failed' : (string) ($result->state ?? 'none'), ENT_QUOTES, 'UTF-8'); ?>">
     <?php if ($notice !== null) : ?>
         <p class="mb-2"><?php echo $notice; ?></p>
     <?php endif; ?>
@@ -92,5 +93,6 @@ if ($failed) {
     <?php else : ?>
         <p class="mb-2"><?php echo $text; ?></p>
     <?php endif; ?>
-    <a class="btn btn-sm btn-secondary" href="<?php echo htmlspecialchars($checkAgain, ENT_QUOTES, 'UTF-8'); ?>"><?php echo Text::_('COM_ALFA_DOWNLOADS_PROTECTION_CHECK_AGAIN'); ?></a>
+    <?php // The action reads in the alert's own colour, on the light and the dark admin alike. ?>
+    <a class="alert-link fw-semibold" href="<?php echo htmlspecialchars($checkAgain, ENT_QUOTES, 'UTF-8'); ?>"><?php echo Text::_('COM_ALFA_DOWNLOADS_PROTECTION_CHECK_AGAIN'); ?> &rarr;</a>
 </div>

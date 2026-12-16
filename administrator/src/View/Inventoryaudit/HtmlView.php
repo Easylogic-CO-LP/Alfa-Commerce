@@ -11,18 +11,26 @@ namespace Alfa\Component\Alfa\Administrator\View\Inventoryaudit;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\InventoryauditModel;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Access\Exception\NotAllowed;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
+use Joomla\CMS\Router\Route;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 
 /**
- * The inventory audit page: every inventory inconsistency of the catalogue, one table per
- * category, with the audited actions offered where they apply, and after them, under their
- * own heading, what is listed for information only: the order lines classified there and
- * the stock records whose reservations hold more than they have on hand, in the order the
- * reservations are served.
+ * The inventory audit page (the stock check): every inventory inconsistency of the catalogue as
+ * the check's job last kept it, one folded table per category with its count and a page of its
+ * rows, with the audited actions offered where they apply, and after them, under their own
+ * heading, what is listed for information only: the order lines classified there and the stock
+ * records whose reservations hold more than they have on hand, in the order the reservations are
+ * served. First where the check stands: when it ran, whether it is out of date, running (followed
+ * on the page) or failed, and when it runs next; "Check again" queues the same job. Nothing is
+ * computed while the page is served.
  *
  * Super Users only. The report is rendered from a fixed-path partial, not through the
  * overridable template system, so a template override cannot hide or fake a finding; the
@@ -79,14 +87,31 @@ class HtmlView extends BaseHtmlView
     ];
 
     /**
-     * The integrity reader's report over the whole catalogue: the inconsistencies and the
-     * classifications, each grouped by category.
+     * Where the stock check stands (StockAuditStore::status()): its state, the last complete summary, the
+     * job running, the failure of the last run, the moment the result went out of date, the next scheduled
+     * run.
      *
-     * @var array{findings: array<string, array>, classifications: array<string, array>, scanned: array{units: int, rows: int}}
      *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    public array $report = [];
+    public array $status = [];
+
+    /**
+     * One page of each section's stored findings, by section: rows, total, start, limit. Every section
+     * shows its first page; the section asked for (&section=) shows the page asked for (&limitstart=).
+     *
+     * @var array<string, array{rows: list<array>, total: int, start: int, limit: int}>
+     *
+     * @since  3.0.0
+     */
+    public array $pages = [];
+
+    /**
+     * The section whose pages are walked, '' for none.
+     *
+     * @since  3.0.0
+     */
+    public string $section = '';
 
     /**
      * The report, rendered from the fixed-path partial in {@see self::display()}.
@@ -112,7 +137,27 @@ class HtmlView extends BaseHtmlView
             throw new NotAllowed(message: Text::_('JERROR_ALERTNOAUTHOR'), code: 403);
         }
 
-        $this->report = $this->getModel()->getReport();
+        $app = Factory::getApplication();
+        $model = Models::of($this->getModel(), InventoryauditModel::class);
+        $this->status = $model->getStatus();
+        $section = $app->getInput()->getCmd('section', '');
+        $this->section = \in_array($section, StockAuditStore::sections(), true) ? $section : '';
+
+        // The page's rows: Joomla's list limit, the one every list of the back office pages by.
+        $limit = max(1, (int) $app->get('list_limit', 20));
+        $start = max(0, $app->getInput()->getInt('limitstart', 0));
+
+        if ($this->status['summary'] !== null) {
+            foreach (StockAuditStore::sections() as $key) {
+                $this->pages[$key] = $model->getPage(section: $key, start: $key === $this->section ? $start : 0, limit: $limit);
+            }
+        }
+
+        // The repair of a whole section asks before it runs, in Joomla's own dialog. The report is
+        // a fixed-path partial, so its stylesheet is the view's to load, not the template's.
+        $this->getDocument()->getWebAssetManager()
+            ->useScript('joomla.dialog-autocreate')
+            ->useStyle('com_alfa.admin');
 
         ob_start();
         include __DIR__ . '/_report.php';
@@ -255,5 +300,11 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar(): void
     {
         ToolbarHelper::title(title: Text::_('COM_ALFA_TITLE_INVENTORY_AUDIT'), icon: 'generic');
+
+        // The audit is reached from the stock movements list, and the way back leads there.
+        $this->htmlDocument()->getToolbar()->linkButton('back')
+            ->text('COM_ALFA_INVENTORYMOVEMENTS_TITLE')
+            ->url(Route::_(url: 'index.php?option=com_alfa&view=inventorymovements'))
+            ->icon('icon-arrow-left');
     }
 }

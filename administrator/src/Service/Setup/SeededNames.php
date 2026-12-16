@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -128,7 +130,7 @@ final class SeededNames
 
             $existing = array_flip($this->db->getTableList());
         } catch (Throwable $e) {
-            $result['errors'][$table !== '' ? $table : 'content languages'] = $e->getMessage();
+            $result['errors'][$table !== '' ? $table : 'content languages'] = ErrorText::of($e);
 
             return $result;
         }
@@ -149,7 +151,7 @@ final class SeededNames
                     existing: $existing,
                 );
             } catch (Throwable $e) {
-                $result['errors'][$base] = $e->getMessage();
+                $result['errors'][$base] = ErrorText::of($e);
             }
         }
 
@@ -289,7 +291,7 @@ final class SeededNames
             $query->whereIn($db->quoteName($column), array_map('strval', $keys), ParameterType::STRING);
         }
 
-        $found = $db->setQuery($query)->loadAssocList('k', 'id') ?: [];
+        $found = KeyedColumn::read(db: $db, query: $query, key: 'k', column: 'id');
         $ids = [];
 
         foreach ($keys as $key) {

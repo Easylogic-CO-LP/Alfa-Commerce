@@ -53,7 +53,8 @@
                 layout="joomla.form.field.radio.switcher"
                 required="false"
                 default="1"
-                label="COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT">
+                label="COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT"
+                description="COM_ALFA_PAYMENTS_FORM_DESC_SHOW_ON_PRODUCT">
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
@@ -63,6 +64,12 @@
                layout="joomla.form.field.list-fancy-select" label="COM_ALFA_FORM_LBL_CATEGORIES" description="">
             <option value="0">COM_ALFA_FORM_CATEGORY_ALL</option>
         </field>
+
+        <!-- The categories the method does not deliver, below the ones it serves only: a product in one of them, or in
+             a category under one, keeps the method off the cart. No "every category" choice: empty is none. -->
+        <field name="excluded_categories" type="categories" showPath="true" multiple="true"
+               layout="joomla.form.field.list-fancy-select" label="COM_ALFA_FORM_LBL_SHIPMENT_EXCLUDED_CATEGORIES"
+               description="COM_ALFA_FORM_DESC_SHIPMENT_EXCLUDED_CATEGORIES"/>
 
         <field
                 name="manufacturers" type="model"
@@ -81,12 +88,8 @@
         </field>
 
         <field name="places"
-               type="categories"
-               model="places"
+               type="places"
                multiple="true"
-               showPath="false"
-               orderBy="id"
-               orderDir="desc"
                default="0"
                layout="joomla.form.field.list-fancy-select"
                label="COM_ALFA_FORM_CATEGORY_PLACE_LBL">
@@ -95,7 +98,7 @@
 
         <field
                 name="usergroups"
-                type="usergrouplist"
+                type="scopeusergroups"
                 label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERGROUPS_LBL"
                 description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERGROUPS_DESC"
                 layout="joomla.form.field.list-fancy-select"
@@ -107,15 +110,13 @@
         </field>
 
         <field
-                name="users" type="sql"
+                name="users" type="scopeusers"
                 input_type="list"
                 required="false"
                 multiple="true"
                 default="0"
                 label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_LBL"
                 description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_DESC"
-                layout="joomla.form.field.list-fancy-select"
-                query="SELECT `id`, `name` FROM `#__users`" key_field="id" value_field="name"
         >
             <option value="0">COM_ALFA_FORM_USER_ALL</option>
         </field>
@@ -137,9 +138,30 @@
             <option value="tax_excluded">COM_ALFA_SHIPMENT_PRICE_ENTRY_MODE_EXCLUDED</option>
         </field>
 
-        <!-- The tax rules this method's charge is taxed with, several allowed.
-             NO default: an empty list means no shipping tax, never a wildcard
-             and never a shop default. Each rule's places decide where it
+        <!-- How the method's charge is taxed: its own tax rules (fixed), split by
+             the order's goods at each tax rate (proportional), or at the highest
+             rate of the goods. The method's own; a new method starts at
+             proportional, and a save that leaves it out (a REST create) takes
+             that default. -->
+        <field
+                name="shipping_tax_mode"
+                type="radio"
+                label="COM_ALFA_FORM_LBL_SHIPMENT_TAX_MODE"
+                description="COM_ALFA_FORM_DESC_SHIPMENT_TAX_MODE"
+                class="btn-group"
+                default="proportional"
+                required="false"
+                validate="options"
+        >
+            <option value="fixed">COM_ALFA_SHIPMENT_TAX_MODE_FIXED</option>
+            <option value="proportional">COM_ALFA_SHIPMENT_TAX_MODE_PROPORTIONAL</option>
+            <option value="highest">COM_ALFA_SHIPMENT_TAX_MODE_HIGHEST</option>
+        </field>
+
+        <!-- The tax rules this method's charge is taxed with, several allowed,
+             read when its shipping tax is fixed: proportional and highest follow
+             the goods. NO default: an empty list means no shipping tax, never a
+             wildcard and never a shop default. Each rule's places decide where it
              applies. -->
         <field
                 name="taxes" type="model"
@@ -152,6 +174,7 @@
                 label="COM_ALFA_FORM_LBL_SHIPMENT_TAXES"
                 description="COM_ALFA_FORM_DESC_SHIPMENT_TAXES"
                 layout="joomla.form.field.list-fancy-select"
+                showon="shipping_tax_mode:fixed"
         />
 
     </fieldset>
@@ -165,6 +188,13 @@
             <option value="2">JARCHIVED</option>
             <option value="-2">JTRASHED</option>
         </field>
+
+        <!-- The products this published method would leave with no published shipping method if it is taken out of the
+             published state, said before the save: shown while another status is chosen. The model writes it, or takes
+             it off the form when there are none (HasProductMethodListsTrait::placeUnpublishWarning()), and the hidden field posts
+             back that it was shown. -->
+        <field name="unpublish_warning" type="note" class="alert alert-warning" showon="state!:1"/>
+        <field name="unpublish_warned" type="hidden" default="0" filter="integer"/>
 
         <field
                 name="created_by"
@@ -195,7 +225,7 @@
         />
 
 
-        <field name="id" type="text" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
+        <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
 
     </fieldset>
 
@@ -205,7 +235,7 @@
 
     <field name="checked_out_time" type="hidden" filter="unset"/>
 
-    <!-- The method's image (2.2.2): one image, as a manufacturer's; drawn by core beside the method's title. -->
+    <!-- The method's image: one image, as a manufacturer's; drawn by core beside the method's title. -->
     <fieldset name="Image" label="COM_ALFA_FIELDSET_IMAGE">
         <field
                 name="medias"

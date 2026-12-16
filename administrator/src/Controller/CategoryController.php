@@ -14,13 +14,18 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\CategoryModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Router\Route;
+use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 use Throwable;
 
@@ -34,6 +39,7 @@ class CategoryController extends FormController
     use HasFormPermissions;
     use HasFailedCopyRedirect;
     use HasInlineEditTrait;
+    use JsonRefusalTrait;
 
     /**
      * Base table backing the inline quick-edit endpoints.
@@ -98,9 +104,9 @@ class CategoryController extends FormController
      */
     public function inlineLoad(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $id = RequestScalar::int($this->input, 'id');
             $field = RequestScalar::cmd($this->input, 'element');
 
@@ -119,7 +125,7 @@ class CategoryController extends FormController
 
             $this->sendInlineJson(true, '', ['html' => $html]);
         } catch (Throwable $e) {
-            $this->sendInlineJson(false, $e->getMessage());
+            $this->sendInlineJson(false, ErrorText::of($e));
         }
     }
 
@@ -134,9 +140,9 @@ class CategoryController extends FormController
      */
     public function inlineSave(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $payload = $this->readInlineJsonBody();
             $id = (int) ($payload['id'] ?? 0);
             $field = (string) ($payload['field'] ?? '');
@@ -148,6 +154,10 @@ class CategoryController extends FormController
 
             $this->assertRecordUnlocked(id: $id, table: self::INLINE_TABLE);
 
+            // What its products' catalogue data hold of it, before the rename: an unchanged name rebuilds nothing.
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $factsBefore = CatalogueFacts::linked(db: $db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: $id);
+
             $display = $this->saveInlineMultilingualField(
                 id:            $id,
                 table:         self::INLINE_TABLE,
@@ -157,18 +167,18 @@ class CategoryController extends FormController
                 // Alias uniqueness is scoped by parent_id: a rename must dedupe
                 // within its own parent, never across the whole tree.
                 aliasFields:   MultilingualAliasConfig::FIELDS[self::INLINE_TABLE],
-                aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE] ?? [],
+                aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE],
             );
 
             $model = $this->getModel('Category', 'Administrator', ['ignore_request' => true]);
 
-            if ($model instanceof CategoryModel) {
+            if ($model instanceof CategoryModel && $factsBefore !== CatalogueFacts::linked(db: $db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: $id)) {
                 $model->applyRenameSideEffects(categoryId: $id);
             }
 
-            $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $display]);
+            $this->sendInlineSaved(entity: 'category', id: $id, display: $display);
         } catch (Throwable $e) {
-            $this->sendInlineJson(false, $e->getMessage());
+            $this->sendInlineJson(false, ErrorText::of($e));
         }
     }
 }

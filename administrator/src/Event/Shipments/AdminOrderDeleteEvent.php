@@ -19,8 +19,8 @@ use Alfa\Component\Alfa\Site\Service\Order\Order;
 
 /**
  * onAdminOrderDelete for a carrier: asked before an order is deleted, once for each shipment its plugin recorded, so
- * the plugin may refuse the delete (setResult(false)). getOrder() is the order and getMethod() the shipment, as the
- * payment twin's getMethod() is the payment (2.2.1).
+ * the plugin may refuse the delete: setError() with its reason, or setResult(false) with none. getOrder() is the order
+ * and getMethod() the shipment, as the payment twin's getMethod() is the payment.
  *
  * @since  1.0.0
  */
@@ -29,7 +29,7 @@ class AdminOrderDeleteEvent extends ShipmentsEvent
     /**
      * Get the order/cart subject carried by the event.
      *
-     * @return mixed The order or cart object
+     * @return Order The order.
      *
      * @since  1.0.0
      */
@@ -88,5 +88,29 @@ class AdminOrderDeleteEvent extends ShipmentsEvent
     {
         // Default to allow: a handler that never set a result must not veto (or crash) the delete.
         return $this->arguments['result'] ?? true;
+    }
+
+    /**
+     * Refuse the delete and say why: setResult(false) with a reason, which staff read beside the order and the plugin's
+     * name.
+     *
+     * @param string $reason The reason in the plugin's words, plain text, already translated.
+     *
+     * @since  3.0.0
+     */
+    public function setError(string $reason): void
+    {
+        $this->setResult(false);
+        $this->arguments['error'] = $reason;
+    }
+
+    /**
+     * The reason of a refusal, or '' when the plugin gave none or did not refuse.
+     *
+     * @since  3.0.0
+     */
+    public function getError(): string
+    {
+        return $this->getResult() ? '' : (string) ($this->arguments['error'] ?? '');
     }
 }

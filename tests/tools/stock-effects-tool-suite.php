@@ -1,0 +1,421 @@
+<?php
+
+/**
+ * STOCK MOVEMENTS THAT NEVER HAPPENED, FOUND BY THE BELL, FIXED FROM TOOLS.
+ *
+ * An order status change or an issued document records the stock movement it owes in
+ * #__alfa_inventory_effect_outbox and applies it in the same request. If that fails, or
+ * the request is cut off, the movement stays owed. A scheduled task used to be the only
+ * thing that finished it, one no merchant would ever set up. It is replaced by:
+ *
+ *   - a notice, raised where the failure happens (order / document) or, for a request
+ *     that died and could not warn about itself, by the notification bell's fetch;
+ *   - a Tools action, "Apply outstanding stock movements", that applies what is owed
+ *     and retires the warnings once nothing is.
+ *
+ * Driven for real: fixture obligations are inserted, the notice check and the tool run
+ * through the paths the bell and a tool caller use (its plan, then its steps), and the outcome is read back.
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started
+ * before anything reads the database: every table an order reaches under the run's
+ * prefix, laid from the shop's definition with its keys, the configuration with the
+ * shop's rows, the accounts, the addresses, the orders, the stock and the queue
+ * empty; Joomla's other tables empty. A statement that names a table outside the
+ * run's prefix is refused and counted. The run's outbox, queue and notifications are
+ * laid empty and are the process's own (no copy is held on a run: harness OwnRows):
+ * the tool can drain only what this run made, and the movement it applies is
+ * owed by an order of the run's own on a product of its own, with stock of its own
+ * at a location of its own (tests/harness/OwnProduct.php), all in the run's tables.
+ * The run's drop takes every row, the one end there is; every table of the shop's is
+ * counted before and after, on a connection of its own, by the shop's prefix
+ * (tests/harness/BackgroundTables.php).
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+define('JPATH_BASE', getcwd());
+
+$_SERVER['HTTP_HOST'] = 'alfa.demosites.gr';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_SERVER['HTTPS'] = 'on';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+
+use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\Session\SessionInterface;
+
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')->alias(SessionInterface::class, 'session.cli');
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zstockfx', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
+$app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->createExtensionNamespaceMap();
+$app->loadIdentity(new User(0));
+
+$pass = 0;
+$fail = 0;
+
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$label}\n    got  " . json_encode($got) . "\n    want " . json_encode($want) . "\n";
+};
+
+echo "Stock movements that never happened\n", str_repeat('=', 70), "\n\n";
+
+$db = $container->get('DatabaseDriver');
+$p  = $db->getPrefix();
+
+// 2026-10-06 (SUITE-HAZARD-3): the tool drains every obligation it finds, and the
+// suite used to run it on the shop's own outbox, guarded only by a count taken
+// before. Now the outbox, the queue and the notifications are the run's, laid empty,
+// and the process's own (on a run no copy is held: harness OwnRows); the run's own
+// order, product, stock and location are the run's, and its mail stays in this
+// process.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+MailOff::engage();
+OwnRows::hold($db);
+// A connection of the census's own: every table of the shop's and its files, before the run's first row, by the shop's
+// own prefix (BackgroundTables), and the shop's outbox, which never holds a movement of the run's.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
+$censusBefore = $census();
+$run = bin2hex(random_bytes(3));
+$ownOrder = 0;
+$ownAddress = 0;
+$ownLocation = 0;
+// The stock drain job the tool's plan makes, the notices it raises or retires and the runner's record of its last tick
+// the tool's steps write are the run's rows, and go with the run.
+
+$row = static function (int $id) use ($db, $p): ?object {
+    return $db->setQuery("SELECT * FROM `{$p}alfa_inventory_effect_outbox` WHERE id = {$id}")->loadObject() ?: null;
+};
+$notice = static function (string $key) use ($db, $p): ?object {
+    return $db->setQuery("SELECT * FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($key))->loadObject() ?: null;
+};
+
+try {
+    // ── A. NEVER DRAIN WHAT THIS SUITE DOES NOT OWN ─────────────────────────
+    // Re-authored 2026-10-06 (SUITE-HAZARD-3): the suite refused to run while the
+    // shop owed a movement, and a movement the shop recorded after that check
+    // would still have been drained with the run's own. The shop's obligations
+    // are not in the run's outbox, laid empty, so the run goes ahead whatever the
+    // shop owes and the tool cannot reach one of them; [SH] proves that no row of
+    // the run's reached the shop's outbox.
+    $baseline = InventoryEffectOutbox::outstandingCount();
+    $check('A0. nothing the shop owes is owed in this process: the tool can reach only what this run makes', $baseline, 0);
+
+    if ($baseline !== 0) {
+        throw new RuntimeException('real outstanding stock movements exist; refusing to run a global drain over them');
+    }
+
+    // The movement the tool can apply: owed by an order of this run's own, whose one
+    // line is a product of its own with stock at a location of its own. The order is
+    // placed without its stock claim; the obligation below is what applies it. The
+    // product is made from nothing the shop holds (OwnProduct).
+    // The order stands in a quiet status of the run's own that claims its goods from stock as the shop's working
+    // statuses do (tests/harness/OwnStatuses.php), in the run's status tables.
+    $quietStatus = OwnStatuses::make($db, 'stock-effects-tool quiet');
+
+    if ($quietStatus <= 0) {
+        throw new RuntimeException("precondition: a quiet physical-claim status #{$quietStatus}");
+    }
+
+    $ownItem = OwnProduct::make($db, 'SEFX' . strtoupper($run), stock: 5.0);
+    $ownLocation = (int) (OwnProduct::locations()[0] ?? 0);
+    $address = (object) [
+        'id_user' => 0,
+        'name'    => 'Stock effects ' . $run,
+        'email'   => 'stock.effects.' . $run . '@example.test',
+    ];
+    $db->insertObject('#__alfa_user_info', $address, 'id');
+    $ownAddress = (int) ($address->id ?? 0);
+
+    if ($ownAddress <= 0) {
+        throw new RuntimeException('the run\'s own address was not written');
+    }
+
+    $ownOrder = (int) \Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator::create(draft: [
+        'id_user'             => 0,
+        'customer_name'       => (string) $address->name,
+        'customer_email'      => (string) $address->email,
+        'customer_is_guest'   => 1,
+        'id_order_status'     => $quietStatus,
+        'id_address_delivery' => $ownAddress,
+        'id_address_invoice'  => $ownAddress,
+        'source'              => 'admin',
+        'created_by'          => 0,
+        'actor_name'          => 'Stock effects tool suite',
+        'deduct_stock'        => false,
+        'lines'               => [[
+            'id_item'             => $ownItem,
+            'quantity'            => 1,
+            'name'                => json_encode(['en_gb' => 'Stock effects line'], JSON_UNESCAPED_UNICODE),
+            'sku'                 => 'SEFX-' . $ownItem,
+            'total_price_tax_excl' => 10.0,
+            'total_price_tax_incl' => 10.0,
+            'tax_rate'            => 0.0,
+        ]],
+    ])->orderId;
+
+    if ($ownOrder <= 0) {
+        throw new RuntimeException('the run\'s own order was not placed');
+    }
+
+    $ownLedger = static fn (): array => [
+        'taken' => array_map('floatval', $db->setQuery(
+            "SELECT location_id, SUM(qty_change) AS taken FROM `{$p}alfa_inventory_movements`"
+            . " WHERE source_type = 'order' AND source_id = {$ownOrder} GROUP BY location_id",
+        )->loadAssocList('location_id', 'taken') ?: []),
+        'shelf' => (float) $db->setQuery(
+            "SELECT quantity FROM `{$p}alfa_inventory_stock` WHERE item_id = {$ownItem} AND location_id = {$ownLocation}",
+        )->loadResult(),
+        'elsewhere' => (int) $db->setQuery(
+            "SELECT (SELECT COUNT(*) FROM `{$p}alfa_inventory_stock` WHERE item_id = {$ownItem} AND location_id <> {$ownLocation})"
+            . " + (SELECT COUNT(*) FROM `{$p}alfa_inventory_movements` WHERE item_id = {$ownItem} AND location_id <> {$ownLocation})"
+            . " + (SELECT COUNT(*) FROM `{$p}alfa_inventory_reservations` WHERE item_id = {$ownItem} AND location_id <> {$ownLocation})",
+        )->loadResult(),
+    ];
+    $check('A1. the run\'s own order is placed without its stock: its product holds 5 at the run\'s own location, nothing taken',
+        $ownLedger(), ['taken' => [], 'shelf' => 5.0, 'elsewhere' => 0]);
+
+    $now   = gmdate('Y-m-d H:i:s');
+    $old   = gmdate('Y-m-d H:i:s', time() - 3600);
+    $ghost = 900000 + (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_orders`")->loadResult();
+
+    $insert = static function (array $fields) use ($db, $old): int {
+        $object = (object) ($fields + [
+            'order_id' => 0, 'payload' => '', 'status' => 'pending', 'attempts' => 0,
+            'last_error' => '', 'created' => $old, 'modified' => $old,
+        ]);
+        $db->insertObject('#__alfa_inventory_effect_outbox', $object, 'id');
+
+        return (int) $object->id;
+    };
+    $drop = static function (int $id) use ($db, $p): void {
+        $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE id = {$id}")->execute();
+    };
+
+    // ── B. WHAT COUNTS AS OWED ───────────────────────────────────────────────
+    $applied = $insert(['source_type' => 'suite_probe', 'source_id' => 910001, 'status' => 'applied', 'attempts' => 1]);
+    $claimed = $insert(['source_type' => 'suite_probe', 'source_id' => 910002, 'status' => 'claimed',
+        'claim_token' => 'suite', 'claimed_at' => $now, 'attempts' => 1]);
+
+    $check('B1. an applied movement, and one a live request is applying, are not owed',
+        InventoryEffectOutbox::outstandingCount(), 0);
+
+    $db->setQuery("UPDATE `{$p}alfa_inventory_effect_outbox` SET claimed_at = " . $db->quote($old) . " WHERE id = {$claimed}")->execute();
+    $check('B2. a claim left behind by a request that died is owed again', InventoryEffectOutbox::outstandingCount(), 1);
+    $check('B3. and it is stranded, nobody is working on it', \count(InventoryEffectOutbox::strandedRows()), 1);
+
+    $drop($applied);
+    $drop($claimed);
+
+    $fresh = $insert(['source_type' => 'suite_probe', 'source_id' => 910005, 'created' => $now, 'modified' => $now]);
+    $check('B4. a movement recorded a moment ago is owed', InventoryEffectOutbox::outstandingCount(), 1);
+    $check('B5. but not stranded, its request is still running', InventoryEffectOutbox::strandedRows(), []);
+    $drop($fresh);
+
+    // ── C/D. A CUT-OFF REQUEST CANNOT WARN; THE BELL'S CHECK DOES ───────────
+    $poison = $insert(['source_type' => 'suite_probe', 'source_id' => 910003, 'order_id' => $ghost]);
+    $good   = $insert(['source_type' => 'order_claim', 'source_id' => $ownOrder, 'order_id' => $ownOrder, 'payload' => '1']);
+
+    $check('C0. two movements are owed', InventoryEffectOutbox::outstandingCount(), 2);
+
+    InventoryEffectOutbox::doSyncNotice();
+    $stranded = $notice(InventoryEffectOutbox::NOTICE_STRANDED);
+
+    $check('D1. the check raises one notice for movements nothing announced',
+        $stranded !== null && $stranded->dismissed === null, true);
+    // A notice keeps its words in the shop's default administrator language, with its key
+    // and count, and each reader reads it in his own language.
+    $check('D2. saying how many',
+        [(string) ($stranded->message ?? ''), $stranded !== null ? NotificationText::message(row: $stranded) : ''],
+        [NotificationText::snapshot(text: NotificationText::of('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2)), Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 2)]);
+    $check('D3. only users who may open Tools see it', (string) ($stranded->view_access ?? ''), 'alfa.tools');
+    $check('D4. or use its link', (string) ($stranded->url_access ?? ''), 'alfa.tools');
+    $check('D5. which opens the Background screen', (string) ($stranded->url ?? ''), 'index.php?option=com_alfa&view=tasks');
+
+    // ── E. THE TOOL, RUN THROUGH ITS PLAN AND ITS STEPS ──────────────────────
+    // The plan queues the stock drain job (or joins the one waiting); each step works that job.
+    $plan = ToolRegistry::execute(actionId: 'inventory.effects', planning: true);
+    $check('E1. the plan counts what is owed', [$plan->getError(), $plan->getTotal()], ['', 2]);
+
+    $offset = 0;
+    $rounds = 0;
+
+    do {
+        $chunk = ToolRegistry::execute(actionId: 'inventory.effects', offset: $offset);
+        $rounds++;
+        $next = $chunk->getNextOffset();
+
+        if ($next === null || $chunk->getError() !== '') {
+            break;
+        }
+
+        $offset = $next;
+    } while ($rounds < 20);
+
+    $check('E2. the run ends by itself, a movement that keeps failing does not loop', $rounds < 20, true);
+    $check('E3. without an error', $chunk->getError(), '');
+    $check('E4. the movement that could be applied is applied', (string) ($row($good)->status ?? ''), 'applied');
+    $check('E4b. it moved the run\'s own stock and nothing else: one unit of its own product taken at its own location',
+        $ownLedger(), ['taken' => [$ownLocation => -1.0], 'shelf' => 4.0, 'elsewhere' => 0]);
+    $check('E5. the one that cannot stays owed, marked failed', (string) ($row($poison)->status ?? ''), 'failed');
+    // Refused obligations are never drained and are not the suite's to clear:
+    // the tool reports every one on record after what is still owed.
+    $refused = InventoryEffectOutbox::refusedCount();
+    $check('E6. and the tool says what is still owed', $chunk->getMessage(),
+        Text::sprintf('COM_ALFA_TOOLS_STOCK_EFFECTS_REMAINING', 1)
+        . ($refused > 0 ? ' ' . Text::sprintf('COM_ALFA_TOOLS_STOCK_EFFECTS_REFUSED', $refused) : ''));
+    // The movement that just failed waits for its next try, so a drain would not take it now
+    // (outstandingCount()); it is still owed, and owedCount() is what staff are told.
+    $check('E7. owed is now exactly that one', InventoryEffectOutbox::owedCount(), 1);
+
+    // ── F. THE NOTICE FOLLOWS THE CONDITION ─────────────────────────────────
+    $stranded = $notice(InventoryEffectOutbox::NOTICE_STRANDED);
+    // `?? 'gone'` would read a standing notice's NULL `dismissed` as missing: test the row.
+    $check('F1. while something is still owed the notice stands, with the new count',
+        [
+            $stranded !== null && $stranded->dismissed === null,
+            (string) ($stranded->message ?? ''),
+            $stranded !== null ? NotificationText::message(row: $stranded) : '',
+        ],
+        [
+            true,
+            NotificationText::snapshot(text: NotificationText::of('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 1)),
+            Text::sprintf('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', 1),
+        ]);
+
+    $drop($poison);
+    InventoryEffectOutbox::doSyncNotice();
+    $check('F2. and retracts itself once nothing is owed',
+        NotificationHelper::isOpen(dedupKey: InventoryEffectOutbox::NOTICE_STRANDED), false);
+
+    // A RETIRED WARNING MUST SPEAK AGAIN. push() on an archived row only updates it unless
+    // told to re-open it: without that, the second outage in a shop's life is silent.
+    $again = $insert(['source_type' => 'suite_probe', 'source_id' => 910006]);
+    InventoryEffectOutbox::doSyncNotice();
+    $check('F3. when owed movements come back, the retired notice opens again',
+        NotificationHelper::isOpen(dedupKey: InventoryEffectOutbox::NOTICE_STRANDED), true);
+
+    $drop($again);
+    InventoryEffectOutbox::doSyncNotice();
+    $check('F4. and retires again once they are gone',
+        NotificationHelper::isOpen(dedupKey: InventoryEffectOutbox::NOTICE_STRANDED), false);
+
+    // ── G. A WARNING WHOSE MOVEMENT IS NO LONGER OWED IS RETIRED ─────────────
+    $documentId = 910004;
+    $owedDoc    = $insert(['source_type' => 'document', 'source_id' => $documentId, 'order_id' => $ghost + 1, 'status' => 'failed']);
+
+    $orderKey    = InventoryEffectOutbox::orderNoticeKey($ownOrder);
+    $documentKey = InventoryEffectOutbox::documentNoticeKey($documentId);
+    NotificationHelper::push($orderKey, 'suite', ['message' => 'suite']);
+    NotificationHelper::push($documentKey, 'suite', ['message' => 'suite']);
+
+    InventoryEffectOutbox::retireSettledNotices();
+    $check('G1. an order warning whose movement was applied is retired', NotificationHelper::isOpen(dedupKey: $orderKey), false);
+    $check('G2. a document warning whose movement is still owed stays', NotificationHelper::isOpen(dedupKey: $documentKey), true);
+
+    // ── H. NOTHING IS ANNOUNCED TWICE ───────────────────────────────────────
+    InventoryEffectOutbox::doSyncNotice();
+    $check('H1. a failed movement that already has its own warning adds no second notice',
+        NotificationHelper::isOpen(dedupKey: InventoryEffectOutbox::NOTICE_STRANDED), false);
+
+    $drop($owedDoc);
+    InventoryEffectOutbox::retireSettledNotices();
+    $check('H2. and that warning retires once the movement is no longer owed',
+        NotificationHelper::isOpen(dedupKey: $documentKey), false);
+
+    // ── I. WHERE THE MERCHANT FINDS IT, AND WHERE THE CHECK RUNS ─────────────
+    $options = InventoryEffectOutbox::noticeOptions('m');
+    $check('I1. every stock notice is gated on Tools, links to the Background screen, and re-opens on a new failure',
+        [$options['view']['action'], $options['link']['action'], $options['url'], $options['severity'], $options['constant'] ?? false],
+        ['alfa.tools', 'alfa.tools', 'index.php?option=com_alfa&view=tasks', 'warning', true]);
+
+    $provider = SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Tools/CoreToolProvider.php');
+    $check('I2. the tool sits on the Background screen, writes, and runs in chunks',
+        (bool) preg_match("/add\\(self::ID, 'inventory\\.effects'[\\s\\S]{0,300}?->mutating\\(\\)[\\s\\S]{0,200}?meta\\('surface', 'background'\\)[\\s\\S]{0,80}?meta\\('chunked', true\\)/", $provider), true);
+
+    $check('I3. the bell fetch is what checks, no scheduler',
+        str_contains(SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/NotificationsController.php'),
+            'InventoryEffectOutbox::syncNotice()'), true);
+
+    // ── J. NOTHING STILL PROMISES A RETRY THAT DOES NOT EXIST ───────────────
+    $transition = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/Transition.php');
+    $issuer     = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/DocumentIssuer.php');
+
+    $check('J1. the order notice no longer says it retries automatically',
+        [str_contains($transition, 'retried automatically'), str_contains($transition, 'the worker finishes it')], [false, false]);
+    $check('J2. the order notice is the shared, gated one', str_contains($transition, 'InventoryEffectOutbox::noticeOptions('), true);
+    $check('J3. a document reads the drain summary, drain() does not throw on a failed movement',
+        str_contains($issuer, "\$drained['failed']"), true);
+    $check('J4. and raises the shared notice, promising no worker',
+        [str_contains($issuer, 'InventoryEffectOutbox::noticeOptions('), str_contains($issuer, 'the worker will finish it')], [true, false]);
+
+    // ── K. THE SCHEDULED TASK IS GONE, NOT MERELY DISABLED ──────────────────
+    $check('K1. no task plugin for stock effects is on disk',
+        [is_dir(JPATH_PLUGINS . '/task/alfainventoryeffects'),
+         is_file(JPATH_ADMINISTRATOR . '/language/en-GB/plg_task_alfainventoryeffects.ini'),
+         is_file(JPATH_ADMINISTRATOR . '/language/en-GB/plg_task_alfainventoryeffects.sys.ini')],
+        [false, false, false]);
+    // Read on the shop's own tables, by the shop's prefix: the run lays Joomla's scheduler empty.
+    $check('K2. nor installed', (int) $oracle->setQuery(
+        "SELECT COUNT(*) FROM `{$sitePrefix}extensions` WHERE type = 'plugin' AND folder = 'task' AND element = 'alfainventoryeffects'",
+    )->loadResult(), 0);
+    $check('K3. nor scheduled', (int) $oracle->setQuery(
+        "SELECT COUNT(*) FROM `{$sitePrefix}scheduler_tasks` WHERE type LIKE 'alfainventoryeffects.%'",
+    )->loadResult(), 0);
+} catch (\Throwable $e) {
+    $fail++;
+    echo '  FAIL the suite itself raised ', $e::class, ': ', $e->getMessage(), ' @ ', $e->getFile(), ':', $e->getLine(), "\n";
+}
+
+$check('[SH] no movement of the run\'s is in the shop\'s outbox: its probes and its document lived in the run\'s tables',
+    (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$sitePrefix}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
+        . " OR (source_type = 'document' AND source_id = 910004)")->loadResult(), 0);
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'SH');
+$check('[SH] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[SH] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+
+echo "\nstock effects tool: {$pass} passed, {$fail} failed\n";
+exit($fail === 0 ? 0 : 1);

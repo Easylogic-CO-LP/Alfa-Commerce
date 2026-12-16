@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExplicitPriceInstruction;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
@@ -88,7 +89,7 @@ class CartRepository
     //  WRITING LINES: the line and the selections that describe it
 
     /**
-     * Add a line and the selections that configure it, in one transaction level (2.2.1): a selection that
+     * Add a line and the selections that configure it, in one transaction level: a selection that
      * cannot be written takes the line with it, so a cart never keeps a line without the choices that configure and
      * price it.
      *
@@ -137,7 +138,7 @@ class CartRepository
      * The quantity is SET, not summed: this is the shopper editing what they
      * already chose, not adding more of it.
      *
-     * ONE TRANSACTION LEVEL (2.2.1): a failure between dropping the old
+     * ONE TRANSACTION LEVEL: a failure between dropping the old
      * selection and writing the new one rolls the line back to the configuration
      * it had, never a line with none.
      *
@@ -298,6 +299,40 @@ class CartRepository
         } catch (Throwable $e) {
             throw new CartPersistenceException('setLineQuantityValue', $cartId, $e);
         }
+    }
+
+    /**
+     * How many lines a cart holds and how many pieces in all, in one statement: the lines a reading of the cart holds,
+     * those of a product whose row is gone left out as the reading leaves them out.
+     *
+     * @param int $cartId The cart.
+     *
+     * @return array{lines: int, quantity: int}
+     *
+     * @throws CartPersistenceException When the database refuses the statement.
+     *
+     * @since  3.0.0
+     */
+    public function lineCounts(int $cartId): array
+    {
+        $db = $this->db;
+
+        try {
+            $row = $db->setQuery(
+                $db->getQuery(true)
+                    ->select([
+                        'COUNT(*) AS ' . $db->quoteName('lines'),
+                        'COALESCE(SUM(' . $db->quoteName('l.quantity') . '), 0) AS ' . $db->quoteName('quantity'),
+                    ])
+                    ->from($db->quoteName('#__alfa_cart_items', 'l'))
+                    ->join('INNER', $db->quoteName('#__alfa_items', 'i'), $db->quoteName('i.id') . ' = ' . $db->quoteName('l.id_item'))
+                    ->where($db->quoteName('l.id_cart') . ' = ' . (int) $cartId),
+            )->loadObject();
+        } catch (Throwable $e) {
+            throw new CartPersistenceException('lineCounts', $cartId, $e);
+        }
+
+        return ['lines' => (int) ($row->lines ?? 0), 'quantity' => (int) ($row->quantity ?? 0)];
     }
 
     /**
@@ -546,18 +581,54 @@ class CartRepository
         $db->transactionStart(true);
 
         try {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName('#__alfa_cart'))
-                    ->where($db->quoteName('id') . ' = ' . (int) $cartId),
-            )->execute();
-
+            $this->deleteCartRow(cartId: $cartId);
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
             throw new CartPersistenceException('deleteCart', $cartId, $e);
         }
+    }
+
+    /**
+     * Delete a cart's row, in the caller's transaction, and with it the details a visitor without an account typed for
+     * it, unless an order, another cart or an account uses them ({@see UnusedGuestDetails}). Every way a cart ends goes
+     * through here: placed, emptied and dropped, joined to the customer's own, past its retention, its customer's data
+     * removed.
+     *
+     * @param int $cartId The cart.
+     * @param string|null $quietSince Only while nobody touched the cart since this; null for whatever its state.
+     *
+     * @return bool Whether the row was there to delete.
+     *
+     * @since  3.0.0
+     */
+    private function deleteCartRow(int $cartId, ?string $quietSince = null): bool
+    {
+        $db = $this->db;
+        $details = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id_user_info_delivery', 'id_user_info_invoice']))
+                ->from($db->quoteName('#__alfa_cart'))
+                ->where($db->quoteName('id') . ' = ' . $cartId),
+        )->loadRow() ?: [];
+        $query = $db->getQuery(true)
+            ->delete($db->quoteName('#__alfa_cart'))
+            ->where($db->quoteName('id') . ' = ' . $cartId);
+
+        if ($quietSince !== null) {
+            $query->where($db->quoteName('updated') . ' < ' . $db->quote($quietSince));
+        }
+
+        $db->setQuery($query)->execute();
+
+        if ((int) $db->getAffectedRows() === 0) {
+            return false;
+        }
+
+        (new UnusedGuestDetails(db: $db))->delete(ids: $details);
+
+        return true;
     }
 
     /**
@@ -625,6 +696,65 @@ class CartRepository
     public function removeSelectionsForFieldValues(array $valueIds): array
     {
         return $this->removeSelectionsMatching('id_item_field_value', $valueIds, 'removeSelectionsForFieldValues');
+    }
+
+    /**
+     * Remove the selection rows of one product's lines that chose these values, leaving the lines standing, and stamp
+     * the carts affected: an option the product no longer offers is no longer chosen on its lines, while the same value
+     * chosen on another product's lines stays.
+     *
+     * @param int $itemId The product.
+     * @param int[] $valueIds The values it no longer offers.
+     *
+     * @return int The selection rows removed.
+     *
+     * @throws CartPersistenceException When the database refuses a statement.
+     *
+     * @since  3.0.0
+     */
+    public function removeSelectionsForItemValues(int $itemId, array $valueIds): int
+    {
+        $valueIds = $this->ids($valueIds);
+
+        if ($itemId <= 0 || $valueIds === []) {
+            return 0;
+        }
+
+        $db = $this->db;
+        $db->transactionStart(true);
+
+        try {
+            $rows = $db->setQuery(
+                $db->getQuery(true)
+                    ->select([$db->quoteName('f.id'), $db->quoteName('ci.id_cart')])
+                    ->from($db->quoteName('#__alfa_cart_item_fields', 'f'))
+                    ->join('INNER', $db->quoteName('#__alfa_cart_items', 'ci') . ' ON ' . $db->quoteName('ci.id') . ' = ' . $db->quoteName('f.id_cart_item'))
+                    ->where($db->quoteName('ci.id_item') . ' = ' . $itemId)
+                    ->whereIn($db->quoteName('f.id_item_field_value'), $valueIds),
+            )->loadAssocList() ?: [];
+
+            if ($rows !== []) {
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->delete($db->quoteName('#__alfa_cart_item_fields'))
+                        ->whereIn($db->quoteName('id'), array_map('intval', array_column($rows, 'id'))),
+                )->execute();
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->update($db->quoteName('#__alfa_cart'))
+                        ->set($db->quoteName('updated') . ' = ' . $db->quote($this->now()))
+                        ->whereIn($db->quoteName('id'), array_values(array_unique(array_map('intval', array_column($rows, 'id_cart'))))),
+                )->execute();
+            }
+
+            TransactionState::commitLevel(db: $db);
+
+            return \count($rows);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw new CartPersistenceException('removeSelectionsForItemValues', 0, $e);
+        }
     }
 
     /**
@@ -768,6 +898,8 @@ class CartRepository
      * @param string $emptyBefore Empty carts untouched since this are expired.
      * @param string $linesBefore Carts with lines untouched since this are expired.
      * @param int $limit The most ids to return.
+     * @param int $after Only carts after this id: a walk through the table in bites, each bite after the last id of
+     *                   the one before, so a cart that stays (in use) is never offered again in the same walk.
      *
      * @return int[] Expired cart ids, ascending.
      *
@@ -775,21 +907,20 @@ class CartRepository
      *
      * @since  2.0.0
      */
-    public function findExpiredCartIds(string $emptyBefore, string $linesBefore, int $limit = 200): array
+    public function findExpiredCartIds(string $emptyBefore, string $linesBefore, int $limit = 200, int $after = 0): array
     {
         if ($limit <= 0) {
             return [];
         }
 
         $db = $this->db;
-        $hasLines = CartActivity::hasLines($db);
 
         try {
             return $this->ids($db->setQuery(
                 'SELECT ' . $db->quoteName('a.id')
                 . ' FROM ' . $db->quoteName('#__alfa_cart', 'a')
-                . ' WHERE ((NOT ' . $hasLines . ' AND ' . $db->quoteName('a.updated') . ' < ' . $db->quote($emptyBefore) . ')'
-                . ' OR (' . $hasLines . ' AND ' . $db->quoteName('a.updated') . ' < ' . $db->quote($linesBefore) . '))'
+                . ' WHERE ' . $this->expiredWhere(emptyBefore: $emptyBefore, linesBefore: $linesBefore)
+                . ($after > 0 ? ' AND ' . $db->quoteName('a.id') . ' > ' . $after : '')
                 . ' ORDER BY ' . $db->quoteName('a.id') . ' ASC',
                 0,
                 $limit,
@@ -797,6 +928,48 @@ class CartRepository
         } catch (Throwable $e) {
             throw new CartPersistenceException('findExpiredCartIds', 0, $e);
         }
+    }
+
+    /**
+     * How many carts have outlasted their retention window now: the total a walk through them reports its progress
+     * against.
+     *
+     * @param string $emptyBefore Empty carts untouched since this are expired.
+     * @param string $linesBefore Carts with lines untouched since this are expired.
+     *
+     * @throws CartPersistenceException When the database refuses the statement.
+     *
+     * @since  3.0.0
+     */
+    public function countExpiredCarts(string $emptyBefore, string $linesBefore): int
+    {
+        $db = $this->db;
+
+        try {
+            return (int) $db->setQuery(
+                'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_cart', 'a')
+                . ' WHERE ' . $this->expiredWhere(emptyBefore: $emptyBefore, linesBefore: $linesBefore),
+            )->loadResult();
+        } catch (Throwable $e) {
+            throw new CartPersistenceException('countExpiredCarts', 0, $e);
+        }
+    }
+
+    /**
+     * The carts (alias a) whose silence has outlasted their window: an empty one its own, one with lines its own.
+     *
+     * @param string $emptyBefore Empty carts untouched since this are expired.
+     * @param string $linesBefore Carts with lines untouched since this are expired.
+     *
+     * @since  3.0.0
+     */
+    private function expiredWhere(string $emptyBefore, string $linesBefore): string
+    {
+        $db = $this->db;
+        $hasLines = CartActivity::hasLines($db);
+
+        return '((NOT ' . $hasLines . ' AND ' . $db->quoteName('a.updated') . ' < ' . $db->quote($emptyBefore) . ')'
+            . ' OR (' . $hasLines . ' AND ' . $db->quoteName('a.updated') . ' < ' . $db->quote($linesBefore) . '))';
     }
 
     /**
@@ -812,7 +985,8 @@ class CartRepository
      * ORDER MATTERS AND IS THE OPPOSITE OF discard(). The cart row goes FIRST,
      * because that is what the condition is about and what the coupon foreign
      * key cascades from; the lines and their selections follow inside the same
-     * transaction, where they are still reachable.
+     * transaction, where they are still reachable. The details a visitor typed
+     * for the cart go with its row.
      *
      * @param int $cartId The cart.
      * @param string $quietSince The cart must not have been touched since this.
@@ -834,14 +1008,7 @@ class CartRepository
         $db->transactionStart(true);
 
         try {
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName('#__alfa_cart'))
-                    ->where($db->quoteName('id') . ' = ' . (int) $cartId)
-                    ->where($db->quoteName('updated') . ' < ' . $db->quote($quietSince)),
-            )->execute();
-
-            if ((int) $db->getAffectedRows() === 0) {
+            if (!$this->deleteCartRow(cartId: $cartId, quietSince: $quietSince)) {
                 // Touched since it was chosen, or already gone. Either way this
                 // is not our cart to take.
                 TransactionState::rollBackLevel(db: $db);
@@ -1263,12 +1430,7 @@ class CartRepository
                 . ' WHERE ' . $db->quoteName('id_cart') . ' = ' . (int) $guestCartId,
             )->execute();
 
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->quoteName('#__alfa_cart'))
-                    ->where($db->quoteName('id') . ' = ' . (int) $guestCartId),
-            )->execute();
-
+            $this->deleteCartRow(cartId: $guestCartId);
             TransactionState::commitLevel(db: $db);
 
             return $moved;
@@ -1489,7 +1651,7 @@ class CartRepository
      *
      * @param int $lineId The line whose selections are wanted.
      *
-     * @return object[] id_item_field, id_item_field_value, payload.
+     * @return object[] id_item_field, id_item_field_value, payload, value_text.
      *
      * @throws CartPersistenceException When the read fails.
      *
@@ -1506,6 +1668,7 @@ class CartRepository
                         $db->quoteName('id_item_field'),
                         $db->quoteName('id_item_field_value'),
                         $db->quoteName('payload'),
+                        $db->quoteName('value_text'),
                     ])
                     ->from($db->quoteName('#__alfa_cart_item_fields'))
                     ->where($db->quoteName('id_cart_item') . ' = ' . $lineId),
@@ -1620,7 +1783,7 @@ class CartRepository
      * The rows that say how a line was configured.
      *
      * @param int $lineId The line they describe.
-     * @param array $rows fieldId => ['value_id' => ?int, 'payload' => ?string].
+     * @param array $rows fieldId => ['value_id' => ?int, 'payload' => ?string, 'words' => ?string].
      *
      *
      * @since  2.0.0
@@ -1635,6 +1798,7 @@ class CartRepository
             $entry->id_item_field = (int) $fieldId;
             $entry->id_item_field_value = $row['value_id'];
             $entry->payload = $row['payload'];
+            $entry->value_text = $row['words'] ?? null;
 
             $db->insertObject('#__alfa_cart_item_fields', $entry);
         }

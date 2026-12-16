@@ -11,18 +11,20 @@ namespace Alfa\Component\Alfa\Api\View\Cartrules;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
+use Alfa\Component\Alfa\Api\View\ListsTranslations;
 use Alfa\Component\Alfa\Api\View\PublishesStoredFigures;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Cartrules view
  *
  * @since  1.0.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
     use ListsRequestTasks;
+    use ListsTranslations;
     use PublishesStoredFigures;
 
     /**
@@ -101,7 +103,7 @@ class JsonApiView extends BaseApiView
     protected function prepareItem($item)
     {
         // A record that does not exist reaches here as the model's false: it is handed back untouched, so Joomla's
-        // own check answers 404 "Item does not exist" (2.2.1).
+        // own check answers 404 "Item does not exist".
         if (!\is_object($item)) {
             return $item;
         }
@@ -121,5 +123,17 @@ class JsonApiView extends BaseApiView
         }
 
         return $item;
+    }
+
+    /**
+     * The translations a list row carries with include=translations (ListsTranslations).
+     *
+     * @return array{0: string, 1: string, 2: string[]}
+     *
+     * @since  3.0.0
+     */
+    protected function translationSource(): array
+    {
+        return ['#__alfa_cart_rules', 'id_cart_rule', []];
     }
 }

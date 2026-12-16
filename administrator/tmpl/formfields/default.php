@@ -15,6 +15,7 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
@@ -58,12 +59,13 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                 		<?php echo \Joomla\CMS\Language\Text::_("JGLOBAL_NO_MATCHING_RESULTS"); ?>
                 	</div>
                 <?php else : ?>
-                <table class="table table-striped" id="formfieldList">
+                <div class="table-responsive">
+                <table class="table table-striped" id="formfieldList" data-name="com_alfa.formfields">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
 
                         <?php if (isset($this->items[0]->ordering)): ?>
                             <th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -109,7 +111,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     <?php foreach ($this->items as $i => $item) :
                         $ordering   = ($listOrder == 'a.ordering');
                         $canEdit    = AlfaHelper::can(section: 'formfields', action: 'edit', user: $user);
-                        $canCheckin = $canEdit;
                         $canChange  = AlfaHelper::can(section: 'formfields', action: 'edit.state', user: $user);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -153,9 +154,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php endif; ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'formfields.', $canCheckin); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'formfields', user: $user); ?>
                                 <?php endif; ?>
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=formfield.edit&id='.(int) $item->id); ?>">
@@ -184,7 +185,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                         <span class="badge bg-warning text-dark ms-1"><?php echo Text::_('COM_ALFA_FORM_FIELDS_GROUP_DISABLED'); ?></span>
                                     <?php endif; ?>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -242,7 +243,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                         <?php echo $this->escape($showonText); ?>
                                     </span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -255,6 +256,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>
@@ -262,7 +264,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                 <?php echo $this->filterForm->renderControlFields(); ?>
 
                 <template id="joomla-dialog-batch"><?php echo $this->loadTemplate('batch_body'); ?></template>
-                <template id="joomla-dialog-delete"><?php echo $this->loadTemplate('delete_body'); ?></template>
             </div>
         </div>
     </div>

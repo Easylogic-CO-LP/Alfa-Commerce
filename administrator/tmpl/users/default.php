@@ -16,6 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 
 $wa = $this->getDocument()->getWebAssetManager();
@@ -58,7 +59,8 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                 		<?php echo \Joomla\CMS\Language\Text::_("JGLOBAL_NO_MATCHING_RESULTS"); ?>
                 	</div>
                 <?php else : ?>
-                <table class="table table-striped" id="userList">
+                <div class="table-responsive">
+                <table class="table table-striped" id="userList" data-name="com_alfa.users">
                     <thead>
                         <tr>
                             <th scope="col">
@@ -97,19 +99,19 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                     <?php if ($canEdit) : ?>
                                     <a href="<?php echo $editLink; ?>"
                                        title="<?php echo Text::_('JACTION_EDIT'); ?>">
-                                        <?php echo $this->escape($item->username); ?>
+                                        <?php echo EmailAddress::markup((string) $item->username); ?>
                                     </a>
                                     <?php else : ?>
-                                        <?php echo $this->escape($item->username); ?>
+                                        <?php echo EmailAddress::markup((string) $item->username); ?>
                                     <?php endif; ?>
                                 </td>
 
                                 <td class="d-none d-md-table-cell">
-                                    <?php echo $this->escape($item->email); ?>
+                                    <?php echo EmailAddress::markup((string) $item->email); ?>
                                 </td>
 
                                 <td class="d-none d-md-table-cell">
-                                    <?php echo LayoutHelper::render('users.account_state', ['state' => (int) ($item->account_state ?? 0)], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                                    <?php echo LayoutHelper::render('users.account_state', ['state' => (int) ($item->account_state ?? 0)], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 </td>
 
                                 <td class="d-none d-md-table-cell">
@@ -143,6 +145,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Joomla\CMS\Factory;
@@ -44,8 +45,16 @@ class LocationModel extends AlfaAdminModel
      */
     protected string $alfaEntity = 'location';
 
+    /**
+     * The states its list's Change status sets: Publish and Unpublish.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0];
+
     /*
-     * CONTRACT COVERAGE NOTES (decided at migration):
+     * CONTRACT COVERAGE NOTES:
      * - save() normalises capabilities, strips the protected ownership columns and
      *   runs the default-location guards BEFORE parent::save(), so
      *   onAlfaAdminBeforeSave sees the normalised data, and a guard-refused save
@@ -156,15 +165,11 @@ class LocationModel extends AlfaAdminModel
         // another row becomes default first.
         if ($wasDefault) {
             if (empty($data['is_default'])) {
-                $this->setError(Text::_('COM_ALFA_LOCATION_ERROR_UNSET_DEFAULT'));
-
-                return false;
+                return $this->refuseField(pointer: '/is_default', sentence: Text::_('COM_ALFA_LOCATION_ERROR_UNSET_DEFAULT'), code: 'default');
             }
 
             if (isset($data['state']) && (int) $data['state'] !== 1) {
-                $this->setError(Text::_('COM_ALFA_LOCATION_ERROR_DISABLE_DEFAULT'));
-
-                return false;
+                return $this->refuseField(pointer: '/state', sentence: Text::_('COM_ALFA_LOCATION_ERROR_DISABLE_DEFAULT'), code: 'default');
             }
         }
 
@@ -175,7 +180,7 @@ class LocationModel extends AlfaAdminModel
 
         if ($id > 0) {
             // Saved under the inventory locks of its stock records and its row. Alfa's before-save is asked before
-            // them (2.1.4, design 0.2), and the after-events are heard once they are released; Joomla's
+            // them, and the after-events are heard once they are released; Joomla's
             // onContentBeforeSave stays inside the save, between the record's check and its store.
             $asked = $this->alfaAskSave(data: $data);
 
@@ -244,7 +249,7 @@ class LocationModel extends AlfaAdminModel
         }
 
         if ((int) ($record->is_default ?? 0) === 1) {
-            $this->setError(Text::_('COM_ALFA_LOCATION_ERROR_DELETE_DEFAULT'));
+            $this->setError(DeleteRefusedException::of(sentence: Text::_('COM_ALFA_LOCATION_ERROR_DELETE_DEFAULT')));
 
             return false;
         }
@@ -252,7 +257,7 @@ class LocationModel extends AlfaAdminModel
         $footprint = $this->footprintOf(locationId: (int) $record->id);
 
         if ($footprint !== '') {
-            $this->setError(Text::sprintf('COM_ALFA_LOCATION_ERROR_DELETE_FOOTPRINT', Text::_($footprint)));
+            $this->setError(DeleteRefusedException::of(sentence: Text::sprintf('COM_ALFA_LOCATION_ERROR_DELETE_FOOTPRINT', Text::_($footprint))));
 
             return false;
         }
@@ -305,9 +310,6 @@ class LocationModel extends AlfaAdminModel
             // Permission first, so a refused user is not told which location is the default.
             if (!AlfaHelper::can(section: $this->alfaEntity, action: 'edit.state', user: $this->getCurrentUser())) {
                 Log::add(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), Log::WARNING, 'jerror');
-
-                // Nothing changed: an empty list keeps the controller from reporting a count.
-                $pks = [];
 
                 return false;
             }
@@ -387,12 +389,6 @@ class LocationModel extends AlfaAdminModel
                 ->select('1')->from($db->quoteName('#__alfa_inventory_movements'))
                 ->where($db->quoteName('location_id') . ' = ' . $locationId)
                 ->setLimit(1),
-            'COM_ALFA_LOCATION_FOOTPRINT_TRANSFERS' => $db->getQuery(true)
-                ->select('1')->from($db->quoteName('#__alfa_inventory_transfers'))
-                ->where('(' . $db->quoteName('source_location_id') . ' = ' . $locationId
-                    . ' OR ' . $db->quoteName('destination_location_id') . ' = ' . $locationId . ')')
-                ->where($db->quoteName('state') . ' != ' . $db->quote('completed'))
-                ->setLimit(1),
             // Any stock record, a record at zero included: stock records are
             // written and removed only by the inventory kernel, never swept here.
             'COM_ALFA_LOCATION_FOOTPRINT_STOCK_RECORDS' => $db->getQuery(true)
@@ -423,10 +419,27 @@ class LocationModel extends AlfaAdminModel
     {
         $item = parent::getItem($pk);
 
-        if (\is_object($item) && isset($item->capabilities) && \is_string($item->capabilities)) {
-            $item->capabilities = array_values(array_filter(explode(',', $item->capabilities)));
+        if (\is_object($item) && isset($item->capabilities)) {
+            $item->capabilities = self::capabilityList(stored: $item->capabilities);
         }
 
         return $item;
+    }
+
+    /**
+     * A location's capabilities as a list, the one reading of the comma set the row stores ('storage,fulfillment'
+     * reads ['storage', 'fulfillment']): the form, a record and a list row read them alike. A list is read as it is.
+     *
+     * @param string|array|null $stored The stored comma set, or a list already read.
+     *
+     * @return list<string>
+     *
+     * @since  3.0.0
+     */
+    public static function capabilityList(string|array|null $stored): array
+    {
+        $capabilities = \is_array($stored) ? $stored : explode(',', (string) $stored);
+
+        return array_values(array_filter(array_map(static fn ($capability): string => trim((string) $capability), $capabilities), static fn (string $capability): bool => $capability !== ''));
     }
 }

@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Exception;
@@ -38,8 +39,12 @@ defined('_JEXEC') or die;
  * - Memory: ~4MB for 20K products (integer pairs only, not full rows)
  *
  * Depth strategy:
- * - Tree is always built at TREE_MAX_DEPTH internally (one cache entry)
- * - Callers requesting less depth get a trimmed copy (no extra queries)
+ * - Tree is always built at every level internally (one cache entry), so no
+ *   category is left out of its parent's descendants, counts or listing however
+ *   deep it sits; the walk follows each parent's children until there are none,
+ *   a category met twice (a cycle in the stored parents) walked once
+ * - Callers asking for fewer levels (a module's display depth) get a trimmed
+ *   copy (no extra queries)
  * - Avoids duplicate cache entries for depth=3, depth=5, depth=10 etc.
  *
  * @since  1.0.0
@@ -47,12 +52,12 @@ defined('_JEXEC') or die;
 class CategoryHelper
 {
     /**
-     * Internal max depth for all tree builds.
-     * Templates control how deep they render, not how deep we cache.
+     * The depth every tree is built at: every level. Templates and modules control how deep they render (a display
+     * depth, trimmed from the built tree), never how deep the tree is read.
      *
      * @since  1.0.0
      */
-    private const TREE_MAX_DEPTH = 10;
+    private const TREE_ALL_LEVELS = PHP_INT_MAX;
 
     /**
      * Longest time, in seconds, a stored tree WITH product counts is served.
@@ -458,8 +463,8 @@ class CategoryHelper
     /**
      * Get category tree (hierarchical structure)
      *
-     * Always builds at TREE_MAX_DEPTH internally (one cache entry).
-     * If maxDepth is less, returns a trimmed copy without modifying cache.
+     * Always builds every level internally (one cache entry).
+     * With a display depth, returns a trimmed copy without modifying cache.
      *
      * When includeCount is true, each category node will have:
      * - direct_product_count: items assigned directly to this category only
@@ -481,17 +486,17 @@ class CategoryHelper
      * the inventory service. Trees without counts are cached as before.
      *
      * @param int $parentId Parent category ID (0 for root)
-     * @param int $maxDepth Maximum depth to return (default: 10)
+     * @param int $maxDepth The levels to return, a display depth; 0 (the default) for every level
      * @param bool $includeCount Include product count (default: false)
      *
      * @return array Nested category tree
      * @since  1.0.0
      */
-    public static function getCategoryTree(int $parentId = 0, int $maxDepth = 10, bool $includeCount = false): array
+    public static function getCategoryTree(int $parentId = 0, int $maxDepth = 0, bool $includeCount = false): array
     {
-        // Build at max of constant and requested depth: one cache entry
-        // serves all smaller depth requests, larger requests get their own
-        $buildDepth = max(self::TREE_MAX_DEPTH, $maxDepth);
+        // Built at every level: one cache entry serves every display depth, and no category is cut off.
+        $buildDepth = self::TREE_ALL_LEVELS;
+        $maxDepth = $maxDepth > 0 ? $maxDepth : self::TREE_ALL_LEVELS;
 
         // The visitor is ALWAYS part of the key. It used to be included only when
         // counts were requested, on the reasoning that "category structure is the
@@ -542,6 +547,110 @@ class CategoryHelper
 
         // Return trimmed if caller wants less depth
         return ($maxDepth < $buildDepth) ? self::trimTreeDepth($tree, $maxDepth) : $tree;
+    }
+
+    /**
+     * The categories directly inside each of these parents that this visitor may see, read together in one
+     * statement: [parent id => rows (id, parent_id, ordering, name, alias)], names in the page's language; a parent
+     * with none is absent. A navigation that opens one branch reads a level at a time with it, so its cost follows
+     * the levels it draws and never the size of the shop.
+     *
+     * @param int[] $parentIds The parents; 0 is the top level.
+     * @param bool $byName Order by name; otherwise the order of the Categories list.
+     * @param int $limit With one parent, the most rows read; 0 = all of them.
+     * @param bool $featuredOnly The featured categories only (the star of the Categories list).
+     *
+     * @return array<int, list<object>>
+     *
+     * @since  3.0.0
+     */
+    public static function getChildren(array $parentIds, bool $byName = false, int $limit = 0, bool $featuredOnly = false): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $parentIds), static fn (int $id): bool => $id >= 0)));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+        $query = $db->getQuery(true)
+            ->select('c.id, c.parent_id, c.ordering')
+            ->from('#__alfa_categories AS c')
+            ->whereIn('c.parent_id', $ids)
+            ->where('c.state = 1');
+
+        if ($featuredOnly) {
+            $query->where($db->quoteName('c.featured') . ' = 1');
+        }
+
+        (new CatalogAccessPolicy())->applyToCategories($query, 'c');
+
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $query,
+            mainAlias:         'c',
+            mainPrimaryColumn: 'id',
+            langTableBase:     '#__alfa_categories',
+            langPrimaryColumn: 'id_category',
+            fields:            ['name', 'alias'],
+        );
+
+        $query->order(($byName ? $db->quoteName('name') . ' ASC, ' : '') . 'c.ordering ASC, c.id ASC');
+
+        if ($limit > 0 && \count($ids) === 1) {
+            $query->setLimit($limit);
+        }
+
+        $children = [];
+
+        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+            $children[(int) $row->parent_id][] = $row;
+        }
+
+        return $children;
+    }
+
+    /**
+     * How many products each of these categories holds, its subcategories included, for this visitor:
+     * [category id => products]. The numbers are the count tree's (getCategoryTree() with counts: one stored tree
+     * per visitor group, a product in several subcategories counted once), so a count here is the count the
+     * navigation shows. A grouped statement over the listing cannot give them: it would count a product once per
+     * subcategory. A category the visitor may not see is absent.
+     *
+     * Without the subcategories, each category counts the products assigned to it alone, as a category's page lists
+     * them when the shop does not include its subcategories' products (include_subcategories).
+     *
+     * @param int[] $categoryIds The categories to count for.
+     * @param bool $subcategories Whether a category counts its subcategories' products too.
+     *
+     * @return array<int, int>
+     *
+     * @since  3.0.0
+     */
+    public static function getProductCounts(array $categoryIds, bool $subcategories = true): array
+    {
+        $wanted = array_flip(array_filter(array_map('intval', $categoryIds), static fn (int $id): bool => $id > 0));
+
+        if ($wanted === []) {
+            return [];
+        }
+
+        $counts = [];
+        $walk = static function (array $categories) use (&$walk, &$counts, $wanted, $subcategories): void {
+            foreach ($categories as $category) {
+                if (isset($wanted[(int) $category->id])) {
+                    $counts[(int) $category->id] = (int) (($subcategories ? $category->product_count : $category->direct_product_count) ?? 0);
+                }
+
+                if (!empty($category->children) && \count($counts) < \count($wanted)) {
+                    $walk((array) $category->children);
+                }
+            }
+        };
+
+        $walk(self::getCategoryTree(parentId: 0, includeCount: true));
+
+        return $counts;
     }
 
     /**
@@ -674,7 +783,7 @@ class CategoryHelper
                 ->from('#__alfa_categories AS c')
                 ->where('c.parent_id = :parent')
                 ->where('c.state = 1')
-                ->order('c.ordering ASC')
+                ->order('c.ordering ASC, c.id ASC')
                 ->bind(':parent', $parentId, ParameterType::INTEGER);
 
             // The navigation tree is a listing too: a restricted category must not
@@ -836,15 +945,17 @@ class CategoryHelper
     /**
      * Get all descendant category IDs for a given parent
      *
-     * Uses getCategoryTree() which is already cached at both levels.
+     * Uses getCategoryTree() which is already cached at both levels. Every level by
+     * default: a category's products include those of its subcategories however deep
+     * they sit.
      *
      * @param int $parentId Parent category ID
-     * @param int $maxDepth Maximum depth (default: 10)
+     * @param int $maxDepth The levels to read, a display depth; 0 (the default) for every level
      *
      * @return array Flat array of descendant category IDs (does NOT include parent)
      * @since  1.0.0
      */
-    public static function getDescendantIds(int $parentId, int $maxDepth = 10): array
+    public static function getDescendantIds(int $parentId, int $maxDepth = 0): array
     {
         $tree = self::getCategoryTree($parentId, $maxDepth, false);
         $ids = [];
@@ -891,6 +1002,9 @@ class CategoryHelper
         self::$categoryDataCache = [];
         self::$categoryTreeCache = [];
         self::$childRowsCache = [];
+        // The request's own read of the categories too: which of them open, and the products they hide, are asked of
+        // the categories as they are now.
+        CategoryAncestry::forget();
 
         $cache = self::getCacheController();
 

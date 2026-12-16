@@ -18,7 +18,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 
 /**
- * Recreate the gallery thumbnails (2.2.0): one media row a unit, by ascending id, through
+ * Recreate the gallery thumbnails: one media row a unit, by ascending id, through
  * ThumbnailRecreation, in the mode the shop asked for (all, or only the missing and undersized ones).
  *
  * One scope, the handler's name: one job at a time. A second request merges into the active one; "all" asked while it
@@ -27,7 +27,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
  * row's thumbnail is written, then its row updated in one statement of its own, so the runner's chunk transaction
  * carries only the heavy slot's renewal and the fenced progress, and a chunk walked twice after a kill writes the same
  * files again. The checkpoint holds the walk's mode, the last row walked and the report (made, kept, missing image
- * files, failed), which the job keeps when it finishes: Tools > Tasks reads it.
+ * files, failed), which the job keeps when it finishes: Background reads it.
  *
  * @since  2.2.0
  */
@@ -42,10 +42,11 @@ final class ThumbnailsRecreateJob implements JobHandler
 
     public function policy(): JobPolicy
     {
-        // Priority 20: below catalogue.rebuild (30), above search.rebuild (10). The first chunk's units by DM2's 100 ms
-        // rule, measured in the C21 cell through the GD baseline: 22 ms a 1600 x 1200 JPEG, 58 ms a 3000 x 3000 one, so
-        // two rows of the larger; the runner grows the chunk from the cost it measures.
-        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_THUMBNAILS_RECREATE', weight: JobPolicy::HEAVY, priority: 20, initialUnits: 2, rerunOnMerge: true, ownTransactions: true);
+        // Priority 20: below catalogue.rebuild (30), above search.rebuild (10). The first chunk is one row: with a
+        // thumbnail size up to 5000 px a side one image can take a second or more to decode, resize and write, so the
+        // runner grows the chunk only from the cost it measures, and chunk() stops at the tick's deadline after the row
+        // it is on.
+        return new JobPolicy(label: 'COM_ALFA_TASKS_HANDLER_THUMBNAILS_RECREATE', weight: JobPolicy::HEAVY, priority: 20, initialUnits: 1, rerunOnMerge: true, ownTransactions: true);
     }
 
     public function total(JobRun $run): int
@@ -61,12 +62,19 @@ final class ThumbnailsRecreateJob implements JobHandler
         $report = (array) ($checkpoint['report'] ?? ThumbnailRecreation::emptyReport());
         $rows = ThumbnailRecreation::rowsAfter(after: (int) ($checkpoint['after'] ?? 0), limit: $units);
         $after = (int) ($checkpoint['after'] ?? 0);
+        $walked = 0;
 
         foreach ($rows as $row) {
             $report = ThumbnailRecreation::noted(report: $report, id: (int) $row->id, outcome: ThumbnailRecreation::recreate(row: $row, mode: $mode));
             $after = (int) $row->id;
+            $walked++;
+
+            // A large image takes long: the rows after it wait for the next chunk rather than run past the tick.
+            if ($run->until !== null && microtime(true) >= $run->until) {
+                break;
+            }
         }
 
-        return new JobChunk(units: \count($rows), checkpoint: ['mode' => $mode, 'after' => $after, 'report' => $report], finished: \count($rows) < $units);
+        return new JobChunk(units: $walked, checkpoint: ['mode' => $mode, 'after' => $after, 'report' => $report], finished: \count($rows) < $units && $walked === \count($rows));
     }
 }

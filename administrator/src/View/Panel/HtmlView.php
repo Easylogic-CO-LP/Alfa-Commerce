@@ -14,18 +14,23 @@ namespace Alfa\Component\Alfa\Administrator\View\Panel;
 
 use Alfa\Component\Alfa\Administrator\Event\Panel\PanelToolbarEvent;
 use Alfa\Component\Alfa\Administrator\Event\Panel\PanelViewEvent;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Menu\MenuBuilder;
+use Alfa\Component\Alfa\Administrator\Model\PanelModel;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Panel\PanelForm;
 use Alfa\Component\Alfa\Administrator\Panel\PanelIdentity;
 use Alfa\Component\Alfa\Administrator\Panel\PanelResolver;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\Toolbar\PanelToolbar;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
-use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use RuntimeException;
@@ -125,7 +130,7 @@ class HtmlView extends BaseHtmlView
         // The list model's state rides on the toolbar event so a handler can shape its
         // buttons by the active filters; populateState is idempotent, so reading it here
         // first changes nothing for the list render below.
-        $state = $this->screen === 'list' ? $this->getModel()->getState() : null;
+        $state = $this->screen === 'list' ? Models::of($this->getModel(), PanelModel::class)->getState() : null;
 
         $this->addToolbar($identity, $menu->build($input, $user), $state);
 
@@ -157,7 +162,7 @@ class HtmlView extends BaseHtmlView
             $this->body = (new FileLayout($viewEvent->getLayout(), $identity->pluginPath() . '/layouts'))
                 ->render(array_merge($layoutData, ['form' => $this->form, 'view' => $this]));
         } elseif ($this->form !== null) {
-            $this->body = (new FileLayout('panel.form', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'))
+            $this->body = (new FileLayout('panel.form', null, ['component' => 'com_alfa', 'client' => 1]))
                 ->render([
                     'form' => $this->form,
                     'identity' => $identity,
@@ -189,7 +194,7 @@ class HtmlView extends BaseHtmlView
         // other screen (edit or a plugin's own) gets the record id and any kept
         // submission; the plugin loads whatever else it needs from the input.
         if ($this->screen === 'list') {
-            $model = $this->getModel();
+            $model = Models::of($this->getModel(), PanelModel::class);
 
             // The searchtools chrome reads these off the view object ($view->filterForm etc.),
             // so keep them on the view as well as in the layout data.
@@ -198,8 +203,7 @@ class HtmlView extends BaseHtmlView
 
             $data['items'] = $model->getItems();
 
-            // A list that could not be read is said to staff in plain words; the database's message is in the log
-            // (2.2.1).
+            // A list that could not be read is said to staff in plain words; the database's message is in the log.
             if ($model->listFailed()) {
                 Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_PANEL_LIST_FAILED'), 'error');
             }
@@ -209,24 +213,22 @@ class HtmlView extends BaseHtmlView
             $data['filterForm'] = $this->filterForm;
             $data['activeFilters'] = $this->activeFilters;
 
-            $this->total = (int) ($data['pagination']->total ?? 0);
+            $this->total = $data['pagination']->total;
 
             return $data;
         }
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $data['id'] = RequestScalar::int($app->getInput(), 'id');
 
         // Restore any submission kept across a failed save, then clear it.
-        if (method_exists($app, 'getUserState')) {
-            $kept = $app->getUserState($identity->stateKey('form'), null);
+        $kept = $app->getUserState($identity->stateKey('form'), null);
 
-            if (\is_array($kept)) {
-                $data['form'] = $kept;
-            }
-
-            $app->setUserState($identity->stateKey('form'), null);
+        if (\is_array($kept)) {
+            $data['form'] = $kept;
         }
+
+        $app->setUserState($identity->stateKey('form'), null);
 
         return $data;
     }
@@ -262,7 +264,7 @@ class HtmlView extends BaseHtmlView
 
         // The plugin speaks FIRST: adding its own buttons and, when its domain is exceptional
         // (a read-only registry, machine-created rows), vetoing natives via suppressNative().
-        $bar = $this->getDocument()->getToolbar();
+        $bar = $this->htmlDocument()->getToolbar();
         $toolbar = new PanelToolbar($bar);
 
         $event = new PanelToolbarEvent('onAlfaPanelToolbar', [
@@ -285,7 +287,7 @@ class HtmlView extends BaseHtmlView
             }
 
             if (!$toolbar->isSuppressed(PanelToolbar::NATIVE_CANCEL)) {
-                ToolbarHelper::cancel('panel.cancel');
+                CloseButton::add(toolbar: $bar, task: 'panel.cancel', isNew: RequestScalar::int(Factory::getApplication()->getInput(), 'id') === 0);
             }
         } elseif ($this->screen === 'list') {
             // New opens the edit screen; Delete removes the checked rows through the native
@@ -295,9 +297,9 @@ class HtmlView extends BaseHtmlView
             }
 
             if (!$toolbar->isSuppressed(PanelToolbar::NATIVE_DELETE)) {
-                // Same confirmation as PanelToolbar::delete() and as every core list: a
+                // The same popup as PanelToolbar::delete() and as every core list: a
                 // permanent delete must never be one stray click away.
-                ToolbarHelper::deleteList('JGLOBAL_CONFIRM_DELETE', 'panel.delete');
+                DeleteButton::add(toolbar: $bar, task: 'panel.delete', asks: 'COM_ALFA_DELETE_ASKS_ENTRIES');
             }
         }
 

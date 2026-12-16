@@ -14,8 +14,8 @@ use InvalidArgumentException;
 \defined('_JEXEC') or die;
 
 /**
- * A plugin's identity: its group (the folder) and its element, both lower case, written `group.element` (2.2.0, design
- * 2.15.2). The identity a contributor names itself by and the one the helper boots a plugin by; attribution and routing,
+ * A plugin's identity: its group (the folder) and its element, both lower case, written `group.element`.
+ * The identity a contributor names itself by and the one the helper boots a plugin by; attribution and routing,
  * never an authorisation.
  *
  * @since  2.2.0
@@ -44,6 +44,8 @@ final class PluginId
     /**
      * The identity from its string form `group.element`.
      *
+     * @api READ ONLY: a plugin identity, for the calls that take one (OutboundConsumers::ofPlugin()).
+     *
      * @param string $id The identity, for example alfa-payments.standard.
      *
      * @throws InvalidArgumentException When the string is not group.element.
@@ -63,6 +65,8 @@ final class PluginId
 
     /**
      * The identity from its two parts.
+     *
+     * @api READ ONLY: a plugin identity, as of() makes it.
      *
      * @param string $group The plugin group (folder).
      * @param string $element The plugin element.

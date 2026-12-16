@@ -18,6 +18,10 @@
  *    Money|null  $shipping_gross  Carrier charge BEFORE the benefit; set only
  *                when a shipping rule reduced it, rendered struck-through.
  *    bool        $shipping_free   True when a rule made shipping fully free.
+ *    object[]    $shipping_tax_parts  When the shipping is charged at several
+ *                tax rates: one row a rate, ->label (the rate and the net
+ *                charged there) and ->amount (Money, the tax), shown under
+ *                the shipping row; empty otherwise.
  *    object[]    $cart_rules  One row per non-shipping rule: ->label (coupon
  *                code, or the rule's customer-facing name for automatic
  *                rules) and ->amount (Money, tax-incl).
@@ -41,6 +45,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
 use Joomla\CMS\Language\Text;
 
 // FileLayout passes $displayData as a single array; pull the named
@@ -63,6 +68,9 @@ $total      = $total ?? null;
 $cartRules  = isset($cart_rules) && is_array($cart_rules) ? $cart_rules : [];
 $shipGross  = $shipping_gross ?? null;
 $shipFree   = !empty($shipping_free);
+$shipParts  = isset($shipping_tax_parts) && is_array($shipping_tax_parts) ? $shipping_tax_parts : [];
+$partLabel  = 'padding:2px 10px 2px 20px;text-align:left;font-size:12px;color:#6b7280;';
+$partValue  = 'padding:2px 10px;text-align:right;font-size:12px;color:#6b7280;';
 
 $labelStyle = 'padding:6px 10px;text-align:left;font-size:13px;color:#6b7280;';
 $valueStyle = 'padding:6px 10px;text-align:right;font-size:14px;color:#111827;';
@@ -72,8 +80,8 @@ $muted      = 'padding:14px 10px;text-align:center;color:#6b7280;font-style:ital
 $wasStyle   = 'text-decoration:line-through;color:#9ca3af;margin-right:6px;';
 
 // A Money row renders only when the value exists and is non-zero. The
-// grand-total row is the exception: it always renders if non-null,
-// even at 0, so admins see "Total: €0.00" rather than nothing.
+// grand-total row is the exception: at 0 it prints as the Options print a
+// price of zero (the amount, the shop's text, or no row when they hide it).
 $showMoney = static fn($money) => $money !== null && !$money->isZero();
 
 ?>
@@ -117,6 +125,13 @@ $showMoney = static fn($money) => $money !== null && !$money->isZero();
                         <?php endif; ?>
                     </td>
                 </tr>
+                <?php // The shipping's tax at each rate, when it is charged at several: informational, never an addend. ?>
+                <?php foreach ($shipParts as $part) : ?>
+                    <tr>
+                        <td style="<?php echo $partLabel; ?>"><?php echo htmlspecialchars((string) $part->label, ENT_COMPAT, 'UTF-8'); ?></td>
+                        <td style="<?php echo $partValue; ?>"><?php echo $part->amount->format(); ?></td>
+                    </tr>
+                <?php endforeach; ?>
             <?php endif; ?>
 
             <?php if ($showMoney($contributions ?? null)) : ?>
@@ -136,7 +151,7 @@ $showMoney = static fn($money) => $money !== null && !$money->isZero();
                         <td style="<?php echo $labelStyle; ?>">
                             <?php echo htmlspecialchars((string) $rule->label, ENT_COMPAT, 'UTF-8'); ?>
                         </td>
-                        <td style="<?php echo $valueStyle; ?>">−<?php echo $rule->amount->format(); ?></td>
+                        <td style="<?php echo $valueStyle; ?>">&minus;<?php echo $rule->amount->format(); ?></td>
                     </tr>
                 <?php endforeach; ?>
             <?php elseif ($showMoney($discount)) : ?>
@@ -144,16 +159,18 @@ $showMoney = static fn($money) => $money !== null && !$money->isZero();
                     <td style="<?php echo $labelStyle; ?>">
                         <?php echo htmlspecialchars(Text::_('COM_ALFA_ORDEREMAIL_TOTALS_DISCOUNT'), ENT_COMPAT, 'UTF-8'); ?>
                     </td>
-                    <td style="<?php echo $valueStyle; ?>">−<?php echo $discount->format(); ?></td>
+                    <td style="<?php echo $valueStyle; ?>">&minus;<?php echo $discount->format(); ?></td>
                 </tr>
             <?php endif; ?>
 
-            <?php if ($total !== null) : ?>
+            <?php // A total of zero prints as the Options say (PriceDisplay); hidden, the row is not drawn. ?>
+            <?php $totalShown = $total !== null ? PriceDisplay::price(price: $total) : ''; ?>
+            <?php if ($totalShown !== '') : ?>
                 <tr>
                     <td style="<?php echo $totalLbl; ?>">
                         <?php echo htmlspecialchars(Text::_('COM_ALFA_ORDEREMAIL_TOTALS_GRAND_TOTAL'), ENT_COMPAT, 'UTF-8'); ?>
                     </td>
-                    <td style="<?php echo $totalVal; ?>"><?php echo $total->format(); ?></td>
+                    <td style="<?php echo $totalVal; ?>"><?php echo $totalShown; ?></td>
                 </tr>
             <?php endif; ?>
 

@@ -9,6 +9,8 @@
 
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+
 defined('_JEXEC') or die;
 
 /**
@@ -44,14 +46,13 @@ final class CartSnapshotFactory
     }
 
     /**
-     * A plain reading: the lines and the totals, and no offers (null). The mini-cart's: it shows no method, so no
-     * method list is read and no carrier is asked to quote for one; the chosen carrier is still asked for the
-     * shipping total.
+     * A plain reading: the lines and the totals, and no offers (null), for a surface that shows no method: no method
+     * plugin is asked what to show. The chosen carrier is still asked for the shipping total.
      *
      * @param HydratedCart $state The cart as loaded.
      * @param CartComputation $computation What is computed about it.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public function plain(HydratedCart $state, CartComputation $computation): CartSnapshot
     {
@@ -109,13 +110,24 @@ final class CartSnapshotFactory
     private function offers(HydratedCart $state, CartComputation $computation, array $paymentViews, array $shipmentViews): CartOffersView
     {
         $methods = $computation->methods();
+        $payments = $methods->payments();
+        $fees = [];
+
+        // The fee each offered method would add, worked out as the totals work out the chosen one's.
+        foreach ($payments as $id => $method) {
+            $fee = $computation->paymentFee($method);
+
+            if ($fee !== null) {
+                $fees[(int) $id] = $fee->taxIncl;
+            }
+        }
 
         return new CartOffersView(
             hasPayments: $methods->hasPaymentCandidates(),
             hasShipments: $methods->hasShipmentCandidates(),
             paymentRequirement: $methods->paymentRequirement(),
             shipmentRequirement: $methods->shipmentRequirement(),
-            payments: $methods->payments(),
+            payments: $payments,
             paymentsIgnoringShipping: $methods->paymentsIgnoringShipping(),
             shipments: $methods->shipments(),
             selectedPaymentId: $state->paymentId(),
@@ -132,7 +144,20 @@ final class CartSnapshotFactory
             ],
             paymentViews: $paymentViews,
             shipmentViews: $shipmentViews,
-            shipmentNeeds: $methods->shipmentNeeds(),
+            needs: [
+                MethodKind::Shipment->value => $methods->needs(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->needs(MethodKind::Payment),
+            ],
+            paymentFees: $fees,
+            refusals: [
+                MethodKind::Shipment->value => $methods->refusals(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->refusals(MethodKind::Payment),
+            ],
+            withdrawnShipment: $methods->withdrawnChosen(),
+            notShared: [
+                MethodKind::Shipment->value => $methods->notSharedNotice(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->notSharedNotice(MethodKind::Payment),
+            ],
         );
     }
 }

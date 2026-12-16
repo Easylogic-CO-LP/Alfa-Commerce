@@ -10,6 +10,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -24,6 +25,7 @@ $user = $this->getCurrentUser();
 // Dismissing changes the row for every administrator; offered only to who may do it.
 $canChange = NotificationHelper::canChangeState(user: $user);
 
+$return = AlfaHelper::returnPage();
 $severityLabels = [
     'success' => 'COM_ALFA_NOTIFY_SEVERITY_SUCCESS',
     'info'    => 'COM_ALFA_NOTIFY_SEVERITY_INFO',
@@ -45,6 +47,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                         <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
                 <?php else : ?>
+                    <div class="table-responsive">
                     <table class="table table-striped" id="notificationList">
                         <thead>
                             <tr>
@@ -64,7 +67,8 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                             <?php
                             // Every row is one the reader may see: the model's query holds the view rules.
                             $severity = \in_array($item->severity, ['success', 'info', 'warning', 'danger'], true) ? $item->severity : 'info';
-                            $safeUrl  = NotificationHelper::safeUrl((string) $item->url);
+                            // A record the notification opens goes back to this list.
+                            $safeUrl  = AlfaHelper::withReturn(NotificationHelper::safeUrl((string) $item->url), $return);
                             $hasLink  = $safeUrl !== '' && NotificationHelper::canUseLink($item, $user);
                             // In the reader's language: the key, else the snapshot; literal text as written.
                             $title    = NotificationText::title($item);
@@ -86,7 +90,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 </td>
                                 <td class="d-none d-md-table-cell"><?php echo htmlspecialchars(NotificationText::group($item), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td class="d-none d-md-table-cell">
-                                    <?php // A date never breaks inside itself (UX-32). ?>
+                                    <?php // A date never breaks inside itself. ?>
                         <span class="text-nowrap"><?php echo $item->created ? HTMLHelper::_('date', $item->created, Text::_('DATE_FORMAT_LC5')) : ''; ?></span>
                                 </td>
                                 <td class="d-none d-md-table-cell text-center">
@@ -113,6 +117,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                         <?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
 
                     <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

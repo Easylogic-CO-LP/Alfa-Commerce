@@ -9,10 +9,13 @@
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Language\Text;
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Joomla\CMS\Layout\LayoutHelper;
 
 $wa = $this->document->getWebAssetManager();
 $wa->useStyle('com_alfa.admin')
@@ -21,49 +24,19 @@ $wa->useStyle('com_alfa.admin')
     ->useScript('com_alfa.validate.engine')
     ->useStyle('com_alfa.validate');
 
-// Default-language input id of the (multilingual) name field, used as the
-// source for auto-generating the machine field_name below.
-$defaultTitleInputId = 'jform_name_' . MultilingualHelper::getDefaultLanguageTag();
-
-$ignoreFieldsets = ['general', 'publish', 'showon'];
+$ignoreFieldsets = ['general', 'publish', 'showon', 'values'];
 
 $fieldsets = $this->form->getFieldsets();
 
+// In a window over another screen (a product's "New value"), the form keeps the window's layout and page, and opens
+// on its values, every time: no recall, which Joomla's tab set turns on for any recall it is given, false included.
+$inModal = AlfaHelper::recordLayout(layout: RequestScalar::string(Factory::getApplication()->getInput(), 'layout')) === 'modal';
+$tabs = $inModal ? ['active' => 'values', 'breakpoint' => 768] : ['active' => 'general', 'recall' => true, 'breakpoint' => 768];
+
 ?>
 
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-  // Auto-generate the machine field_name from the default-language title; the
-  // server re-derives + validates it on save, so this is purely UX.
-  const titleInput = document.getElementById('<?php echo $this->escape($defaultTitleInputId); ?>');
-  const nameInput  = document.getElementById('jform_field_name');
-
-  if (!titleInput || !nameInput) {
-    return;
-  }
-
-  let auto = nameInput.value.trim() === '';
-
-  const slugify = (value) => value
-    .toString().toLowerCase().trim()
-    .normalize('NFD').replace(/\p{M}/gu, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  nameInput.addEventListener('input', () => {
-    auto = nameInput.value.trim() === '';
-  });
-
-  titleInput.addEventListener('input', () => {
-    if (auto) {
-      nameInput.value = slugify(titleInput.value);
-    }
-  });
-});
-</script>
-
 <form
-    action="<?php echo Route::_('index.php?option=com_alfa&layout=edit&id=' . (int) $this->item->id); ?>"
+    action="<?php echo Route::_('index.php?option=com_alfa&layout=' . ($inModal ? 'modal&tmpl=component' : 'edit') . '&id=' . (int) $this->item->id); ?>"
     method="post" enctype="multipart/form-data" name="adminForm" id="itemfield-form" class="form-validate form-horizontal">
 
     <div class="row title-alias form-vertical mb-3">
@@ -72,7 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
     </div>
 
-    <?php echo HTMLHelper::_('uitab.startTabSet', 'myTab', ['active' => 'general', 'recall' => true, 'breakpoint' => 768]); ?>
+    <?php echo HTMLHelper::_('uitab.startTabSet', 'myTab', $tabs); ?>
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'general', Text::_('COM_ALFA_TAB_ITEMFIELD', true)); ?>
     <div class="row">
         <div class="col-lg-9">
@@ -88,7 +61,9 @@ document.addEventListener('DOMContentLoaded', () => {
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'values', Text::_('COM_ALFA_TAB_ITEMFIELD_VALUES', true)); ?>
-    <?php echo $this->loadTemplate('values'); ?>
+    <fieldset class="adminform">
+        <?php echo $this->form->renderFieldset('values'); ?>
+    </fieldset>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php
@@ -135,5 +110,6 @@ document.addEventListener('DOMContentLoaded', () => {
     <?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
     <?php echo $this->form->renderControlFields(); ?>
+    <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>

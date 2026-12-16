@@ -12,10 +12,11 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Access\Exception\NotAllowed;
-use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Session\Session;
@@ -32,28 +33,32 @@ use Joomla\CMS\Session\Session;
  */
 class SetupController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
-     * Re-evaluate the checklist NOW and return the freshly rendered card. This is the
-     * "the user asked for truth" path; it bypasses the 6h cache (and, through the
-     * evaluation, reconciles the `alfa.setup` notification).
+     * Return the rendered card. Asked plainly it owes a run of the checklist's job due now ("Check again", the card
+     * refreshed after a step was dealt with) and shows the kept checklist with the run on; asked with follow=1 (the
+     * card following a run) it owes nothing and shows where the kept checklist stands.
      *
      *
      * @since  2.0.0
      */
     public function card(): void
     {
+        $app = WebApp::of($this->app);
+
         if (!Session::checkToken('get')) {
-            $this->app->setHeader('status', '403 Forbidden', true);
-            $this->app->sendHeaders();
-            $this->app->close();
+            $app->setHeader('status', '403 Forbidden', true);
+            $app->sendHeaders();
+            $app->close();
         }
 
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
 
-        echo SetupHelper::renderCard(fresh: true);
+        echo SetupHelper::renderCard(fresh: !$this->input->getBool('follow', false));
 
-        $this->app->close();
+        $app->close();
     }
 
     /**
@@ -64,28 +69,32 @@ class SetupController extends BaseController
      */
     public function state(): void
     {
-        $this->checkToken();
+        $this->requireToken();
+
+        $app = WebApp::of($this->app);
 
         SetupHelper::setCardState(RequestScalar::cmd($this->input, 'state', 'open'));
 
-        $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo json_encode(['ok' => true]);
 
-        $this->app->close();
+        $app->close();
     }
 
     /**
      * Run one check's auto-fix (e.g. create the storefront menu items) and return the
-     * re-evaluated card. A failed provision answers 409 with the reason as text; the
-     * page keeps its current card.
+     * card, which follows the run of the checklist's job the fix owes. A failed provision
+     * answers 409 with the reason as text; the page keeps its current card.
      *
      *
      * @since  2.0.0
      */
     public function provision(): void
     {
+        $app = WebApp::of($this->app);
+
         $this->checkToken();
         $this->assertAdministrator();
 
@@ -93,36 +102,35 @@ class SetupController extends BaseController
         $answers = [];
 
         foreach ((array) $this->input->get('answer', [], 'array') as $name => $value) {
-            $answers[(string) $name] = (string) InputFilter::getInstance()->clean((string) $value, 'CMD');
+            $answers[(string) $name] = (string) $value;
         }
 
         $result = SetupHelper::provision(RequestScalar::cmd($this->input, 'check'), $answers);
 
         if (!$result['ok']) {
-            $this->app->setHeader('status', '409 Conflict', true);
-            $this->app->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
-            $this->app->sendHeaders();
+            $app->setHeader('status', '409 Conflict', true);
+            $app->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
+            $app->sendHeaders();
 
             echo $result['error'];
 
-            $this->app->close();
+            $app->close();
         }
 
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo SetupHelper::renderCard(fresh: true);
 
-        $this->app->close();
+        $app->close();
     }
 
     /**
-     * Ignore one step of the checklist (a recommended or optional step that is not done) and return the re-evaluated
-     * card. A step that is not on the checklist, a required step or a done one answers 409 with the sentence; the page
+     * Ignore one step of the checklist (a recommended or optional step that is not done) and return the card. A step that is not on the checklist, a required step or a done one answers 409 with the sentence; the page
      * keeps its current card.
      *
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public function ignore(): void
     {
@@ -136,11 +144,11 @@ class SetupController extends BaseController
     }
 
     /**
-     * Show an ignored step again and return the re-evaluated card. Any stored step is taken off the ignored list,
+     * Show an ignored step again and return the card. Any stored step is taken off the ignored list,
      * whether it is on the checklist now or not. A list that cannot be read or written answers 409 with the sentence.
      *
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public function showAgain(): void
     {
@@ -154,31 +162,34 @@ class SetupController extends BaseController
     }
 
     /**
-     * Answer a change of the ignored list: 409 with its sentence when it was refused, else the card, evaluated afresh.
+     * Answer a change of the ignored list: 409 with its sentence when it was refused, else the card, the kept checklist
+     * read with the list as it now stands (no step is judged again for it).
      *
      * @param array{ok: bool, error: string} $result What the change answered.
      *
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private function answer(array $result): void
     {
+        $app = WebApp::of($this->app);
+
         if (!$result['ok']) {
-            $this->app->setHeader('status', '409 Conflict', true);
-            $this->app->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
-            $this->app->sendHeaders();
+            $app->setHeader('status', '409 Conflict', true);
+            $app->setHeader('Content-Type', 'text/plain; charset=utf-8', true);
+            $app->sendHeaders();
 
             echo Text::_($result['error']);
 
-            $this->app->close();
+            $app->close();
         }
 
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
 
-        echo SetupHelper::renderCard(fresh: true);
+        echo SetupHelper::renderCard();
 
-        $this->app->close();
+        $app->close();
     }
 
     /**

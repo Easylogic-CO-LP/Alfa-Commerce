@@ -14,10 +14,24 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\PlacesModel;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
+use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceNamesJob;
+use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Throwable;
 
 /**
  * View class for a list of Places.
@@ -42,6 +56,32 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
+     * What the tip above the list shows besides its one line: the content languages whose names could not be
+     * downloaded, each with the reason ({@see self::placesTip()}).
+     *
+     * @var array{failed: list<array{language: string, reason: string}>}
+     * @since  3.0.0
+     */
+    public array $placesTip = ['failed' => []];
+
+    /**
+     * Per country row of the page: how many places of the list its regions are (a country of the list with regions
+     * gets the row's Load regions), and how many places the shop has inside it ({@see self::countryRows()}).
+     *
+     * @var array<int, array{listed: int, held: int}>
+     * @since  3.0.0
+     */
+    public array $countryRows = [];
+
+    /**
+     * Whether the list is in the tree order: each country by its name followed by the places inside it, at every depth
+     * (the order the list opens in, once the language's order is built, {@see PlaceOrder}).
+     *
+     * @since  3.0.0
+     */
+    public bool $treeOrder = false;
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse; automatically searches through the template paths.
@@ -51,13 +91,17 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), PlacesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
         $this->state = $model->getState();
         $this->filterForm = $model->getFilterForm();
         $this->activeFilters = $model->getActiveFilters();
+        $this->placesTip = $this->placesTip();
+        $this->countryRows = $this->countryRows();
+        $this->treeOrder = (string) $this->state->get('list.ordering') === 'tree'
+            && (new PlaceOrder(db: Factory::getContainer()->get('DatabaseDriver')))->built(suffix: MultilingualHelper::getCurrentLanguageTag());
 
         $this->addToolbar();
 
@@ -83,15 +127,16 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'places', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'places', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'places', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_PLACES'), 'generic');
 
         if ($canCreate) {
             $toolbar->addNew('place.add');
 
-            // The places Alfa Commerce ships inside Greece and Spain, for the selected countries (2.2.1).
-            $toolbar->standardButton('add-subdivisions', 'COM_ALFA_PLACES_ADD_SUBDIVISIONS', 'places.addSubdivisions')
+            // The regions of the selected countries, from the countries and regions list, added unpublished; each
+            // country row has the same action for itself.
+            $toolbar->standardButton('load-regions', 'COM_ALFA_PLACES_LOAD_REGIONS', 'places.loadRegions')
                 ->icon('icon-tree-2')
                 ->listCheck(true);
         }
@@ -113,21 +158,18 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('places.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('places.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'places.trash');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('places.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'places.checkin');
             }
         }
 
         // Emptying the trash is a delete: it needs the delete permission alone, not edit.state.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            $toolbar->delete('places.delete')
-            ->text('JTOOLBAR_EMPTY_TRASH')
-            ->message('JGLOBAL_CONFIRM_DELETE')
-            ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'places.delete', asks: 'COM_ALFA_DELETE_ASKS_PLACES', says: 'COM_ALFA_DELETE_SAYS_PLACES');
         }
 
         // Options opens com_config, which itself requires core.admin.
@@ -137,5 +179,80 @@ class HtmlView extends BaseHtmlView
 
         TourHelper::toolbarHelp($toolbar, $this->getName());
         \Alfa\Component\Alfa\Administrator\Helper\NotificationHelper::toolbarBadge($toolbar);
+    }
+
+    /**
+     * The content languages whose names could not be downloaded, with the reason: what the names jobs recorded
+     * ({@see PlaceImport::languagesApplied()}), shown while the runner waits to try again; a language whose job runs
+     * now is left out. Nothing is downloaded here.
+     *
+     * @return array{failed: list<array{language: string, reason: string}>}
+     *
+     * @since  3.0.0
+     */
+    private function placesTip(): array
+    {
+        $tip = ['failed' => []];
+
+        try {
+            $applied = (new PlaceImport(db: Factory::getContainer()->get('DatabaseDriver')))->languagesApplied();
+
+            foreach (MultilingualHelper::publishedLanguages() as $tag => $suffix) {
+                $entry = (array) ($applied[$suffix] ?? []);
+                $job = Runner::latestJob(scopeKey: PlaceNamesJob::scopeFor(suffix: $suffix));
+
+                if (!isset($entry['failed']) || ($job !== null && $job['state'] === 'running')) {
+                    continue;
+                }
+
+                $tip['failed'][] = [
+                    'language' => MultilingualHelper::languageTitle(langCode: $tag),
+                    'reason' => Text::_(PlaceDataUnavailable::textKey((string) $entry['failed'])),
+                ];
+            }
+        } catch (Throwable) {
+            // The tip is help, never a stop: the list shows without it.
+        }
+
+        return $tip;
+    }
+
+    /**
+     * The country rows of the page: for each country of the list, how many places its regions are in the list, and for
+     * each country, how many places the shop has inside it ({@see PlaceTree::countInside()}, one read per level).
+     *
+     * @return array<int, array{listed: int, held: int}>
+     *
+     * @since  3.0.0
+     */
+    private function countryRows(): array
+    {
+        $rows = [];
+
+        foreach ((array) $this->items as $item) {
+            if ((int) ($item->parent_id ?? 0) === 0) {
+                $rows[(int) $item->id] = ['listed' => 0, 'held' => 0, 'key' => (string) ($item->source_key ?? '')];
+            }
+        }
+
+        if ($rows === []) {
+            return [];
+        }
+
+        try {
+            $dataset = new PlaceDataset();
+
+            foreach ($rows as $id => $row) {
+                $rows[$id]['listed'] = $row['key'] === '' ? 0 : $dataset->regionCount(country: $row['key']);
+            }
+        } catch (Throwable) {
+            // Without the list, no row offers Load regions; the counts below still show.
+        }
+
+        foreach (PlaceTree::countInside(placeIds: array_keys($rows)) as $id => $held) {
+            $rows[$id]['held'] = $held;
+        }
+
+        return array_map(static fn (array $row): array => ['listed' => $row['listed'], 'held' => $row['held']], $rows);
     }
 }

@@ -13,11 +13,15 @@ namespace Alfa\Component\Alfa\Administrator\View\Discount;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ReachButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * View class for a single Category.
@@ -31,6 +35,37 @@ class HtmlView extends FormView
      * @since  2.0.0
      */
     protected string $alfaEntity = 'discount';
+
+    /**
+     * The Try on a product popup's id, the Reach menu item's target.
+     *
+     * @since  3.0.0
+     */
+    public const TRIAL_POPUP = 'alfaDiscountTrial';
+
+    /**
+     * The saved rule the form's Reach button lists and checks (DiscountReach); 0 for a new rule, which has nothing to
+     * reach yet, no Reach button and no reach check card.
+     *
+     * @since  3.0.0
+     */
+    public int $reachOf = 0;
+
+    /**
+     * The rule's reach check as last done and stored (DiscountReach::stored()), for the card to show with its moment;
+     * null when none is stored.
+     *
+     * @since  3.0.0
+     */
+    public ?array $reachStored = null;
+
+    /**
+     * Whether the screen draws the saved rule's Try on a product popup, which its Reach menu opens: for a user who may
+     * edit discounts, as the trial's task asks.
+     *
+     * @since  3.0.0
+     */
+    public bool $tryOn = false;
 
     /**
      * Render the edit form view.
@@ -47,7 +82,7 @@ class HtmlView extends FormView
     }
 
     /**
-     * Prepare the view: add the 'task' and base64 'return' control fields to the form.
+     * Prepare the view: add the 'task' control field to the form; the form's layout carries the return address.
      *
      * @return void
      *
@@ -57,12 +92,16 @@ class HtmlView extends FormView
     {
         parent::initializeView();
 
-        $input = Factory::getApplication()->getInput();
-
         // Add form control fields
         $this->form
-            ->addControlField('task', '')
-            ->addControlField('return', RequestScalar::read($input, 'return', '', 'base64'));
+            ->addControlField('task', '');
+
+        // The Reach button and the reach check card are of the saved rule; a rule not saved yet has neither.
+        $this->reachOf = (int) ($this->item->id ?? 0);
+
+        if ($this->reachOf > 0) {
+            $this->reachStored = (new DiscountReach(db: Factory::getContainer()->get(DatabaseInterface::class)))->stored(discountId: $this->reachOf);
+        }
     }
 
     /**
@@ -106,6 +145,37 @@ class HtmlView extends FormView
             ToolbarHelper::custom('discount.save2copy', 'save-copy.png', 'save-copy_f2.png', 'JTOOLBAR_SAVE_AS_COPY', false);
         }
 
-        ToolbarHelper::cancel('discount.cancel', 'JTOOLBAR_CANCEL');
+        if (!$isNew) {
+            $this->addReachButton(canCheck: $canEdit);
+        }
+
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'discount.cancel', isNew: $isNew);
+    }
+
+    /**
+     * Reach: the one Reach button of a saved discount rule, page section or label (ReachButton), its menu's first item
+     * opening the published products the saved rule reaches in the shared window, under their count. Its second, Check
+     * again, does the stored reach check the form's card shows (the comparison with the other rules, the products its
+     * scope leaves out), and its third, Try on a product, opens the popup (the layout discount.try) that asks whether
+     * the saved rule lowers one product's price now and why not; both for a user who may edit discounts, as their
+     * actions ask. A user who may not gets the list alone, in the same one dropdown.
+     *
+     * @param bool $canCheck Whether the user may ask for the check.
+     *
+     * @since  3.0.0
+     */
+    private function addReachButton(bool $canCheck): void
+    {
+        $menu = ReachButton::add(toolbar: $this->htmlDocument()->getToolbar(), kind: Reach::DISCOUNT, id: (int) $this->item->id);
+
+        if ($canCheck) {
+            $menu->basicButton('reach-check', 'COM_ALFA_DISCOUNT_REACH_CHECK_AGAIN')
+                ->icon('icon-refresh')
+                ->attributes(['data-discount-reach-ask' => '']);
+            $menu->basicButton('reach-trial', 'COM_ALFA_DISCOUNT_TRIAL')
+                ->icon('icon-eye')
+                ->attributes(['data-bs-toggle' => 'modal', 'data-bs-target' => '#' . self::TRIAL_POPUP]);
+            $this->tryOn = true;
+        }
     }
 }

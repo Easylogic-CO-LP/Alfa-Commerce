@@ -18,12 +18,17 @@ use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasProductMethodListsTrait;
 use Alfa\Component\Alfa\Administrator\Model\Traits\LocksMethodTypeTrait;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -31,9 +36,18 @@ use Throwable;
  *
  * @since  1.0.0
  */
-class PaymentModel extends AlfaAdminModel
+class PaymentModel extends AlfaAdminModel implements KeepsProductMethodLists
 {
+    use HasProductMethodListsTrait;
     use LocksMethodTypeTrait;
+
+    /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
 
     /**
      * @var string Alias to manage history control
@@ -45,10 +59,10 @@ class PaymentModel extends AlfaAdminModel
     /**
      * The admin-contract entity of this screen.
      *
-     * CONTRACT COVERAGE NOTES (decided at migration):
+     * CONTRACT COVERAGE NOTES:
      * - save(): the row, the per-language translations and the six scope pivots are one
      *   transaction, and the AfterSave bracket is announced at its commit, so observers see
-     *   the method as saved (2.2.1; before, the base row only).
+     *   the method as saved.
      * - delete(): a batch blocked by stored payment references (mandates / recurring
      *   tokens) returns before parent::delete(), so the contract's delete bracket fires
      *   only when something actually reaches the table.
@@ -57,6 +71,14 @@ class PaymentModel extends AlfaAdminModel
      * @since  2.0.0
      */
     protected string $alfaEntity = 'payment';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
 
     /**
      * Per-request getItem() cache, keyed by the loaded item's id.
@@ -103,8 +125,11 @@ class PaymentModel extends AlfaAdminModel
             return false;
         }
 
-        // An order uses this method: its plugin is fixed (2.2.0).
+        // An order uses this method: its plugin is fixed.
         $this->lockMethodTypeField(form: $form, id: $id);
+
+        // What taking it out of the published state would leave, said on its form before the save.
+        $this->placeUnpublishWarning(form: $form, id: $id, loadData: (bool) $loadData);
 
         // The plugin's settings are seeded from the same data the form was
         // loaded with: the kept post after a failed save, so nothing the admin
@@ -185,7 +210,7 @@ class PaymentModel extends AlfaAdminModel
                 );
             }
 
-            // The method's image (2.2.2): one media row of origin 'payment', as a manufacturer's.
+            // The method's image: one media row of origin 'payment', as a manufacturer's.
             $item->medias = MediaHelper::getMediaData(origin: 'payment', itemIDs: (int) ($item->id ?? 0));
 
             $item->categories = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_payment_categories', 'payment_id', 'category_id');
@@ -195,6 +220,8 @@ class PaymentModel extends AlfaAdminModel
             $item->users = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_payment_users', 'payment_id', 'user_id');
             $item->usergroups = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_payment_usergroups', 'payment_id', 'usergroup_id');
             $item->shipments = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_payment_shipments', 'payment_id', 'shipment_id');
+            // The tax rules the method's fee is taxed with; none for an untaxed fee, never a wildcard row.
+            $item->fee_taxes = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_payment_fee_taxes', 'payment_id', 'tax_id');
 
             // A new method allows everything until it is restricted: 0, shown as the "All ..." choice, which is what
             // a save of untouched scope fields stores.
@@ -234,18 +261,43 @@ class PaymentModel extends AlfaAdminModel
         $rawData = $input->post->get('jform', [], 'array');
         $data = MultilingualHelper::mergeValidatedFormData($data, $rawData, $this->getForm($data, false));
 
-        // A new method that leaves a colour out takes the one its form offers (2.2.1): the edit form always posts
-        // both, a REST create need not, and neither column has a default of its own.
-        $data = $this->withFormDefaults(data: $data, fields: ['color', 'bg_color']);
+        // A save that would leave products' payment lists with no published method is warned of before it is made
+        // (HasProductMethodListsTrait::unpublishOnSave()).
+        $leaving = $this->unpublishOnSave(data: $data);
 
-        // The plugin of an order's method cannot change (2.2.0, design 2.15.5).
+        if ($leaving === null) {
+            return false;
+        }
+
+        // The plugin of an order's method cannot change.
         if (!$this->methodTypeChangeAllowed(data: $data)) {
             return false;
         }
 
+        // The fee's entry mode is needed only to read a fee: one left out or sent empty is the mode the method keeps, or
+        // tax included for a new method (the column's default).
+        if (\array_key_exists('fee_entry_mode', $data) && trim((string) $data['fee_entry_mode']) === '') {
+            unset($data['fee_entry_mode']);
+        }
+
+        // The fee's two figures: zero or more, the percentage at most 100; a figure left empty on the form is none.
+        // A REST write that does not send one keeps the stored figure.
+        foreach (['fee_amount' => null, 'fee_percent' => 100] as $field => $ceiling) {
+            if (!\array_key_exists($field, $data)) {
+                continue;
+            }
+
+            $figure = trim((string) $data[$field]);
+            $data[$field] = $figure === '' ? '0' : $figure;
+
+            if (!is_numeric($data[$field]) || (float) $data[$field] < 0 || ($ceiling !== null && (float) $data[$field] > $ceiling)) {
+                return $this->refuseField(pointer: '/' . $field, sentence: Text::_('COM_ALFA_PAYMENT_FEE_REFUSED'));
+            }
+        }
+
         // The method plugin's settings are written from their group. A REST POST or PATCH that does not send the
         // group reads nothing: a payment method being created starts with none, and an existing one keeps the
-        // settings it has; empty settings are never written over stored ones over REST (since 2.1.0). On the
+        // settings it has; empty settings are never written over stored ones over REST. On the
         // method form the group is absent only when every field of it posted nothing (all cleared): that is
         // saved as no settings.
         if (\array_key_exists('paymentsparams', $data)) {
@@ -258,7 +310,7 @@ class PaymentModel extends AlfaAdminModel
 
         // A NEW category must be available (not archived or trashed, not inside an archived or trashed category);
         // one the record already holds is kept. Refused before anything is written.
-        $categoryRefusal = CategoryPickerPolicy::refusalForSave(
+        $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
             recordId:     (int) ($data['id'] ?? 0),
             posted:       (array) ($data['categories'] ?? []),
             table:        '#__alfa_payment_categories',
@@ -266,24 +318,20 @@ class PaymentModel extends AlfaAdminModel
         );
 
         if ($categoryRefusal !== null) {
-            $this->setError($categoryRefusal);
-
-            return false;
+            return $this->refuseField(pointer: '/categories', sentence: $categoryRefusal);
         }
 
-        // The method's image (2.2.2), as a manufacturer's: the uploads fetched apart from the form's data, and a
+        // The method's image, as a manufacturer's: the uploads fetched apart from the form's data, and a
         // thumbnail the gallery names must be an image file of the media folders (MediaHelper::thumbnailRefusals()),
         // refused before anything is written, from the form and the API alike.
         $newDropped = $input->files->get('jform')['uploads'] ?? [];
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            $this->setError(implode(' ', $thumbnailRefusals));
-
-            return false;
+            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals), escaped: true);
         }
 
-        // Alfa's before-save is asked before the transaction (2.1.4, design 0.2). Joomla's onContentBeforeSave runs
+        // Alfa's before-save is asked before the transaction. Joomla's onContentBeforeSave runs
         // inside it (parent::save()), so a write its listener makes is rolled back with a failed save;
         // onContentAfterSave and onAlfaAdminAfterSave wait for its commit.
         $asked = $this->alfaAskSave(data: $data);
@@ -301,7 +349,7 @@ class PaymentModel extends AlfaAdminModel
         // implicitly, and inside it that would commit the half-rewritten scope.
         MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_payments', primaryColumnName: 'id_payment', data: $data);
 
-        // ONE TRANSACTION for the method's row as well (2.2.1): onAlfaAdminAfterSave and onContentAfterSave
+        // ONE TRANSACTION for the method's row as well: onAlfaAdminAfterSave and onContentAfterSave
         // wait for its commit, so a listener reads the payment method as saved, translations and scope included, and a
         // failure anywhere leaves nothing of the save.
         $db = $this->alfaDriver();
@@ -338,6 +386,17 @@ class PaymentModel extends AlfaAdminModel
             AlfaHelper::setAssocsToDb($currentId, $data['usergroups'] ?? [], '#__alfa_payment_usergroups', 'payment_id', 'usergroup_id', $assignZeroIdIfDataEmpty);
             AlfaHelper::setAssocsToDb($currentId, $data['shipments'] ?? [], '#__alfa_payment_shipments', 'payment_id', 'shipment_id', $assignZeroIdIfDataEmpty);
 
+            // The fee's tax rules. NO wildcard row when none is chosen: no row means an untaxed fee (there is no shop
+            // default).
+            AlfaHelper::setAssocsToDb(
+                $currentId,
+                array_values(array_unique(array_filter(array_map('intval', (array) ($data['fee_taxes'] ?? [])), static fn (int $id): bool => $id > 0))),
+                '#__alfa_payment_fee_taxes',
+                'payment_id',
+                'tax_id',
+                false,
+            );
+
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
@@ -352,19 +411,32 @@ class PaymentModel extends AlfaAdminModel
                 itemId:         $currentId,
                 mediaOrigin:    'payment',
                 customFileName: $data['name_' . MultilingualHelper::getDefaultLanguageTag()] ?? '',
+                // A copy (the form's Save as Copy posts task save2copy with the original's id) takes the original's
+                // image as its own row.
+                copiedFrom:     RequestScalar::cmd($input, 'task') === 'save2copy' ? RequestScalar::int($input, 'id') : 0,
             );
         }
 
+        $this->leftWithout = $leaving;
+
         return true;
-        // return parent::save($data);
     }
 
     /**
-     * Method to delete one or more records.
+     * Method to delete one or more records: the methods' rows, their scope pivots, their texts and their place on the
+     * products' and variants' own payment lists, in one transaction; their images after it.
+     *
+     * What the products' lists say decides, judged on the whole selection (HasProductMethodListsTrait): no list names
+     * it, deleted; lists name it beside other methods, deleted once the request confirms it (the state
+     * delete.confirmed, set by the controllers from the request) and the lists keep their other methods; a list names
+     * nothing but the selection, refused, since a list with no row left would mean every method. A method a stored
+     * payment reference, an order or a payment names is refused before any of this.
      *
      * @param array &$pks An array of record primary keys.
      *
      * @return bool True on success.
+     *
+     * @throws Throwable What ended the transaction; nothing of the delete is kept.
      *
      * @since  1.0.0
      */
@@ -372,10 +444,7 @@ class PaymentModel extends AlfaAdminModel
     {
         // Permission first: the guards below read order and reference counts and name them in
         // their messages, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -394,7 +463,7 @@ class PaymentModel extends AlfaAdminModel
 
             if ($references > 0) {
                 // A model error, not a queued message: the back office prints it, and the REST delete answers
-                // 409 with the sentence instead of 204 for a method that is still there (2.2.1).
+                // 409 with the sentence instead of 204 for a method that is still there.
                 $this->setError(new DeleteRefusedException(Text::sprintf('COM_ALFA_PAYMENT_DELETE_HAS_REFERENCES', $pk, $references)));
 
                 return false;
@@ -405,56 +474,97 @@ class PaymentModel extends AlfaAdminModel
         // plugin element lives: the orders freeze the method's NAME, and a
         // name cannot boot a plugin. Delete the row and every order that used
         // it loses the ability to refund, capture or even name its gateway
-        // correctly. Counted per method so the message can say which and how
-        // many, the same shape the references guard above already uses.
-        foreach ($pks as $pk) {
-            $orders = (int) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__alfa_orders'))
-                    ->where($db->quoteName('id_payment_method') . ' = ' . $pk),
-            )->loadResult();
+        // correctly.
+        if (!$this->noOrderNames(pks: $pks)) {
+            return false;
+        }
 
-            $payments = (int) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__alfa_order_payments'))
-                    ->where($db->quoteName('id_payment_method') . ' = ' . $pk),
-            )->loadResult();
+        // Every delete veto, Alfa's and Joomla's, before the transaction: no plugin code runs inside it.
+        if (!$this->alfaAskBeforeDelete(pks: $pks)) {
+            return false;
+        }
 
-            if ($orders > 0 || $payments > 0) {
-                // A model error, not a queued message: the back office prints it, and the REST delete answers
-                // 409 with the sentence instead of 204 for a method that is still there (2.2.1).
-                $this->setError(new DeleteRefusedException(Text::sprintf('COM_ALFA_PAYMENT_DELETE_HAS_ORDERS', $pk, $orders, $payments)));
+        // ONE TRANSACTION: the judgement of the products' payment lists, the methods' rows, their scope pivots, their
+        // texts and their place on the lists. The methods and the list rows that name them are read under locks held
+        // until the commit.
+        $driver = $this->alfaDriver();
+        $driver->transactionStart(true);
+
+        try {
+            // The methods' own rows first, locked: a product save that names one of them reads it under a shared
+            // lock before it writes its list (ItemMethods::replace()), so it waits here and then finds the method
+            // gone, or this delete waits for it and judges the list it committed. Never both at once.
+            $driver->setQuery(
+                'SELECT ' . $driver->quoteName('id') . ' FROM ' . $driver->quoteName('#__alfa_payments')
+                . ' WHERE ' . $driver->quoteName('id') . ' IN (' . implode(',', $pks ?: [0]) . ') FOR UPDATE',
+            )->loadColumn();
+
+            // What the delete of the WHOLE selection would do to the products' payment lists: refused, waiting for
+            // its confirmation, or the products it leaves with no published method (HasProductMethodListsTrait).
+            $leftWithout = $this->judgeListsBeforeDelete(db: $driver, pks: $pks);
+
+            $this->alfaDeleteAsked = true;
+
+            if (!parent::delete($pks)) {
+                TransactionState::rollBackLevel(db: $driver, failure: new RuntimeException('The payment methods were not deleted.'));
 
                 return false;
             }
-        }
 
-        $result = parent::delete($pks);
+            if (!empty($pks)) {
+                // Scope pivots of the deleted methods.
+                foreach (['#__alfa_payment_categories', '#__alfa_payment_manufacturers', '#__alfa_payment_places', '#__alfa_payment_usergroups', '#__alfa_payment_users', '#__alfa_payment_shipments', '#__alfa_payment_fee_taxes'] as $pivotTable) {
+                    $driver->setQuery(
+                        $driver->getQuery(true)
+                            ->delete($driver->quoteName($pivotTable))
+                            ->whereIn($driver->quoteName('payment_id'), $pks),
+                    )->execute();
+                }
 
-        if ($result && !empty($pks)) {
-            // Scope pivots of the deleted methods.
-            foreach (['#__alfa_payment_categories', '#__alfa_payment_manufacturers', '#__alfa_payment_places', '#__alfa_payment_usergroups', '#__alfa_payment_users', '#__alfa_payment_shipments'] as $pivotTable) {
-                $db->setQuery(
-                    $db->getQuery(true)
-                        ->delete($db->quoteName($pivotTable))
-                        ->whereIn($db->quoteName('payment_id'), $pks),
-                )->execute();
+                // Their place on the products' and variants' own payment lists: every list judged above keeps
+                // another method.
+                ItemMethods::forgetMethods(db: $driver, kind: MethodKind::Payment, methodIds: $pks);
+
+                // MULTILINGUAL: remove the per-language rows for the deleted payments.
+                MultilingualHelper::deleteMultilingualData(
+                    ids:               $pks,
+                    primaryColumnName: 'id_payment',
+                    tableName:         '#__alfa_payments',
+                );
             }
 
-            // MULTILINGUAL: remove the per-language rows for the deleted payments.
-            MultilingualHelper::deleteMultilingualData(
-                ids:               $pks,
-                primaryColumnName: 'id_payment',
-                tableName:         '#__alfa_payments',
-            );
+            TransactionState::commitLevel(db: $driver);
+        } catch (DeleteRefusedException $refused) {
+            TransactionState::rollBackLevel(db: $driver, failure: $refused);
+            $this->setError($refused);
 
-            // The methods' images (rows; files when media_full_deletion is on).
+            return false;
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $driver, failure: $e);
+
+            throw $e;
+        }
+
+        // The products that keep a list with no published method on it, said with the count.
+        $this->sayLeftWithoutAfterDelete(leftWithout: $leftWithout);
+
+        // The methods' images (rows; files when media_full_deletion is on): files are not transactional, so after
+        // the commit.
+        if (!empty($pks)) {
             MediaHelper::deleteMediaForItems($pks, 'payment');
         }
 
-        return $result;
+        return true;
+    }
+
+    /**
+     * The kind of method this model keeps: payment (HasProductMethodListsTrait).
+     *
+     * @since  3.0.0
+     */
+    public function methodKind(): MethodKind
+    {
+        return MethodKind::Payment;
     }
 
     /**

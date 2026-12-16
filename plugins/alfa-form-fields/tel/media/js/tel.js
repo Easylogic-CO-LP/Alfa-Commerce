@@ -1,7 +1,12 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * alfa-form-fields/tel: client-side glue.
  *
- * 1. Boots intlTelInput on every <input data-alfa-tel>.
+ * 1. Boots intlTelInput on every <input data-tel-input>.
  * 2. Registers `alfatel` with document.formvalidator; mirrors the server-side
  *    AlfatelRule so invalid numbers are blocked the same way both sides.
  * 3. Shows the matching <small data-err="..."> rendered by tmpl/layouts/tel.php
@@ -39,7 +44,7 @@
             // names for delivery and invoice, and resolving by name alone would
             // answer for the wrong copy.
             var box = surface || form.querySelector('[data-showon-name="' + name + '"]');
-            var i = box ? box.querySelector('input[data-alfa-tel]') : null;
+            var i = box ? box.querySelector('input[data-tel-input]') : null;
             var iti = i && i.__iti;
 
             return iti ? iti.getNumber() : (i ? i.value : null);
@@ -47,7 +52,7 @@
     });
 
     function wrapFor(input) {
-        return input.closest('.alfa-tel') || input.parentNode;
+        return input.closest('.tel') || input.parentNode;
     }
 
     function hideAllHints(input) {
@@ -102,8 +107,10 @@
             .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
         // intl-tel-input keys countries by LOWERCASE iso2. Uppercase 'GR'
-        // silently fails and falls back to 'us'.
-        const initialCountry = (input.dataset.defaultRegion || 'GR').toLowerCase();
+        // silently fails and falls back to 'us'. The region is the server's
+        // (the field's Default region, else the shop's default country); with
+        // none, no flag is preselected: no country is assumed.
+        const initialCountry = (input.dataset.defaultRegion || '').toLowerCase();
 
         const opts = {
             initialCountry: initialCountry,
@@ -222,7 +229,7 @@
     }
 
     function init() {
-        document.querySelectorAll('input[data-alfa-tel]').forEach(boot);
+        document.querySelectorAll('input[data-tel-input]').forEach(boot);
         registerValidator();
     }
 

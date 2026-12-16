@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Throwable;
 
@@ -266,8 +268,8 @@ final class HydratedCart
     }
 
     /**
-     * The category and manufacturer scopes of each line, for method
-     * eligibility; a carrier is not asked about virtual lines.
+     * The category, manufacturer and shipping list scopes of each line, for
+     * method eligibility; a carrier is not asked about virtual lines.
      *
      * @since  2.0.0
      */
@@ -283,6 +285,12 @@ final class HydratedCart
             $scopes[] = [
                 'categories' => array_map('intval', array_keys((array) ($line->data->categories ?? []))),
                 'manufacturers' => array_map('intval', array_keys((array) ($line->data->manufacturers ?? []))),
+                // The shipping and payment methods the unit is shipped and paid with, its variant's own list before its
+                // product's; [] for every method.
+                'shipments' => ItemMethods::allowed($line->data->{MethodKind::Shipment->scopeProperty()} ?? null, $line->combination_id ?? null),
+                'payments' => ItemMethods::allowed($line->data->{MethodKind::Payment->scopeProperty()} ?? null, $line->combination_id ?? null),
+                // What the shopper bought, for the reason a method does not serve it.
+                'name' => (string) ($line->data->name ?? ''),
             ];
         }
 
@@ -298,7 +306,7 @@ final class HydratedCart
     }
 
     /**
-     * The same reading for a subject priced elsewhere: the delivery place the goods are priced at moved (2.2.1).
+     * The same reading for a subject priced elsewhere: the delivery place the goods are priced at moved.
      *
      * @since  2.2.1
      */

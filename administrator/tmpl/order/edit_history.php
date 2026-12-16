@@ -13,9 +13,13 @@
  * Every event has a status snapshot; no separate status table needed.
  *
  * Data: $this->activityLog (from OrderModel::getOrderActivityLog()), newest
- * first. Each line is read from its stored event and context through
+ * first, at most OrderModel::HISTORY_SHOWN (a display limit); $this->activityTotal,
+ * how many the order has, so the tab says when it shows fewer. Each line is read from its stored event and context through
  * OrderHistoryHelper::line(); the stored summary where the context lacks the
- * facts.
+ * facts. A status change says its note to the customer and whether the customer
+ * is e-mailed; the e-mail's own entry says who it reached and when, with the
+ * note it carried; the status e-mail sent again by staff and a save of the
+ * internal note read as such.
  *
  * @package    Alfa Commerce
  * @since  1.0.0
@@ -30,6 +34,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\HTML\HTMLHelper;
 
 $log = $this->activityLog ?? [];
+$logTotal = (int) ($this->activityTotal ?? \count($log));
 
 // Event metadata: icons, colors per entity type
 $entityMeta = [
@@ -37,6 +42,7 @@ $entityMeta = [
 	'item'     => ['icon' => 'icon-cube',     'color' => 'primary',   'label' => 'COM_ALFA_ITEMS'],
 	'payment'  => ['icon' => 'icon-credit',   'color' => 'success',   'label' => 'COM_ALFA_PAYMENTS'],
 	'shipment' => ['icon' => 'icon-cubes',    'color' => 'info',      'label' => 'COM_ALFA_SHIPMENTS'],
+	'coupon'   => ['icon' => 'icon-tag',      'color' => 'warning',   'label' => 'COM_ALFA_ORDER_HISTORY_ENTITY_COUPON'],
 ];
 
 // Action part -> badge color
@@ -50,6 +56,14 @@ $actionColors = [
 	'failed'             => 'danger',
 	'tracking_updated'   => 'info',
 	'delivered'          => 'success',
+	// A status change with its note, and the e-mails it and staff send: told apart at a glance.
+	'status_changed'     => 'primary',
+	'transition_refused' => 'danger',
+	'email_sent'         => 'success',
+	'email_resent'       => 'info',
+	'email_held'         => 'warning',
+	'email_failed'       => 'danger',
+	'email_skipped'      => 'warning',
 ];
 ?>
 
@@ -57,12 +71,12 @@ $actionColors = [
     <div class="col-12">
 
         <!-- Header + Filters -->
-        <div class="d-flex justify-content-between align-items-center mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h3 class="mb-0">
                 <span class="icon-clock me-2"></span>
 				<?php echo Text::_('COM_ALFA_ORDER_HISTORY'); ?>
             </h3>
-            <div class="btn-group btn-group-sm flex-nowrap" role="group" id="tl-filter">
+            <div class="btn-group btn-group-sm flex-wrap" role="group" id="tl-filter">
                 <button type="button" class="btn btn-outline-secondary active" data-filter="all">
 					<?php echo Text::_('JALL'); ?>
                 </button>
@@ -79,7 +93,7 @@ $actionColors = [
 				<?php echo Text::_('COM_ALFA_NO_HISTORY'); ?>
             </div>
 		<?php else : ?>
-            <div class="alfa-tl">
+            <div class="tl">
 				<?php foreach ($log as $entry) :
 					// Parse "entity.action" from event column
 					$parts  = explode('.', $entry->event, 2);
@@ -96,15 +110,15 @@ $actionColors = [
 					// read as a table, never as raw JSON.
 					$isCreditCharges = $entry->event === 'document.credit_charges' && \is_array($context);
 					?>
-                    <div class="alfa-tl-row" data-entity="<?php echo $this->escape($entity); ?>">
+                    <div class="tl-row" data-entity="<?php echo $this->escape($entity); ?>">
 
                         <!-- Marker -->
-                        <div class="alfa-tl-marker bg-<?php echo $meta['color']; ?>">
+                        <div class="tl-marker bg-<?php echo $meta['color']; ?>">
                             <span class="<?php echo $meta['icon']; ?>"></span>
                         </div>
 
                         <!-- Card -->
-                        <div class="alfa-tl-card">
+                        <div class="tl-card">
                             <!-- Top: badges + status pill + timestamp -->
                             <div class="d-flex justify-content-between align-items-start">
                                 <div>
@@ -129,16 +143,8 @@ $actionColors = [
                             </div>
 
                             <!-- Summary -->
-                            <div class="alfa-tl-summary mt-1">
-								<?php if ($isCreditCharges) : ?>
-									<?php echo Text::sprintf(
-										'COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_SUMMARY',
-										$this->escape((string) ($context['number'] ?? '')),
-										$this->escape((string) ($context['corrected'] ?? '')),
-									); ?>
-								<?php else : ?>
-									<?php echo $this->escape(OrderHistoryHelper::line($entry, $this->order)); ?>
-								<?php endif; ?>
+                            <div class="tl-summary mt-1">
+								<?php echo $this->escape(OrderHistoryHelper::line($entry, $this->order)); ?>
                             </div>
 
                             <!-- Actor + expand -->
@@ -151,7 +157,7 @@ $actionColors = [
                                 </small>
 								<?php if ($hasContext) : ?>
                                     <button type="button"
-                                            class="btn btn-sm btn-link p-0 text-muted alfa-tl-toggle"
+                                            class="btn btn-sm btn-link p-0 text-muted tl-toggle"
                                             data-target="ctx-<?php echo (int) $entry->id; ?>">
 										<?php echo Text::_('COM_ALFA_VIEW_DETAILS'); ?>
                                         <span class="icon-chevron-down"></span>
@@ -161,41 +167,41 @@ $actionColors = [
 
                             <!-- Expandable context -->
 							<?php if ($hasContext) : ?>
-                                <div class="alfa-tl-ctx" id="ctx-<?php echo (int) $entry->id; ?>" style="display:none;">
+                                <div class="tl-ctx" id="ctx-<?php echo (int) $entry->id; ?>" style="display:none;">
 									<?php
-									// Diff events (edited) have {field: {from, to}} structure
-									// Snapshot events (added, deleted, created) have flat key-value
-									$isDiff = ($action === 'edited');
+									// The changes of an edit, {field: {from, to}}; any other entry keeps plain facts.
+									$changes = array_filter((array) $context, static fn (mixed $one): bool => \is_array($one) && (\array_key_exists('from', $one) || \array_key_exists('to', $one)));
+									$isDiff  = $action === 'edited' && $changes !== [];
 									?>
 									<?php if ($isDiff) : ?>
                                         <!-- Changes diff table -->
-                                        <table class="table table-sm table-bordered mb-0 mt-2" style="font-size:.85em;">
+                                        <div class="table-responsive">
+                                        <table class="table table-sm table-bordered mb-0 mt-2 fold" style="font-size:.85em;">
                                             <thead>
                                             <tr><th><?php echo Text::_('COM_ALFA_FIELD'); ?></th><th><?php echo Text::_('COM_ALFA_BEFORE'); ?></th><th><?php echo Text::_('COM_ALFA_AFTER'); ?></th></tr>
                                             </thead>
                                             <tbody>
-											<?php foreach ($context as $field => $diff) :
-												if (!is_array($diff)) continue;
-												$fromDisplay = $diff['from_name'] ?? $diff['from'] ?? '-';
-												$toDisplay   = $diff['to_name'] ?? $diff['to'] ?? '-';
-												if (is_array($fromDisplay)) $fromDisplay = json_encode($fromDisplay);
-												if (is_array($toDisplay)) $toDisplay = json_encode($toDisplay);
+											<?php foreach ($changes as $field => $diff) :
+												$fromDisplay = OrderHistoryHelper::fieldValue((string) $field, $diff['from_name'] ?? $diff['from'] ?? '-', (string) $entry->event);
+												$toDisplay   = OrderHistoryHelper::fieldValue((string) $field, $diff['to_name'] ?? $diff['to'] ?? '-', (string) $entry->event);
 												?>
                                                 <tr>
                                                     <td class="fw-bold"><?php echo $this->escape(OrderHistoryHelper::fieldLabel(name: (string) $field)); ?></td>
-                                                    <td class="text-danger"><?php echo $this->escape($fromDisplay); ?></td>
-                                                    <td class="text-success"><?php echo $this->escape($toDisplay); ?></td>
+                                                    <td class="text-danger" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_BEFORE')); ?>"><?php echo $this->escape($fromDisplay); ?></td>
+                                                    <td class="text-success" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_AFTER')); ?>"><?php echo $this->escape($toDisplay); ?></td>
                                                 </tr>
 											<?php endforeach; ?>
                                             </tbody>
                                         </table>
+                                        </div>
 									<?php elseif ($isCreditCharges) : ?>
 										<?php
 										// Gross amounts at the corrected document's frozen scale.
 										$money = DocumentMoney::formatter((object) ['currency_scale' => (int) $context['scale']]);
 										?>
                                         <!-- A credit's shipping and fee choices -->
-                                        <table class="table table-sm table-bordered mb-0 mt-2 alfa-credit-charges" style="font-size:.85em;">
+                                        <div class="table-responsive">
+                                        <table class="table table-sm table-bordered mb-0 mt-2 credit-charges fold" style="font-size:.85em;">
                                             <caption class="caption-top pb-1">
 												<?php echo Text::sprintf('COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_CURRENCY', $this->escape((string) ($context['currency'] ?? ''))); ?>
                                             </caption>
@@ -228,16 +234,17 @@ $actionColors = [
                                                             </div>
 														<?php endforeach; ?>
                                                     </td>
-                                                    <td class="text-end"><?php echo $this->escape($money((float) ($row['original'] ?? 0))); ?></td>
-                                                    <td class="text-end"><?php echo $this->escape($money((float) ($row['credited_before'] ?? 0))); ?></td>
-                                                    <td class="text-end"><?php echo $this->escape($money((float) ($row['remaining_before'] ?? 0))); ?></td>
-                                                    <td><?php echo $this->escape(Text::_($chosen ? 'COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_SELECTED' : 'COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_EXCLUDED')); ?></td>
-                                                    <td class="text-end"><?php echo $this->escape($money((float) ($row['credited_now'] ?? 0))); ?></td>
-                                                    <td class="text-end"><?php echo $this->escape($money((float) ($row['remaining_after'] ?? 0))); ?></td>
+                                                    <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_ORIGINAL')); ?>"><?php echo $this->escape($money((float) ($row['original'] ?? 0))); ?></td>
+                                                    <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_CREDITED_BEFORE')); ?>"><?php echo $this->escape($money((float) ($row['credited_before'] ?? 0))); ?></td>
+                                                    <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_AVAILABLE_BEFORE')); ?>"><?php echo $this->escape($money((float) ($row['remaining_before'] ?? 0))); ?></td>
+                                                    <td data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_DECISION')); ?>"><?php echo $this->escape(Text::_($chosen ? 'COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_SELECTED' : 'COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_EXCLUDED')); ?></td>
+                                                    <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_CREDITED_NOW')); ?>"><?php echo $this->escape($money((float) ($row['credited_now'] ?? 0))); ?></td>
+                                                    <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_ORDER_HISTORY_CREDIT_CHARGES_REMAINING_AFTER')); ?>"><?php echo $this->escape($money((float) ($row['remaining_after'] ?? 0))); ?></td>
                                                 </tr>
 											<?php endforeach; ?>
                                             </tbody>
                                         </table>
+                                        </div>
 										<?php foreach ((array) ($context['shipping_discounts'] ?? []) as $discount) : ?>
                                             <div class="small text-muted mt-1">
 												<?php echo Text::sprintf(
@@ -249,11 +256,10 @@ $actionColors = [
                                             </div>
 										<?php endforeach; ?>
 									<?php else : ?>
-                                        <!-- Generic: key-value list, read by OrderHistoryHelper::details() (2.2.0's UX round: the sentence's
-                                             record and the handler left out, the task, the recipients and a gateway said in words; 2.2.1: each
-                                             field by its label) -->
+                                        <!-- Generic: key-value list, read by OrderHistoryHelper::details() (the sentence's record and the
+                                             handler left out, the task, the recipients and a gateway said in words, each field by its label) -->
                                         <div class="mt-2 p-2 bg-body-tertiary rounded" style="font-size:.85em;">
-											<?php foreach (OrderHistoryHelper::details($context) as [$key, $val]) : ?>
+											<?php foreach (OrderHistoryHelper::details($context, (string) $entry->event) as [$key, $val]) : ?>
                                                 <div class="d-flex justify-content-between py-1 border-bottom">
                                                     <span class="fw-bold"><?php echo $this->escape($key); ?></span>
                                                     <span class="text-muted"><?php echo $this->escape($val); ?></span>
@@ -267,28 +273,33 @@ $actionColors = [
                     </div>
 				<?php endforeach; ?>
             </div>
+			<?php if ($logTotal > \count($log)) : ?>
+                <div class="alert alert-info mt-3">
+					<?php echo Text::sprintf('COM_ALFA_ORDER_HISTORY_SHOWN', \count($log), $logTotal); ?>
+                </div>
+			<?php endif; ?>
 		<?php endif; ?>
     </div>
 </div>
 
 <!-- Styles -->
 <style>
-    .alfa-tl { position: relative; padding-left: 40px; }
-    .alfa-tl::before { content:''; position:absolute; left:15px; top:0; bottom:0; width:2px; background:var(--border-color, #dee2e6); }
-    .alfa-tl-row { position: relative; padding-bottom: 20px; }
-    .alfa-tl-row:last-child { padding-bottom: 0; }
-    .alfa-tl-row[data-hidden="true"] { display: none; }
-    .alfa-tl-marker {
+    .tl { position: relative; padding-left: 40px; }
+    .tl::before { content:''; position:absolute; left:15px; top:0; bottom:0; width:2px; background:var(--border-color, #dee2e6); }
+    .tl-row { position: relative; padding-bottom: 20px; }
+    .tl-row:last-child { padding-bottom: 0; }
+    .tl-row[data-hidden="true"] { display: none; }
+    .tl-marker {
         position:absolute; left:-40px; top:0; width:30px; height:30px; border-radius:50%;
         display:flex; align-items:center; justify-content:center;
         color:#fff; font-size:12px; z-index:1; border:3px solid var(--body-bg, #fff); box-shadow:0 0 0 2px var(--border-color, #dee2e6);
     }
-    .alfa-tl-card {
+    .tl-card {
         background:var(--card-bg, #fff); border:1px solid var(--border-color, #e9ecef); border-radius:6px; padding:12px 16px;
         transition: border-color .15s, box-shadow .15s;
     }
-    .alfa-tl-card:hover { border-color:var(--secondary-color, #ced4da); box-shadow:0 1px 4px rgba(0,0,0,.06); }
-    .alfa-tl-summary { font-size:.925em; color:var(--body-color, #212529); }
+    .tl-card:hover { border-color:var(--secondary-color, #ced4da); box-shadow:0 1px 4px rgba(0,0,0,.06); }
+    .tl-summary { font-size:.925em; color:var(--body-color, #212529); }
 </style>
 
 <!-- JS: Filter + Expand -->
@@ -303,7 +314,7 @@ $actionColors = [
                 document.querySelectorAll('#tl-filter .btn').forEach(function(b) { b.classList.remove('active'); });
                 this.classList.add('active');
 
-                document.querySelectorAll('.alfa-tl-row').forEach(function(row) {
+                document.querySelectorAll('.tl-row').forEach(function(row) {
                     var entity = row.getAttribute('data-entity');
                     row.setAttribute('data-hidden', filter !== 'all' && entity !== filter ? 'true' : 'false');
                 });
@@ -311,7 +322,7 @@ $actionColors = [
         });
 
         // Expand/collapse
-        document.querySelectorAll('.alfa-tl-toggle').forEach(function(btn) {
+        document.querySelectorAll('.tl-toggle').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 var el = document.getElementById(this.getAttribute('data-target'));
                 if (el) {

@@ -11,17 +11,19 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemViewEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\Surfaces;
+use Alfa\Component\Alfa\Administrator\Event\Orders\OrderActivityEvent;
 use Alfa\Component\Alfa\Administrator\Event\Payments\AdminOrderDeleteEvent as PaymentBeforeDeleteEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\AdminOrderDeleteEvent as ShipmentBeforeDeleteEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -31,31 +33,52 @@ use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
-use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
+use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
+use Alfa\Component\Alfa\Administrator\Service\Order\LedgerFailures;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReference;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReferenceTakenException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLineMoney;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderPlacedFollowUp;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderRuleShares;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderTrash;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
+use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder;
@@ -68,13 +91,17 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
+use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
 use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
 use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
+use Closure;
 use DomainException;
 use Exception;
 use InvalidArgumentException;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -106,6 +133,14 @@ use Throwable;
  */
 class OrderModel extends AlfaAdminModel
 {
+    /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
     protected $text_prefix = 'COM_ALFA';
     public $typeAlias = 'com_alfa.order';
     protected $formName = 'order';
@@ -118,6 +153,14 @@ class OrderModel extends AlfaAdminModel
      * @since  2.0.0
      */
     protected string $alfaEntity = 'order';
+
+    /**
+     * The states its list's Change status sets: Trash and, in the trash, Restore (published).
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, -2];
 
     /**
      * Whether the form being preprocessed is the MAIN order form. This model loads three
@@ -154,14 +197,14 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * CONTRACT COVERAGE NOTES (decided at migration):
+     * CONTRACT COVERAGE NOTES:
      * - CREATE goes through OrderCreator (the domain pipeline) and returns before
      *   parent::save(), so the onAlfaAdminValidate/BeforeSave/AfterSave bracket fires on
      *   EDIT saves only. Admin order creation is a domain flow with its own events.
      * - A delete batch fully vetoed by the payment/shipment gateways returns before
      *   parent::delete(), so the contract's delete bracket fires only when something
      *   actually reaches the table: nothing was deleted, nothing to observe.
-     * - Since 2.1.4 the delete vetoes (onAlfaAdminBeforeDelete, onContentBeforeDelete)
+     * - The delete vetoes (onAlfaAdminBeforeDelete, onContentBeforeDelete)
      *   are asked before the delete's transaction and lock, with the gateways', and
      *   the after-events of a save and a delete are heard once it has committed.
      */
@@ -209,7 +252,7 @@ class OrderModel extends AlfaAdminModel
         // options. We inject them here from ShipmentLedger constants
         // so there's a single source of truth for all valid statuses.
         $shipStatusField = $form->getField('status');
-        if ($shipStatusField) {
+        if ($shipStatusField instanceof ListField) {
             foreach (ShipmentLedger::allStatuses() as $status) {
                 $shipStatusField->addOption(
                     Text::_('COM_ALFA_STATUS_' . strtoupper($status)),
@@ -294,7 +337,7 @@ class OrderModel extends AlfaAdminModel
         // options. Injected from PaymentLedger::recordableTypes(): a reversal or
         // a chargeback is recorded from the payment's actions, never by hand.
         $paymentTypeField = $form->getField('payment_type');
-        if ($paymentTypeField) {
+        if ($paymentTypeField instanceof ListField) {
             foreach (PaymentLedger::recordableTypes() as $type) {
                 $paymentTypeField->addOption(
                     Text::_('COM_ALFA_PAYMENT_TYPE_' . strtoupper($type)),
@@ -308,7 +351,7 @@ class OrderModel extends AlfaAdminModel
         // statuses it may be written with (PaymentLedger::statusesFrom()): a settled refund is
         // never offered pending or authorized; the ledger refuses them in any case.
         $txnStatusField = $form->getField('transaction_status');
-        if ($txnStatusField) {
+        if ($txnStatusField instanceof ListField) {
             $statuses = \is_array($data) && (int) ($data['id'] ?? 0) > 0
                 ? PaymentLedger::statusesFrom(paymentType: (string) ($data['payment_type'] ?? ''), status: (string) ($data['transaction_status'] ?? ''))
                 : PaymentLedger::allStatuses();
@@ -338,7 +381,7 @@ class OrderModel extends AlfaAdminModel
         // Inject refund_type options
         // Empty first option ("-") for non-refund payments, then full/partial.
         $refundTypeField = $form->getField('refund_type');
-        if ($refundTypeField) {
+        if ($refundTypeField instanceof ListField) {
             $refundTypeField->addOption('-', ['value' => '']);
             foreach (PaymentLedger::allRefundTypes() as $type) {
                 $refundTypeField->addOption(
@@ -351,6 +394,35 @@ class OrderModel extends AlfaAdminModel
         $form->bind($data);
 
         return $form;
+    }
+
+    /**
+     * Who a document issued by hand on the order is made out to until staff
+     * say otherwise: the separate invoice record when the order has one, else
+     * the customer; the same rule auto-issue follows, so a hand-issued
+     * document names the same buyer. The Issue Document form opens on it, and
+     * the REST API's issue takes it for a buyer name or e-mail it is not sent.
+     *
+     * @param int $orderId The order.
+     *
+     * @return array{buyer_name?: string, buyer_email?: string} Empty when the order cannot be read.
+     *
+     * @since  3.0.0
+     */
+    public function documentBuyer(int $orderId): array
+    {
+        $order = $orderId > 0 ? $this->getItem($orderId) : null;
+
+        if (!$order) {
+            return [];
+        }
+
+        $buyer = OrderIdentity::buyer($order);
+
+        return [
+            'buyer_name' => (string) ($buyer['buyer_name'] ?? ''),
+            'buyer_email' => (string) ($buyer['buyer_email'] ?? ''),
+        ];
     }
 
     /**
@@ -381,7 +453,7 @@ class OrderModel extends AlfaAdminModel
      *
      * A refused issue's kept draft reaches this as ordinary $data (the view
      * reads it, never this builder) and binds like any other: lines and
-     * charges whole, for their fields to render (since 2.0.0).
+     * charges whole, for their fields to render.
      *
      * @param array|object $data Data to bind (objects are normalised via objectToFormData).
      *
@@ -461,8 +533,8 @@ class OrderModel extends AlfaAdminModel
 
                 $seriesByType[$type][] = ['id' => (int) $series->id, 'label' => $label];
 
-                if ($seriesField) {
-                    $seriesField->addOption($label, ['value' => (int) $series->id]);
+                if ($seriesField instanceof ListField) {
+                    $seriesField->addOption($label, ['value' => (string) (int) $series->id]);
                 }
             }
         }
@@ -474,7 +546,7 @@ class OrderModel extends AlfaAdminModel
         //    refunded by hand.
         $destinationField = $form->getField('credit_destination');
 
-        if ($destinationField) {
+        if ($destinationField instanceof ListField) {
             $destinationField->addOption(Text::_('COM_ALFA_DOCUMENTS_CREDIT_DEST_MANUAL'), ['value' => '']);
 
             $db = $this->getDatabase();
@@ -551,16 +623,8 @@ class OrderModel extends AlfaAdminModel
                 $form->setFieldAttribute('movement_purpose', 'default', '');
             }
 
-            // Who the document is made out to: the separate invoice record when
-            // the order has one, else the customer: the same rule auto-issue
-            // follows, so a hand-issued document names the same buyer.
-            $order = $this->getItem($orderId);
-
-            if ($order) {
-                $buyer = OrderIdentity::buyer($order);
-
-                $data['buyer_name'] ??= (string) ($buyer['buyer_name'] ?? '');
-                $data['buyer_email'] ??= (string) ($buyer['buyer_email'] ?? '');
+            foreach ($this->documentBuyer(orderId: $orderId) as $key => $value) {
+                $data[$key] ??= $value;
             }
         }
 
@@ -576,7 +640,7 @@ class OrderModel extends AlfaAdminModel
      * showon, and OrderController::issueDocument() keeps what the block posted
      * only where it holds: a hidden control still posts, and the hidden
      * purpose list's default (Sale) printed a Movement block on invoices and
-     * credit notes (F-09). It holds for a logistics type, whose content IS the
+     * credit notes. It holds for a logistics type, whose content IS the
      * movement; for a type the registry says requires one, which the issuer
      * refuses without it; and for a document ticked to serve also as a
      * delivery note.
@@ -665,6 +729,10 @@ class OrderModel extends AlfaAdminModel
             if ($initialStatusId !== null) {
                 $form->setFieldAttribute('id_order_status', 'default', (string) $initialStatusId);
             }
+
+            // A new order opens in its status; there is no change to note or to tell the customer about.
+            $form->removeField('status_note');
+            $form->removeField('status_notify');
         }
 
         // created_by is an audit fact set by the writer (0 = guest checkout,
@@ -695,6 +763,12 @@ class OrderModel extends AlfaAdminModel
             // The delivery record is the order's own, read from the stored order by save(): the hidden field is
             // dropped from the save like id_user, so an id posted in its place is never read.
             $form->setFieldAttribute('id_address_delivery', 'filter', 'unset');
+
+            // The note to the customer and the e-mail choice belong to a status CHANGE: shown while the chosen
+            // status differs from the stored one, and read by save() only then.
+            $storedStatus = 'id_order_status!:' . (int) ($this->item->id_order_status ?? 0);
+            $form->setFieldAttribute('status_note', 'showon', $storedStatus);
+            $form->setFieldAttribute('status_notify', 'showon', $storedStatus);
         }
 
         // Two buckets, same field names, identical to the storefront checkout:
@@ -805,7 +879,14 @@ class OrderModel extends AlfaAdminModel
      */
     private function keptPostFor(int $orderId): array
     {
-        $post = Factory::getApplication()->getUserState('com_alfa.edit.order.data', []);
+        $app = Factory::getApplication();
+
+        // A post is kept in the user state of a web request; the form built anywhere else has none to refill.
+        if (!$app instanceof CMSWebApplicationInterface) {
+            return [];
+        }
+
+        $post = $app->getUserState('com_alfa.edit.order.data', []);
         $post = \is_array($post) ? $post : (array) $post;
 
         return $post !== [] && (int) ($post['id'] ?? 0) === $orderId ? $post : [];
@@ -847,6 +928,14 @@ class OrderModel extends AlfaAdminModel
     public const LOADED_STATUS_KEY = 'loaded_status';
 
     /**
+     * The most history entries the order screen shows, the newest: a display limit. The screen says how many the order
+     * has when it has more ({@see self::countOrderActivity()}).
+     *
+     * @since 3.0.0
+     */
+    public const HISTORY_SHOWN = 100;
+
+    /**
      * "Different invoice details" as the form getForm() last built shows it.
      *
      * @var bool|null Null until a form is built.
@@ -860,7 +949,7 @@ class OrderModel extends AlfaAdminModel
      * On the redisplay after a reload or a refused save the invoice fields are
      * refilled from the kept post, so the box must follow that post too: read
      * from the stored ids it came back unticked over typed details, and the
-     * next Save (an unticked box posts nothing) dropped them (F-08). A raw
+     * next Save (an unticked box posts nothing) dropped them. A raw
      * post (a reload, a validation refusal) carries the box itself; the
      * validated data an order refusal keeps has no box, being no form field,
      * but keeps the invoice section only when the box was ticked (validate()
@@ -943,8 +1032,8 @@ class OrderModel extends AlfaAdminModel
         if ($isNew) {
             try {
                 $this->sentCurrencyId(data: $data);
-            } catch (InvalidArgumentException $e) {
-                $this->setError($e->getMessage());
+            } catch (RefusedException $e) {
+                $this->setError(RefusedException::ofModel(refusal: $e->refusal));
 
                 return false;
             }
@@ -967,16 +1056,28 @@ class OrderModel extends AlfaAdminModel
         // The email is demanded only where it is kept: a manual order for a
         // MEMBER takes the account's address (the form is built before the
         // customer is picked, so the field is on it and is relaxed on both
-        // sides; see getForm); a GUEST order still has to give one.
+        // sides; see getForm); a GUEST order still has to give one. The order's
+        // mails go to a guest's address, so an update that sends the delivery
+        // details of a guest order that has one asks it too, so an update
+        // never empties it. A guest order
+        // placed with no e-mail stays savable without one.
         $emailColumn = RoleRegistry::column(RoleRegistry::EMAIL);
+        $keepsEmail = !$isNew && \array_key_exists(FieldsHelper::FIELDS_KEY, $data) && (string) ($this->item->customer_email ?? '') !== '';
 
-        if ($isNew && $emailColumn !== null) {
-            if ($customerId > 0) {
+        if ($emailColumn !== null) {
+            if ($isNew && $customerId > 0) {
                 unset($data[FieldsHelper::FIELDS_KEY][$emailColumn], $data[FieldsHelper::BILLING_FIELDS_KEY][$emailColumn]);
-            } else {
+            } elseif ($customerId <= 0 && ($isNew || $keepsEmail)) {
                 $form->setFieldAttribute($emailColumn, 'required', 'true', FieldsHelper::FIELDS_KEY);
             }
         }
+
+        // What the submission itself sends of each section, before a stored value is laid over it: the fields it is
+        // told were not kept are among these.
+        $sent = [
+            FieldsHelper::FIELDS_KEY => array_map('strval', array_keys((array) ($data[FieldsHelper::FIELDS_KEY] ?? []))),
+            FieldsHelper::BILLING_FIELDS_KEY => array_map('strval', array_keys((array) ($data[FieldsHelper::BILLING_FIELDS_KEY] ?? []))),
+        ];
 
         // A WRITER WHOSE OMITTED KEYS MEAN "UNCHANGED" (the REST API): on an update, the details a submission sends are
         // laid over the order's stored records, so a field it leaves out keeps its value and the record is not replaced
@@ -984,18 +1085,50 @@ class OrderModel extends AlfaAdminModel
         // sections whole (an emptied field, an unticked box and a field its rule hides each mean empty), so it is not.
         if (!$isNew && $this->keepsOmittedDetails()) {
             $data = $this->withStoredDetails(data: $data, orderId: (int) ($data['id'] ?? 0), visibilityId: $visibilityId);
+
+            $laidOver = [];
+
+            // A choice laid over from the stored record is not judged again: the rule asks what the submission
+            // sends, so a value stored before its option was renamed or removed does not refuse a write that never
+            // named the field.
+            foreach ($sent as $section => $names) {
+                foreach (array_diff(array_map('strval', array_keys((array) ($data[$section] ?? []))), $names) as $name) {
+                    $laidOver[] = $section . '.' . $name;
+
+                    if ($form->getFieldAttribute($name, 'validate', '', $section) === 'choice') {
+                        $form->setFieldAttribute($name, 'validate', '', $section);
+                    }
+                }
+            }
+
+            $this->takesStoredValues(laidBack: $laidOver);
         }
+
+        // The invoice choice as the delivery details' display rules read it: as sent, or, on an API update that does not
+        // state it, whether the order has invoice details of its own.
+        $invoiceDiffers = \array_key_exists('invoice_differs', $data)
+            ? !empty($data['invoice_differs'])
+            : !$isNew && $this->keepsOmittedDetails() && $this->hasOwnInvoice(orderId: (int) ($data['id'] ?? 0));
 
         // An update that leaves the delivery details out (a REST PATCH of the note alone) leaves them as they are, so
         // they are not validated: a field the shop requires there is asked of a creation and of an update that sends
         // the details, never of one that does not. The order screen always sends them.
         if ($isNew || \array_key_exists(FieldsHelper::FIELDS_KEY, $data)) {
+            $deliveryFields = FieldsHelper::getFields('cart.shipping', null, $visibilityId);
+            $deliveryExtra = ['invoice_differs' => $invoiceDiffers ? '1' : null];
+            $this->noteNotKept(
+                section: FieldsHelper::FIELDS_KEY,
+                fields: $deliveryFields,
+                values: (array) ($data[FieldsHelper::FIELDS_KEY] ?? []),
+                extra: $deliveryExtra,
+                sent: $sent[FieldsHelper::FIELDS_KEY],
+            );
             $data[FieldsHelper::FIELDS_KEY] = SubmitAuthority::prune(
                 form: $form,
-                fields: FieldsHelper::getFields('cart.shipping', null, $visibilityId),
+                fields: $deliveryFields,
                 values: (array) ($data[FieldsHelper::FIELDS_KEY] ?? []),
                 group: FieldsHelper::FIELDS_KEY,
-                extra: ['invoice_differs' => empty($data['invoice_differs']) ? null : '1'],
+                extra: $deliveryExtra,
             );
         } else {
             $form->removeGroup(FieldsHelper::FIELDS_KEY);
@@ -1009,9 +1142,17 @@ class OrderModel extends AlfaAdminModel
             // stored value, so the order's own invoice details stay as they are and are not validated.
             $form->removeGroup(FieldsHelper::BILLING_FIELDS_KEY);
         } else {
+            $billingFields = FieldsHelper::getFields('cart.billing', null, $visibilityId);
+            $this->noteNotKept(
+                section: FieldsHelper::BILLING_FIELDS_KEY,
+                fields: $billingFields,
+                values: (array) ($data[FieldsHelper::BILLING_FIELDS_KEY] ?? []),
+                extra: [],
+                sent: $sent[FieldsHelper::BILLING_FIELDS_KEY],
+            );
             $data[FieldsHelper::BILLING_FIELDS_KEY] = SubmitAuthority::prune(
                 form: $form,
-                fields: FieldsHelper::getFields('cart.billing', null, $visibilityId),
+                fields: $billingFields,
                 values: (array) ($data[FieldsHelper::BILLING_FIELDS_KEY] ?? []),
                 group: FieldsHelper::BILLING_FIELDS_KEY,
             );
@@ -1025,25 +1166,152 @@ class OrderModel extends AlfaAdminModel
             $valid['invoice_differs'] = empty($data['invoice_differs']) ? 0 : 1;
         }
 
+        // The e-mail box of a status change is a tick box, and an unticked box posts nothing. The order screen posts
+        // its status block whole, so on a form that carries the box its absence is the operator's "no e-mail for
+        // this change", handed to save() as 0. A writer whose omitted keys mean "unchanged" (the REST API) says
+        // nothing by leaving it out, and the status decides.
+        if (
+            \is_array($valid)
+            && !$this->keepsOmittedDetails()
+            && !\array_key_exists('status_notify', $valid)
+            && $form->getField('status_notify') !== false
+        ) {
+            $valid['status_notify'] = 0;
+        }
+
+        // silent is not a field of the form either: a creation that states it (a REST POST) keeps it for save(), which
+        // then leaves the customer out of the e-mail the new order's status owes, as a status change made silent does.
+        if (\is_array($valid) && $isNew && !empty($data['silent'])) {
+            $valid['silent'] = 1;
+        }
+
+        // The parts of an order created in one call, its lines, its parcel and its payment, are not fields of
+        // the form either: a creation keeps them for save(), which reads them through OrderCreateParts and writes each
+        // through its own writer in the creation's transaction. So is the source a REST client names its channel by,
+        // which only the API model reads (newOrderSource()).
+        if (\is_array($valid) && $isNew) {
+            foreach (['lines', 'shipment', 'payment', 'source'] as $part) {
+                if (\array_key_exists($part, $data)) {
+                    $valid[$part] = $data[$part];
+                }
+            }
+        }
+
+        // The other system's id of the order (external_source with external_reference) is not a field of the form
+        // either: a write that states it keeps it for save(), which checks its shape and that no other order holds it.
+        if (\is_array($valid)) {
+            foreach (['external_source', 'external_reference'] as $key) {
+                if (\array_key_exists($key, $data)) {
+                    $valid[$key] = $data[$key];
+                }
+            }
+        }
+
         return $valid;
     }
 
     /**
+     * Say which detail fields a submission sent that the order will not keep, for the REST answer's
+     * meta.warnings (WriteWarnings): a field the shop's display rules hide for the details sent (hidden_by_rule),
+     * removed as the checkout removes it, and a key that is no field of the section on this shop (not_a_field), which
+     * the form leaves out. Only what the submission itself sent is named; a value laid over it from the stored record
+     * is not.
+     *
+     * @param string $section FieldsHelper::FIELDS_KEY or FieldsHelper::BILLING_FIELDS_KEY.
+     * @param object[] $fields The section's active field definitions.
+     * @param array $values The section's values as they will be judged.
+     * @param array $extra The non-field surfaces a rule may read (invoice_differs).
+     * @param string[] $sent The keys the submission sent in the section.
+     *
+     * @since  3.0.0
+     */
+    private function noteNotKept(string $section, array $fields, array $values, array $extra, array $sent): void
+    {
+        if ($sent === []) {
+            return;
+        }
+
+        $known = array_map(static fn (object $field): string => (string) ($field->field_name ?? ''), $fields);
+        $hidden = SubmitAuthority::hiddenFields(fields: $fields, values: $values, extra: $extra);
+        $invoice = $section === FieldsHelper::BILLING_FIELDS_KEY;
+
+        foreach ($sent as $name) {
+            // The key as the client sent it, its first 64 characters, and as a JSON pointer's segment (RFC 6901: ~ as ~0,
+            // / as ~1), so a key with a slash points at itself.
+            $shown = mb_substr((string) $name, 0, 64, 'UTF-8');
+            $pointer = '/' . $section . '/' . str_replace(['~', '/'], ['~0', '~1'], $shown);
+
+            if (!\in_array($name, $known, true)) {
+                WriteWarnings::note(
+                    code: WriteWarnings::NOT_A_FIELD,
+                    detail: Text::sprintf($invoice ? 'COM_ALFA_ORDER_FIELD_NOT_IN_INVOICE' : 'COM_ALFA_ORDER_FIELD_NOT_IN_DELIVERY', $shown),
+                    pointer: $pointer,
+                );
+            } elseif (\in_array($name, $hidden, true)) {
+                WriteWarnings::note(
+                    code: WriteWarnings::HIDDEN_BY_RULE,
+                    detail: Text::sprintf('COM_ALFA_ORDER_FIELD_HIDDEN_BY_RULE', $shown),
+                    pointer: $pointer,
+                );
+            }
+        }
+    }
+
+    /**
      * Whether a submission keeps the order's stored invoice details whole: an update through the API (whose omitted
-     * sections mean "unchanged") that states invoice_differs 1 and sends no invoice details. The API refuses that request
-     * when the order has no invoice details of its own (OrdersController), so the details kept are the order's own.
+     * sections mean "unchanged") that sends no invoice details and states invoice_differs 1, or does not state it on an
+     * order with invoice details of its own. invoice_differs 0 sent asks the order to invoice to its delivery details. The API refuses invoice_differs 1
+     * without the details when the order has no invoice details of its own (OrdersController), so the details kept are
+     * the order's own. The order screen posts its sections whole and keeps nothing this way.
+     *
+     * Kept by the model, so the save never collapses the invoice and the answer of a PATCH reads the order as
+     * stored: before, an update of the delivery details alone pointed the invoice at the delivery record and the API
+     * controller put the old pointer back after the answer had been made.
      *
      * @param array $data The submission (raw or validated).
      * @param bool $isNew Whether the order is being created.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private function keepsStoredInvoice(array $data, bool $isNew): bool
     {
-        return !$isNew
-            && $this->keepsOmittedDetails()
-            && !empty($data['invoice_differs'])
-            && !\is_array($data[FieldsHelper::BILLING_FIELDS_KEY] ?? null);
+        if ($isNew || !$this->keepsOmittedDetails() || \is_array($data[FieldsHelper::BILLING_FIELDS_KEY] ?? null)) {
+            return false;
+        }
+
+        if (\array_key_exists('invoice_differs', $data)) {
+            return !empty($data['invoice_differs']);
+        }
+
+        // Not stated: an order with invoice details of its own keeps them; one that invoices to its delivery details
+        // goes on doing so, its invoice following the delivery record a change of the details writes.
+        return $this->hasOwnInvoice(orderId: (int) ($data['id'] ?? $this->getState($this->getName() . '.id')));
+    }
+
+    /**
+     * Whether an order has invoice details of its own: an invoice record that is not its delivery record.
+     *
+     * @param int $orderId The order.
+     *
+     * @since  3.0.0
+     */
+    private function hasOwnInvoice(int $orderId): bool
+    {
+        if ($orderId <= 0) {
+            return false;
+        }
+
+        $db = $this->getDatabase();
+        $pointers = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id_address_delivery', 'id_address_invoice']))
+                ->from($db->quoteName('#__alfa_orders'))
+                ->where($db->quoteName('id') . ' = :id')
+                ->bind(':id', $orderId, ParameterType::INTEGER),
+        )->loadAssoc() ?: [];
+        $invoice = (int) ($pointers['id_address_invoice'] ?? 0);
+
+        return $invoice > 0 && $invoice !== (int) ($pointers['id_address_delivery'] ?? 0);
     }
 
     /**
@@ -1052,7 +1320,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @return bool False here; the API's order model answers true.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     protected function keepsOmittedDetails(): bool
     {
@@ -1073,7 +1341,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @return array The submission with its sections completed.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private function withStoredDetails(array $data, int $orderId, ?int $visibilityId): array
     {
@@ -1139,10 +1407,10 @@ class OrderModel extends AlfaAdminModel
      *
      * @return int|null The currency id, or null when the submission names none.
      *
-     * @throws InvalidArgumentException When it names anything else: a currency the shop does not publish, one that
-     *                                  does not exist, or a value that is not an id.
+     * @throws RefusedException When it names anything else: a currency the shop does not publish, one that does not
+     *                          exist, or a value that is not an id.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     private function sentCurrencyId(array $data): ?int
     {
@@ -1173,7 +1441,7 @@ class OrderModel extends AlfaAdminModel
         // Shown as sent when it is a plain value; anything else is not repeated back.
         $shown = \is_scalar($sent) && preg_match('/^[A-Za-z0-9_.+-]{1,40}$/', (string) $sent) === 1 ? (string) $sent : '?';
 
-        throw new InvalidArgumentException(Text::sprintf('COM_ALFA_ORDER_ERROR_CURRENCY_NOT_PUBLISHED', $shown));
+        throw RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_ORDER_ERROR_CURRENCY_NOT_PUBLISHED', $shown), pointer: '/id_currency');
     }
 
     /**
@@ -1243,7 +1511,8 @@ class OrderModel extends AlfaAdminModel
      * @param int $customerId The order's customer (0 = guest -> always a fresh row).
      * @param int $previousInvoiceId The invoice id before this save.
      *
-     * @return void
+     * @return bool True when the order points at its invoice record; false when billing details were submitted and no
+     *              record came back to hold them, so the caller rolls the save back.
      *
      * @since  2.0.0
      */
@@ -1369,7 +1638,7 @@ class OrderModel extends AlfaAdminModel
         // A modal's save can move the order's status (a payment or shipment
         // method's status map), and its return reloads with the page as it
         // was: the kept status was then the stale one, and Save wrote it back
-        // over the automation (review O-REV-2). A kept status equal to the one
+        // over the automation. A kept status equal to the one
         // the page was loaded with was not changed there, so the stored one
         // is shown. When the operator did change it, theirs is kept.
         $loaded = $data[self::LOADED_STATUS_KEY] ?? null;
@@ -1541,6 +1810,9 @@ class OrderModel extends AlfaAdminModel
                 ->where('deleted = 0');
             $db->setQuery($discountQuery);
             $discountRows = $db->loadObjectList() ?: [];
+
+            // The coupons on the order, and whether staff may change them here.
+            $order->coupons = OrderCoupons::onOrder(orderId: (int) $order->id);
 
             // Load frozen cart contributions (labeled charge rows, for the
             // totals card and the formula alike)
@@ -1752,8 +2024,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from('#__alfa_order_payments')
-            ->where('id_order = ' . $db->quote($orderId));
+            ->from($db->quoteName('#__alfa_order_payments'))
+            ->where($db->quoteName('id_order') . ' = ' . (int) $orderId);
 
         $db->setQuery($query);
         return $db->loadObjectList();
@@ -1773,10 +2045,25 @@ class OrderModel extends AlfaAdminModel
      *
      * @param array &$data Form data (by reference, PK set on insert)
      *
+     * @return bool False when the ledger refused the write, or it failed ({@see self::ledgerWrite()}).
      *
      * @since  1.0.0
      */
     public function saveOrderPayment(&$data): bool
+    {
+        return $this->ledgerWrite(function () use (&$data): bool {
+            return $this->writeOrderPayment($data);
+        }, what: 'payment', orderId: (int) ($data['id_order'] ?? 0));
+    }
+
+    /**
+     * The write of {@see self::saveOrderPayment()}.
+     *
+     * @param array $data The form's data (by reference, its id set on insert).
+     *
+     * @since  3.0.0
+     */
+    private function writeOrderPayment(array &$data): bool
     {
         // Strip nested 'payment' key if present (from form binding)
         $saveData = $data;
@@ -1808,7 +2095,7 @@ class OrderModel extends AlfaAdminModel
             }
 
             // A refund typed by staff is a refund start: create() decides it again under the order's lock.
-            $newId = PaymentLedger::create(data: $saveData, refundStart: true);
+            $newId = PaymentLedger::create(data: $saveData, refundStart: true, byHand: true);
 
             if ($newId === false) {
                 return false;
@@ -1834,7 +2121,7 @@ class OrderModel extends AlfaAdminModel
             return false;
         }
 
-        // The payment form is a staff entry point: its write is held to the staff guard (since 2.1.0).
+        // The payment form is a staff entry point: its write is held to the staff guard.
         $success = PaymentLedger::update($id, $saveData, staff: true);
 
         if ($success) {
@@ -1872,7 +2159,7 @@ class OrderModel extends AlfaAdminModel
         // The staff guard, asked first so the operator is told before anything is written: a reservation whose money
         // the provider moved goes through the way out, never through this form; a gateway payment's pending refund
         // keeps its amount and reference and is settled by its provider only; a gateway payment keeps its method and
-        // its provider transaction id (since 2.1.0).
+        // its provider transaction id.
         $moved = $stored !== null ? PaymentLedger::staffWriteRefusal(stored: $stored, data: $data) : null;
 
         if ($moved !== null) {
@@ -1908,12 +2195,13 @@ class OrderModel extends AlfaAdminModel
      * @param int $id Payment row PK
      * @param int $id_order Order PK
      *
+     * @return bool False when the ledger refused the removal, or it failed ({@see self::ledgerWrite()}).
      *
      * @since  1.0.0
      */
     public function deleteOrderPayment($id, $id_order): bool
     {
-        return PaymentLedger::delete((int) $id, (int) $id_order);
+        return $this->ledgerWrite(static fn (): bool => PaymentLedger::delete((int) $id, (int) $id_order), what: 'payment', orderId: (int) $id_order);
     }
 
     /**
@@ -1931,8 +2219,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from($db->qn('#__alfa_order_payments'))
-            ->where($db->qn('id') . '=' . $id);
+            ->from($db->quoteName('#__alfa_order_payments'))
+            ->where($db->quoteName('id') . ' = ' . (int) $id);
 
         $db->setQuery($query);
         return $db->loadObject();
@@ -1986,8 +2274,8 @@ class OrderModel extends AlfaAdminModel
         $query = $db->getQuery(true);
 
         $query->select('*')
-            ->from('#__alfa_order_shipments')
-            ->where('id_order = ' . $db->quote($orderId));
+            ->from($db->quoteName('#__alfa_order_shipments'))
+            ->where($db->quoteName('id_order') . ' = ' . (int) $orderId);
 
         $db->setQuery($query);
         return $db->loadObjectList();
@@ -2010,10 +2298,25 @@ class OrderModel extends AlfaAdminModel
      *
      * @param array &$data Form data (by reference, PK set on insert)
      *
+     * @return bool False when the ledger refused the write, or it failed ({@see self::ledgerWrite()}).
      *
      * @since  1.0.0
      */
     public function saveOrderShipment(&$data): bool
+    {
+        return $this->ledgerWrite(function () use (&$data): bool {
+            return $this->writeOrderShipment($data);
+        }, what: 'parcel', orderId: (int) ($data['id_order'] ?? 0));
+    }
+
+    /**
+     * The write of {@see self::saveOrderShipment()}.
+     *
+     * @param array $data The form's data (by reference, its id set on insert).
+     *
+     * @since  3.0.0
+     */
+    private function writeOrderShipment(array &$data): bool
     {
         // Strip nested 'shipment' key if present (from form binding)
         $saveData = $data;
@@ -2057,29 +2360,50 @@ class OrderModel extends AlfaAdminModel
      * @param int $id Shipment row PK
      * @param int $id_order Order PK
      *
+     * @return bool False when the ledger refused the removal, or it failed ({@see self::ledgerWrite()}).
      *
      * @since  1.0.0
      */
     public function deleteOrderShipment($id, $id_order): bool
     {
-        return ShipmentLedger::delete((int) $id, (int) $id_order);
+        return $this->ledgerWrite(static fn (): bool => ShipmentLedger::delete((int) $id, (int) $id_order), what: 'parcel', orderId: (int) $id_order);
     }
 
     /**
-     * Assign order items to a shipment.
+     * Write one of the order's payments or parcels through its ledger, and tell a write that failed from a refusal. The
+     * ledger has told staff why it refused. A failure leaves the model's error a {@see FailedException}, which the REST
+     * API answers 500: one the ledger answers is in the log and told already, one it throws is written and told here,
+     * as is a refusal it throws ({@see self::orderPartStopped()}).
      *
-     * Delegates to ShipmentLedger::assignItems().
+     * @param Closure(): bool $write The write.
+     * @param string $what What it writes, for the log.
+     * @param int $orderId The order.
      *
-     * @param int $shipmentId Shipment PK
-     * @param int $orderId Order PK (security scope)
-     * @param array $selectedItemIds Array of order_items.id values
+     * @return bool Whether it was written.
      *
-     *
-     * @since  1.0.0
+     * @since  3.0.0
      */
-    protected function assignItemsToShipment(int $shipmentId, int $orderId, array $selectedItemIds): void
+    private function ledgerWrite(Closure $write, string $what, int $orderId): bool
     {
-        ShipmentLedger::assignItems($shipmentId, $orderId, $selectedItemIds);
+        $failures = LedgerFailures::count();
+
+        try {
+            $written = $write();
+        } catch (Throwable $e) {
+            $this->orderPartStopped(thrown: $e, refusal: match (true) {
+                $e instanceof CreditNoteRefusedException => StaffWords::alone($e->reason()),
+                $e instanceof RefusedException, $e instanceof OrderCurrencyException => ErrorText::of($e),
+                default => '',
+            }, what: 'A ' . $what . ' of order #' . $orderId);
+
+            return false;
+        }
+
+        if (!$written && LedgerFailures::count() > $failures) {
+            $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')));
+        }
+
+        return $written;
     }
 
     /**
@@ -2126,8 +2450,8 @@ class OrderModel extends AlfaAdminModel
         $db = $this->getDatabase();
         $query = $db->getQuery(true)
             ->select('*')
-            ->from($db->qn('#__alfa_order_shipments'))
-            ->where($db->qn('id') . ' = ' . intval($id));
+            ->from($db->quoteName('#__alfa_order_shipments'))
+            ->where($db->quoteName('id') . ' = ' . intval($id));
         $db->setQuery($query);
         return $db->loadObject();
     }
@@ -2374,7 +2698,7 @@ class OrderModel extends AlfaAdminModel
      */
     protected function dispatchItemConfigSurfaces(object $item, array $seed): void
     {
-        // Collected here and handed to the item as a read-only map after each field (2.2.1), as the storefront does.
+        // Collected here and handed to the item as a read-only map after each field, as the storefront does.
         $slots = [];
         $item->surfaces = new SurfaceMap();
 
@@ -2383,7 +2707,7 @@ class OrderModel extends AlfaAdminModel
         // hidden for the admin too (the JS engine drives the live toggles).
         $showonBag = StateBagBuilder::fromItem($item);
 
-        // Each field's own plugin, through the plugin helper (2.2.0, mode B).
+        // Each field's own plugin, through the plugin helper (targeted).
         $plugins = AlfaPluginHelper::get();
 
         foreach ($item->fields as $field) {
@@ -2407,9 +2731,9 @@ class OrderModel extends AlfaAdminModel
                 ],
             ]);
 
-            // Isolated (2.2.1): a plugin whose handler throws loses this field's part, logged once, and the
+            // Isolated: a plugin whose handler throws loses this field's part, logged once, and the
             // order's item window renders without it.
-            if (!$plugins->dispatchToIsolated($plugin, $event, 'the field ' . ($field->field_name ?? '') . ' (#' . (int) $field->id . ') in the order\'s item window')) {
+            if (!$plugins->dispatchToIsolated($plugin, $event, 'the field #' . (int) $field->id . ' in the order\'s item window')) {
                 continue;
             }
 
@@ -2418,14 +2742,13 @@ class OrderModel extends AlfaAdminModel
                 $event,
                 'alfa-item-fields',
                 (string) $field->type,
-                ItemSurface::BuyForm->value,
                 Surfaces::showonAttr($field) . InitialState::hiddenAttr($field, $showonBag),
                 field: $field,
             );
             $item->surfaces = new SurfaceMap($slots);
         }
 
-        // Handed once more after the last field (2.2.1): a plugin that changed the item's surfaces and then failed has
+        // Handed once more after the last field: a plugin that changed the item's surfaces and then failed has
         // its field skipped above, and its change must not outlive it.
         $item->surfaces = new SurfaceMap($slots);
     }
@@ -2469,7 +2792,7 @@ class OrderModel extends AlfaAdminModel
 
         $request = VariantHelper::requestSelection();
 
-        // The result as stated: one with no price applying (2.2.2) is the caller's to show as such.
+        // The result as stated: one with no price applying is the caller's to show as such.
         return VariantHelper::resolveAndPrice(
             item: $item,
             selection: $request['selection'],
@@ -2572,16 +2895,6 @@ class OrderModel extends AlfaAdminModel
         // Convert object -> array with Money->float for form binding
         if (is_object($data)) {
             $data = $this->objectToFormData($data);
-        }
-
-        // The price inputs' step follows the ORDER currency's precision (0.01
-        // for a 2dp coin, 0.00000001 for an 8dp one), never a hardcoded scale.
-        $currency = $orderId > 0 ? OrderCurrency::of(orderId: $orderId) : OrderCurrency::forNewOrder();
-        $decimals = $currency->getDecimalPlaces();
-        $step = $decimals > 0 ? '0.' . str_repeat('0', $decimals - 1) . '1' : '1';
-
-        foreach (['unit_price_tax_incl', 'unit_price_tax_excl', 'total_price_tax_incl', 'discount_amount_tax_incl'] as $priceField) {
-            $form->setFieldAttribute($priceField, 'step', $step);
         }
 
         // No discount prefill. The popup's manual discount is an INSTRUCTION
@@ -2716,7 +3029,7 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * The configuration refusals whose storefront sentence speaks of a cart, and the key that says the
+     * The configuration refusals whose storefront sentence speaks to a shopper, and the key that says the
      * same to staff editing an order line. Each takes the storefront key's parameters.
      *
      * @var array<string, string>
@@ -2725,6 +3038,7 @@ class OrderModel extends AlfaAdminModel
     private const OPERATOR_CONFIGURATION_WORDING = [
         'COM_ALFA_CART_FIELD_REQUIRED' => 'COM_ALFA_ORDER_ITEM_ERROR_FIELD_REQUIRED',
         'COM_ALFA_CART_CHOOSE_OPTIONS' => 'COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS',
+        'COM_ALFA_CART_FIELD_TAKES_NO_COMPOSITION' => 'COM_ALFA_ORDER_ITEM_ERROR_FIELD_TAKES_NO_COMPOSITION',
     ];
 
     /**
@@ -2769,6 +3083,10 @@ class OrderModel extends AlfaAdminModel
      * ({@see OrderLineMoney::withPreManualTotals()}); under Set or Clear they
      * are the explicit reprice's result.
      *
+     * A FIELD THE PRODUCT'S VISIBILITY RULES HIDE for the configuration posted is
+     * no part of it ({@see ItemConfigurationHelper::hiddenFields()}): what is posted
+     * for it is dropped before the line is priced or frozen, and it is not required.
+     *
      * @param array $data id (0 = new), id_order, id_item, quantity; a new
      *                    line may carry id_combination (REST addLine).
      *                    Every other key is ignored: a stored or posted
@@ -2778,7 +3096,9 @@ class OrderModel extends AlfaAdminModel
      *                                          null = not stated, the stored one stands.
      * @param array|null $configuration The posted configuration in requestSelection()
      *                                  shape plus fullPayloads/files, or null when
-     *                                  nothing was posted.
+     *                                  nothing was posted; on a line's change a
+     *                                  part it leaves out (selection,
+     *                                  optionValueIds, payloads) is the line's own.
      * @param ManualDiscountScope|null $manualDiscountScope The per-line tick the request states; null = not
      *                                                      stated, the stored one stands.
      *
@@ -2786,7 +3106,7 @@ class OrderModel extends AlfaAdminModel
      *               oldRow: ?object, currency: Currency, command: string, reconfigured: bool,
      *               combinationChanged: bool, snapshot: ?array, name: string}
      *
-     * @throws RuntimeException When the edit is refused; the message is for the operator.
+     * @throws RefusedException When the edit is refused (409); the sentence is for the operator.
      *
      * @since  2.0.0
      */
@@ -2804,7 +3124,7 @@ class OrderModel extends AlfaAdminModel
         $itemId = (int) ($data['id_item'] ?? 0);
 
         if ($orderId <= 0 || $itemId <= 0) {
-            throw new RuntimeException(Text::_('COM_ALFA_ERROR_INVALID_ORDER_OR_PRODUCT'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ERROR_INVALID_ORDER_OR_PRODUCT'));
         }
 
         // A QUANTITY IS REFUSED, NEVER COERCED: max(1, (int) "abc")
@@ -2812,11 +3132,11 @@ class OrderModel extends AlfaAdminModel
         $quantity = self::positiveQuantity($data['quantity'] ?? null);
 
         if ($quantity === null) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_QUANTITY_INVALID'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_QUANTITY_INVALID'));
         }
 
         if ($manualDiscountPercent !== null && self::manualDiscountPercent($manualDiscountPercent) === null) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_DISCOUNT_FORMAT'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_DISCOUNT_FORMAT'));
         }
 
         $oldRow = null;
@@ -2828,18 +3148,18 @@ class OrderModel extends AlfaAdminModel
             // refused: it used to be inserted as a new line, or edited across
             // orders.
             if ($oldRow === null) {
-                throw new RuntimeException(Text::_('COM_ALFA_ERROR_ORDER_ITEM_NOT_FOUND'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ERROR_ORDER_ITEM_NOT_FOUND'));
             }
 
             if ((int) $oldRow->id_order !== $orderId) {
-                throw new RuntimeException(Text::_('COM_ALFA_ERROR_ORDER_ITEM_NOT_IN_ORDER'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ERROR_ORDER_ITEM_NOT_IN_ORDER'));
             }
 
             // The line carries a frozen snapshot of what was sold. To sell
             // something else, delete it and add the new product: stock, refunds
             // and documents stay attached to the right line.
             if ((int) $oldRow->id_item !== $itemId) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_PRODUCT_CHANGE'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_PRODUCT_CHANGE'));
             }
         }
 
@@ -2891,7 +3211,7 @@ class OrderModel extends AlfaAdminModel
             $item = $this->loadConfiguredItem(itemId: $itemId);
 
             if (!$item) {
-                throw new RuntimeException(Text::sprintf('COM_ALFA_ERROR_PRODUCT_NOT_FOUND', $itemId));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::sprintf('COM_ALFA_ERROR_PRODUCT_NOT_FOUND', $itemId));
             }
         }
 
@@ -2903,6 +3223,14 @@ class OrderModel extends AlfaAdminModel
                 item: $item,
                 combinationId: (int) ($oldRow->id_combination ?? 0),
             );
+
+            // A part the request leaves out is the line's own: the popup posts all three, a REST change of a line
+            // only the parts it changes.
+            foreach (['selection', 'optionValueIds', 'payloads'] as $part) {
+                if (!\array_key_exists($part, $configuration)) {
+                    $posted[$part] = $frozen[$part];
+                }
+            }
 
             // A COMPOSITION THE OPERATOR DID NOT TOUCH IS NOT A CHANGE.
             // A payload widget re-serialises its stored composition when it
@@ -2944,11 +3272,11 @@ class OrderModel extends AlfaAdminModel
             // no configuration, so a
             // posted configuration that differs is a real change.
             if ($plan['reconfigured']) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_RECONFIGURE_NEEDS_PRICE'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_RECONFIGURE_NEEDS_PRICE'));
             }
 
             if ((int) $oldRow->quantity <= 0) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_ZERO_QUANTITY'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_ZERO_QUANTITY'));
             }
 
             // NOTHING SAID, NOTHING CHANGED: opening and saving a line writes
@@ -2962,8 +3290,8 @@ class OrderModel extends AlfaAdminModel
 
             try {
                 $money = OrderLineMoney::rescaledForQuantity(row: $oldRow, newQuantity: $quantity, currency: $currency);
-            } catch (DomainException $e) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_NO_PRICE_AUTHORITY'), 0, $e);
+            } catch (DomainException) {
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_NO_PRICE_AUTHORITY'));
             }
 
             // THE MONEY MOVES ONLY WHEN THE PART OF THE MANUAL DISCOUNT THAT
@@ -2995,6 +3323,13 @@ class OrderModel extends AlfaAdminModel
         $combinationId = null;
 
         if ($posted !== null && ($oldRow === null || $plan['reconfigured'])) {
+            // A field the product's visibility rules hide for this configuration is no part of it: its value, its
+            // composition and its uploads are dropped before the line is priced or frozen, as the cart drops them.
+            $hidden = ItemConfigurationHelper::hiddenFields(item: $item, request: $posted);
+            $posted = ItemConfigurationHelper::withoutFields(request: $posted, fieldIds: $hidden);
+            $fullPayloads = array_diff_key($fullPayloads, $hidden);
+            $files = array_diff_key((array) ($configuration['files'] ?? []), $hidden);
+
             // The configuration the operator chose now.
             $variant = VariantHelper::resolve(
                 $item,
@@ -3006,7 +3341,7 @@ class OrderModel extends AlfaAdminModel
             $combinationId = ($variant !== null && $variant->combinationId > 0) ? $variant->combinationId : null;
 
             if (!empty($item->combinations) && $combinationId === null) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'));
             }
 
             $error = ItemConfigurationHelper::validate(
@@ -3017,7 +3352,7 @@ class OrderModel extends AlfaAdminModel
             );
 
             if ($error !== null) {
-                throw new RuntimeException(ItemConfigurationHelper::refusalText(refusal: $error, wording: self::OPERATOR_CONFIGURATION_WORDING));
+                throw RefusedException::conflict(code: 'refused', sentence: ItemConfigurationHelper::refusalText(refusal: $error, wording: self::OPERATOR_CONFIGURATION_WORDING));
             }
 
             $breakdown = null;
@@ -3028,7 +3363,7 @@ class OrderModel extends AlfaAdminModel
                 }
             } catch (Throwable $e) {
                 // The configuration still freezes; only its analytical amounts are missing.
-                Log::add('Order line configuration pricing failed: ' . $e->getMessage(), Log::WARNING, 'com_alfa.orders');
+                Log::add('Order line configuration pricing failed: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
             }
 
             $plan['snapshot'] = [
@@ -3036,7 +3371,7 @@ class OrderModel extends AlfaAdminModel
                 'request' => $posted,
                 // Without the untouched compositions: those are the frozen ones.
                 'fullPayloads' => $fullPayloads,
-                'files' => (array) ($configuration['files'] ?? []),
+                'files' => $files,
                 'breakdown' => $breakdown,
             ];
         } elseif ($oldRow !== null) {
@@ -3050,7 +3385,7 @@ class OrderModel extends AlfaAdminModel
             }
 
             if (!$sold['resolves']) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_CONFIGURATION_UNRESOLVED'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_CONFIGURATION_UNRESOLVED'));
             }
 
             $variant = $sold['variant'];
@@ -3064,12 +3399,12 @@ class OrderModel extends AlfaAdminModel
                 $ownIds = array_map(static fn (object $combo): int => (int) $combo->id, (array) ($item->combinations ?? []));
 
                 if (!\in_array($combinationId, $ownIds, true)) {
-                    throw new RuntimeException(Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_COMBINATION_NOT_OF_ITEM', $combinationId));
+                    throw RefusedException::conflict(code: 'refused', sentence: Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_COMBINATION_NOT_OF_ITEM', $combinationId));
                 }
 
                 $variant = new VariantSelection(combinationId: $combinationId);
             } elseif (!empty($item->combinations)) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'));
             }
 
             // A NEW LINE IS CHECKED AS ADD-TO-CART CHECKS IT:
@@ -3084,7 +3419,7 @@ class OrderModel extends AlfaAdminModel
             );
 
             if ($missing !== null) {
-                throw new RuntimeException(ItemConfigurationHelper::refusalText(refusal: $missing, wording: self::OPERATOR_CONFIGURATION_WORDING));
+                throw RefusedException::conflict(code: 'refused', sentence: ItemConfigurationHelper::refusalText(refusal: $missing, wording: self::OPERATOR_CONFIGURATION_WORDING));
             }
         }
 
@@ -3097,16 +3432,16 @@ class OrderModel extends AlfaAdminModel
         );
 
         if (!$result instanceof PriceResult) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_PRICE_UNAVAILABLE'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_PRICE_UNAVAILABLE'));
         }
 
-        // A product with no price applying for this order (2.2.2) is added only with a custom price, never at zero by
+        // A product with no price applying for this order is added only with a custom price, never at zero by
         // accident: the order popup and the REST API's order lines send the custom price with the line.
         if (!$result->isPriced()) {
             // Named as the line would be (the catalogue row carries no name; the names are per language).
             $name = trim(MultilingualHelper::resolveLangMap(ItemFieldsSnapshot::freezeItemName($itemId, $combinationId)));
 
-            throw new RuntimeException(Text::sprintf('COM_ALFA_ORDER_LINE_NOT_PRICED', $name !== '' ? $name : '#' . $itemId));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::sprintf('COM_ALFA_ORDER_LINE_NOT_PRICED', $name !== '' ? $name : '#' . $itemId));
         }
 
         // The explicit reprice IS the line's pre-manual amount; the manual
@@ -3121,7 +3456,7 @@ class OrderModel extends AlfaAdminModel
         $applied = $result->getTaxes()->getApplied();
         $columns = ['quantity' => $quantity] + $money->toColumns() + $intent['columns'] + [
             'tax_rate' => (float) $result->getTaxes()->getEffectiveRate(),
-            // The applied tax's name, whole (2.2.0: the order line's column is text).
+            // The applied tax's name, whole (the order line's column is text).
             'tax_name' => (string) ($applied !== [] ? $applied[0]->name : ''),
         ];
 
@@ -3158,6 +3493,48 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
+     * The order-line popup's Preview, for the popup and the REST API alike: a dry run of the save
+     * ({@see self::saveOrderItem()}), asked the same question ({@see self::planOrderItemLine()}). Nothing is written.
+     *
+     * @param array $data As planOrderItemLine() takes it.
+     * @param CustomPriceCommand|null $price Leave (null), Set or Clear.
+     * @param float|null $manualDiscountPercent The manual discount stated, or null.
+     * @param array|null $configuration The configuration chosen, or null.
+     * @param ManualDiscountScope|null $manualDiscountScope The per-line tick stated, or null.
+     *
+     * @return array{columns: array<string, mixed>, display: array<string, string|bool>} The columns the save would
+     *                                                                                   write (money and units as their exact texts, a rate or a percentage as its decimal text) and the
+     *                                                                                   figures the line would show, formatted ({@see self::describeOrderItemPlan()}).
+     *
+     * @throws RefusedException When the edit is refused (409); the sentence is for the operator.
+     *
+     * @since  3.0.0
+     */
+    public function previewOrderItemLine(
+        array $data,
+        ?CustomPriceCommand $price = null,
+        ?float $manualDiscountPercent = null,
+        ?array $configuration = null,
+        ?ManualDiscountScope $manualDiscountScope = null,
+    ): array {
+        $plan = $this->planOrderItemLine(
+            data: $data,
+            price: $price,
+            manualDiscountPercent: $manualDiscountPercent,
+            configuration: $configuration,
+            manualDiscountScope: $manualDiscountScope,
+        );
+
+        return [
+            'columns' => array_map(
+                static fn ($value) => \is_float($value) ? PublishedDecimal::decimal(value: ExactAmount::ofNumber($value)) : $value,
+                $plan['columns'],
+            ),
+            'display' => $this->describeOrderItemPlan($plan),
+        ];
+    }
+
+    /**
      * The figures an order-line plan leaves on the line, formatted for the popup.
      *
      * The popup does no arithmetic and no formatting of its own: it shows what
@@ -3180,12 +3557,14 @@ class OrderModel extends AlfaAdminModel
         // The custom rate itself shows its own decimals, never fewer than the
         // currency's: it is the agreed rate as data. Totals keep $money.
         $rate = static fn (string $column): string => \array_key_exists($column, $after) && $after[$column] !== null ? $currency->formatRate(rate: (float) $after[$column]) : '';
-        // The line's units by the one unit rule, from the quantity and totals the
-        // save leaves on the line, at the order's frozen scale; the agreed rate
-        // is a gross rate and is passed beside the gross unit only.
-        $unit = static fn (string $column, string $totalColumn, ?string $rateColumn = null): string => \array_key_exists($column, $after) && $after[$column] !== null
-            ? $currency->formatUnit(
+        // The line's units by the one unit rule, from what the save leaves on the
+        // line (the stored price it keeps, else its quantity and totals), at the
+        // order's frozen scale; the agreed rate is a gross rate and is passed
+        // beside the gross unit only.
+        $unit = static fn (string $column, string $storedColumn, string $totalColumn, ?string $rateColumn = null): string => \array_key_exists($column, $after) && $after[$column] !== null
+            ? $currency->formatLineUnit(
                 unit: $after[$column],
+                stored: $after[$storedColumn] ?? null,
                 lineTotal: $after[$totalColumn] ?? 0,
                 quantity: $after['quantity'] ?? 0,
                 rate: $rateColumn !== null ? ($after[$rateColumn] ?? null) : null,
@@ -3202,8 +3581,8 @@ class OrderModel extends AlfaAdminModel
             'command' => $plan['command'],
             'name' => $plan['name'],
             'quantity' => (string) (int) ($after['quantity'] ?? 0),
-            'unit_price_tax_incl' => $unit('unit_price_tax_incl', 'total_price_tax_incl', 'custom_unit_price_tax_incl'),
-            'unit_price_tax_excl' => $unit('unit_price_tax_excl', 'total_price_tax_excl'),
+            'unit_price_tax_incl' => $unit('unit_price_tax_incl', 'stated_unit_tax_incl', 'total_price_tax_incl', 'custom_unit_price_tax_incl'),
+            'unit_price_tax_excl' => $unit('unit_price_tax_excl', 'stated_unit_tax_excl', 'total_price_tax_excl'),
             'total_price_tax_incl' => $money('total_price_tax_incl'),
             'total_price_tax_excl' => $money('total_price_tax_excl'),
             'discount_amount_tax_incl' => $money('discount_amount_tax_incl'),
@@ -3267,7 +3646,7 @@ class OrderModel extends AlfaAdminModel
      * @return array{columns: array{manual_discount_percent: float, manual_discount_scope: string},
      *               changed: bool, effective: int, effectiveBefore: int} The effective parts in hundredths.
      *
-     * @throws RuntimeException When the stored scope is unknown, or the tick is asked for without a custom price.
+     * @throws RefusedException When the stored scope is unknown, or the tick is asked for without a custom price.
      *
      * @since  2.0.0
      */
@@ -3279,11 +3658,11 @@ class OrderModel extends AlfaAdminModel
             : ManualDiscountScope::ExcludeCustomPrice;
 
         if ($storedScope === null) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_SCOPE_UNKNOWN'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_SCOPE_UNKNOWN'));
         }
 
         if (!$hasCustomPrice && $scope === ManualDiscountScope::ApplyToCustomPrice) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_SCOPE_WITHOUT_CUSTOM_PRICE'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_SCOPE_WITHOUT_CUSTOM_PRICE'));
         }
 
         $hundredths = $percent !== null ? (int) round($percent * 100) : $storedHundredths;
@@ -3593,7 +3972,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @return array The plan, with its columns.
      *
-     * @throws RuntimeException When the line has no quantity or only part of its authority.
+     * @throws RefusedException When the line has no quantity or only part of its authority.
      *
      * @since  2.0.0
      */
@@ -3601,8 +3980,8 @@ class OrderModel extends AlfaAdminModel
     {
         try {
             $money = OrderLineMoney::customPriceOnStoredTerms(row: $row, rate: ExplicitPriceInstruction::canonicalRate(value: (float) $price->amount), quantity: $quantity, currency: $currency);
-        } catch (DomainException $e) {
-            throw new RuntimeException(Text::_((int) $row->quantity <= 0 ? 'COM_ALFA_ORDER_ITEM_ERROR_ZERO_QUANTITY' : 'COM_ALFA_ORDER_ITEM_ERROR_NO_PRICE_AUTHORITY'), 0, $e);
+        } catch (DomainException) {
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_((int) $row->quantity <= 0 ? 'COM_ALFA_ORDER_ITEM_ERROR_ZERO_QUANTITY' : 'COM_ALFA_ORDER_ITEM_ERROR_NO_PRICE_AUTHORITY'));
         }
 
         $money = $this->withManualDiscount(preManual: $money, hundredths: $intent['effective'], currency: $currency, quantity: $quantity);
@@ -3618,7 +3997,7 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Refuse an order-line write: on the model for the REST caller, in the
+     * Refuse the write of an order's part: on the model for the REST caller, in the
      * queue for the popup.
      *
      * @param string $message The operator-facing reason.
@@ -3636,46 +4015,166 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Ask a row's plugin of record whether its order may be deleted (2.2.0, mode B; design 2.15.5): its declared
+     * The write or the removal of an order's product stopped, told as {@see self::refuseOrderItem()} tells a refusal. A
+     * refusal (of the line's own rules, of the stock, of a plugin that answers a stock event) keeps its words.
+     *
+     * @param Throwable $thrown What stopped it.
+     * @param string $carries The language key of the popup's sentence that carries the words; '' for the words alone.
+     *
+     * @since  3.0.0
+     */
+    private function orderItemStopped(Throwable $thrown, string $carries = ''): void
+    {
+        $refusal = $thrown instanceof RefusedException || $thrown instanceof OrderCurrencyException ? ErrorText::of($thrown) : DocumentWords::refused($thrown);
+
+        $this->orderPartStopped(thrown: $thrown, refusal: $refusal, what: 'A product of an order', carries: $carries);
+    }
+
+    /**
+     * A part of the order was not written. A refusal is told in its words. A failure is written to the log: the popup
+     * says its reason, and the REST API that the order was not saved ({@see FailedException}).
+     *
+     * @param Throwable $thrown What stopped it.
+     * @param string $refusal The words of a refusal, plain text; '' for a failure.
+     * @param string $what What was not written, for the log.
+     * @param string $carries The language key of the popup's sentence that carries the words; '' for the words alone.
+     *
+     * @since  3.0.0
+     */
+    private function orderPartStopped(Throwable $thrown, string $refusal, string $what, string $carries = ''): void
+    {
+        $words = $refusal !== '' ? $refusal : ErrorText::of($thrown);
+        $said = $carries !== '' ? Text::sprintf($carries, $words) : $words;
+
+        if ($refusal !== '') {
+            $this->refuseOrderItem($said);
+
+            return;
+        }
+
+        Log::add($what . ' was not written: ' . $thrown::class . ': ' . $words, Log::ERROR, 'com_alfa.orders');
+        // Escaped for the page: a failure's words can quote a value the order holds or was sent.
+        $markup = htmlspecialchars($said, ENT_QUOTES, 'UTF-8');
+        $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), previous: $thrown, markup: $markup));
+        Factory::getApplication()->enqueueMessage($markup, 'error');
+    }
+
+    /**
+     * Ask a row's plugin of record whether its order may be deleted (targeted): its declared
      * onAdminOrderDelete handler decides; a plugin that declares none has no objection. While the plugin is disabled,
-     * missing or cannot be loaded its veto cannot be asked, so the order is not deleted, and staff are told which plugin
-     * to restore (the refusal kept for delete() to report, {@see self::$deleteRefusals}).
+     * missing or cannot be loaded its veto cannot be asked, so the order is not deleted.
      *
      * @param string $group The plugin group.
      * @param string $type The row's own method type.
      * @param PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event The veto event.
      * @param int $orderId The order.
      *
-     * @return bool Whether the order may be deleted as far as this plugin is concerned.
+     * @return string|null Why the order is not deleted, plain text: the order, the plugin, and its reason or what to
+     *                     restore. Null when the plugin has no objection.
+     *
+     * @throws Throwable What the plugin threw: its own failure, which delete() hears.
      *
      * @since  2.2.0
      */
-    private function askPluginOfRecordToDelete(string $group, string $type, PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event, int $orderId): bool
+    private function askPluginOfRecordToDelete(string $group, string $type, PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event, int $orderId): ?string
     {
         $plugins = AlfaPluginHelper::get();
 
         try {
             $plugin = $plugins->bootSingle(PluginId::from($group, $type));
         } catch (PluginUnavailable|InvalidArgumentException $e) {
-            Log::add('Order ' . $orderId . ' was not deleted: its plugin of record cannot be asked (' . $e->getMessage() . ').', Log::WARNING, 'com_alfa.orders');
-            // The plugin by the name Extensions: Plugins shows, and why it cannot be asked (UX-27, UX-37): delete() says it
-            // once, as the delete's own error (UX-36).
-            $name = $plugins->name(PluginId::from($group, $type));
-            $this->deleteRefusals[] = $e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED
-                ? Text::sprintf('COM_ALFA_PLUGIN_NOT_LOADED_FOR_STAFF', $name)
-                : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_UNAVAILABLE', $orderId, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));
+            Log::add('Order ' . $orderId . ' was not deleted: its plugin of record cannot be asked (' . ErrorText::of($e) . ').', Log::WARNING, 'com_alfa.orders');
+            // The plugin by the name Extensions: Plugins shows, and why it cannot be asked.
+            $name = $plugins->storedName($group, $type);
 
-            return false;
+            return $e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED
+                ? Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_NOT_LOADED', $orderId, $name)
+                : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_UNAVAILABLE', $orderId, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));
         }
 
-        // A plugin with no veto handler has no objection; what leaves its handler is its own failure.
+        // A plugin with no veto handler has no objection.
         if (!$plugins->declares($plugin, $event->getName())) {
-            return true;
+            return null;
         }
 
         $plugins->dispatchTo($plugin, $event);
 
-        return $event->getResult();
+        if ($event->getResult()) {
+            return null;
+        }
+
+        $name = $plugins->storedName($group, $type);
+        $reason = ErrorText::of($event->getError());
+
+        return $reason !== ''
+            ? Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_REFUSED', $orderId, $name, $reason)
+            : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_REFUSED_NO_REASON', $orderId, $name);
+    }
+
+    /**
+     * Ask the plugins of record of each order's payments, then of its shipments, whether it may be deleted. The first
+     * that refuses keeps its order; the others are asked all the same.
+     *
+     * @param array<int, object> $orders The orders by id, as the model reads them.
+     *
+     * @return array<int, string> Why each order that is kept is kept, by its id.
+     *
+     * @throws Throwable What a plugin threw.
+     *
+     * @since  3.0.0
+     */
+    private function ordersKeptByPlugins(array $orders): array
+    {
+        $kept = [];
+
+        foreach ($orders as $pk => $order) {
+            foreach ($order->payments as $payment) {
+                // A reversal or a chargeback is the ledger's own record of a
+                // provider fact: no plugin is ever passed one.
+                if (\in_array((string) ($payment->payment_type ?? ''), PaymentLedger::FACT_TYPES, true)) {
+                    continue;
+                }
+
+                // The row's persisted type: the plugin that took the payment is
+                // asked for its veto, its method deleted or not. A row that
+                // records no type (written before the snapshot existed) has no
+                // plugin to ask, as a store-credit row has none: the core's own
+                // refusal (OrderEvidence) still stands.
+                $type = ActionRegistry::methodType($payment, 'payment_method_type');
+
+                if ($type === '' || \in_array($type, PaymentLedger::NON_GATEWAY_TYPES, true)) {
+                    continue;
+                }
+
+                $event = new PaymentBeforeDeleteEvent('onAdminOrderDelete', ['subject' => $order, 'method' => $payment]);
+                $refusal = $this->askPluginOfRecordToDelete(group: 'alfa-payments', type: $type, event: $event, orderId: $pk);
+
+                if ($refusal !== null) {
+                    $kept[$pk] = $refusal;
+
+                    continue 2;
+                }
+            }
+
+            foreach ($order->shipments as $shipment) {
+                $type = ActionRegistry::methodType($shipment, 'shipment_method_type');
+
+                if ($type === '') {
+                    continue;
+                }
+
+                $event = new ShipmentBeforeDeleteEvent('onAdminOrderDelete', ['subject' => $order, 'method' => $shipment]);
+                $refusal = $this->askPluginOfRecordToDelete(group: 'alfa-shipments', type: $type, event: $event, orderId: $pk);
+
+                if ($refusal !== null) {
+                    $kept[$pk] = $refusal;
+
+                    continue 2;
+                }
+            }
+        }
+
+        return $kept;
     }
 
     /**
@@ -3707,7 +4206,7 @@ class OrderModel extends AlfaAdminModel
         ?array $configuration = null,
         ?ManualDiscountScope $manualDiscountScope = null,
     ): bool {
-        $db = $this->getDatabase();
+        $db = $this->alfaDriver();
         $app = Factory::getApplication();
 
         try {
@@ -3719,7 +4218,7 @@ class OrderModel extends AlfaAdminModel
                 manualDiscountScope: $manualDiscountScope,
             );
         } catch (Throwable $e) {
-            $this->refuseOrderItem($e->getMessage());
+            $this->orderItemStopped(thrown: $e);
 
             return false;
         }
@@ -3765,6 +4264,7 @@ class OrderModel extends AlfaAdminModel
                 request: $plan['snapshot']['request'],
                 fullPayloads: $plan['snapshot']['fullPayloads'],
                 files: $plan['snapshot']['files'],
+                wording: self::OPERATOR_CONFIGURATION_WORDING,
             );
 
             if (\is_string($prepared)) {
@@ -3807,6 +4307,10 @@ class OrderModel extends AlfaAdminModel
                 InventoryBridge::recordPlacement(orderId: $orderId, lineIds: [$lineId]);
             }
 
+            // The order's lines are what its documents claim against: the kept reconciliation check is out of date once
+            // this commits.
+            ReconciliationStore::changed(db: $db);
+
             if ($rows !== null) {
                 ItemFieldsSnapshot::freezeSelection(
                     orderItemId: $lineId,
@@ -3822,6 +4326,19 @@ class OrderModel extends AlfaAdminModel
             // STOCK, AS BEFORE: the kernel converges the order's claims to its
             // lines whenever a line's quantity or its unit moved.
             $oldQuantity = $isNew ? 0 : (int) $plan['oldRow']->quantity;
+
+            // The line's part of each cart rule follows its quantity; the rules engine is not asked again.
+            if (!$isNew && $plan['quantity'] !== $oldQuantity) {
+                OrderRuleShares::rescaleLine(
+                    db: $db,
+                    orderId: $orderId,
+                    lineId: $lineId,
+                    oldQuantity: $oldQuantity,
+                    newQuantity: (int) $plan['quantity'],
+                    currency: $plan['currency'],
+                    taxRate: (float) ($plan['columns']['tax_rate'] ?? $plan['oldRow']->tax_rate),
+                );
+            }
 
             if ($plan['quantity'] !== $oldQuantity || $plan['combinationChanged']) {
                 InventoryBridge::syncOrderLines($orderId);
@@ -3864,10 +4381,7 @@ class OrderModel extends AlfaAdminModel
                 throw $e;
             }
 
-            $this->refuseOrderItem(Text::sprintf(
-                $isNew ? 'COM_ALFA_ORDER_ITEM_INSERT_ERROR' : 'COM_ALFA_ORDER_ITEM_UPDATE_ERROR',
-                $e->getMessage(),
-            ));
+            $this->orderItemStopped(thrown: $e, carries: $isNew ? 'COM_ALFA_ORDER_ITEM_INSERT_ERROR' : 'COM_ALFA_ORDER_ITEM_UPDATE_ERROR');
 
             return false;
         }
@@ -3957,14 +4471,17 @@ class OrderModel extends AlfaAdminModel
         if ($plan['oldRow'] === null) {
             // The unit as the log keeps it: the Auto form of the one unit rule at
             // the order's frozen scale, plain, so a stored text never depends on
-            // a display setting.
+            // a display setting; the stored price the line was priced at where it
+            // carries one.
+            $stated = $columns['stated_unit_tax_incl'] ?? null;
             $unit = Currency::unitFigure(
-                unit: $columns['unit_price_tax_incl'] ?? 0,
+                unit: $stated ?? $columns['unit_price_tax_incl'] ?? 0,
                 lineTotal: $columns['total_price_tax_incl'] ?? 0,
                 quantity: $plan['quantity'],
                 scale: $plan['currency']->getDecimalPlaces(),
-                rate: $columns['custom_unit_price_tax_incl'] ?? null,
+                rate: $stated === null ? ($columns['custom_unit_price_tax_incl'] ?? null) : null,
                 auto: true,
+                stated: $stated !== null,
             )['figure'];
 
             self::logOrderActivityStrict(
@@ -3976,6 +4493,7 @@ class OrderModel extends AlfaAdminModel
                     'id_combination' => $columns['id_combination'] ?? null,
                     'name' => $plan['name'],
                     'quantity' => $plan['quantity'],
+                    'unit' => $unit,
                     'unit_price_tax_incl' => $columns['unit_price_tax_incl'] ?? null,
                     'unit_price_tax_excl' => $columns['unit_price_tax_excl'] ?? null,
                     'custom_unit_price_tax_incl' => $columns['custom_unit_price_tax_incl'] ?? null,
@@ -4047,7 +4565,7 @@ class OrderModel extends AlfaAdminModel
             $orderId,
             'item.edited',
             "Edited \"{$lineName}\": " . implode(', ', $parts),
-            $changes + $context,
+            $changes + ['product' => $lineName] + $context,
             $lineId,
         );
     }
@@ -4065,7 +4583,7 @@ class OrderModel extends AlfaAdminModel
     public function deleteOrderItem(int $id, int $orderId): bool
     {
         $app = Factory::getApplication();
-        $db = $this->getDatabase();
+        $db = $this->alfaDriver();
 
         // Load item to get quantity and product ID for stock restore
         $item = $this->loadExistingItemRow($id);
@@ -4091,7 +4609,7 @@ class OrderModel extends AlfaAdminModel
         try {
             $orderCurrency = OrderCurrency::of(orderId: $orderId);
         } catch (OrderCurrencyException $e) {
-            $this->refuseOrderItem(message: $e->getMessage());
+            $this->refuseOrderItem(message: ErrorText::of($e));
 
             return false;
         }
@@ -4099,16 +4617,17 @@ class OrderModel extends AlfaAdminModel
         // A LINE ON A SALES DOCUMENT STAYS. The document's line keeps pointing at
         // this row, and once it is gone every later credit naming it is refused for
         // good ("order line #X does not belong to order #Y"). Drafts count, exactly
-        // as they do when the whole order is deleted (ordersWithDocuments()). The
-        // message is set on the model too: the API's removeLine reads it from there.
+        // as they do when the whole order is deleted (OrderEvidence). The message
+        // is set on the model too: the API's removeLine reads it from there.
         $holding = $this->documentsWithLine($id);
 
         if ($holding !== []) {
             // Plain text for the REST error; the queued copy renders as HTML,
             // so the frozen document numbers are escaped there.
-            $this->setError(Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_DELETE_HAS_DOCUMENTS', implode(', ', $holding)));
+            $named = StaffWords::few($holding);
+            $this->setError(Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_DELETE_HAS_DOCUMENTS', $named));
             Factory::getApplication()->enqueueMessage(
-                Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_DELETE_HAS_DOCUMENTS', htmlspecialchars(implode(', ', $holding), ENT_QUOTES, 'UTF-8')),
+                Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_DELETE_HAS_DOCUMENTS', htmlspecialchars($named, ENT_QUOTES, 'UTF-8')),
                 'error',
             );
 
@@ -4148,6 +4667,10 @@ class OrderModel extends AlfaAdminModel
                     ->where($db->quoteName('id_order') . ' = ' . (int) $orderId),
             )->execute();
 
+            // The line's shares of the cart rules went with it; the rules' rows are their remaining shares' sums.
+            OrderRuleShares::resum(db: $db, orderId: $orderId);
+            ReconciliationStore::changed(db: $db);
+
             // Reconcile inventory: the vanished line's deductions return and
             // its holds release (kernel per-line ledger, idempotent).
             if ((int) $item->quantity > 0) {
@@ -4158,14 +4681,17 @@ class OrderModel extends AlfaAdminModel
             // or vanish together), with before/after total snapshots.
             $totalsAfter = OrderTotalHelper::getBreakdown($orderId);
             // The unit as the log keeps it: the Auto form of the one unit rule at
-            // the order's frozen scale, plain.
+            // the order's frozen scale, plain; the stored price the line was
+            // priced at where it carries one.
+            $stated = $item->stated_unit_tax_incl ?? null;
             $priceFormatted = Currency::unitFigure(
-                unit: $item->unit_price_tax_incl ?? 0,
+                unit: $stated ?? $item->unit_price_tax_incl ?? 0,
                 lineTotal: $item->total_price_tax_incl ?? 0,
                 quantity: $item->quantity ?? 0,
                 scale: $orderCurrency->getDecimalPlaces(),
-                rate: $item->custom_unit_price_tax_incl ?? null,
+                rate: $stated === null ? ($item->custom_unit_price_tax_incl ?? null) : null,
                 auto: true,
+                stated: $stated !== null,
             )['figure'];
             self::logOrderActivityStrict(
                 $orderId,
@@ -4175,6 +4701,7 @@ class OrderModel extends AlfaAdminModel
                     'id_item' => (int) $item->id_item,
                     'name' => $item->name ?? '',
                     'quantity' => (int) $item->quantity,
+                    'unit' => $priceFormatted,
                     'unit_price_tax_incl' => (float) ($item->unit_price_tax_incl ?? 0),
                     'unit_price_tax_excl' => (float) ($item->unit_price_tax_excl ?? 0),
                     'tax_rate' => (float) ($item->tax_rate ?? 0),
@@ -4198,9 +4725,7 @@ class OrderModel extends AlfaAdminModel
                 throw $e;
             }
 
-            // Escaped, as the task's own catch escapes: the driver's words
-            // can quote a stored value.
-            Factory::getApplication()->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $this->orderItemStopped(thrown: $e);
 
             return false;
         }
@@ -4364,17 +4889,185 @@ class OrderModel extends AlfaAdminModel
      *
      * A seam rather than an isClient('api') probe: the API model already
      * extends this one, so the client that is running IS the class that is
-     * running and nothing has to ask the application. `source` is not in
-     * forms/order.xml either, so a client cannot mislabel itself: core's
-     * ApiController passes only form-validated data to save().
+     * running and nothing has to ask the application. The order screen
+     * writes admin whatever its submission carries; the API model reads the
+     * source its client sends ({@see OrderSource::ofClient()}).
      *
-     * @return string One of the documented origins: storefront | admin | renewal | api.
+     * @param array $data The creation's validated data.
+     *
+     * @return string The order's source: admin here.
+     *
+     * @throws OrderPartRefusedException When the source a client sends is refused.
      *
      * @since  2.0.0
      */
-    protected function newOrderSource(): string
+    protected function newOrderSource(array $data): string
     {
         return 'admin';
+    }
+
+    /**
+     * Why the payment of an order created in one call was not recorded, in words that never name the order: the
+     * creation is rolled back, so the client never sees the order the ledger's sentence names. On a new order no other
+     * payment holds anything, so the money rule that refuses a payment is its total: the payment is more than the order
+     * owes, said with both figures. Another refusal keeps the ledger's sentence, unless it names the order (the
+     * general sentence of a write refused, or of a lock not taken): then the general sentence without it.
+     *
+     * @param int $orderId The order, written in this transaction.
+     * @param Money $amount The payment sent.
+     * @param string $sentence What the payments ledger told staff, '' when it told nothing.
+     *
+     * @since  3.0.0
+     */
+    private function createdPaymentRefusal(int $orderId, Money $amount, string $sentence): string
+    {
+        $db = $this->getDatabase();
+        $order = $db->setQuery(
+            $db->getQuery(true)
+                ->select('*')
+                ->from($db->quoteName('#__alfa_orders'))
+                ->where($db->quoteName('id') . ' = :id')
+                ->bind(':id', $orderId, ParameterType::INTEGER),
+        )->loadObject();
+        $owed = $order !== null ? PaymentLedger::amountToCollectMoney(order: $order) : null;
+
+        if ($owed === null) {
+            return Text::_('COM_ALFA_ORDER_CREATE_PAYMENT_REFUSED');
+        }
+
+        if ($amount->greaterThan($owed)) {
+            return Text::sprintf('COM_ALFA_ORDER_CREATE_PAYMENT_PAST_TOTAL', $amount->format(), $owed->format());
+        }
+
+        $number = EmailService::orderNumber(order: (object) ['id' => $orderId]);
+
+        return $sentence === '' || preg_match('/(?<![0-9])' . preg_quote($number, '/') . '(?![0-9])/u', $sentence) === 1
+            ? Text::_('COM_ALFA_ORDER_CREATE_PAYMENT_REFUSED')
+            : $sentence;
+    }
+
+    /**
+     * Refuse an update that changes the order's external_source and external_reference: the pair the update leaves on
+     * the order (each half the update states, else the stored one) must be the stored pair when the order has one, and
+     * when it has none, both halves or neither, in their shape, held by no other order. An update that states neither
+     * passes. The database's unique key refuses a pair another order took at the same moment.
+     *
+     * @param array $data The update's data.
+     * @param object|null $stored The order as stored.
+     * @param int $orderId The order.
+     *
+     * @throws OrderPartRefusedException When the update would change the pair, or the pair is malformed (MALFORMED),
+     *                                   or another order holds it (OrderExternalReferenceTakenException).
+     *
+     * @since  3.0.0
+     */
+    private function refuseExternalReferenceChange(array $data, ?object $stored, int $orderId): void
+    {
+        if (!\array_key_exists('external_source', $data) && !\array_key_exists('external_reference', $data)) {
+            return;
+        }
+
+        $storedPair = ($stored->external_source ?? null) !== null && ($stored->external_reference ?? null) !== null
+            ? ['source' => (string) $stored->external_source, 'reference' => (string) $stored->external_reference]
+            : null;
+        $left = [
+            'external_source' => \array_key_exists('external_source', $data) ? $data['external_source'] : ($storedPair['source'] ?? null),
+            'external_reference' => \array_key_exists('external_reference', $data) ? $data['external_reference'] : ($storedPair['reference'] ?? null),
+        ];
+
+        if ($storedPair !== null) {
+            if ($left['external_source'] !== $storedPair['source'] || (string) $left['external_reference'] !== $storedPair['reference']) {
+                throw new OrderPartRefusedException(
+                    '/external_reference',
+                    'the order carries external_source "' . $storedPair['source'] . '" with its external_reference, written once and'
+                        . ' never changed',
+                    OrderPartRefusedException::MALFORMED,
+                    OrderPartRefusedException::NOT_SAVED,
+                );
+            }
+
+            return;
+        }
+
+        try {
+            $pair = OrderExternalReference::read(data: $left);
+        } catch (OrderPartRefusedException $e) {
+            throw new OrderPartRefusedException($e->part, $e->reason, $e->status, OrderPartRefusedException::NOT_SAVED);
+        }
+
+        if ($pair === null) {
+            return;
+        }
+
+        $holder = OrderExternalReference::orderWith(db: $this->getDatabase(), source: $pair['source'], reference: $pair['reference'], except: $orderId);
+
+        if ($holder !== null) {
+            throw new OrderExternalReferenceTakenException(existingId: $holder, pair: $pair, outcome: OrderPartRefusedException::NOT_SAVED);
+        }
+    }
+
+    /**
+     * Write the parts of an order created in one call, inside the creation's transaction: each line through the
+     * line writer, then the parcel through the shipments ledger, then the payment through the payments ledger, so the
+     * payment is judged against the order's lines and its shipping charge. Each writer takes its own locks and claims as
+     * on the order operations: a line claims its stock as it is written, the claims of every line held by the one
+     * transaction. The first part refused stops the creation: its writer's sentence, naming the part, and the caller
+     * rolls the whole creation back.
+     *
+     * @param int $orderId The order, written in this transaction.
+     * @param array $parts The parts as OrderCreateParts::read() answered them.
+     *
+     * @return int[] The lines written, in the body's order.
+     *
+     * @throws OrderPartRefusedException When a part is refused.
+     *
+     * @since  3.0.0
+     */
+    private function writeCreatedParts(int $orderId, array $parts): array
+    {
+        $app = Factory::getApplication();
+        $lineIds = [];
+
+        foreach ($parts['lines'] as $index => $line) {
+            $lineData = OrderCreateParts::lineData(line: $line, orderId: $orderId);
+            $told = \count($app->getMessageQueue());
+
+            if (!$this->saveOrderItem($lineData, ...$line['pricing'])) {
+                $stopped = $this->getError(null, false);
+
+                throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException('/lines/' . $index, PaymentLedger::queuedRefusal(app: $app, told: $told) ?: 'The line was not added.');
+            }
+
+            $lineIds[] = (int) $lineData['id'];
+        }
+
+        if ($parts['shipment'] !== null) {
+            $shipmentData = OrderCreateParts::shipmentData(shipment: $parts['shipment'], orderId: $orderId, lines: $lineIds);
+            $told = \count($app->getMessageQueue());
+
+            if (!$this->saveOrderShipment($shipmentData)) {
+                $stopped = $this->getError(null, false);
+
+                throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException('/shipment', PaymentLedger::queuedRefusal(app: $app, told: $told) ?: 'The parcel was not recorded.');
+            }
+        }
+
+        if ($parts['payment'] !== null) {
+            $paymentData = OrderCreateParts::paymentData(payment: $parts['payment'], orderId: $orderId);
+            $told = \count($app->getMessageQueue());
+
+            if (!$this->saveOrderPayment($paymentData)) {
+                $stopped = $this->getError(null, false);
+
+                throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException('/payment', $this->createdPaymentRefusal(
+                    orderId: $orderId,
+                    amount: $paymentData['amount'],
+                    sentence: PaymentLedger::queuedRefusal(app: $app, told: $told),
+                ));
+            }
+        }
+
+        return $lineIds;
     }
 
     /**
@@ -4405,6 +5098,15 @@ class OrderModel extends AlfaAdminModel
         // written: it is not edited through this screen or through the API.
         $prevOrder = !$isNew ? $this->getItem($pk) : null;
 
+        // What the order screen says about the status change it posts: the note to the customer and whether the
+        // customer is e-mailed: 1 for the ticked box, 0 for the unticked one (validate() writes the 0 an unticked
+        // box does not post). Absent from a submission that says nothing (the inline list, the API), which leaves
+        // the e-mail to the status. Neither is a column, so they are taken off the data here and handed to the
+        // change below.
+        $customerNote = trim((string) ($data['status_note'] ?? ''));
+        $notifyCustomer = \array_key_exists('status_notify', $data) ? !empty($data['status_notify']) : null;
+        unset($data['status_note'], $data['status_notify']);
+
         // The target status is validated before the row is written:
         // parent::save() persists id_order_status itself, so leaving it to
         // Transition would strand the order in an unknown or unpublished
@@ -4426,7 +5128,7 @@ class OrderModel extends AlfaAdminModel
             // status is changing" would turn orders edit.state into a permission
             // to edit an order at all.
             if (!$isNew && $candidate !== $current && !self::mayChangeStatus()) {
-                $app->enqueueMessage(Text::_('COM_ALFA_ERROR_ORDER_STATUS_FORBIDDEN'), 'error');
+                $this->setError(Text::_('COM_ALFA_ERROR_ORDER_STATUS_FORBIDDEN'));
 
                 return false;
             }
@@ -4435,37 +5137,39 @@ class OrderModel extends AlfaAdminModel
                 // A submitted 0 is not "leave it alone": it would persist a
                 // dangling reference that every later status lookup reads as
                 // "no status".
-                $reason = match (true) {
-                    $candidate <= 0 => 'no target status given',
-                    // Creation asks only the structural question: there is no
-                    // order yet for a payment gate to weigh.
-                    $isNew => Transition::isValidTarget($candidate)
-                        ? null
-                        : 'status ' . $candidate . ' does not exist or is not published',
-                    default => Transition::refusalReason((int) $pk, $candidate),
-                };
+                // Creation (no order id) asks whether an order may start in the
+                // status, the rule OrderCreator keeps.
+                $reason = Transition::refusalReason(orderId: $pk, toStatusId: $candidate);
 
                 if ($reason !== null) {
-                    // Escaped once: the queue renders HTML, and a reason can name
-                    // a product or a variant.
-                    $app->enqueueMessage(
-                        Text::sprintf('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', htmlspecialchars(string: $reason, flags: ENT_QUOTES, encoding: 'UTF-8')),
-                        'error',
-                    );
+                    $this->setError(RefusedException::ofModel(refusal: new Refusal(
+                        code: 'invalid',
+                        sentence: StaffWords::carry('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', $reason),
+                        pointer: '/id_order_status',
+                    )));
 
                     return false;
                 }
             }
         }
 
-        // Manual creation: the ONE write path. A new backend order is a
-        // metadata-only shell (explicit allow_empty) created through
-        // OrderCreator: same defaults, guards and audit trail as the
-        // checkout and the renewals. Lines/payments/shipments are added
-        // afterwards on the normal edit screen; from the first line on,
+        // Manual creation: the ONE write path. A new order is created through
+        // OrderCreator: same defaults, guards and audit trail as the checkout
+        // and the renewals. The order screen creates a metadata-only shell
+        // (explicit allow_empty) and adds lines, payments and shipments on the
+        // edit screen; a REST create may carry them in its one call:
+        // each is written by its own writer, the line writer, the shipments
+        // ledger and the payments ledger, inside the creation's transaction,
+        // so a part refused leaves no order at all. From the first line on,
         // prices are FROZEN (recalculation only via the explicit action).
         if ($isNew) {
             try {
+                // The parts' shape, read before anything is written.
+                $parts = OrderCreateParts::read(data: $data);
+
+                // The other system's id of the order, both halves or neither, in their shape; the source.
+                $external = OrderExternalReference::read(data: $data);
+                $source = $this->newOrderSource(data: $data);
                 $identity = $app->getIdentity();
                 $customerId = (int) ($data['id_user'] ?? 0);
 
@@ -4485,7 +5189,7 @@ class OrderModel extends AlfaAdminModel
                 // The currency the submission names, a published one, is read
                 // first: a refusal writes nothing.
                 $currencyId = $this->sentCurrencyId(data: $data);
-                $db = $this->getDatabase();
+                $db = $this->alfaDriver();
                 $db->transactionStart(true);
 
                 try {
@@ -4514,9 +5218,13 @@ class OrderModel extends AlfaAdminModel
                         'id_order_status' => (int) ($data['id_order_status'] ?? 0),
                         'id_address_delivery' => $addressId,
                         'id_address_invoice' => $invoiceId,
-                        'source' => $this->newOrderSource(),
-                        'created_by' => (int) ($identity?->id ?? 0),
-                        'actor_name' => (string) ($identity?->name ?? 'System'),
+                        'source' => $source,
+                        'created_by' => (int) ($identity->id ?? 0),
+                        'actor_name' => (string) ($identity->name ?? 'System'),
+                        // The customer's note to the shop, as a marketplace order brings it.
+                        'customer_note' => (string) ($data['customer_note'] ?? ''),
+                        // Staff's internal note, typed on the creation screen.
+                        'note' => (string) ($data['note'] ?? ''),
                         'allow_empty' => true,
                         'lines' => [],
                     ];
@@ -4528,24 +5236,79 @@ class OrderModel extends AlfaAdminModel
                         $draft['conversion_rate'] = 1.0;
                     }
 
-                    $created = OrderCreator::create(draft: $draft, manageTransaction: false);
+                    // One pair names one order: a pair already an order's answers that order, and nothing is written.
+                    // A create of the same pair at the same moment is refused by the database's unique key when it
+                    // writes its order row, and answered the same way after the rollback below.
+                    if ($external !== null) {
+                        $existing = OrderExternalReference::orderWith(db: $db, source: $external['source'], reference: $external['reference']);
 
-                    TransactionState::commitLevel($db);
+                        if ($existing !== null) {
+                            throw new OrderExternalReferenceTakenException(existingId: $existing, pair: $external);
+                        }
+
+                        $draft['external_source'] = $external['source'];
+                        $draft['external_reference'] = $external['reference'];
+                    }
+
+                    $created = OrderCreator::create(draft: $draft, manageTransaction: false);
+                    $lineIds = $this->writeCreatedParts(orderId: $created->orderId, parts: $parts);
+
+                    // The status the order opens in decides its e-mail, as a status change's does: what the
+                    // checkout owes with a new order (OrderPlacedFollowUp), sent once the creation has committed, the
+                    // customer left out when the creation says silent. An order created with no lines owes nothing: an
+                    // order built in steps never mails empty.
+                    if ($lineIds !== []) {
+                        OrderPlacedFollowUp::owe(
+                            orderId: $created->orderId,
+                            statusId: (int) $created->statusId,
+                            customer: empty($data['silent']),
+                        );
+                    }
+
+                    // The commit runs what the creation owes; its e-mails are the background's, as at the checkout, so
+                    // the system that created the order over the REST API never waits for the mail server.
+                    Tasks::mailInBackground(static fn () => TransactionState::commitLevel($db));
                 } catch (Throwable $inner) {
                     // \Throwable, not Exception: an Error raised in the
                     // creation must not leave this transaction open, or every
                     // later write in the request commits into nothing.
                     TransactionState::rollBackLevel(db: $db, failure: $inner);
 
-                    throw $inner;
+                    // The database refused the pair a create made at the same moment holds: answered with that order.
+                    throw ($external !== null ? OrderExternalReference::takenBy(failure: $inner, pair: $external) : null) ?? $inner;
                 }
 
                 // OrderCreator writes the order.created activity entry itself.
                 $this->setState($this->getName() . '.id', $created->orderId);
 
                 return true;
+            } catch (OrderPartRefusedException | FailedException $e) {
+                // The refusal itself is the error, so the REST create answers it with its status and the part it names;
+                // a product that failed to be written brings its own sentence.
+                $this->setError($e);
+
+                return false;
+            } catch (RefusedException $e) {
+                $this->setError(RefusedException::ofModel(refusal: $e->refusal));
+
+                return false;
             } catch (Exception $e) {
-                $this->setError($e->getMessage());
+                // What the stock or a plugin refused is answered as a refusal (409), in its words.
+                $refusal = DocumentWords::refused($e);
+
+                if ($refusal !== '') {
+                    $this->setError(RefusedException::ofModel(refusal: new Refusal(code: 'refused', sentence: $refusal, status: Refusal::CONFLICT)));
+
+                    return false;
+                }
+
+                $reason = ErrorText::of($e);
+                Log::add('An order was not created; nothing of it was kept: ' . $e::class . ': ' . $reason, Log::ERROR, 'com_alfa.orders');
+                $this->setError(new FailedException(
+                    sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'),
+                    previous: $e,
+                    markup: htmlspecialchars($reason, ENT_QUOTES, 'UTF-8'),
+                ));
 
                 return false;
             }
@@ -4573,11 +5336,21 @@ class OrderModel extends AlfaAdminModel
         // the admin save events. The before-events run inside it, before the
         // order row is written (no lock of the save's own is held yet), so
         // their listeners must not perform network or filesystem work. The
-        // after-events are heard once the save has committed (2.1.4): Alfa's
+        // after-events are heard once the save has committed: Alfa's
         // own through PostCommit, Joomla's onContentAfterSave captured and
         // heard again then (AlfaAdminModel::alfaAfterTheCommit()).
-        $db = $this->getDatabase();
+        $db = $this->alfaDriver();
         $orderId = $pk;
+
+        // The other system's id of the order is written once: an order without one may be given one that no other
+        // order holds; an order with one keeps it.
+        try {
+            $this->refuseExternalReferenceChange(data: $data, stored: $prevOrder, orderId: $orderId);
+        } catch (OrderPartRefusedException $e) {
+            $this->setError($e);
+
+            return false;
+        }
 
         // THE DELIVERY RECORD IS THE STORED ORDER'S, whatever the submission carries. The edit form posts its id as a
         // hidden field, and an id sent in its place pointed the order at another customer's record: a guest order then
@@ -4623,17 +5396,22 @@ class OrderModel extends AlfaAdminModel
                 // than throwing. Without this the rest of phase B would run on
                 // an order that was never written.
                 //
-                // Its error may be a driver message (AdminModel::save() catches
-                // the exception and stores getMessage() verbatim), so it is
-                // logged where it is useful and replaced with a sentence the
-                // operator can act on.
+                // A refusal keeps its words. A failure (AlfaAdminModel::save()
+                // tells the two apart) is logged where it is useful and
+                // replaced with a sentence the operator can act on.
+                $stopped = $this->getError(null, false);
                 Log::add(
-                    'Order #' . $orderId . ': the order row was refused: ' . (string) $this->getError(),
+                    'Order #' . $orderId . ': the order row was refused: ' . RefusedException::markupOf($stopped),
                     Log::ERROR,
                     'com_alfa.orders',
                 );
 
-                $this->setError(Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'));
+                if ($stopped instanceof FailedException) {
+                    $this->setError(new FailedException(
+                        sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'),
+                        previous: $stopped,
+                    ));
+                }
 
                 throw new RuntimeException(self::PHASE_B_REFUSED);
             }
@@ -4732,12 +5510,12 @@ class OrderModel extends AlfaAdminModel
                 // message; the detail goes where it can be read safely.
                 Log::add(
                     'Order #' . (int) $orderId . ': the edit was rolled back: '
-                    . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                    . ErrorText::of($e) . "\n" . $e->getTraceAsString(),
                     Log::CRITICAL,
                     'com_alfa.orders',
                 );
 
-                $this->setError(Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'));
+                $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), previous: $e));
             }
 
             return false;
@@ -4747,7 +5525,7 @@ class OrderModel extends AlfaAdminModel
         // Past the commit. The order is whole and correct as it stands, so
         // nothing below may turn this into a failed save.
         if ($targetStatusId !== $oldStatusId) {
-            $this->applyStatusChange($orderId, $oldStatusId, $targetStatusId);
+            $this->applyStatusChange($orderId, $oldStatusId, $targetStatusId, $customerNote, $notifyCustomer);
         }
 
         // Phase F
@@ -4807,8 +5585,9 @@ class OrderModel extends AlfaAdminModel
         } elseif ($stockResult === null) {
             // Only reachable now that the transition really ran. A refused
             // effect is not retried: an order line has no stock identity to
-            // move against until the operator resolves it, so the message
-            // says that instead of promising an automatic retry. Any other
+            // move against until the operator resolves it, or a stock plugin
+            // refused it and staff decide, so the message says that instead of
+            // promising an automatic retry. Any other
             // miss is an obligation of this order and is retried until the
             // movement exists; telling the operator to reconcile by hand
             // would invite a double adjustment. A movement that waits for
@@ -4822,7 +5601,7 @@ class OrderModel extends AlfaAdminModel
             $app->enqueueMessage(
                 msg:  match (true) {
                     $refusal !== null => Text::sprintf(
-                        'COM_ALFA_ORDER_STOCK_REFUSED',
+                        $transition->stockRefusedByPlugin() ? 'COM_ALFA_ORDER_STOCK_PLUGIN_REFUSED' : 'COM_ALFA_ORDER_STOCK_REFUSED',
                         htmlspecialchars(string: $refusal, flags: ENT_QUOTES, encoding: 'UTF-8'),
                     ),
                     $reserved !== null => Text::sprintf(
@@ -4861,11 +5640,14 @@ class OrderModel extends AlfaAdminModel
      * @param int $orderId The order being moved.
      * @param int $from The status it was in when this save began.
      * @param int $target The status the operator asked for.
+     * @param string $customerNote The operator's note to the customer, for the e-mail and the history; '' for none.
+     * @param bool|null $notifyCustomer Whether the customer is e-mailed about the change: the operator's choice, or
+     *                                  null for the status's own.
      *
      *
      * @since  2.0.0
      */
-    protected function applyStatusChange(int $orderId, int $from, int $target): void
+    protected function applyStatusChange(int $orderId, int $from, int $target, string $customerNote = '', ?bool $notifyCustomer = null): void
     {
         $app = Factory::getApplication();
         $db = $this->getDatabase();
@@ -4883,6 +5665,19 @@ class OrderModel extends AlfaAdminModel
         // under its own lock, writes the new one, and owns the consequences:
         // the same contract every other producer in the tree uses.
         $transition = Transition::for($orderId)->to($target)->force();
+
+        // The operator's note goes into the customer's e-mail and onto the history; the e-mail choice is theirs
+        // when they made one, the status's when the submission made none.
+        if ($customerNote !== '') {
+            $transition->customerNote($customerNote);
+        }
+
+        if ($notifyCustomer === true) {
+            $transition->tellCustomer();
+        } elseif ($notifyCustomer === false) {
+            $transition->silentCustomer();
+        }
+
         $threw = false;
 
         try {
@@ -4893,7 +5688,7 @@ class OrderModel extends AlfaAdminModel
 
             Log::add(
                 'Order #' . $orderId . ': the status transition ' . $from . ' -> ' . $target
-                . ' failed after the order itself had been saved: ' . $e->getMessage()
+                . ' failed after the order itself had been saved: ' . ErrorText::of($e)
                 . "\n" . $e->getTraceAsString(),
                 Log::CRITICAL,
                 'com_alfa.orders',
@@ -4909,6 +5704,7 @@ class OrderModel extends AlfaAdminModel
         // The transition did not run. Report the row, not the intention.
         $persisted = self::persistedStatus($orderId);
         $atTarget = $persisted === $target;
+        $refusal = $transition->refusal();
 
         if ($atTarget) {
             $app->enqueueMessage(
@@ -4923,8 +5719,8 @@ class OrderModel extends AlfaAdminModel
                     $threw
                         ? 'COM_ALFA_ORDER_STATUS_PROCESSING_FAILED'
                         : 'COM_ALFA_ORDER_STATUS_NOT_CHANGED',
-                    $this->statusName($persisted),
-                ),
+                    htmlspecialchars(OrderStatusHelper::name($persisted), ENT_QUOTES, 'UTF-8'),
+                ) . ($refusal === null ? '' : ' ' . htmlspecialchars(StaffWords::alone(StaffWords::read($refusal)), ENT_QUOTES, 'UTF-8')),
                 'error',
             );
         }
@@ -4944,10 +5740,10 @@ class OrderModel extends AlfaAdminModel
                 'order.status_followup_failed',
                 'The order reached status ' . $target . ', but the processing that follows it failed.',
                 [
+                    'text' => ['key' => 'COM_ALFA_ORDER_HISTORY_STATUS_FOLLOWUP_FAILED', 'args' => [['status' => $target]]],
                     'from' => $from,
                     'to' => $target,
                     'persisted' => $persisted,
-                    'reason' => 'status processing failed after the status was committed',
                 ],
             );
 
@@ -4979,25 +5775,10 @@ class OrderModel extends AlfaAdminModel
                 'from' => $from,
                 'to' => $target,
                 'persisted' => $persisted,
-                'reason' => $threw ? 'status processing failed' : 'the transition was refused',
+                'reason' => NotificationText::pack($refusal ?? NotificationText::of('COM_ALFA_REFUSE_STATUS_LOG')),
+                'actor' => 'user:' . (int) $this->getCurrentUser()->id,
             ],
         );
-    }
-
-    /**
-     * A status' name for an operator message, or its id when it has none.
-     *
-     * @param int $statusId The status to name.
-     *
-     * @return string Something safe to put in a message.
-     *
-     * @since  2.0.0
-     */
-    protected function statusName(int $statusId): string
-    {
-        $status = OrderStatusHelper::getById($statusId);
-
-        return (string) ($status->name ?? '') !== '' ? (string) $status->name : '#' . $statusId;
     }
 
     /**
@@ -5020,20 +5801,10 @@ class OrderModel extends AlfaAdminModel
      * same reason. A guest address row lives exactly as long as something
      * points at it; this closes the one path that broke that.
      *
-     * WHAT IT DELIBERATELY DOES NOT DO:
-     *
-     *   - A REGISTERED customer's superseded row is kept. It is a real entry in
-     *     their address book, reachable and reusable; `id_user = 0` is the
-     *     whole test, and 0 is a value here, not "unset".
-     *   - A row something ELSE still references is kept. Rows are shared: a
-     *     renewal draft copies `id_address_delivery` from its origin order
-     *     verbatim, and a cart carries the same id into the order it places. So
-     *     the reference test names BOTH referring tables, and it lives INSIDE
-     *     the DELETE: testing first and deleting second would leave a window
-     *     in which a concurrent save adopts the row between the two.
-     *   - Rows orphaned before this fix are left alone. This collects what one
-     *     save superseded; it is not a garbage collector, and sweeping the
-     *     historical backlog is a separate, separately-decided job.
+     * What uses a row is said once ({@see UnusedGuestDetails}): a registered
+     * customer's superseded row is an entry of their address book and is kept,
+     * and so is one another order or a cart names (a renewal draft copies
+     * `id_address_delivery` from its origin order).
      *
      * @param int[] $ids Address rows this save re-pointed away from.
      *
@@ -5042,32 +5813,17 @@ class OrderModel extends AlfaAdminModel
      */
     private function discardSupersededAddresses(array $ids): void
     {
-        $db = $this->getDatabase();
-
-        foreach (array_unique(array_filter(array_map('intval', $ids))) as $id) {
-            try {
-                $db->setQuery(
-                    'DELETE FROM ' . $db->quoteName('#__alfa_user_info')
-                    . ' WHERE ' . $db->quoteName('id') . ' = ' . $id
-                    . ' AND ' . $db->quoteName('id_user') . ' = 0'
-                    . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_orders', 'o')
-                    . '   WHERE ' . $db->quoteName('o.id_address_delivery') . ' = ' . $id
-                    . '      OR ' . $db->quoteName('o.id_address_invoice') . ' = ' . $id . ')'
-                    . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_cart', 'c')
-                    . '   WHERE ' . $db->quoteName('c.id_user_info_delivery') . ' = ' . $id
-                    . '      OR ' . $db->quoteName('c.id_user_info_invoice') . ' = ' . $id . ')',
-                );
-                $db->execute();
-            } catch (Throwable $e) {
-                // The order is already saved and correct; a leftover row is
-                // untidy, never wrong. Say so instead of failing the save.
-                Log::add(
-                    'Order #' . $this->getState('order.id') . ': the superseded address row #' . $id
-                    . ' could not be removed - ' . $e->getMessage(),
-                    Log::WARNING,
-                    'com_alfa',
-                );
-            }
+        try {
+            (new UnusedGuestDetails(db: TransactionState::driver(db: $this->getDatabase())))->delete(ids: $ids);
+        } catch (Throwable $e) {
+            // The order is already saved and correct; a leftover row is
+            // untidy, never wrong. Say so instead of failing the save.
+            Log::add(
+                'Order #' . $this->getState('order.id') . ': the superseded address rows #' . implode(', #', $ids)
+                . ' could not be removed - ' . ErrorText::of($e),
+                Log::WARNING,
+                'com_alfa',
+            );
         }
     }
 
@@ -5175,7 +5931,8 @@ class OrderModel extends AlfaAdminModel
      * order whose status holds a reservation is therefore asked what a move into
      * that status is asked ({@see InventoryBridge::untrashRefusal()}): one with a
      * line that would wait for its stock without a reservation stays in the trash
-     * and is named in a message, and the others are restored.
+     * and is named in a warning, and the others are restored; when every order
+     * asked stays in the trash, the refusal is the model's error.
      *
      * Only orders the user may change the state of are asked; the others, and
      * every order of a move into the trash, are left to the parent.
@@ -5191,6 +5948,7 @@ class OrderModel extends AlfaAdminModel
     public function publish(&$pks, $value = 1)
     {
         $pks = (array) $pks;
+        $refusals = [];
 
         if ((int) $value !== -2) {
             $table = $this->getTable();
@@ -5204,63 +5962,101 @@ class OrderModel extends AlfaAdminModel
 
                 $refusal = InventoryBridge::untrashRefusal(orderId: (int) $pk);
 
-                if ($refusal === null) {
-                    continue;
+                if ($refusal !== null) {
+                    unset($pks[$index]);
+                    $refusals[] = Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED', (int) $pk, $refusal);
                 }
-
-                unset($pks[$index]);
-
-                // The refusal is raw and the message queue renders HTML.
-                Factory::getApplication()->enqueueMessage(
-                    msg:  Text::sprintf(
-                        'COM_ALFA_ORDERS_UNTRASH_REFUSED',
-                        (int) $pk,
-                        htmlspecialchars(string: $refusal, flags: ENT_QUOTES, encoding: 'UTF-8'),
-                    ),
-                    type: 'warning',
-                );
             }
+        } else {
+            // An order whose dispute the bank has not decided stays out of the trash: it is the record of the case.
+            foreach ($pks as $index => $pk) {
+                $undecided = DisputeLedger::undecidedOf(orderId: (int) $pk);
+
+                if ($undecided !== []) {
+                    unset($pks[$index]);
+                    $refusals[] = Text::sprintf('COM_ALFA_ORDERS_TRASH_DISPUTE_REFUSED', (int) $pk, '#' . StaffWords::few($undecided, ', #'));
+                }
+            }
+        }
+
+        // With no order left the parent would only say that no row was selected.
+        if ($refusals !== [] && !$this->alfaKeepsOut(left: $pks, refusals: $refusals)) {
+            return false;
         }
 
         return parent::publish(pks: $pks, value: $value);
     }
 
     /**
-     * A before-delete listener of an order threw: the delete is refused with the sentence a failed delete gives, and
-     * its words are logged, as when it threw inside the delete's transaction.
+     * A failed delete of orders, whether a before-delete listener failed or the delete itself inside its transaction:
+     * one sentence for staff and for the REST API, the failure's own words in the log.
      *
-     * @param Throwable $failure What the listener threw.
+     * @param Throwable $failure What failed.
      * @param list<int> $pks The orders.
      *
-     * @since  2.1.4
+     * @since  3.0.0
      */
-    protected function alfaDeleteRefusedBy(Throwable $failure, array $pks): void
+    protected function alfaDeleteFailure(Throwable $failure, array $pks): FailedException
     {
         Log::add(
-            entry: 'Orders ' . implode(separator: ', ', array: $pks) . ' were not deleted; nothing was changed: ' . $failure->getMessage(),
+            entry: 'Orders ' . implode(separator: ', ', array: $pks) . ' were not deleted; nothing was changed: ' . ErrorText::of($failure),
             priority: Log::ERROR,
             category: 'com_alfa.orders',
         );
-        $this->setError(error: Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED'));
+
+        return new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED'), previous: $failure);
     }
 
     /**
-     * The refusals of the order delete in progress, one for each order whose plugin of record could not be asked
-     * ({@see self::askPluginOfRecordToDelete()}); delete() says them (UX-36).
+     * An order that is evidence ({@see OrderEvidence}), or that names no currency, is never deleted: putting it in the
+     * trash would not make it deletable.
      *
-     * @var list<string>
+     * @param int $id The order.
      *
-     * @since  2.2.0
+     * @since  3.0.0
      */
-    private array $deleteRefusals = [];
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        return OrderEvidence::refusal(orderIds: [$id]) ?? self::withoutCurrency(orderIds: [$id]);
+    }
 
     /**
-     * Delete the selected orders. An order that holds a sales document is never
-     * deleted, and neither is one with a refund that is not settled (a
-     * reservation: PaymentLedger::orderDeleteRefusal()): both are answered
-     * before any plugin is asked, and decided again under the order lock. Each order's payment and shipment plugins get the
-     * onAdminOrderDelete event; if any plugin vetoes (returns false) that order
-     * is skipped. Under the lock the delete is refused when a payment or
+     * The refusal of a delete of orders among which one names no currency. Deleting asks each payment and shipment
+     * plugin about the order's money, and that cannot be said without the order's own currency. An id that names no
+     * order is not this refusal's to answer.
+     *
+     * @param list<int> $orderIds The orders.
+     *
+     * @return DeleteRefusedException|null Null when each has its currency.
+     *
+     * @since  3.0.0
+     */
+    private static function withoutCurrency(array $orderIds): ?DeleteRefusedException
+    {
+        foreach ($orderIds as $orderId) {
+            try {
+                OrderCurrency::of(orderId: $orderId);
+            } catch (OrderCurrencyException $e) {
+                if ($e->orderExists()) {
+                    return DeleteRefusedException::of(sentence: ErrorText::of($e));
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Delete the selected orders, from the trash only. An order that is evidence
+     * (a document, a payment that was completed or is authorized, a refund, a
+     * dispute, a parcel that left: {@see OrderEvidence}) is never deleted, and
+     * one that is not in the trash, as when somebody restored it meanwhile
+     * ({@see OrderTrash}), is not either. Each holds back the whole selection:
+     * answered before any plugin is asked, and decided again under the order
+     * lock. Each order's payment and shipment plugins get
+     * the onAdminOrderDelete event; if any plugin vetoes, that order is skipped
+     * and said with the plugin's name, and a plugin that throws stops the whole
+     * delete. Under the lock the delete is refused when a payment or
      * shipment changed after its plugins were asked. Surviving orders have
      * their related rows removed (deleteRelatedData) before parent::delete runs.
      * A refusal or a failure leaves every selected order as it was and sets the
@@ -5277,7 +6073,7 @@ class OrderModel extends AlfaAdminModel
     public function delete(&$pks)
     {
         $app = Factory::getApplication();
-        $db = $this->getDatabase();
+        $db = $this->alfaDriver();
         $orders = [];
 
         // The API hands this a SCALAR id (ApiController::delete), while the
@@ -5286,12 +6082,9 @@ class OrderModel extends AlfaAdminModel
         // throw was swallowed into "return false" and reported as 204.
         $pks = array_values(array_filter(array_map('intval', (array) $pks)));
 
-        // Permission first: the documents lookup, the plugin vetoes, the stock
+        // Permission first: the evidence lookup, the plugin vetoes, the stock
         // restore and deleteRelatedData() all run before parent::delete() asks.
-        if (!AlfaHelper::can(section: 'orders', action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -5299,142 +6092,65 @@ class OrderModel extends AlfaAdminModel
             return true;
         }
 
-        // A documents refusal holds back the whole selection, and its sentence
-        // says so when several orders were selected.
+        // An order that is evidence holds back the whole selection, and the
+        // sentence says so when several orders were selected. This early answer
+        // spares the payment and shipment plugins a question about an order that
+        // will be refused; the check under the order lock decides.
         $selected = \count($pks);
+        //
+        // Nor is an order deleted that names no currency, or one that is not in
+        // the trash: the list deletes from its trash, and an order restored
+        // since it was ticked is a live one. The trash is asked about last, so
+        // an order that could not be deleted from there either is not first
+        // sent there.
+        $refused = OrderEvidence::refusal(orderIds: $pks, selected: $selected)
+            ?? self::withoutCurrency(orderIds: $pks)
+            ?? OrderTrash::refusal(orderIds: $pks, selected: $selected);
 
-        // Issued documents are legally immutable and their numbering is
-        // gapless, so an order that holds one is never deleted. This early
-        // answer spares the payment and shipment plugins a question about an
-        // order that will be refused; the check under the order lock decides.
-        $blocked = $this->ordersWithDocuments($pks);
-
-        if ($blocked !== []) {
-            $this->refuseDeleteForDocuments(blocked: $blocked, selected: $selected);
+        if ($refused !== null) {
+            $this->setError(error: $refused);
 
             return false;
         }
 
-        // A refund of the order that is not settled reserves its amount: the order is not deleted (core's
-        // rule for every gateway; the check under the order lock decides).
-        if ($this->refuseDeleteForReservations(pks: $pks)) {
+        // A plugin that refuses keeps its order alone; one that throws ends the delete, as a before-delete listener
+        // does.
+        try {
+            foreach ($pks as $pk) {
+                // Read as this model stores it (its rows objects), not as a subclass
+                // presents it: the API's OrderModel projects payments and shipments
+                // into arrays for its answer, which the plugins' vetoes and the
+                // method types read here cannot take.
+                $orders[$pk] = self::getItem($pk);
+            }
+
+            $kept = $this->ordersKeptByPlugins(orders: array_filter($orders));
+        } catch (Throwable $e) {
+            $this->alfaListenerThrew(thrown: $e, pks: $pks);
+
             return false;
         }
 
-        // An order that names no currency is not deleted. Deleting returns
-        // stock and wallet money and asks each payment and shipment plugin
-        // about the order's money, and none of that can be said without the
-        // order's own currency. The whole selection is refused, before any
-        // plugin is asked and before anything is written. An id that names
-        // no order is not this refusal's to answer.
-        foreach ($pks as $pk) {
-            try {
-                OrderCurrency::of(orderId: $pk);
-            } catch (OrderCurrencyException $e) {
-                if ($e->orderExists()) {
-                    $this->setError($e->getMessage());
-
-                    return false;
-                }
-            }
-        }
-
-        foreach ($pks as $pk) {
-            // Keyed BY PK: $pks may be sparse (AdminController builds its cid
-            // with array_filter, which preserves keys), so a positional index
-            // would unset a DIFFERENT order than the one a plugin vetoed.
-            // Read as this model stores it (its rows objects), not as a subclass
-            // presents it: the API's OrderModel projects payments and shipments
-            // into arrays for its answer, which the plugins' vetoes and the
-            // method types read here cannot take (2.2.0, A-E24-1).
-            $orders[$pk] = self::getItem($pk);
-        }
-
-        $onAdminOrderDeleteEventName = 'onAdminOrderDelete';
-        $vetoed = [];
-
-        foreach ($orders as $pk => $order) {
-            $deleteEntry = true;
-
-            foreach ($order->payments as $j => $payment) {
-                if (!$deleteEntry) {
-                    break;
-                }
-
-                // A reversal or a chargeback is the ledger's own record of a
-                // provider fact: no plugin is ever passed one.
-                if (\in_array((string) ($payment->payment_type ?? ''), PaymentLedger::FACT_TYPES, true)) {
-                    continue;
-                }
-
-                // The row's persisted type: the plugin that took the payment is
-                // asked for its veto, its method deleted or not. A row that
-                // records no type (written before the snapshot existed) has no
-                // plugin to ask, as a store-credit row has none: the core's own
-                // refusals (issued documents, refunds not settled) still stand.
-                // The plugin may be uninstalled; none of it may fatal a delete.
-                $paymentType = ActionRegistry::methodType($payment, 'payment_method_type');
-
-                if (\in_array($paymentType, PaymentLedger::NON_GATEWAY_TYPES, true)) {
-                    $paymentType = '';
-                }
-
-                if ($paymentType !== '') {
-                    $paymentDeleteOrderDataEvent = new PaymentBeforeDeleteEvent($onAdminOrderDeleteEventName, [
-                        'subject' => $order,
-                        'method' => $payment,
-                    ]);
-                    $deleteEntry = $this->askPluginOfRecordToDelete(group: 'alfa-payments', type: $paymentType, event: $paymentDeleteOrderDataEvent, orderId: (int) $pk);
-                }
-            }
-
-            if ($deleteEntry) {
-                foreach ($order->shipments as $shipment) {
-                    if (!$deleteEntry) {
-                        break;
-                    }
-
-                    // Persisted type, same reasoning as the payment veto above.
-                    $shipmentType = ActionRegistry::methodType($shipment, 'shipment_method_type');
-                    if ($shipmentType !== '') {
-                        $shipmentDeleteOrderDataEvent = new ShipmentBeforeDeleteEvent($onAdminOrderDeleteEventName, [
-                            'subject' => $order,
-                            'method' => $shipment,
-                        ]);
-                        $deleteEntry = $this->askPluginOfRecordToDelete(group: 'alfa-shipments', type: $shipmentType, event: $shipmentDeleteOrderDataEvent, orderId: (int) $pk);
-                    }
-                }
-            }
-
-            if (!$deleteEntry) {
-                $vetoed[] = $pk;
-            }
-        }
-
-        if ($vetoed !== []) {
-            $pks = array_values(array_diff($pks, $vetoed));
-        }
+        $pks = array_values(array_diff($pks, array_keys($kept)));
 
         // A refused delete is one error, as Joomla's list controllers report a failed delete, and never a success message
-        // when nothing was deleted (UX-36): the refusals are the delete's error when no order is left, else each is said
+        // when nothing was deleted: the refusals are the delete's error when no order is left, else each is said
         // beside the count of the ones deleted. As a refusal of the model's own rule, which the REST delete answers 409
-        // with its sentence rather than a bare 500 (A-E24-1).
-        $refusals = array_values(array_unique($this->deleteRefusals));
-        $this->deleteRefusals = [];
+        // with its sentence rather than a bare 500.
+        $refusals = array_values(array_unique($kept));
 
         if ($pks === []) {
-            $refusal = implode(' ', $refusals);
-            $this->setError($refusals !== [] ? new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal) : Text::plural('COM_ALFA_N_ITEMS_DELETED', 0));
+            $this->setError(DeleteRefusedException::of(sentence: implode(' ', $refusals)));
 
             return false;
         }
 
         foreach ($refusals as $refusal) {
-            $app->enqueueMessage($refusal, 'error');
+            $app->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         // The admin delete vetoes, asked here with the plugins', before the
-        // transaction and its lock (2.1.4): onAlfaAdminBeforeDelete, then
+        // transaction and its lock: onAlfaAdminBeforeDelete, then
         // Joomla's onContentBeforeDelete for each order. A veto refuses the
         // whole delete and nothing is written.
         if (!$this->alfaAskBeforeDelete(pks: $pks)) {
@@ -5461,24 +6177,23 @@ class OrderModel extends AlfaAdminModel
 
         try {
             // The orders are locked before anything else is read. Issuing a
-            // document locks its order first as well, so the check below sees
-            // every document issued before this point, and an issue that comes
-            // later waits for this delete and then finds no order.
+            // document, a payment, a refund, a dispute and a parcel lock their
+            // order first as well, so the check below sees every one written
+            // before this point, and one that comes later waits for this delete
+            // and then finds no order.
             $db->setQuery(
                 'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_orders')
                 . ' WHERE ' . $db->quoteName('id') . ' IN (' . implode(',', array_map('intval', $pks)) . ')'
                 . ' ORDER BY ' . $db->quoteName('id') . ' FOR UPDATE',
             )->loadColumn();
 
-            $blocked = $this->ordersWithDocuments(pks: $pks);
-            $reserved = $blocked === [] && $this->refuseDeleteForReservations(pks: $pks);
+            // A restore waits for this lock too, or was before it and is seen.
+            $refused = OrderEvidence::refusal(orderIds: $pks, selected: $selected, locked: true)
+                ?? OrderTrash::refusal(orderIds: $pks, selected: $selected, locked: true);
 
-            if ($blocked !== [] || $reserved) {
+            if ($refused !== null) {
                 TransactionState::rollBackLevel($db);
-
-                if ($blocked !== []) {
-                    $this->refuseDeleteForDocuments(blocked: $blocked, selected: $selected);
-                }
+                $this->setError(error: $refused);
 
                 return false;
             }
@@ -5487,7 +6202,7 @@ class OrderModel extends AlfaAdminModel
             // asked was never put to that plugin, so its answer no longer holds.
             if ($this->lockedPluginRowFacts(pks: $pks) !== $asked) {
                 TransactionState::rollBackLevel($db);
-                $this->setError(error: Text::_('COM_ALFA_ERROR_ORDER_DELETE_CHANGED'));
+                $this->setError(error: DeleteRefusedException::of(sentence: Text::_('COM_ALFA_ERROR_ORDER_DELETE_CHANGED')));
 
                 return false;
             }
@@ -5501,7 +6216,7 @@ class OrderModel extends AlfaAdminModel
                 InventoryBridge::restoreOrder((int) $pk);
             }
 
-            $walletReturns = $this->deleteRelatedData($pks);
+            $this->deleteRelatedData($pks);
 
             // The vetoes were asked above; the after-events are heard once the
             // delete has committed.
@@ -5520,122 +6235,12 @@ class OrderModel extends AlfaAdminModel
                 throw $e;
             }
 
-            // The caller reads the plain sentence; the failure's own words go
-            // to the log.
-            Log::add(
-                entry: 'Orders ' . implode(separator: ', ', array: $pks) . ' were not deleted; nothing was changed: ' . $e->getMessage(),
-                priority: Log::ERROR,
-                category: 'com_alfa.orders',
-            );
-            $this->setError(error: Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED'));
+            $this->setError(error: $this->alfaDeleteFailure(failure: $e, pks: $pks));
 
             return false;
         }
 
-        // The wallet returns' committed lines, once they are committed; every
-        // rollback path above returns before reaching them. Through PostCommit
-        // (2.1.4): nested in a caller's transaction, whose commit only released
-        // a SAVEPOINT here, they wait for its outermost commit.
-        foreach ($walletReturns as $entry) {
-            PostCommit::defer(
-                db:    Factory::getContainer()->get('DatabaseDriver'),
-                label: 'a committed wallet return of a deleted order',
-                work:  static function () use ($entry): void {
-                    CustomerCreditLedger::logCommitted($entry);
-                },
-            );
-        }
-
         return true;
-    }
-
-    /**
-     * Refuse deleting orders while a refund of one of them is not settled (pending or authorized: it
-     * reserves its amount, {@see PaymentLedger::orderDeleteRefusal()}): the whole selection is refused and
-     * the operator reads why, per order.
-     *
-     * @param array $pks The order ids about to be deleted.
-     *
-     * @return bool True when refused (the error is set); false when none stands in the way.
-     *
-     * @since  2.1.0
-     */
-    private function refuseDeleteForReservations(array $pks): bool
-    {
-        $refusals = array_values(array_filter(array_map(
-            static fn ($pk): ?string => PaymentLedger::orderDeleteRefusal(orderId: (int) $pk),
-            $pks,
-        )));
-
-        if ($refusals === []) {
-            return false;
-        }
-
-        // A refusal of the model's own rule: the REST delete answers it 409 with its sentence (2.2.0), as the plugin
-        // of record's refusal of delete().
-        $refusal = implode(' ', $refusals);
-        $this->setError(error: new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal));
-
-        return true;
-    }
-
-    /**
-     * The document numbers standing in the way of deleting these orders.
-     *
-     * Drafts count. A draft already holds its id_series and is treated as
-     * consuming the series everywhere else (SeriesModel::hasIssuedDocuments),
-     * so filtering on status here would let a delete burn a reserved number.
-     *
-     * @param array $pks The order ids about to be deleted.
-     *
-     * @return string[] Human-readable document identifiers, empty when clear.
-     *
-     * @since  2.0.0
-     */
-    public function ordersWithDocuments(array $pks): array
-    {
-        if ($pks === []) {
-            return [];
-        }
-
-        $db = $this->getDatabase();
-        $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'id_order', 'number_formatted']))
-            ->from($db->quoteName('#__alfa_documents'))
-            ->whereIn($db->quoteName('id_order'), $pks)
-            ->order($db->quoteName('id') . ' ASC');
-
-        $rows = $db->setQuery(query: $query)->loadObjectList() ?: [];
-
-        return array_map(
-            static fn (object $row): string => ((string) $row->number_formatted !== ''
-                ? (string) $row->number_formatted
-                : '#' . (int) $row->id) . ' (order ' . (int) $row->id_order . ')',
-            $rows,
-        );
-    }
-
-    /**
-     * Refuse a delete for the documents that stand in its way.
-     *
-     * The operator's copy renders as HTML, so the frozen document numbers are
-     * escaped there.
-     *
-     * @param string[] $blocked The documents, as ordersWithDocuments() names them.
-     * @param int $selected How many orders were selected: a selection is
-     *                      refused whole, and the sentence says so.
-     *
-     *
-     * @since  2.0.0
-     */
-    private function refuseDeleteForDocuments(array $blocked, int $selected): void
-    {
-        $this->setError(
-            error: Text::sprintf(
-                $selected > 1 ? 'COM_ALFA_ORDER_ERROR_DELETE_HAS_DOCUMENTS_SELECTION' : 'COM_ALFA_ORDER_ERROR_DELETE_HAS_DOCUMENTS',
-                htmlspecialchars(string: implode(separator: ', ', array: $blocked), flags: ENT_QUOTES, encoding: 'UTF-8'),
-            ),
-        );
     }
 
     /**
@@ -5725,8 +6330,7 @@ class OrderModel extends AlfaAdminModel
     /**
      * The documents that carry one order line, by number.
      *
-     * Drafts count, for the reason ordersWithDocuments() gives: a draft already
-     * holds its series.
+     * Drafts count: a draft already holds its number in the series.
      *
      * @param int $orderItemId The order line id.
      *
@@ -5757,17 +6361,16 @@ class OrderModel extends AlfaAdminModel
     /**
      * Remove all rows belonging to the given orders: items, payments, shipments,
      * activity log, and the guest (id_user = 0) delivery/invoice user_info records.
-     * Sales documents are never among them: the caller holds the orders' lock
-     * and has refused every order that holds one.
+     * No document, no money that moved and no dispute is among them, and
+     * the customer's credit holds nothing for them: the caller holds the
+     * orders' lock and has refused every order that is evidence
+     * ({@see OrderEvidence}).
      *
      * @param array $pks The order ids whose related data should be deleted.
      *
-     * @return object[] The wallet counter-entries written inside the caller's
-     *                  transaction, for it to log as committed after its COMMIT.
-     *
      * @since  1.0.0
      */
-    protected function deleteRelatedData(array $pks): array
+    protected function deleteRelatedData(array $pks): void
     {
         $db = $this->getDatabase();
 
@@ -5813,91 +6416,6 @@ class OrderModel extends AlfaAdminModel
         $db->setQuery($query);
         $db->execute();
 
-        // Wallet money is returned before its record is destroyed
-        // Deleting an order deletes its payment rows, and a wallet spend is a
-        // payment row: the customer's balance stays debited while the only
-        // thing that justified the debit disappears. That is money taken from
-        // a customer for an order that no longer exists, not a bookkeeping
-        // detail, a balance they can see.
-        //
-        // WHAT IS RETURNED IS THE NET THE ORDER STILL HOLDS, from the wallet
-        // ledger, never a payment row's amount. A spend partly refunded to
-        // the wallet already had that part back: returning the whole spend
-        // again created money (fund 30, spend 20, refund 5, delete -> 35). And
-        // a spend whose row is not settled (pending) still holds the wallet's
-        // money, which the settled rows alone never returned. Per customer:
-        // the ledger entry, not the order's current customer, says whose
-        // money it is, so an order reassigned after the spend repays the
-        // person who paid.
-        //
-        // The caller holds the orders' lock: a refund settling its wallet leg
-        // locks them too (PaymentLedger), so it is either in the locking read
-        // below or waits for this delete, never returned twice.
-        //
-        // Gateway money cannot be answered this way (the bank has it, and only
-        // a real refund moves it back), so this returns the money the shop
-        // itself is holding and says so loudly about the rest.
-        $walletReturns = [];
-
-        foreach (CustomerCreditLedger::heldByOrders($pks) as $spentOrderId => $byUser) {
-            foreach ($byUser as $userId => $held) {
-                try {
-                    $walletReturns[] = CustomerCreditLedger::credit(
-                        userId:     $userId,
-                        amount:     $held->getAmount(),
-                        sourceType: CustomerCreditLedger::SOURCE_ORDER,
-                        sourceId:   $spentOrderId,
-                        note:       'Order #' . $spentOrderId . ' was deleted: wallet money it still held returned.',
-                        // JOINS the delete's transaction; it must never open its
-                        // own. MySQL's START TRANSACTION implicitly commits the one
-                        // already open, so a managed call here committed the
-                        // half-finished purge and left the later rollback with
-                        // nothing to undo: measured as a customer refunded for an
-                        // order that was still there afterwards.
-                        manageTransaction: false,
-                    );
-                } catch (Throwable $e) {
-                    // The counter-entry is the whole point; if it cannot be
-                    // written the deletion must not quietly proceed as if the
-                    // customer had been repaid.
-                    Log::add(
-                        'CRITICAL: order #' . $spentOrderId . ' deletion could not return the wallet money it held ('
-                        . $held->getAmount() . ') to user #' . $userId . ': ' . $e->getMessage(),
-                        Log::CRITICAL,
-                        'com_alfa.orders',
-                    );
-
-                    throw $e;
-                }
-            }
-        }
-
-        // Gateway money that is about to lose its record. Nothing here can
-        // give it back, so the only honest act is to leave a trail.
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select('COALESCE(SUM(' . $db->quoteName('amount') . '), 0)')
-                ->from($db->quoteName('#__alfa_order_payments'))
-                ->whereIn('id_order', $pks)
-                ->where(PaymentLedger::settledPaymentPredicate())
-                ->whereNotIn(
-                    $db->quoteName('payment_method_type'),
-                    PaymentLedger::NON_GATEWAY_TYPES,
-                    ParameterType::STRING,
-                ),
-        );
-        $gatewayCollected = (float) $db->loadResult();
-
-        if ($gatewayCollected > 0.0) {
-            Log::add(
-                'Orders ' . implode(', ', array_map('intval', $pks)) . ' deleted while holding '
-                . $gatewayCollected . ' collected at a gateway: those payment records are gone and the'
-                . ' money was NOT refunded. Refund at the gateway if that was not intended.',
-                Log::CRITICAL,
-                'com_alfa.orders',
-            );
-        }
-
         // The kept outcomes of the provider refund reports of these orders' payments.
         $query = $db->getQuery(true)
             ->delete($db->quoteName('#__alfa_refund_report_outcomes'))
@@ -5926,28 +6444,14 @@ class OrderModel extends AlfaAdminModel
         $db->setQuery($query);
         $db->execute();
 
-        // Delete guest user info
-        $ids = implode(',', array_map([$db, 'quote'], $pks));
-
-        $subQuery1 = $db->getQuery(true)
-            ->select($db->qn('id_address_delivery'))
-            ->from($db->qn('#__alfa_orders'))
-            ->where($db->qn('id') . ' IN (' . $ids . ')');
-
-        $subQuery2 = $db->getQuery(true)
-            ->select($db->qn('id_address_invoice'))
-            ->from($db->qn('#__alfa_orders'))
-            ->where($db->qn('id') . ' IN (' . $ids . ')');
-
-        $query = $db->getQuery(true)
-            ->delete($db->qn('#__alfa_user_info'))
-            ->where('(' . $db->qn('id') . ' IN (' . $subQuery1 . ') OR ' . $db->qn('id') . ' IN (' . $subQuery2 . '))')
-            ->where($db->qn('id_user') . ' = 0');
-
-        $db->setQuery($query);
-        $db->execute();
-
-        return $walletReturns;
+        // The details a guest gave, unless another order or a cart names them too (a renewal's).
+        $details = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id_address_delivery', 'id_address_invoice']))
+                ->from($db->quoteName('#__alfa_orders'))
+                ->whereIn($db->quoteName('id'), $pks),
+        )->loadRowList() ?: [];
+        (new UnusedGuestDetails(db: TransactionState::driver(db: $db)))->delete(ids: array_merge(...$details), besideOrders: $pks);
     }
 
     // PREFILL DATA: For AJAX partial updates
@@ -6128,10 +6632,7 @@ class OrderModel extends AlfaAdminModel
      */
     protected function getRelatedModel(string $name): AdminModel
     {
-        return Factory::getApplication()
-            ->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel($name, 'Administrator', ['ignore_request' => true]);
+        return Models::of(Models::factory()->createModel($name, 'Administrator', ['ignore_request' => true]), AdminModel::class);
     }
 
     /**
@@ -6278,7 +6779,7 @@ class OrderModel extends AlfaAdminModel
                 $data[$pkColumn] = $filteredData[$pkColumn];
             }
         } catch (Exception $e) {
-            Factory::getApplication()->enqueueMessage($e->getMessage(), 'error');
+            Factory::getApplication()->enqueueMessage(ErrorText::of($e), 'error');
             return false;
         }
 
@@ -6297,14 +6798,14 @@ class OrderModel extends AlfaAdminModel
     {
         $db = $this->getDatabase();
         $query = $db->getQuery(true)
-            ->delete($db->qn($tableName))
-            ->where($db->qn($pkColumn) . ' = ' . intval($id));
+            ->delete($db->quoteName($tableName))
+            ->where($db->quoteName($pkColumn) . ' = ' . intval($id));
 
         try {
             $db->setQuery($query);
             $db->execute();
         } catch (Exception $e) {
-            Factory::getApplication()->enqueueMessage($e->getMessage(), 'error');
+            Factory::getApplication()->enqueueMessage(ErrorText::of($e), 'error');
             return false;
         }
 
@@ -6337,6 +6838,10 @@ class OrderModel extends AlfaAdminModel
     //   payment.captured, payment.failed
     //   shipment.tracking_updated, shipment.delivered
     //
+    // The History tab says core's own events in the reader's language, from the event and its context
+    // (OrderHistoryHelper::line(), where a new event of core gets its line too); a plugin's event shows its summary
+    // as stored, so a plugin writes it as staff should read it.
+    //
     // Plugin usage (public static, callable from anywhere):
     //   OrderModel::logOrderActivity($orderId, 'payment.captured', 'Gateway captured €50', [
     //       'transaction_id' => 'ch_3MqBE2...', 'gateway' => 'mygateway', 'amount' => 50.00
@@ -6364,9 +6869,11 @@ class OrderModel extends AlfaAdminModel
      * @param array|null $context Structured data.
      * @param int|null $entityId Related entity PK.
      * @param int|null $actorId The acting user, stated by the caller: 0 = System;
-     *                          null = the current identity (since 2.0.0).
+     *                          null = the current identity.
      * @param bool $refuseOversize Refuse a context above ACTIVITY_CONTEXT_MAX_BYTES
-     *                             instead of storing it truncated (since 2.0.0).
+     *                             instead of storing it truncated.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners
+     *                     ({@see OrderActivityEvent::byHand()}).
      *
      *
      * @throws Throwable When the entry cannot be written.
@@ -6381,10 +6888,11 @@ class OrderModel extends AlfaAdminModel
         ?int $entityId = null,
         ?int $actorId = null,
         bool $refuseOversize = false,
+        bool $byHand = false,
     ): void {
         $failure = null;
 
-        self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, refuseOversize: $refuseOversize);
+        self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, refuseOversize: $refuseOversize, byHand: $byHand);
 
         if ($failure !== null) {
             throw $failure;
@@ -6409,8 +6917,9 @@ class OrderModel extends AlfaAdminModel
      * @param Throwable|null $failure Set to what stopped the write.
      * @param int|null $actorId The acting user; 0 = System; null = the current identity.
      * @param bool $refuseOversize Refuse an oversize context instead of truncating it.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners.
      *
-     * @return int|null The new row's id; null when nothing was written (since 2.1.1).
+     * @return int|null The new row's id; null when nothing was written.
      *
      * @since  2.0.0
      */
@@ -6423,6 +6932,7 @@ class OrderModel extends AlfaAdminModel
         ?Throwable &$failure,
         ?int $actorId = null,
         bool $refuseOversize = false,
+        bool $byHand = false,
     ): ?int {
         try {
             $db = Factory::getContainer()->get('DatabaseDriver');
@@ -6523,12 +7033,51 @@ class OrderModel extends AlfaAdminModel
             $log->created = Factory::getDate('now', 'UTC')->toSql();
 
             $db->insertObject('#__alfa_order_activity_log', $log, 'id');
+            self::tellActivity(orderId: $orderId, event: $event, actorId: (int) $log->id_employee, context: $context ?? [], entityId: (int) $entityId, byHand: $byHand);
 
             return (int) $log->id;
         } catch (Throwable $e) {
             $failure = $e;
 
             return null;
+        }
+    }
+
+    /**
+     * Tell the listeners of onAlfaOrderActivity an entry of the timeline, once the write it belongs to has committed
+     * ({@see OrderActivityEvent}). The entry stands whatever a listener does: a failure is logged.
+     *
+     * @param int $orderId Order PK.
+     * @param string $event Dot-notation event.
+     * @param int $actorId The acting user, 0 for the system.
+     * @param array $context The entry's structured data.
+     * @param int $entityId The line, payment or parcel it is about, 0 for the order itself.
+     * @param bool $byHand Whether a person wrote the payment or parcel.
+     *
+     * @since  3.0.0
+     */
+    private static function tellActivity(int $orderId, string $event, int $actorId, array $context, int $entityId, bool $byHand): void
+    {
+        try {
+            $plugins = AlfaPluginHelper::get();
+            $plugins->importGroup('alfa');
+
+            if (!$plugins->hasListeners(OrderActivityEvent::NAME)) {
+                return;
+            }
+
+            PostCommit::defer(
+                db: TransactionState::driver(db: Factory::getContainer()->get('DatabaseDriver')),
+                label: OrderActivityEvent::NAME . ' of order #' . $orderId,
+                work: static function () use ($plugins, $orderId, $event, $actorId, $context, $entityId, $byHand): void {
+                    $plugins->dispatchIsolated(new OrderActivityEvent(OrderActivityEvent::NAME, [
+                        'orderId' => $orderId, 'activity' => $event, 'actorId' => $actorId, 'facts' => $context,
+                        'entityId' => $entityId, 'byHand' => $byHand,
+                    ]));
+                },
+            );
+        } catch (Throwable $e) {
+            Log::add(OrderActivityEvent::NAME . ' of order #' . $orderId . ' was not told: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
         }
     }
 
@@ -6541,11 +7090,11 @@ class OrderModel extends AlfaAdminModel
      * is still never a warning: it is logged CRITICAL and raised as a backend
      * notification, because a timeline with a hole in it is a thing an
      * operator has to know about. The notification stays until staff dismiss
-     * it, and a later lost record raises it again, unread (since 2.1.4: a
-     * later record no longer retracts it, as the timeline stays incomplete).
+     * it, and a later lost record raises it again, unread (a
+     * later record does not retract it, as the timeline stays incomplete).
      * The one failure that does reach the caller is one that ended the
      * caller's transaction (a deadlock): its work is gone with it and must not
-     * go on writing outside any transaction (since 2.1.1).
+     * go on writing outside any transaction.
      *
      * Callers whose mutation is still open (inside a transaction) must use
      * {@see logOrderActivityStrict} instead, so the mutation rolls back with
@@ -6559,9 +7108,11 @@ class OrderModel extends AlfaAdminModel
      * @param string $summary Human-readable summary.
      * @param array|null $context Structured data.
      * @param int|null $entityId Related entity PK.
-     * @param int|null $actorId The acting user; 0 = System; null = the current identity (since 2.1.4).
+     * @param int|null $actorId The acting user; 0 = System; null = the current identity.
+     * @param bool $byHand A payment or parcel a person wrote, told to the listeners
+     *                     ({@see OrderActivityEvent::byHand()}).
      *
-     * @return int|null The record's id; null when it could not be written (since 2.1.1).
+     * @return int|null The record's id; null when it could not be written.
      *
      * @since  1.0.0
      */
@@ -6572,10 +7123,11 @@ class OrderModel extends AlfaAdminModel
         ?array $context = null,
         ?int $entityId = null,
         ?int $actorId = null,
+        bool $byHand = false,
     ): ?int {
         $failure = null;
 
-        $recordId = self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId);
+        $recordId = self::writeActivity($orderId, $event, $summary, $context, $entityId, $failure, actorId: $actorId, byHand: $byHand);
 
         if ($failure === null) {
             return $recordId;
@@ -6588,7 +7140,7 @@ class OrderModel extends AlfaAdminModel
         }
 
         Log::add(
-            'Activity log failed for order ' . $orderId . ' (' . $event . '): ' . $failure->getMessage(),
+            'Activity log failed for order ' . $orderId . ' (' . $event . '): ' . ErrorText::of($failure),
             Log::CRITICAL,
             'com_alfa.orders',
         );
@@ -6624,15 +7176,15 @@ class OrderModel extends AlfaAdminModel
      * Get activity log entries for an order, newest first.
      *
      * `created` holds whole seconds, so entries of one second are ordered by
-     * their id, the order they were written in (since 2.1.0); before, the
-     * database returned them in any order.
+     * their id, the order they were written in.
      *
      * @param int $orderId Order ID
      * @param string $eventFilter Filter by event prefix: 'item', 'payment', 'status', '' = all
-     * @param int $limit Max entries
+     * @param int $limit Max entries: by default the display limit of the order's history,
+     *                   {@see self::HISTORY_SHOWN}, whose total countOrderActivity() gives
      * @since  1.0.0
      */
-    public function getOrderActivityLog(int $orderId, string $eventFilter = '', int $limit = 100): array
+    public function getOrderActivityLog(int $orderId, string $eventFilter = '', int $limit = self::HISTORY_SHOWN): array
     {
         $db = $this->getDatabase();
 
@@ -6654,6 +7206,58 @@ class OrderModel extends AlfaAdminModel
         } catch (Exception $e) {
             return [];
         }
+    }
+
+    /**
+     * The history entries of the given events for an order, newest first, all of them: no display limit, for a reader
+     * that wants every entry of those events and not the screen's newest few.
+     *
+     * @param int $orderId The order.
+     * @param string[] $events Exact event names, for example order.status_changed.
+     *
+     * @since  3.0.0
+     */
+    public function getOrderActivityByEvents(int $orderId, array $events): array
+    {
+        if ($events === []) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select('*')
+            ->from($db->quoteName('#__alfa_order_activity_log'))
+            ->where($db->quoteName('id_order') . ' = :order')
+            ->whereIn($db->quoteName('event'), $events, ParameterType::STRING)
+            ->order(['created DESC', 'id DESC'])
+            ->bind(':order', $orderId, ParameterType::INTEGER);
+
+        try {
+            return $db->setQuery($query)->loadObjectList() ?: [];
+        } catch (Exception $e) {
+            return [];
+        }
+    }
+
+    /**
+     * How many history entries an order has: the total the order screen's newest {@see self::HISTORY_SHOWN} are of, so
+     * the screen says when it shows fewer than the order has.
+     *
+     * @param int $orderId The order.
+     *
+     * @since  3.0.0
+     */
+    public function countOrderActivity(int $orderId): int
+    {
+        $db = $this->getDatabase();
+
+        return (int) $db->setQuery(
+            $db->getQuery(true)
+                ->select('COUNT(*)')
+                ->from($db->quoteName('#__alfa_order_activity_log'))
+                ->where($db->quoteName('id_order') . ' = :order')
+                ->bind(':order', $orderId, ParameterType::INTEGER),
+        )->loadResult();
     }
 
     /**

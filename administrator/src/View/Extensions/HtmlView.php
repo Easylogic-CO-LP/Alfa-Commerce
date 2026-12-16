@@ -11,22 +11,26 @@ namespace Alfa\Component\Alfa\Administrator\View\Extensions;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
-use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataStatus;
-use Alfa\Component\Alfa\Administrator\Service\Setup\LanguagePacks;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use Throwable;
 
 /**
- * Tools > Extensions: the Alfa extensions installed apart from Alfa Commerce, each with its type, version, state and
- * what Clear Data can do with it, and the three actions as toolbar dialogs on the selected rows: Clear Data, Remove
- * extension only, Remove extension and its data. A plugin without the hook shows "Automatic Clear Data not supported";
- * a module shows nothing of Clear Data. Opening the page boots each plugin to ask whether it has the hook, which
- * changes nothing.
+ * Tools > Extensions: the Alfa extensions installed apart from Alfa Commerce, each with its type, version, state,
+ * whether it is built for this version of Alfa Commerce ({@see ExtensionCompatibility::verdicts()}, where the
+ * compatibility notification leads) and what Clear Data can do with it, and the three actions as toolbar dialogs on
+ * the selected rows: Clear Data, Remove extension only, Remove extension and its data. A plugin without the hook shows
+ * "Automatic Clear Data not supported"; a module shows nothing of Clear Data. Opening the page boots each plugin to ask
+ * whether it has the hook, which changes nothing. A plugin with settings of its own shows the way to them, its screen in
+ * Joomla's plugin manager, to a user who may edit plugins there ({@see PluginSettings}).
  *
  * @since  2.1.0
  */
@@ -41,6 +45,16 @@ class HtmlView extends BaseHtmlView
      * @since  2.1.0
      */
     public array $rows = [];
+
+    /**
+     * Each Alfa plugin's and module's verdict by its key ({@see ExtensionCompatibility::verdicts()}); empty when the
+     * verdicts cannot be read (logged): the page then shows none.
+     *
+     * @var array<string, array{key: string, name: string, verdict: string, range: ?\Alfa\Component\Alfa\Administrator\Service\Setup\AlfaCoreRange, why: string}>
+     *
+     * @since  3.0.0
+     */
+    public array $compatibility = [];
 
     /**
      * Whether the user may clear an extension's data.
@@ -65,6 +79,14 @@ class HtmlView extends BaseHtmlView
     public bool $busy = false;
 
     /**
+     * Whether a row, or an extension of a package, shows the way to a plugin's settings: the page then says where a
+     * plugin keeps them.
+     *
+     * @since  3.0.0
+     */
+    public bool $showsSettings = false;
+
+    /**
      * Render the page.
      *
      * @param string|null $tpl The template name.
@@ -79,26 +101,25 @@ class HtmlView extends BaseHtmlView
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        $lister = new ClearDataExtensions();
+        // The rows as the service lists them for this user (ClearDataExtensions::listing()): the page never waits for
+        // the lock, and while a clear is at work it shows what it could read and says so.
+        $listing = (new ClearDataExtensions())->listing(user: $user);
+        $this->busy = $listing['busy'];
+        $this->rows = $listing['rows'];
 
-        // A mark left by a request that died inside an extension's hook becomes cleanup failed, with the reason.
-        $lister->recoverStale();
+        foreach ($this->rows as $row) {
+            $this->showsSettings = $this->showsSettings || $row['settings'] || \in_array(true, array_column($row['children'], 'settings'), true);
+        }
 
-        // Each plugin booted under the lock, marked while it loads: one whose code cannot be loaded is shown so. The page
-        // never waits for the lock: while a clear is at work it shows what it could read and says so (2.2.1).
-        $rows = $lister->inspect(entries: $lister->rows(), wait: 0);
-        $this->busy = $lister->busy();
-        $statuses = ClearDataStatus::all();
-        $last = static fn (array $entry): ?array => \is_array($statuses[$entry['key']] ?? null) && isset($statuses[$entry['key']]['status']) ? $statuses[$entry['key']] : null;
+        // The verdicts this page shows, and the notification that leads here brought in line with them.
+        if ($listing['verdicts'] !== null) {
+            $this->compatibility = $listing['verdicts'];
 
-        // A language pack owns no data: its Clear Data cell says so (2.2.1).
-        $packs = LanguagePacks::installed();
-
-        foreach ($rows as $row) {
-            $row['last'] = $last($row);
-            $row['language_pack'] = isset($packs[(int) $row['extension_id']]);
-            $row['children'] = array_map(static fn (array $child): array => $child + ['last' => $last($child)], (array) $row['children']);
-            $this->rows[] = $row;
+            try {
+                ExtensionCompatibility::follow(verdicts: $this->compatibility);
+            } catch (Throwable $e) {
+                Log::add('Tools > Extensions could not bring the notification of extensions not built for this version in line: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
+            }
         }
 
         $this->mayClear = ClearDataExtensions::permitted(user: $user);
@@ -118,7 +139,7 @@ class HtmlView extends BaseHtmlView
     {
         ToolbarHelper::title(Text::_('COM_ALFA_EXTENSIONS_TITLE'), 'generic');
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
         $toolbar->link(Text::_('COM_ALFA_TOOLS_BACK'), 'index.php?option=com_alfa&view=tools')
             ->icon('icon-arrow-left');
 

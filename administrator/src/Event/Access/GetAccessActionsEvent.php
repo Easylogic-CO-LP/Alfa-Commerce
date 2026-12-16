@@ -18,7 +18,8 @@ use Joomla\CMS\Event\AbstractEvent;
 /**
  * Collects the ACL actions plugins contribute to com_alfa's Permissions tab.
  *
- * Fired at every alfa* plugin (onAlfaGetAccessActions) by the custom rules field
+ * Fired, once the alfa group is imported, at every loaded listener of any group (onAlfaGetAccessActions) by the
+ * custom rules field
  * {@see \Alfa\Component\Alfa\Administrator\Field\AlfarulesField}. A plugin declares the
  * permissions its own screens enforce, the same fluent shape as the menu event:
  *
@@ -46,7 +47,7 @@ class GetAccessActionsEvent extends AbstractEvent
     /**
      * Contribute an ACL action.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param string $name The action (e.g. 'alfa.search.manage'), checked via authorise().
      * @param string $title A language key for the Permissions tab label.
      * @param string $description A language key for the tooltip; defaults to the title.

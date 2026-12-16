@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <extension type="module" client="site" method="upgrade">
     <name>mod_alfa_search</name>
-    <author>Alex K</author>
+    <author>Agamemnon Fakas</author>
+    <contributor>Alex K</contributor>
     <creationDate>2024-08-28</creationDate>
     <copyright>(C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.</copyright>
     <license>GNU General Public License version 3 or later; see LICENSE</license>
     <authorEmail>info@easylogic.gr</authorEmail>
-    <version>2.2.1</version>
-    <!-- The Alfa Commerce lines this build is made for (2.2.1): it ships with Alfa Commerce 2.2. -->
-    <alfacore min="2.2" max="2.2"/>
+    <authorUrl>https://easylogic.gr</authorUrl>
+    <version>3.0.0</version>
+    <!-- The Alfa Commerce lines this build is made for: the line it ships with. -->
+    <alfacore min="3.0" max="3.0"/>
     <description>MOD_ALFA_SEARCH_DESC</description>
     <namespace path="src">Alfa\Module\AlfaSearch</namespace>
     <files>
@@ -30,6 +32,16 @@
     <config>
         <fields name="params">
             <fieldset name="basic">
+
+                <!-- The module's title in each language; Joomla's own title (at the top) is the hint and the
+                     title in a language left empty. -->
+                <field name="title_i18n"
+                       type="MultilingualText"
+                       addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                       hint_from="title"
+                       label="MOD_ALFA_SEARCH_TITLE_I18N_LBL"
+                       description="MOD_ALFA_SEARCH_TITLE_I18N_DESC"
+                />
 
                 <field
                         type="number"
@@ -178,7 +190,7 @@
                        class="alert alert-info" />
 
                 <field name="style_surface"
-                       type="color"
+                       type="color" cssvariables="--alfa-search-surface" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_SURFACE_LBL"
@@ -186,7 +198,7 @@
                 />
 
                 <field name="style_text"
-                       type="color"
+                       type="color" cssvariables="--alfa-search-surface-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_TEXT_LBL"
@@ -194,7 +206,7 @@
                 />
 
                 <field name="style_muted"
-                       type="color"
+                       type="color" cssvariables="--alfa-search-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_MUTED_LBL"
@@ -202,7 +214,7 @@
                 />
 
                 <field name="style_muted_dark"
-                       type="color"
+                       type="color" cssvariables="--alfa-search-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_MUTED_DARK_LBL"
@@ -210,7 +222,7 @@
                 />
 
                 <field name="style_text_dark"
-                       type="color"
+                       type="color" cssvariables="--alfa-search-surface-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_TEXT_DARK_LBL"
@@ -218,7 +230,7 @@
                 />
 
                 <field name="style_surface_dark"
-                       type="color"
+                       type="color" cssvariables="--alfa-search-surface" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_SURFACE_DARK_LBL"
@@ -226,7 +238,7 @@
                 />
 
                 <field name="style_hairline"
-                       type="color"
+                       type="color" cssvariables="--alfa-search-hairline" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_HAIRLINE_LBL"
@@ -234,7 +246,7 @@
                 />
 
                 <field name="style_hairline_dark"
-                       type="color"
+                       type="color" cssvariables="--alfa-search-hairline" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_HAIRLINE_DARK_LBL"
@@ -242,7 +254,7 @@
                 />
 
                 <field name="style_radius"
-                       type="number"
+                       type="number" cssvariables="--alfa-search-radius" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        min="0"
                        max="80"
                        step="1"
@@ -268,34 +280,6 @@
                         rows="3"
                         validate="CssIdentifier"
                 />
-
-                <field
-                        name="cache"
-                        type="list"
-                        label="COM_MODULES_FIELD_CACHING_LABEL"
-                        default="1"
-                        filter="integer"
-                        validate="options"
-                >
-                    <option value="1">JGLOBAL_USE_GLOBAL</option>
-                    <option value="0">COM_MODULES_FIELD_VALUE_NOCACHING</option>
-                </field>
-
-                <field
-                        name="cache_time"
-                        type="number"
-                        label="COM_MODULES_FIELD_CACHE_TIME_LABEL"
-                        default="900"
-                        filter="integer"
-                />
-
-                <field
-                        name="cachemode"
-                        type="hidden"
-                        default="static"
-                >
-                    <option value="static"></option>
-                </field>
             </fieldset>
         </fields>
     </config>

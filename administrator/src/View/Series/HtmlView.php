@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Exception;
@@ -84,7 +85,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar()
     {
         $isNew = ((int) ($this->item->id ?? 0) === 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(
             Text::_($isNew ? 'COM_ALFA_SERIES_TITLE_NEW' : 'COM_ALFA_SERIES_TITLE_EDIT'),
@@ -105,6 +106,6 @@ class HtmlView extends BaseHtmlView
             $toolbar->save('series.save');
         }
 
-        $toolbar->cancel('series.cancel', $isNew ? 'JTOOLBAR_CANCEL' : 'JTOOLBAR_CLOSE');
+        CloseButton::add(toolbar: $toolbar, task: 'series.cancel', isNew: $isNew);
     }
 }

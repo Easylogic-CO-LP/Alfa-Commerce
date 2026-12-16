@@ -109,7 +109,7 @@ class OrderItemsField extends ListField
         $options = [];
 
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         // Read configuration from XML attributes
         $orderIdParam = $this->getAttribute('input_id', 'id_order');
@@ -176,7 +176,7 @@ class OrderItemsField extends ListField
                     $text .= ' [' . $item->sku . ']';
                 }
                 if ($showQuantity) {
-                    $text .= ' (×' . (int) $item->quantity . ')';
+                    $text .= " (\u{00D7}" . (int) $item->quantity . ')';
                 }
 
                 $options[] = (object) [
@@ -208,7 +208,7 @@ class OrderItemsField extends ListField
      * @param bool $showQuantity Append the available quantity
      * @param bool $showSku Append the SKU
      *
-     * @return array|null Options for the select field; null when the items cannot be read (since 2.1.0)
+     * @return array|null Options for the select field; null when the items cannot be read
      * @since  2.0.0
      */
     private function getShipmentOptions(
@@ -249,7 +249,7 @@ class OrderItemsField extends ListField
                 }
 
                 if ($showQuantity) {
-                    $text .= ' (×' . (int) $available[(int) $item->id] . ')';
+                    $text .= " (\u{00D7}" . (int) $available[(int) $item->id] . ')';
                 }
 
                 $options[] = (object) [

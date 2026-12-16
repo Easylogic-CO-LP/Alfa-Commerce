@@ -23,7 +23,7 @@ use Joomla\CMS\Layout\LayoutHelper;
  */
 $event = $this->actionEvent;
 ?>
-<div class="alfa-action p-2">
+<div class="action p-2">
     <?php
     if ($event && $event->getLayout()) {
         echo PluginLayoutHelper::pluginLayout($this->group, $this->type, $event->getLayout())
@@ -32,5 +32,5 @@ $event = $this->actionEvent;
     ?>
 </div>
 <?php
-echo LayoutHelper::render('action.buttons', ['buttons' => $event->getButtons()], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+echo LayoutHelper::render('action.buttons', ['buttons' => $event->getButtons()], null, ['component' => 'com_alfa', 'client' => 1]);
 ?>

@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <extension type="module" client="site" method="upgrade">
     <name>mod_alfa_cart</name>
-    <author>Dimitris Papanotas</author>
+    <author>Agamemnon Fakas</author>
+    <contributor>Dimitris Papanotas</contributor>
     <creationDate>2024-12-10</creationDate>
     <copyright>(C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.</copyright>
     <license>GNU General Public License version 3 or later; see LICENSE</license>
     <authorEmail>info@easylogic.gr</authorEmail>
-    <version>2.2.1</version>
-    <!-- The Alfa Commerce lines this build is made for (2.2.1): it ships with Alfa Commerce 2.2. -->
-    <alfacore min="2.2" max="2.2"/>
+    <authorUrl>https://easylogic.gr</authorUrl>
+    <version>3.0.0</version>
+    <!-- The Alfa Commerce lines this build is made for: the line it ships with. -->
+    <alfacore min="3.0" max="3.0"/>
     <description>MOD_ALFA_CART_DESC</description>
     <namespace path="src">Alfa\Module\AlfaCart</namespace>
     <files>
@@ -30,6 +32,16 @@
     <config>
         <fields name="params">
             <fieldset name="basic">
+
+                <!-- The module's title in each language; Joomla's own title (at the top) is the hint and the
+                     title in a language left empty. -->
+                <field name="title_i18n"
+                       type="MultilingualText"
+                       addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                       hint_from="title"
+                       label="MOD_ALFA_CART_TITLE_I18N_LBL"
+                       description="MOD_ALFA_CART_TITLE_I18N_DESC"
+                />
 
                  <field name="animation" type="radio" class="btn-group" default="zoomIn"
                        label="MOD_ALFA_CART_OPEN_ANIMATION"
@@ -113,24 +125,24 @@
                 <fieldset name="base_price" label="MOD_ALFA_CART_BASE_PRICE_LABEL">
                     <field
                             name="base_price_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_BASE_PRICE_SHOW_LABEL"
                             description="MOD_ALFA_CART_BASE_PRICE_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="base_price_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_BASE_PRICE_LABEL_DESC"
-                            class="btn-group"
-                            showon="base_price_show:1"
+                            showon="base_price_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -140,24 +152,24 @@
                 <fieldset name="discount_amount" label="MOD_ALFA_CART_DISCOUNT_LABEL">
                     <field
                             name="discount_amount_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_DISCOUNT_SHOW_LABEL"
                             description="MOD_ALFA_CART_DISCOUNT_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="discount_amount_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_DISCOUNT_LABEL_DESC"
-                            class="btn-group"
-                            showon="discount_amount_show:1"
+                            showon="discount_amount_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -167,24 +179,24 @@
                 <fieldset name="base_price_with_discounts" label="MOD_ALFA_CART_SUBTOTAL_LABEL">
                     <field
                             name="base_price_with_discounts_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SUBTOTAL_SHOW_LABEL"
                             description="MOD_ALFA_CART_SUBTOTAL_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="base_price_with_discounts_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_SUBTOTAL_LABEL_DESC"
-                            class="btn-group"
-                            showon="base_price_with_discounts_show:1"
+                            showon="base_price_with_discounts_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -194,24 +206,24 @@
                 <fieldset name="tax_amount" label="MOD_ALFA_CART_TAX_LABEL">
                     <field
                             name="tax_amount_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_TAX_SHOW_LABEL"
                             description="MOD_ALFA_CART_TAX_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="tax_amount_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_TAX_LABEL_DESC"
-                            class="btn-group"
-                            showon="tax_amount_show:1"
+                            showon="tax_amount_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -221,24 +233,24 @@
                 <fieldset name="base_price_with_tax" label="MOD_ALFA_CART_BASE_WITH_TAX_LABEL">
                     <field
                             name="base_price_with_tax_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_BASE_WITH_TAX_SHOW_LABEL"
                             description="MOD_ALFA_CART_BASE_WITH_TAX_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="base_price_with_tax_show_label"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_BASE_WITH_TAX_LABEL_DESC"
-                            class="btn-group"
-                            showon="base_price_with_tax_show:1"
+                            showon="base_price_with_tax_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -248,24 +260,24 @@
                 <fieldset name="final_price" label="MOD_ALFA_CART_FINAL_PRICE_LABEL">
                     <field
                             name="final_price_show"
-                            type="radio"
-                            default="1"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_FINAL_PRICE_SHOW_LABEL"
                             description="MOD_ALFA_CART_FINAL_PRICE_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
                     <field
                             name="final_price_show_label"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_SHOW_LABEL"
                             description="MOD_ALFA_CART_FINAL_PRICE_LABEL_DESC"
-                            class="btn-group"
-                            showon="final_price_show:1"
+                            showon="final_price_show!:0"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -275,12 +287,12 @@
                 <fieldset name="price_breakdown" label="MOD_ALFA_CART_BREAKDOWN_LABEL">
                     <field
                             name="price_breakdown_show"
-                            type="radio"
-                            default="0"
+                            type="list"
+                            default=""
                             label="MOD_ALFA_CART_BREAKDOWN_SHOW_LABEL"
                             description="MOD_ALFA_CART_BREAKDOWN_SHOW_DESC"
-                            class="btn-group"
                     >
+                        <option value="">MOD_ALFA_CART_PRICE_AS_GROUP</option>
                         <option value="1">JSHOW</option>
                         <option value="0">JHIDE</option>
                     </field>
@@ -295,14 +307,14 @@
                        class="alert alert-info" />
 
                 <field name="style_surface"
-                       type="color"
+                       type="color" cssvariables="--alfa-cart-surface" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_SURFACE_LBL"
                        description="MOD_ALFA_CART_STYLE_SURFACE_DESC"
                 />
                 <field name="style_surface_dark"
-                       type="color"
+                       type="color" cssvariables="--alfa-cart-surface" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_SURFACE_DARK_LBL"
@@ -310,14 +322,14 @@
                 />
 
                 <field name="style_text"
-                       type="color"
+                       type="color" cssvariables="--alfa-cart-surface-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_TEXT_LBL"
                        description="MOD_ALFA_CART_STYLE_TEXT_DESC"
                 />
                 <field name="style_text_dark"
-                       type="color"
+                       type="color" cssvariables="--alfa-cart-surface-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_TEXT_DARK_LBL"
@@ -325,14 +337,14 @@
                 />
 
                 <field name="style_muted"
-                       type="color"
+                       type="color" cssvariables="--alfa-cart-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_MUTED_LBL"
                        description="MOD_ALFA_CART_STYLE_MUTED_DESC"
                 />
                 <field name="style_muted_dark"
-                       type="color"
+                       type="color" cssvariables="--alfa-cart-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_MUTED_DARK_LBL"
@@ -340,14 +352,14 @@
                 />
 
                 <field name="style_hairline"
-                       type="color"
+                       type="color" cssvariables="--alfa-cart-hairline" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_HAIRLINE_LBL"
                        description="MOD_ALFA_CART_STYLE_HAIRLINE_DESC"
                 />
                 <field name="style_hairline_dark"
-                       type="color"
+                       type="color" cssvariables="--alfa-cart-hairline" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_HAIRLINE_DARK_LBL"
@@ -355,14 +367,14 @@
                 />
 
                 <field name="togglerColor"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-cart-toggler-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_TOGGLER_COLOR_LBL"
                        description="MOD_ALFA_CART_TOGGLER_COLOR_DESC"
                 />
                 <field name="togglerColor_dark"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-cart-toggler-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_TOGGLER_COLOR_DARK_LBL"
@@ -370,14 +382,14 @@
                 />
 
                 <field name="togglerCounterColor"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-cart-counter-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_TOGGLER_BACKGROUND_COLOR_LBL"
                        description="MOD_ALFA_CART_TOGGLER_BACKGROUND_COLOR_DESC"
                 />
                 <field name="togglerCounterColor_dark"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-cart-counter-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_TOGGLER_BACKGROUND_COLOR_DARK_LBL"
@@ -385,14 +397,14 @@
                 />
 
                 <field name="checkoutColor"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-cart-checkout-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_CHECKOUT_COLOR_LBL"
                        description="MOD_ALFA_CART_CHECKOUT_COLOR_DESC"
                 />
                 <field name="checkoutColor_dark"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-cart-checkout-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_CHECKOUT_COLOR_DARK_LBL"
@@ -400,14 +412,14 @@
                 />
 
                 <field name="checkoutTextColor"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-cart-checkout-text-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_CHECKOUT_TEXT_COLOR_LBL"
                        description="MOD_ALFA_CART_CHECKOUT_TEXT_COLOR_DESC"
                 />
                 <field name="checkoutTextColor_dark"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-cart-checkout-text-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_CHECKOUT_TEXT_COLOR_DARK_LBL"
@@ -415,7 +427,7 @@
                 />
 
                 <field name="style_radius"
-                       type="number"
+                       type="number" cssvariables="--alfa-cart-radius,--alfa-cart-radius-panel" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        min="0"
                        max="80"
                        step="1"

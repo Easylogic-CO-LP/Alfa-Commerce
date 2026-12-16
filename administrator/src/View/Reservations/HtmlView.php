@@ -11,8 +11,10 @@ namespace Alfa\Component\Alfa\Administrator\View\Reservations;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\ReservationsModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -53,7 +55,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ReservationsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -79,14 +81,15 @@ class HtmlView extends BaseHtmlView
      */
     protected function addToolbar()
     {
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_RESERVATIONS_TITLE'), 'generic');
 
-        $toolbar->linkButton('inventorymovements')
+        // The way back to the list this screen opens from, first in the bar, as the stock audit has it.
+        $toolbar->linkButton('back')
             ->text('COM_ALFA_INVENTORYMOVEMENTS_TITLE')
             ->url(Route::_('index.php?option=com_alfa&view=inventorymovements'))
-            ->icon('icon-list');
+            ->icon('icon-arrow-left');
 
         // Options opens com_config, which itself requires core.admin.
         if ($this->getCurrentUser()->authorise('core.admin', 'com_alfa')) {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One of a product's own labels (ItemLabels, label_settings), a row of the product's Labels tab: its text per
+     language, its colours, an extra class, where it shows on a catalogue card and on the product page (Not shown
+     automatically: no slot there, drawn nowhere by itself and kept in $this->item->labels for an override), its corner
+     of the image (offered while it sits in the image on a card or on the page) and the period it shows in. The look's
+     fields are label_look.xml's, put first by LabelLook::rows() (ItemModel); the name below adds this form's own to the
+     look's. -->
+<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+    <!-- content_text: a content text of the shop's, shown in a language left empty as the Options say (When a
+         translation is missing in a text), so its empty box shows faintly what the storefront shows there. -->
+    <field name="name" content_text="true"/>
+
+    <field name="publish_up" type="calendar" translateformat="true" showtime="true" filter="user_utc"
+           label="COM_ALFA_FORM_LBL_ITEM_OWN_LABEL_FROM" hint="COM_ALFA_FORM_HINT_ITEM_OWN_LABEL_PERIOD"/>
+
+    <field name="publish_down" type="calendar" translateformat="true" showtime="true" filter="user_utc"
+           label="COM_ALFA_FORM_LBL_ITEM_OWN_LABEL_TO" hint="COM_ALFA_FORM_HINT_ITEM_OWN_LABEL_PERIOD"/>
+</form>

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Setup;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
@@ -123,7 +124,7 @@ final class TourSeeder
                     $result['skipped'][] = $tour['uid'];
                 }
             } catch (Throwable $e) {
-                $result['errors'][] = basename($file) . ': ' . $e->getMessage();
+                $result['errors'][] = basename($file) . ': ' . ErrorText::of($e);
             }
         }
 
@@ -136,7 +137,7 @@ final class TourSeeder
                 }
             }
         } catch (Throwable $e) {
-            $result['errors'][] = 'cleanup: ' . $e->getMessage();
+            $result['errors'][] = 'cleanup: ' . ErrorText::of($e);
         }
 
         return $result;
@@ -185,7 +186,7 @@ final class TourSeeder
         $files = glob(self::TOURS_PATH . '/*.json') ?: [];
         $group = PanelDispatcher::PLATFORM_GROUP;
 
-        // The group's enabled plugins as Joomla lists them, through the plugin helper (2.2.0); nothing is booted.
+        // The group's enabled plugins as Joomla lists them, through the plugin helper; nothing is booted.
         try {
             $plugins = AlfaPluginHelper::get()->available($group);
         } catch (Throwable) {
@@ -256,7 +257,7 @@ final class TourSeeder
         $shape = self::siteShape();
         $stamp = self::stamp($tour, $shape);
         $now = Factory::getDate()->toSql();
-        $user = (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+        $user = (int) (Factory::getApplication()->getIdentity()->id ?? 0);
 
         $query = $db->getQuery(true)
             ->select($db->quoteName(['id', 'note']))

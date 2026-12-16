@@ -1,0 +1,183 @@
+<?php
+
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+namespace Alfa\Component\Alfa\Administrator\Controller;
+
+\defined('_JEXEC') or die;
+
+use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
+use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
+use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardChecks;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\MVC\Controller\BaseController;
+use Joomla\CMS\Response\JsonResponse;
+use Joomla\CMS\Router\Route;
+use Throwable;
+
+/**
+ * The Dashboard's actions on what it reads: Update all (every check the page reads), Check again (one tile's check),
+ * and the follow of the runs while the page is open. Every check runs in the background in bounded steps; the page
+ * the action was pressed on is the one it returns to (the request's return, an internal address), the Dashboard by
+ * default. A POST with the form token each; the checks are the shop's, and each tile still answers to its own
+ * permission (a tile the viewer may not see is neither shown nor run).
+ *
+ * @since  3.0.0
+ */
+class DashboardController extends BaseController
+{
+    use JsonRefusalTrait;
+
+    /**
+     * The most runs one follow asks after: a work bound of the follow, above the checks a Dashboard reads.
+     *
+     * @since  3.0.0
+     */
+    private const FOLLOW_JOBS = 20;
+
+    /**
+     * Update all: run every check the Dashboard reads (its figures and each tile's stored check), due now, each joining
+     * a run of its kind already waiting or running, and go back: the tiles show their checks running and the top line
+     * counts them, the page following them as they end.
+     *
+     * @since  3.0.0
+     */
+    public function updateAll(): void
+    {
+        $this->setRedirect(url: Route::_(url: $this->back(), xhtml: false));
+
+        if (!$this->posted()) {
+            return;
+        }
+
+        $update = DashboardChecks::updateAll();
+        $this->setMessage(text: $update['message'], type: $update['queued'] === 0 ? 'error' : ($update['failed'] > 0 ? 'warning' : 'info'));
+    }
+
+    /**
+     * Check again on one tile (&tile=owner:id): the job of the stored result it reads, due now, joining one of its kind
+     * already waiting or running (one waiting for a start ahead is so started now), and go back to the page it was
+     * pressed on, where the tile shows its check running.
+     *
+     * @since  3.0.0
+     */
+    public function recheck(): void
+    {
+        $this->setRedirect(url: Route::_(url: $this->back(), xhtml: false));
+
+        if (!$this->posted()) {
+            return;
+        }
+
+        try {
+            $recheck = DashboardChecks::recheck(tile: RequestScalar::string($this->input, 'tile'));
+        } catch (Throwable $e) {
+            $this->setMessage(text: $e->getMessage(), type: 'error');
+
+            return;
+        }
+
+        $this->setMessage(text: $recheck === null ? Text::_('COM_ALFA_DASHBOARD_RECHECK_NONE') : $recheck['message'], type: $recheck === null ? 'warning' : 'info');
+    }
+
+    /**
+     * The follow of the runs an open Dashboard shows running (&jobs=, their ids): whether any has ended, one read of
+     * their states; and when one has, the top line and every surface drawn again by their own layouts, with the charts'
+     * data, for the page to put in place. The runs themselves are worked by the runner (the staff kick of the open
+     * page, the schedule), never here. JSON: {ended} or {ended, line, surfaces, charts}.
+     *
+     * @since  3.0.0
+     */
+    public function follow(): void
+    {
+        $this->requireToken('post', postOnly: true);
+
+        $app = WebApp::of($this->app);
+
+        $jobs = \array_slice(array_values(array_unique(array_filter(array_map('intval', preg_split('/\s+/', RequestScalar::string($this->input->post, 'jobs')) ?: [])))), 0, self::FOLLOW_JOBS);
+
+        if (!DashboardChecks::ended(jobs: $jobs)) {
+            $this->respond(data: ['ended' => false]);
+
+            return;
+        }
+
+        $scope = DashboardFiguresStore::cardScope(status: (new DashboardFiguresStore())->status());
+        $surfaces = [];
+
+        foreach (DashboardSurface::cases() as $surface) {
+            $surfaces[$surface->value] = CardRegistry::render(CardRegistry::SCREEN_DASHBOARD, $surface, $scope);
+        }
+
+        $this->respond(data: [
+            'ended' => true,
+            'line' => LayoutHelper::render(
+                'dashboard.checks',
+                ['checks' => DashboardChecks::statuses(sources: DashboardChecks::sources())],
+                null,
+                ['component' => 'com_alfa', 'client' => 1],
+            ),
+            'surfaces' => $surfaces,
+            // The charts the surfaces drew publish their data on this request's page; the page takes them in its place.
+            'charts' => (object) $app->getDocument()->getScriptOptions(ChartHelper::OPTIONS_KEY),
+        ]);
+    }
+
+    /**
+     * Whether the request is a POST with the form token; else the message says so.
+     *
+     * @since  3.0.0
+     */
+    private function posted(): bool
+    {
+        if (strtoupper($this->input->getMethod()) === 'POST' && $this->checkToken(method: 'post', redirect: false)) {
+            return true;
+        }
+
+        $this->setMessage(text: Text::_('JINVALID_TOKEN_NOTICE'), type: 'error');
+
+        return false;
+    }
+
+    /**
+     * The page to go back to: the one the request names, when it is internal, else the Dashboard.
+     *
+     * @since  3.0.0
+     */
+    private function back(): string
+    {
+        $return = AlfaHelper::returnAddress(input: $this->input);
+
+        return $return !== '' ? $return : AttentionStrip::PAGE;
+    }
+
+    /**
+     * Joomla's JSON envelope ({success, message, data}), and the application closed. A refusal is JsonRefusalTrait's.
+     *
+     * @param array $data The answer.
+     *
+     * @since  3.0.0
+     */
+    private function respond(array $data): void
+    {
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('Content-Type', 'application/json', true);
+        $app->sendHeaders();
+        echo new JsonResponse($data);
+        $app->close();
+    }
+}

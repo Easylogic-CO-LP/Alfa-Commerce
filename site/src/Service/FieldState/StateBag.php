@@ -15,9 +15,9 @@ defined('_JEXEC') or die;
  * The single source of truth a page render builds once and every consumer reads.
  * It is a flat map of dot-addresses to STABLE PRIMITIVES:
  *
- *   size.value          = 12       (input  - value-pool id)
- *   color.value         = [21, 22] (input  - ids; arrays allowed for multi-select)
- *   configurator.ready  = true     (input  - computed facet)
+ *   7.value             = 12       (input  - field 7, a value-pool id)
+ *   9.value             = [21, 22] (input  - field 9, ids; arrays allowed for multi-select)
+ *   14.ready            = true     (input  - field 14, a computed facet)
  *   variant.id          = 145      (derived - written by the Variant Resolver)
  *   variant.price       = 2000     (derived - minor units, only if a rule reads it)
  *
@@ -43,10 +43,10 @@ final class StateBag
     private array $state = [];
 
     /**
-     * Namespace a producer's slice under a field's machine name and merge it in.
-     * `put('size', ['value' => 12])` registers `size.value = 12`.
+     * Namespace a producer's slice under a field's number and merge it in.
+     * `put('7', ['value' => 12])` registers `7.value = 12`.
      *
-     * @param string $field The field's stable machine name (the address prefix).
+     * @param string $field The field's number, or the name of a surface that is no field (invoice_differs): the address prefix.
      * @param array $slice Facet => primitive, as returned by {@see ProvidesState::getState()}.
      *
      *
@@ -62,7 +62,7 @@ final class StateBag
     /**
      * Convenience for the common case: pull a producer's slice and register it.
      *
-     * @param string $field The field's stable machine name.
+     * @param string $field The field's number.
      * @param ProvidesState $producer The state producer.
      *
      *
@@ -77,7 +77,7 @@ final class StateBag
      * Read one address. Returns $default when the address was never set (e.g. a
      * field that produced no value, treated as absent, NOT as empty string).
      *
-     * @param string $address A dot-address such as `size.value` or `variant.price`.
+     * @param string $address A dot-address such as `7.value` or `variant.price`.
      * @param mixed $default Returned when the address is absent.
      *
      * @return mixed The stored primitive (or array), or $default.

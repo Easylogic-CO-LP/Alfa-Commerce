@@ -41,7 +41,7 @@ class UsergroupsController extends ApiController
 
     /**
      * A PATCH that names some price display settings changes those and keeps
-     * the group's others (2.2.1).
+     * the group's others.
      *
      * @return string[]
      *
@@ -61,6 +61,8 @@ class UsergroupsController extends ApiController
      */
     public function displayList()
     {
+        $this->boundListPage();
+
         $apiFilterInfo = $this->input->get('filter', [], 'array');
 
         if (\array_key_exists('search', $apiFilterInfo)) {

@@ -82,6 +82,9 @@ if ($hasMoney) {
 
 <!--  ORDER TOTALS SUMMARY CARD                                     -->
 <div class="row mt-4 mb-3">
+	<?php // The coupons first, as the checkout puts the code box above its totals. ?>
+	<?php echo $this->loadTemplate('coupons'); ?>
+
 	<div class="col-lg-5 col-md-7 ms-auto">
 		<div class="card shadow-sm">
 
@@ -96,7 +99,8 @@ if ($hasMoney) {
 			<!-- Totals table -->
 			<div class="card-body p-0">
 				<?php if ($hasMoney) : ?>
-					<table class="table table-sm mb-0">
+					<div class="table-responsive">
+					<table class="table table-sm mb-0 fold">
 						<tbody>
 
 						<!-- Products subtotal -->
@@ -141,7 +145,7 @@ if ($hasMoney) {
 									<?php echo Text::_('COM_ALFA_DISCOUNTS'); ?>
 								</td>
 								<td class="text-end pe-3 border-0 text-danger">
-									−<?php echo $order->total_discounts_tax_incl->format(); ?>
+									&minus;<?php echo $order->total_discounts_tax_incl->format(); ?>
 								</td>
 							</tr>
 						<?php endif; ?>
@@ -203,7 +207,7 @@ if ($hasMoney) {
 									<?php echo Text::_('COM_ALFA_REFUNDED'); ?>
 								</td>
 								<td class="text-end pe-3 border-0">
-									−<?php echo $refunded->format(); ?>
+									&minus;<?php echo $refunded->format(); ?>
 								</td>
 							</tr>
 						<?php endif; ?>
@@ -216,7 +220,7 @@ if ($hasMoney) {
 									<small class="d-block text-muted"><?php echo Text::_('COM_ALFA_CHARGED_BACK_HINT'); ?></small>
 								</td>
 								<td class="text-end pe-3 border-0">
-									−<?php echo $chargedBack->format(); ?>
+									&minus;<?php echo $chargedBack->format(); ?>
 								</td>
 							</tr>
 						<?php endif; ?>
@@ -252,6 +256,7 @@ if ($hasMoney) {
 
 						</tbody>
 					</table>
+					</div>
 				<?php else : ?>
 					<!-- Fallback when Money objects unavailable -->
 					<div class="p-3 text-muted">

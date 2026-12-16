@@ -43,8 +43,9 @@ class InventorymovementsController extends ApiController
      * Inventorymovements list view amended to add filtering of data
      *
      * Each filter goes onto the model state under the name the movements screen's filter form gives it, and the list
-     * model applies it as it does for the screen (2.2.1: the date window, shop-local bounds as the screen's calendars
-     * hold them; and item_id, the movements of one product).
+     * model applies it as it does for the screen (the date window; and item_id, the movements of one product), except
+     * that the window's bounds are UTC, as every date bound of the API: a bound without a zone is a UTC time, a day the
+     * UTC day, and a bound with Z or an offset keeps its own zone.
      *
      * @return static A BaseController object to support chaining.
      *
@@ -52,6 +53,8 @@ class InventorymovementsController extends ApiController
      */
     public function displayList()
     {
+        $this->boundListPage();
+
         $apiFilterInfo = $this->input->get('filter', [], 'array');
 
         if (\array_key_exists('search', $apiFilterInfo)) {
@@ -77,6 +80,24 @@ class InventorymovementsController extends ApiController
         if (\array_key_exists('item_id', $apiFilterInfo)) {
             $this->modelState->set('filter.item_id', RequestScalar::member($apiFilterInfo, 'item_id', 'INT', 'filter'));
         }
+
+        // A combination's movements (0 the product's own), an operation's (the operation_id an adjustment answers), a
+        // source's (api, catalog_edit, order, ...).
+        if (\array_key_exists('combination_id', $apiFilterInfo)) {
+            $this->modelState->set('filter.combination_id', RequestScalar::member($apiFilterInfo, 'combination_id', 'INT', 'filter'));
+        }
+
+        if (\array_key_exists('operation_id', $apiFilterInfo)) {
+            $this->modelState->set('filter.operation_id', RequestScalar::member($apiFilterInfo, 'operation_id', 'CMD', 'filter'));
+        }
+
+        if (\array_key_exists('source_type', $apiFilterInfo)) {
+            $this->modelState->set('filter.source_type', RequestScalar::member($apiFilterInfo, 'source_type', 'CMD', 'filter'));
+        }
+
+        // Every date bound of the API is UTC: a bound without a zone is a UTC time, a day the UTC day; a bound
+        // with Z or an offset keeps its own zone.
+        $this->modelState->set('filter.date_zone', 'UTC');
 
         $apiListInfo = $this->input->get('list', [], 'array');
 

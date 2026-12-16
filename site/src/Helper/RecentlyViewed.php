@@ -9,13 +9,14 @@
 
 namespace Alfa\Component\Alfa\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 
 defined('_JEXEC') or die;
 
 /**
  * The visitor's recently viewed products: a session-held list of item ids, most
- * recent first, written by the product page and read by the items module.
+ * recent first, written by the product page and read by a module that shows the shop's cards.
  *
  * Session-scoped like the pricing context: it follows the browsing session and
  * holds nothing but ids. Visibility is never decided here: whoever displays the
@@ -55,7 +56,7 @@ final class RecentlyViewed
         $ids = array_values(array_diff(self::ids(), [$itemId]));
         array_unshift($ids, $itemId);
 
-        Factory::getApplication()->getSession()->set(self::SESSION_KEY, \array_slice($ids, 0, self::MAX));
+        WebApp::of(Factory::getApplication())->getSession()->set(self::SESSION_KEY, \array_slice($ids, 0, self::MAX));
     }
 
     /**
@@ -67,7 +68,7 @@ final class RecentlyViewed
      */
     public static function ids(): array
     {
-        $ids = Factory::getApplication()->getSession()->get(self::SESSION_KEY, []);
+        $ids = WebApp::of(Factory::getApplication())->getSession()->get(self::SESSION_KEY, []);
 
         return array_values(array_filter(array_map('intval', (array) $ids)));
     }

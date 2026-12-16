@@ -69,10 +69,10 @@ final class ValuePoolRegistry
     }
 
     /**
-     * Batch the enum `<name>.value` pools for many fields in two queries: the path
+     * Batch the enum `<id>.value` pools for many fields in two queries: the path
      * the builder uses to hydrate every candidate operand at once (no N+1).
      *
-     * @param array<int, array{id:int,name:string}> $fields Candidate fields (id + machine name).
+     * @param array<int, array{id:int}> $fields Candidate fields.
      *
      * @return array<string, array> operand => ValuePool::toArray().
      *
@@ -85,7 +85,7 @@ final class ValuePoolRegistry
         $out = [];
 
         foreach ($fields as $field) {
-            $operand = $field['name'] . '.value';
+            $operand = (int) $field['id'] . '.value';
 
             $out[$operand] = (new ValuePool(
                 operand: $operand,

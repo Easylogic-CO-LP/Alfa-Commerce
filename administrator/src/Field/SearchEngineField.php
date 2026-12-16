@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
 use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -56,13 +57,13 @@ class SearchEngineField extends ListField
 
         foreach ($registry->all() as $key => $engine) {
             // An engine that throws while naming itself or reporting its health is offered under its key, as not
-            // ready, and the screen renders (2.2.1): before, it took the whole Options screen down.
+            // ready, and the rest of the Options screen still renders.
             try {
                 $label = $engine->label();
                 $ready = $registry->readyOrFalse($engine, (string) $key);
             } catch (Throwable $e) {
                 Log::add(
-                    entry:    "SearchEngineField: engine '{$key}' failed to give its label: " . $e->getMessage(),
+                    entry:    "SearchEngineField: engine '{$key}' failed to give its label: " . ErrorText::of($e),
                     priority: Log::WARNING,
                     category: 'com_alfa.search',
                 );

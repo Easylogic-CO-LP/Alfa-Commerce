@@ -6,14 +6,19 @@
                maxlength="400" filter="safehtml" required="true" translateLabel="true"
                label="COM_ALFA_FORM_LBL_MANUFACTURER_NAME" description="COM_ALFA_FORM_DESC_MANUFACTURER_NAME" hint="COM_ALFA_FORM_LBL_MANUFACTURER_NAME"/>
 
-        <field name="id" type="text" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
+        <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
 
         <field name="alias" type="MultilingualText"
                multilingual_table="#__alfa_manufacturers" multilingual_pk="id_manufacturer"
                label="JFIELD_ALIAS_LABEL" description="COM_ALFA_FORM_DESC_MANUFACTURER_ALIAS" hint="COM_ALFA_FORM_LBL_MANUFACTURER_ALIAS"/>
 
+        <!-- The editor's buttons on, as the product's descriptions have them: the buttons of the editor plugins
+             (an image, a page break, and any extension's own) insert here. Alfa Commerce adds no button of its own.
+             The text runs the content plugins on its own page, in the context com_alfa.manufacturer; everywhere else it
+             is shown with the shop's codes, Joomla's tags and the codes an extension declares taken out. -->
         <field name="desc" type="MultilingualEditor"
                multilingual_table="#__alfa_manufacturers" multilingual_pk="id_manufacturer"
+               buttons="true"
                filter="Joomla\CMS\Component\ComponentHelper::filterText" label="COM_ALFA_FORM_LBL_MANUFACTURER_DESC" description="COM_ALFA_FORM_DESC_MANUFACTURER_DESC" hint="COM_ALFA_FORM_LBL_MANUFACTURER_DESC"/>
 
         <field name="meta_title" type="MultilingualText"
@@ -41,6 +46,21 @@
             <option value="0">JUNPUBLISHED</option>
             <option value="2">JARCHIVED</option>
             <option value="-2">JTRASHED</option>
+        </field>
+
+        <!-- The star of the Manufacturers list: a module tab set to featured manufacturers only shows the featured
+             ones. A change of state, so it asks edit.state as the state does (AlfaAdminModel::preprocessForm()). -->
+        <field
+                name="featured"
+                type="radio"
+                layout="joomla.form.field.radio.switcher"
+                default="0"
+                validate="options"
+                label="COM_ALFA_FORM_LBL_MANUFACTURER_FEATURED"
+                description="COM_ALFA_FORM_DESC_MANUFACTURER_FEATURED"
+        >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
         </field>
 
         <field

@@ -1,7 +1,9 @@
 <?php
 	/**
-	 * @package     Alfa.Administrator
-	 * @subpackage  com_alfa
+	 * @package    Alfa Commerce
+	 * @author     Agamemnon Fakas <info@easylogic.gr>
+	 * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+	 * @license    GNU General Public License version 3 or later; see LICENSE
 	 *
 	 * Media Management Layout
 	 * Toolbar with dropdown actions, drop area, URL modal, and media grid
@@ -9,7 +11,9 @@
 
 	\defined('_JEXEC') or die;
 
+	use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 	use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+	use Alfa\Component\Alfa\Administrator\Service\Media\MediaLimits;
 	use Joomla\CMS\Component\ComponentHelper;
 	use Joomla\CMS\Factory;
 	use Joomla\CMS\Uri\Uri;
@@ -34,7 +38,7 @@
 	$document->addScriptOptions('com_alfa.mimes', $mimes);
 	$document->addScriptOptions('com_alfa.multiple', $multiple);
 	$document->addScriptOptions('com_alfa.types', $allowedTypes);
-	$document->addScriptOptions('com_alfa.maxUploadSize', MediaHelper::maxUploadBytes());
+	$document->addScriptOptions('com_alfa.maxUploadSize', MediaLimits::upload());
 
 	// Set media-picker options required by joomla-field-media web component
 	$document->addScriptOptions('media-picker', $supportedExtensions);
@@ -42,8 +46,10 @@
 		'apiBaseUrl' => Uri::base(true) . '/index.php?option=com_media&format=json',
 	]);
 
-	// Load required assets
+	// Load required assets, com_alfa's asset registry read here too: a page of another component, or a raw AJAX
+	// render, has not read it.
 	$wa = $document->getWebAssetManager();
+	$wa->getRegistry()->addExtensionRegistryFile('com_alfa');
 
 	$wa->useStyle('com_alfa.mediazone')
 		->useScript('com_alfa.mediazone')
@@ -62,7 +68,9 @@
 	$closeText             = Text::_('JCLOSE');
 	$addUrlText            = Text::_('COM_ALFA_MEDIA_ADD_URL');
 
-	// Pass variables of translations to Javascript
+	// Pass variables of translations to Javascript; the popup's own words, and its Delete.
+	Dialogs::load();
+	Text::script('JACTION_DELETE');
 	Text::script('JSELECT');
 	Text::script('JCLOSE');
 	Text::script('JCANCEL');
@@ -88,7 +96,7 @@
 		->text($dropdownText)
 		->toggleSplit(false)
 		->icon('icon-images')
-		->buttonClass('btn btn-success toggle-options-button');
+		->buttonClass('btn btn-success');
 
 	$childBar = $dropdown->getChildToolbar();
 
@@ -187,7 +195,7 @@ HTML;
             <div id="<?= $zone; ?>-grid" class="media-grid" data-media-grid>
 				<?php if (!empty($medias)): ?>
 					<?php foreach ($medias as $media): ?>
-						<?= LayoutHelper::render('mediazone.item', ['media' => $media]); ?>
+						<?= LayoutHelper::render('mediazone.item', ['media' => $media], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 					<?php endforeach; ?>
 				<?php else: ?>
                     <div class="media-placeholder">

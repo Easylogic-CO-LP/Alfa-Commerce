@@ -4,7 +4,7 @@
     credit type corrects.
 
     The semantic columns (alias, family, quantity_pool, shows_prices,
-    movement_mode, requires_original, requires_buyer_tax_id, is_core,
+    movement_mode, requires_buyer_tax_id, is_core,
     params) are registry-owned: rendered read-only by the edit template
     and stripped by DocumenttypeModel::save, so no request can change
     them. Types are created only by the installer or package providers.

@@ -13,6 +13,8 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Documents\CollectDocumentTypeProvidersEvent;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Provider\DocumentTypeProviderInterface;
@@ -85,8 +87,9 @@ final class DocumentTypeRegistry
     ];
 
     /**
-     * Definition keys that map to semantic/presentation columns. Anything
-     * else (except 'name') is rejected: semantics never hide in params.
+     * Definition keys that map to semantic/presentation columns, and requires_original, which the family decides
+     * and a definition may only confirm ({@see self::originalRule()}). Anything else (except 'name') is rejected:
+     * semantics never hide in params.
      */
     private const DEFINITION_COLUMNS = [
         'family', 'quantity_pool', 'shows_prices', 'movement_mode',
@@ -119,6 +122,37 @@ final class DocumentTypeRegistry
     public function type(string $alias): DocumentTypeBuilder
     {
         return new DocumentTypeBuilder($this, $alias);
+    }
+
+    /**
+     * Whether a type's documents name the document they correct, as its family decides. A credit names it ('required'):
+     * what it corrects caps what it may credit. A document of any other family names none ('no'): naming one is being a
+     * credit. Nothing stores it ({@see DocumentHelper::requiresOriginal()} reads the family). A definition may leave
+     * requires_original out; one that declares it declares this value.
+     *
+     * @param string $family The type's family.
+     * @param string|null $declared What the definition declares; null when it declares nothing.
+     * @param string $alias The type, as a refusal names it.
+     *
+     * @return string 'required' or 'no'.
+     *
+     * @throws RuntimeException When the definition declares another value.
+     *
+     * @since  3.0.0
+     */
+    public static function originalRule(string $family, ?string $declared, string $alias): string
+    {
+        $rule = $family === DocumentHelper::FAMILY_CREDIT ? 'required' : 'no';
+
+        if ($declared !== null && $declared !== $rule) {
+            throw new RuntimeException(
+                "DocumentTypeRegistry: requires_original '{$declared}' on '{$alias}': a {$family} document "
+                . ($rule === 'required' ? 'names the document it corrects, which caps what it may credit' : 'corrects no document, only a credit does')
+                . "; declare '{$rule}' or leave it out.",
+            );
+        }
+
+        return $rule;
     }
 
     /**
@@ -225,6 +259,14 @@ final class DocumentTypeRegistry
 
         $corrects = $this->pairing(alias: $alias, family: $family, corrects: $corrects);
 
+        // The family decides whether its documents name the one they correct: a definition may confirm it, never
+        // say otherwise.
+        self::originalRule(
+            family: $family,
+            declared: isset($definition['requires_original']) ? (string) $definition['requires_original'] : null,
+            alias: $alias,
+        );
+
         $db = Factory::getContainer()->get('DatabaseDriver');
         $existing = $this->loadRow(alias: $alias);
 
@@ -249,7 +291,6 @@ final class DocumentTypeRegistry
             'quantity_pool' => $pool,
             'shows_prices' => (int) (bool) ($definition['shows_prices'] ?? true),
             'movement_mode' => $this->enumValue($definition['movement_mode'] ?? 'none', ['none', 'optional', 'required'], 'movement_mode', $alias),
-            'requires_original' => $this->enumValue($definition['requires_original'] ?? 'no', ['no', 'optional', 'required'], 'requires_original', $alias),
             'corrects' => $corrects,
             'requires_buyer_tax_id' => (int) (bool) ($definition['requires_buyer_tax_id'] ?? false),
             'stock_effect' => $this->enumValue($definition['stock_effect'] ?? 'none', ['none', 'deduct', 'restore'], 'stock_effect', $alias),
@@ -423,7 +464,7 @@ final class DocumentTypeRegistry
     {
         $event = new CollectDocumentTypeProvidersEvent('onCollectDocumentTypeProviders', []);
 
-        // Every listener on the shared dispatcher (2.2.0, design 2.15.3: mode A, isolated), the platform group imported
+        // Every listener on the shared dispatcher (broadcast, isolated), the platform group imported
         // first. A failing provider is logged with its name, and the others still answer.
         foreach (self::collect($event) as $listener => $error) {
             Log::add(
@@ -449,13 +490,16 @@ final class DocumentTypeRegistry
 
         $db = Factory::getContainer()->get('DatabaseDriver');
 
-        $registered = $db->setQuery(
-            $db->getQuery(true)
+        $registered = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select([$db->quoteName('provider'), 'MAX(' . $db->quoteName('provider_version') . ') AS version'])
                 ->from($db->quoteName('#__alfa_document_types'))
                 ->whereIn($db->quoteName('provider'), array_keys($declared), ParameterType::STRING)
                 ->group($db->quoteName('provider')),
-        )->loadAssocList('provider', 'version') ?: [];
+            key: 'provider',
+            column: 'version',
+        );
 
         $pending = [];
 
@@ -478,8 +522,8 @@ final class DocumentTypeRegistry
      * THE `alfa` GROUP ON PURPOSE: registering document types is shared BACKEND integration,
      * an operator-driven sync into the persistent registry, fired only from the admin
      * Document Types screen, so it belongs to the platform layer (a capability that ships
-     * types provides an `alfa`-group companion, the gateway-admin pattern). Since 2.2.0 the
-     * event is raised on the shared dispatcher (mode A), so any listener may answer.
+     * types provides an `alfa`-group companion, the gateway-admin pattern). The
+     * event is raised on the shared dispatcher (broadcast), so any listener may answer.
      *
      * @return array{registered: string[], errors: array<string, string>}
      *
@@ -521,9 +565,9 @@ final class DocumentTypeRegistry
                     array_values(array_diff($this->aliasesOf(provider: $element), $before)),
                 );
             } catch (Throwable $e) {
-                $summary['errors'][$element] = $e->getMessage();
+                $summary['errors'][$element] = ErrorText::of($e);
                 Log::add(
-                    entry:    "DocumentTypeRegistry: provider '{$element}' failed: " . $e->getMessage(),
+                    entry:    "DocumentTypeRegistry: provider '{$element}' failed: " . ErrorText::of($e),
                     priority: Log::WARNING,
                     category: 'com_alfa.documents',
                 );
@@ -538,7 +582,7 @@ final class DocumentTypeRegistry
     }
 
     /**
-     * Ask every listener for its providers (2.2.0, mode A, isolated), the platform group imported first.
+     * Ask every listener for its providers (broadcast, isolated), the platform group imported first.
      *
      * @param CollectDocumentTypeProvidersEvent $event The collection event.
      *
@@ -553,7 +597,7 @@ final class DocumentTypeRegistry
         $failed = [];
 
         foreach ($plugins->dispatchIsolated($event) as $failure) {
-            $failed[$failure->listener] = $failure->error->getMessage();
+            $failed[$failure->listener] = ErrorText::of($failure->error);
         }
 
         return $failed;
@@ -615,7 +659,7 @@ final class DocumentTypeRegistry
             // Aux tables absent (pre-sync installs): names fall back to
             // the humanised alias until the language schema sync runs.
             Log::add(
-                entry:    'DocumentTypeRegistry: translations skipped: ' . $e->getMessage(),
+                entry:    'DocumentTypeRegistry: translations skipped: ' . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.documents',
             );

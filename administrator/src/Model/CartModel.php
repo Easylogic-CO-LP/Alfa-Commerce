@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
@@ -23,7 +25,9 @@ use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolver;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
+use Alfa\Component\Alfa\Site\Service\Cart\CartLineConfiguration;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExplicitPriceInstruction;
@@ -172,7 +176,7 @@ class CartModel extends ItemModel
         $selections = $db->setQuery(
             $db->getQuery(true)
                 ->select([$db->quoteName('f.id_cart_item'), $db->quoteName('f.id_item_field'), $db->quoteName('f.id_item_field_value')])
-                ->select($db->quoteName('f.payload'))
+                ->select($db->quoteName(['f.payload', 'f.value_text']))
                 ->from($db->quoteName('#__alfa_cart_item_fields', 'f'))
                 ->whereIn($db->quoteName('f.id_cart_item'), array_map(static fn ($l) => (int) $l->id, $lines))
                 ->order($db->quoteName('f.id') . ' ASC'),
@@ -192,13 +196,31 @@ class CartModel extends ItemModel
         foreach ($selections as $selection) {
             $fieldId = (int) $selection->id_item_field;
             $valueId = $selection->id_item_field_value !== null ? (int) $selection->id_item_field_value : null;
-            $selection->field_name = MultilingualHelper::resolveLangMap($fieldLabelMaps[$fieldId] ?? []);
-            $selection->value_name = $valueId !== null ? MultilingualHelper::resolveLangMap($valueTextMaps[$valueId] ?? []) : '';
-            $byLine[(int) $selection->id_cart_item][] = $selection;
+            $selection->field_label = MultilingualHelper::resolveLangMap($fieldLabelMaps[$fieldId] ?? []);
+            // What was typed or composed reads by its plugin's words, a choice by its value's name.
+            $selection->value_name = MultilingualHelper::resolveLangMap($selection->value_text)
+                ?: ($valueId !== null ? MultilingualHelper::resolveLangMap($valueTextMaps[$valueId] ?? []) : '');
+            $byLine[(int) $selection->id_cart_item][$fieldId] = $selection;
         }
 
+        // Each line lists what the cart priced it with: a field its product's visibility rules now hide is left out
+        // ({@see ItemConfigurationHelper::visibleRows()}), as the shopper's cart leaves it out. A product the
+        // loader no longer knows is listed as stored.
+        $products = ItemFieldsHelper::getDataForItems(itemIds: array_values(array_unique(array_map(static fn ($l): int => (int) $l->id_item, $lines))));
+
         foreach ($lines as $line) {
-            $line->selections = $byLine[(int) $line->id] ?? [];
+            $stored = $byLine[(int) $line->id] ?? [];
+            $product = $products[(int) $line->id_item] ?? null;
+
+            if ($stored !== [] && $product !== null) {
+                $rows = array_map(static fn (object $selection): array => [
+                    'value_id' => $selection->id_item_field_value !== null ? (int) $selection->id_item_field_value : null,
+                    'payload' => $selection->payload,
+                ], $stored);
+                $stored = array_intersect_key($stored, ItemConfigurationHelper::visibleRows(item: $product, rows: $rows));
+            }
+
+            $line->selections = array_values($stored);
         }
 
         return $lines;
@@ -423,7 +445,7 @@ class CartModel extends ItemModel
      * @param int $quantity The quantity in the popup's box.
      *
      * @return PriceResult|null The line's result, or null when there is no such item or line. A result with no price
-     *                          applying (2.2.2) is answered as it is: ask isPriced() before its figures.
+     *                          applying is answered as it is: ask isPriced() before its figures.
      *
      * @since  2.0.0
      */
@@ -447,10 +469,7 @@ class CartModel extends ItemModel
             $price = ExplicitPriceInstruction::fromStoredColumn($line->custom_unit_price_tax_incl ?? null);
         }
 
-        $order = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-        return $order->priceConfigIn(itemId: $itemId, context: $this->cartPriceContext($cartId), quantity: $quantity, price: $price);
+        return Models::create(OrderModel::class, ['ignore_request' => true])->priceConfigIn(itemId: $itemId, context: $this->cartPriceContext($cartId), quantity: $quantity, price: $price);
     }
 
     /**
@@ -500,6 +519,8 @@ class CartModel extends ItemModel
         $context->email = $customerId > 0 ? (string) $customer->email : '';
         $context->username = $customerId > 0 ? (string) $customer->username : '';
         $context->groups = [];
+        // The customer's profile row (the User screen opens by it, never by the account id).
+        $context->profileId = $customerId > 0 ? $this->profileIdOf($customerId) : 0;
 
         // The groups the cart is priced and decided by: the customer's own and
         // every group above them, and the guest group's where the cart has no
@@ -538,6 +559,27 @@ class CartModel extends ItemModel
     }
 
     /**
+     * The id of the customer profile row that belongs to a Joomla user, 0 when the
+     * account has none yet (a guest's account, or one that never reached the shop).
+     *
+     * @param int $userId The Joomla user id
+     *
+     *
+     * @since  3.0.0
+     */
+    private function profileIdOf(int $userId): int
+    {
+        $db = $this->getDatabase();
+        $query = $db->createQuery()
+            ->select($db->quoteName('id'))
+            ->from($db->quoteName('#__alfa_users'))
+            ->where($db->quoteName('id_user') . ' = :userId')
+            ->bind(':userId', $userId, \Joomla\Database\ParameterType::INTEGER);
+
+        return (int) $db->setQuery($query)->loadResult();
+    }
+
+    /**
      * The statuses a new order may LAND in, for the operator to choose from.
      *
      * The list is the merchant's own published statuses, narrowed by the one
@@ -559,7 +601,7 @@ class CartModel extends ItemModel
                 ->select([$db->quoteName('id'), $db->quoteName('is_initial')])
                 ->from($db->quoteName('#__alfa_orders_statuses'))
                 ->where($db->quoteName('state') . ' = 1')
-                ->order($db->quoteName('ordering') . ' ASC'),
+                ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC'),
         )->loadObjectList() ?: [];
 
         $names = MultilingualHelper::getRecordsByIds(
@@ -730,19 +772,19 @@ class CartModel extends ItemModel
      */
     private function seededItemConfig(int $itemId, ?callable $seedFor = null): ?object
     {
-        $order = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-        return $order ? $order->getSeededItemConfig($itemId, $seedFor) : null;
+        return Models::create(OrderModel::class, ['ignore_request' => true])->getSeededItemConfig($itemId, $seedFor);
     }
 
     /**
      * A live cart line's stored selection, in the SAME shape the product page's
      * request parser produces: the cart twin of
      * {@see ItemFieldsSnapshot::lineSelection()}, which reads the order side's
-     * frozen rows. The split is the same and comes from the same authority:
-     * fields that define combinations are the variant selection, plain values
-     * are option values, and anything a plugin stored is a payload.
+     * frozen rows. The split is the same and comes from the same authority
+     * ({@see ItemFieldsSnapshot::selectionOf()}): fields that define combinations
+     * are the variant selection, plain values are option values, and anything a
+     * plugin stored is a payload. The rows are read as the cart reads them
+     * ({@see CartLineConfiguration::rowsOf()}): a field the product's visibility
+     * rules now hide is left out, so the dialog opens on what the cart priced.
      *
      * @param int $lineId The #__alfa_cart_items row id.
      * @param object $configured The configured item, whose combinations decide the split.
@@ -753,47 +795,13 @@ class CartModel extends ItemModel
      */
     private function lineSeed(int $lineId, object $configured): array
     {
-        $db = $this->getDatabase();
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select([
-                    $db->quoteName('id_item_field'),
-                    $db->quoteName('id_item_field_value'),
-                    $db->quoteName('payload'),
-                ])
-                ->from($db->quoteName('#__alfa_cart_item_fields'))
-                ->where($db->quoteName('id_cart_item') . ' = :line')
-                ->bind(':line', $lineId, ParameterType::INTEGER)
-                ->order($db->quoteName('id') . ' ASC'),
-        );
+        $rows = (new CartLineConfiguration(new CartRepository($this->getDatabase())))->rowsOf($configured, $lineId);
 
-        $variantFieldIds = ItemFieldsSnapshot::variantFieldIds(item: $configured);
-
-        $selection = [];
-        $optionValueIds = [];
-        $payloads = [];
-
-        foreach ($db->loadObjectList() ?: [] as $row) {
-            $fieldId = (int) $row->id_item_field;
-
-            if ($row->payload !== null) {
-                $payloads[$fieldId] = $row->payload;
-            } elseif (isset($variantFieldIds[$fieldId])) {
-                $selection[$fieldId] = (int) $row->id_item_field_value;
-            } else {
-                $optionValueIds[$fieldId] = (int) $row->id_item_field_value;
-            }
-        }
-
-        return [
-            'selection' => $selection,
-            'optionValueIds' => $optionValueIds,
-            'payloads' => $payloads,
-        ];
+        return ItemFieldsSnapshot::selectionOf(item: $configured, rows: $rows);
     }
 
     /**
-     * The priced snapshot the builder renders its Items tab from: the SAME
+     * The priced snapshot the builder renders its Items section from: the SAME
      * authoritative reading the request seam returns, built for the cart's own
      * customer with this operator as actor.
      *

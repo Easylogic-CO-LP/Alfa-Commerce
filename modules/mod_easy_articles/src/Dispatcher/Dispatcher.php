@@ -95,7 +95,7 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     private function registerAssets(Registry $params, int $moduleId): void
     {
-        $wa = $this->app->getDocument()->getWebAssetManager();
+        $wa = EasyArticlesHelper::webApplication($this->app)->getDocument()->getWebAssetManager();
 
         $wa->getRegistry()->addExtensionRegistryFile('mod_easy_articles');
 
@@ -107,15 +107,17 @@ class Dispatcher extends AbstractModuleDispatcher
                 ->useScript('mod_easy_articles.keen-slider');
         }
 
-        // Every tab's gap and grid columns, on wide screens and at the module's two widths.
-        $wa->addInlineStyle(EasyArticlesHelper::responsiveCss(moduleId: $moduleId, params: $params, groups: $this->groups));
-
-        // The cards: what every place (a tab) sets, on every screen and per breakpoint.
-        // For every tab, fetched yet or not, so one opened later is styled.
-        $cards = EasyArticlesHelper::lookCss(moduleId: $moduleId, params: $params, groups: $this->groups);
-
-        if ($cards !== '') {
-            $wa->addInlineStyle($cards);
+        // On every screen of the module's list: every tab's gap and grid columns, where a slider goes without its
+        // arrows or its dots, then the cards, what every place (a tab) sets. For every tab, fetched yet or not, so
+        // one opened later is styled.
+        foreach ([
+            EasyArticlesHelper::responsiveCss(moduleId: $moduleId, params: $params, groups: $this->groups),
+            EasyArticlesHelper::sliderCss(moduleId: $moduleId, params: $params),
+            EasyArticlesHelper::lookCss(moduleId: $moduleId, params: $params, groups: $this->groups),
+        ] as $css) {
+            if ($css !== '') {
+                $wa->addInlineStyle($css);
+            }
         }
 
         // Only what the merchant actually set. An unconditional declaration here would
@@ -154,8 +156,7 @@ class Dispatcher extends AbstractModuleDispatcher
                 ':is(:root[data-theme="dark"],:root[data-theme-default="dark"]:not([data-theme])) '
                 . '.mod-easy-articles-' . $moduleId . '{' . $css . '}'
                 . '@media (prefers-color-scheme:dark){'
-                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme]),'
-                . ':root:not([data-theme]):not([data-theme-default])) '
+                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme])) '
                 . '.mod-easy-articles-' . $moduleId . '{' . $css . '}}',
             );
         }

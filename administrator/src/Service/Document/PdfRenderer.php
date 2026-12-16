@@ -11,8 +11,11 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Setup\BundledLibraries;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use RuntimeException;
+use Throwable;
 
 /**
  * PdfRenderer: on-demand PDF rendering for sales documents.
@@ -25,7 +28,7 @@ use RuntimeException;
  * The pipeline is the ONE rendering definition: the same HTML
  * DocumentRenderer produces for the print view is fed to the dompdf
  * library (lib_dompdf), which ships with Alfa Commerce as a Joomla library
- * with the four libraries it needs ({@see self::LIBRARIES}); Joomla's
+ * with the four libraries it needs ({@see BundledLibraries::PDF}); Joomla's
  * autoloader loads their classes. The only disk usage is dompdf's own font
  * cache under Joomla's tmp directory.
  *
@@ -34,23 +37,6 @@ use RuntimeException;
 final class PdfRenderer
 {
     /**
-     * The Joomla libraries a PDF needs, each by its library name with one class of it: dompdf and the four
-     * libraries it builds on, installed with Alfa Commerce (alfa.xml). The setup checklist's row and the renderer
-     * ask for each of these classes, so a library someone removed is named before anything is rendered.
-     *
-     * @var array<string, string>
-     *
-     * @since  2.2.1
-     */
-    public const LIBRARIES = [
-        'dompdf' => \Dompdf\Dompdf::class,
-        'php-font-lib' => \FontLib\Font::class,
-        'php-svg-lib' => \Svg\Document::class,
-        'masterminds/html5' => \Masterminds\HTML5::class,
-        'sabberworm/php-css-parser' => \Sabberworm\CSS\Parser::class,
-    ];
-
-    /**
      * Render a document to PDF bytes.
      *
      * @param int $documentId The document id (any status; voided documents
@@ -58,15 +44,17 @@ final class PdfRenderer
      *
      * @return string Raw PDF bytes.
      *
-     * @throws PdfLibraryMissingException When lib_dompdf, or a library it needs, is not installed, asked first:
-     *                                    nothing is rendered for a PDF that cannot be made.
+     * @throws PdfLibraryMissingException When lib_dompdf, or a library it needs, is missing or disabled, asked first
+     *                                    ({@see BundledLibraries::available()}, which answers a failed reading of the
+     *                                    libraries as not available): nothing is rendered for a PDF that cannot be
+     *                                    made, and no database message reaches the caller.
      * @throws RuntimeException When the document is missing or rendering fails.
      *
      * @since  2.0.0
      */
     public static function pdfBytes(int $documentId): string
     {
-        if (!self::libraryInstalled()) {
+        if (!BundledLibraries::available(libraries: BundledLibraries::PDF)) {
             throw new PdfLibraryMissingException();
         }
 
@@ -97,6 +85,30 @@ final class PdfRenderer
         }
 
         return $bytes;
+    }
+
+    /**
+     * What staff read of a PDF that was not made, on the screens and over the REST API: the PDF library is missing, the
+     * document's own refusal (it is gone), or that it failed. A failure goes to the documents log, where the sentence
+     * sends staff: its text names the library's files and the server's folders.
+     *
+     * @param Throwable $failure What {@see self::pdfBytes()} threw.
+     *
+     * @since  3.0.0
+     */
+    public static function refusalText(Throwable $failure): string
+    {
+        if ($failure instanceof PdfLibraryMissingException) {
+            return Text::_('COM_ALFA_DOCUMENT_PDF_LIBRARY_MISSING');
+        }
+
+        $refused = DocumentRefusedException::in($failure);
+
+        if ($refused === null) {
+            DocumentWords::log($failure);
+        }
+
+        return $refused?->operatorText() ?? Text::_('COM_ALFA_DOCUMENT_PDF_FAILED');
     }
 
     /**
@@ -134,22 +146,5 @@ final class PdfRenderer
         }
 
         return $dir;
-    }
-
-    /**
-     * Whether a PDF can be made here: every library of {@see self::LIBRARIES} is installed, each asked for its
-     * class through Joomla's autoloader. The setup checklist asks the same question.
-     *
-     * @since  2.2.1
-     */
-    public static function libraryInstalled(): bool
-    {
-        foreach (self::LIBRARIES as $class) {
-            if (!class_exists($class)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

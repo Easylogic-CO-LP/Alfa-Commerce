@@ -78,10 +78,11 @@ final class RecognizeKey
      * {@see self::mint()} is this plus the cookie, for the visitor whose browser
      * the key is actually about.
      *
-     * The randomness is the key; the address, the agent and the clock are
-     * stirred in so that two callers who hit the same seed still differ. It is
-     * hashed to a fixed 64 hex characters because the column is char(64) and the
-     * shape is what the read path checks.
+     * The key is 32 bytes from the system's secure random source, written as
+     * the 64 hex characters the char(64) column holds and the read path checks.
+     * Nothing about the visitor goes into it: the address, the browser and the
+     * clock are known to anyone who sees the request, so they add no secrecy,
+     * and two callers drawing 256 random bits do not draw the same ones.
      *
      * @return string The new key.
      *
@@ -89,13 +90,7 @@ final class RecognizeKey
      */
     public function generate(): string
     {
-        return hash('sha256', \sprintf(
-            '%s_%s_%s_%s',
-            bin2hex(random_bytes(16)),
-            $this->input->server->getString('REMOTE_ADDR', ''),
-            substr(md5($this->input->server->getString('HTTP_USER_AGENT', '')), 0, 10),
-            time(),
-        ));
+        return bin2hex(random_bytes(32));
     }
 
     /**

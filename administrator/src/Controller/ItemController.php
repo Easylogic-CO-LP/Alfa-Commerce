@@ -14,31 +14,50 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
-use Alfa\Component\Alfa\Administrator\Event\ItemFields\ExecuteFieldActionEvent;
-use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
+use Alfa\Component\Alfa\Administrator\Field\SectionvariablesField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
-use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
-use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\ItemModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockStateChanged;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryCommands;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryReservedFloorException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldActions;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PricePreview;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
-use Alfa\Component\Alfa\Site\Service\Pricing\UnsavedItem;
-use InvalidArgumentException;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\View\Item\HtmlView as ItemHtmlView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Log\Log;
@@ -50,6 +69,8 @@ use Joomla\CMS\Versioning\VersionableControllerTrait;
 use Joomla\Database\Exception\ConnectionFailureException;
 use Joomla\Database\Exception\ExecutionFailureException;
 use Joomla\Database\ParameterType;
+use mysqli_sql_exception;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -64,6 +85,7 @@ class ItemController extends FormController
     use HasFormPermissions;
     use HasFailedCopyRedirect;
     use HasInlineEditTrait;
+    use JsonRefusalTrait;
 
     /**
      * Base table backing the inline quick-edit endpoints.
@@ -107,13 +129,17 @@ class ItemController extends FormController
     protected $view_list = 'items';
 
     /**
-     * Carry the stock editor's raw figures into the validated data.
+     * Carry the stock editor's raw figures into the validated data, and store the price rows' periods as UTC.
      *
      * The per-location figures and their baselines are not declared form fields,
      * so validation drops them, and the declared plain figure comes back filtered.
      * A failed save keeps the validated data as the form's post; copied raw here,
      * the redisplayed form shows exactly what the operator typed, with the
      * baselines of its first rendering, so the next save still sees the change.
+     *
+     * The price rows are posted inside one field, so Joomla's filtering never reaches a row's calendar dates: they
+     * arrive as typed, in the operator's time zone, and are turned into the stored UTC values here, the one place the
+     * item screen's post passes and the REST API's does not.
      *
      * @param BaseDatabaseModel $model The item model.
      * @param array $validData The validated form data.
@@ -132,7 +158,49 @@ class ItemController extends FormController
             }
         }
 
+        $prices = self::postedPriceRows(rows: $validData['prices'] ?? null, form: \is_array($raw) ? $raw : []);
+
+        if ($prices !== null) {
+            $validData['prices'] = $prices;
+        }
+
         return parent::preSaveHook(model: $model, validData: $validData);
+    }
+
+    /**
+     * Posted price rows with their periods as the table stores them: typed in the operator's time zone, stored as UTC.
+     *
+     * @param array $rows The posted rows.
+     *
+     * @return array The rows.
+     *
+     * @since  3.0.0
+     */
+    private static function storedPriceRows(array $rows): array
+    {
+        return array_map(static fn ($row) => \is_array($row) ? PriceRowDates::stored(row: $row) : $row, $rows);
+    }
+
+    /**
+     * The product's own price rows a form posts, as the save writes them: its rows, their periods stored as UTC; none at
+     * all when its editor was on the page and held no row (the editor's presence marker, prices_posted), so the save
+     * removes every row; null when the form had no editor, so the save keeps them. The product form and the items
+     * list's price window read their post by this one rule; a REST or code write that leaves prices out keeps them.
+     *
+     * @param mixed $rows The rows posted: the validated field's value, or the form's as posted.
+     * @param array $form The form as posted (jform).
+     *
+     * @return array|null The rows to write; null to keep the stored ones.
+     *
+     * @since  3.0.0
+     */
+    private static function postedPriceRows(mixed $rows, array $form): ?array
+    {
+        if (\is_array($rows)) {
+            return self::storedPriceRows(rows: $rows);
+        }
+
+        return (string) ($form['prices_posted'] ?? '') === '1' ? [] : null;
     }
 
     /**
@@ -160,8 +228,7 @@ class ItemController extends FormController
         }
 
         // Set the model
-        /** @var \Joomla\Component\Content\Administrator\Model\ArticleModel $model */
-        $model = $this->getModel('Item', 'Administrator', []);
+        $model = Models::of($this->getModel('Item', 'Administrator', []), ItemModel::class);
 
         return parent::batch($model);
     }
@@ -185,9 +252,9 @@ class ItemController extends FormController
      */
     public function inlineLoad(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $id = RequestScalar::int($this->input, 'id');
             $field = RequestScalar::cmd($this->input, 'element');
 
@@ -210,11 +277,36 @@ class ItemController extends FormController
                 return;
             }
 
-            if ($field === 'sku') {
-                // Variants carry their own SKU; the item-level one is inert
-                // once they exist, so it must not be offered for editing.
-                $this->assertItemHasNoCombinations(itemId: $id);
+            if ($field === 'sku' && $this->countCombinations(itemId: $id) > 0) {
+                // Variants carry their own SKU; the item-level one is inert once they exist, so the editor offers the
+                // variants' SKUs, one box each, as the per-location stock editor offers a box per location.
+                $variants = $this->inlineSkuVariants(itemId: $id);
+                $placeholder = trim((string) $this->loadItemColumn(itemId: $id, column: 'sku'));
+                $layouts = ['component' => 'com_alfa', 'client' => 1];
 
+                $inner = LayoutHelper::render(
+                    'inline.skus',
+                    [
+                        'variants' => array_map(static fn (object $variant): array => [
+                            'id' => (int) $variant->id,
+                            'label' => (string) $variant->label,
+                            'sku' => (string) $variant->sku,
+                        ], $variants),
+                        'placeholder' => $placeholder !== '' ? $placeholder : '-',
+                        'hint' => Text::_('COM_ALFA_INLINE_SKU_VARIANTS_HINT'),
+                    ],
+                    null,
+                    $layouts,
+                );
+
+                $this->sendInlineJson(true, '', [
+                    'html' => LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts),
+                ]);
+
+                return;
+            }
+
+            if ($field === 'sku') {
                 $this->sendInlineJson(true, '', [
                     'html' => $this->renderInlineScalarEditor(
                         value:     (string) $this->loadItemColumn(itemId: $id, column: 'sku'),
@@ -227,45 +319,43 @@ class ItemController extends FormController
                 return;
             }
 
-            if ($field === 'stock') {
-                $this->assertStockInlineEditable(itemId: $id);
+            // The stock, the last of INLINE_FIELDS.
+            $this->assertStockInlineEditable(itemId: $id);
 
-                $availability = new InventoryAvailabilityService();
-                $locations = $availability->locationBreakdown(itemId: $id);
+            $availability = new InventoryAvailabilityService();
+            $locations = $availability->locationBreakdown(itemId: $id);
 
-                if ($locations === []) {
-                    throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NO_LOCATION'));
-                }
-
-                $base = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
-
-                // Each input carries its rendered figure as its baseline, so the save
-                // below only acts on the figures the operator actually changed.
-                $inner = LayoutHelper::render(
-                    'inline.locations',
-                    [
-                        'locations' => $locations,
-                        'single' => \count($locations) <= 1,
-                        'hint' => Text::sprintf(
-                            'COM_ALFA_INLINE_STOCK_HINT',
-                            InventoryAvailabilityService::formatQuantity(
-                                value: $availability->availability(itemId: $id)['salable'],
-                            ),
-                        ),
-                    ],
-                    $base,
-                );
-
-                $this->sendInlineJson(true, '', [
-                    'html' => LayoutHelper::render('inline.editor', ['inner' => $inner], $base),
-                ]);
-
-                return;
+            if ($locations === []) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NO_LOCATION'));
             }
 
-            throw new RuntimeException(Text::_('COM_ALFA_INLINE_UNSUPPORTED_FIELD'));
+            $layouts = ['component' => 'com_alfa', 'client' => 1];
+
+            // Each input carries its rendered figure as its baseline, so the save
+            // below only acts on the figures the operator actually changed.
+            $inner = LayoutHelper::render(
+                'inline.locations',
+                [
+                    'locations' => $locations,
+                    'single' => \count($locations) <= 1,
+                    'hint' => Text::sprintf(
+                        'COM_ALFA_INLINE_STOCK_HINT',
+                        InventoryAvailabilityService::formatQuantity(
+                            value: $availability->availability(itemId: $id)['salable'],
+                        ),
+                    ),
+                ],
+                null,
+                $layouts,
+            );
+
+            $this->sendInlineJson(true, '', [
+                'html' => LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts),
+            ]);
+
+            return;
         } catch (Throwable $e) {
-            $this->sendInlineJson(false, $e->getMessage());
+            $this->sendInlineJson(false, ErrorText::of($e));
         }
     }
 
@@ -279,9 +369,9 @@ class ItemController extends FormController
      */
     public function inlineSave(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $payload = $this->readInlineJsonBody();
             $id = (int) ($payload['id'] ?? 0);
             $field = (string) ($payload['field'] ?? '');
@@ -310,25 +400,28 @@ class ItemController extends FormController
                         field:         $field,
                         values:        \is_array($values) ? $values : [],
                         aliasFields:   MultilingualAliasConfig::FIELDS[self::INLINE_TABLE],
-                        aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE] ?? [],
+                        aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE],
                     );
                 } finally {
                     ProjectionManager::rebuildChanged(change: $change);
                 }
 
-                $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $display]);
+                $this->sendInlineSaved(entity: 'item', id: $id, display: $display);
+
+                return;
+            }
+
+            if ($field === 'sku' && $this->countCombinations(itemId: $id) > 0) {
+                $this->sendInlineSaved(entity: 'item', id: $id, display: $this->saveInlineVariantSkus(itemId: $id, payload: $payload));
 
                 return;
             }
 
             if ($field === 'sku') {
-                $this->assertItemHasNoCombinations(itemId: $id);
-
                 // An identifier, never markup: tags are stripped outright rather
                 // than reusing the form's safehtml, which would let them reach
-                // order-line snapshots. No uniqueness check: the column has no
-                // unique key and the edit form declares none, so the inline path
-                // must not be stricter than the screen it shortcuts.
+                // order-line snapshots. A SKU names one product or variant: the
+                // registry refuses one another unit holds, as the item save does.
                 $value = trim(InputFilter::getInstance()->clean((string) ($payload['value'] ?? ''), 'string'));
 
                 if (mb_strlen($value) > self::SKU_MAX_LENGTH) {
@@ -346,6 +439,10 @@ class ItemController extends FormController
                 // item is marked first under its lock and rebuilt after the write.
                 $change = ProjectionManager::markChange(itemId: $id);
 
+                // The row and the registry in one transaction: a SKU in use leaves both as they were.
+                $skusBefore = SkuIndex::skusOf(itemId: $id);
+                $db->transactionStart(true);
+
                 try {
                     // A targeted three-column UPDATE, never Table::store(): stock and
                     // available_quantity on this row are service-maintained caches and
@@ -362,227 +459,199 @@ class ItemController extends FormController
                             ->bind(':modifiedBy', $userId, ParameterType::INTEGER)
                             ->bind(':id', $id, ParameterType::INTEGER),
                     )->execute();
+
+                    SkuIndex::keep(itemId: $id, before: $skusBefore);
+                    TransactionState::commitLevel(db: $db);
+                } catch (Throwable $e) {
+                    TransactionState::rollBackLevel(db: $db, failure: $e);
+
+                    throw $e;
                 } finally {
                     ProjectionManager::rebuildChanged(change: $change);
                 }
 
-                $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $value]);
+                $this->sendInlineSaved(entity: 'item', id: $id, display: $value);
 
                 return;
             }
 
-            if ($field === 'stock') {
-                $posted = $payload['values'] ?? null;
-                $baselines = $payload['baselines'] ?? null;
+            // The stock, the last of INLINE_FIELDS.
+            $posted = $payload['values'] ?? null;
+            $baselines = $payload['baselines'] ?? null;
 
-                if (!\is_array($posted) || $posted === []) {
+            if (!\is_array($posted) || $posted === []) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
+            }
+
+            // Re-derived server-side: the cell's marker only decides whether a
+            // pencil appears, it never decides whether a write is allowed.
+            $this->assertStockInlineEditable(itemId: $id);
+
+            $availability = new InventoryAvailabilityService();
+            $offered = [];
+
+            // Offered location id => its title, for the refusal texts.
+            foreach ($availability->locationBreakdown(itemId: $id) as $row) {
+                $offered[(int) $row['location_id']] = (string) $row['title'];
+            }
+
+            // THE WHOLE PAYLOAD IS CHECKED BEFORE ANYTHING MOVES. Every posted
+            // figure must come with the figure the editor rendered for it: a
+            // figure equal to its baseline is one the operator left alone, and
+            // leaving it alone must not undo a movement that happened while the
+            // editor was open. "Equal" is decided at display precision, the
+            // precision the baseline was rendered at.
+            $targets = [];
+
+            foreach ($posted as $rawLocation => $rawValue) {
+                $locationId = (int) $rawLocation;
+
+                // A location the editor never offered is not a location this
+                // request may write to, whatever the client posted.
+                if ($locationId <= 0 || !isset($offered[$locationId])) {
+                    throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE'));
+                }
+
+                $raw = \is_scalar($rawValue) ? trim((string) $rawValue) : '';
+                $baseline = \is_array($baselines) && \array_key_exists($rawLocation, $baselines)
+                    && \is_scalar($baselines[$rawLocation])
+                    ? trim((string) $baselines[$rawLocation])
+                    : '';
+
+                if ($raw === '' || !is_numeric($raw) || $baseline === '' || !is_numeric($baseline)) {
                     throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
                 }
 
-                // Re-derived server-side: the cell's marker only decides whether a
-                // pencil appears, it never decides whether a write is allowed.
-                $this->assertStockInlineEditable(itemId: $id);
-
-                $availability = new InventoryAvailabilityService();
-                $offered = [];
-
-                // Offered location id => its title, for the refusal texts.
-                foreach ($availability->locationBreakdown(itemId: $id) as $row) {
-                    $offered[(int) $row['location_id']] = (string) $row['title'];
+                if (
+                    InventoryAvailabilityService::formatQuantity(value: (float) $raw)
+                    === InventoryAvailabilityService::formatQuantity(value: (float) $baseline)
+                ) {
+                    continue;
                 }
 
-                // THE WHOLE PAYLOAD IS CHECKED BEFORE ANYTHING MOVES. Every posted
-                // figure must come with the figure the editor rendered for it: a
-                // figure equal to its baseline is one the operator left alone, and
-                // leaving it alone must not undo a movement that happened while the
-                // editor was open. "Equal" is decided at display precision, the
-                // precision the baseline was rendered at.
-                $targets = [];
+                $targets[$locationId] = (float) $raw;
+            }
 
-                foreach ($posted as $rawLocation => $rawValue) {
-                    $locationId = (int) $rawLocation;
+            $applied = 0;
 
-                    // A location the editor never offered is not a location this
-                    // request may write to, whatever the client posted.
-                    if ($locationId <= 0 || !isset($offered[$locationId])) {
-                        throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE'));
-                    }
+            // EVERY REFUSAL THAT CAN BE KNOWN IS FOUND BEFORE THE FIRST WRITE: a
+            // figure that would add stock at a disabled location, one below the
+            // floor, one that would lower a location's stock below what open
+            // orders have reserved there (or lower it at all while it is already
+            // below them), or a product whose figures have no stock records
+            // behind them (or which is held until they are repaired) refuses the
+            // whole correction, and nothing moves. ONE CORRECTION, ALL OR NOTHING:
+            // a changed figure is an absolute target the kernel converges the
+            // locked record to, one command per location, so the ledger keeps
+            // saying WHERE; a refusal the checks could not foresee (a location
+            // disabled, stock moved or reserved in between) rolls back every
+            // location already converged.
+            $refusals = [];
 
-                    $raw = \is_scalar($rawValue) ? trim((string) $rawValue) : '';
-                    $baseline = \is_array($baselines) && \array_key_exists($rawLocation, $baselines)
-                        && \is_scalar($baselines[$rawLocation])
-                        ? trim((string) $baselines[$rawLocation])
-                        : '';
-
-                    if ($raw === '' || !is_numeric($raw) || $baseline === '' || !is_numeric($baseline)) {
-                        throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
-                    }
-
-                    if (
-                        InventoryAvailabilityService::formatQuantity(value: (float) $raw)
-                        === InventoryAvailabilityService::formatQuantity(value: (float) $baseline)
-                    ) {
-                        continue;
-                    }
-
-                    $targets[$locationId] = (float) $raw;
-                }
-
-                $inventory = new InventoryService();
-                $applied = 0;
-
-                // EVERY REFUSAL THAT CAN BE KNOWN IS FOUND BEFORE THE FIRST WRITE: a
-                // figure that would add stock at a disabled location, one below the
-                // floor, one that would lower a location's stock below what open
-                // orders have reserved there (or lower it at all while it is already
-                // below them), or a product whose figures have no stock records
-                // behind them (or which is held until they are repaired) refuses the
-                // whole correction, and nothing moves.
-                $refusals = $targets === [] ? [] : $this->inlineTargetRefusals(
-                    problems: $inventory->validateTargets(
-                        itemId:        $id,
-                        combinationId: null,
-                        targets:       $targets,
-                        assumeTracked: false,
-                    ),
-                    titles:   $offered,
-                );
-
-                if ($targets !== [] && $refusals === []) {
-                    $db = Factory::getContainer()->get('DatabaseDriver');
-                    $locationId = 0;
-                    $context = new InventoryContext(
+            if ($targets !== []) {
+                $correction = InventoryCommands::adjust()
+                    ->source(type: 'catalog_edit', id: $id)
+                    ->by(context: new InventoryContext(
                         userId: (int) $this->app->getIdentity()->id,
                         note:   Text::_('COM_ALFA_INLINE_STOCK_NOTE'),
+                    ));
+
+                foreach ($targets as $locationId => $target) {
+                    $correction->set(itemId: $id, combinationId: null, locationId: $locationId, quantity: $target);
+                }
+
+                $outcome = $correction->apply();
+                $applied = $outcome->operations();
+                $refusals = $outcome->problems === [] ? [] : $this->inlineTargetRefusals(problems: $outcome->problemsAsStated(), titles: $offered);
+                $e = $outcome->failure;
+
+                if ($outcome->unapplied || $e !== null) {
+                    $locationId = (int) (array_keys($targets)[(int) $outcome->failedLine] ?? 0);
+
+                    // Null means the kernel found no stock unit to converge: the
+                    // product was archived, grew variants or stopped tracking since
+                    // the gate ran. Read after the rollback, the product's state is
+                    // the one the kernel judged, so an archived product is refused
+                    // with the reason the dry run gives it.
+                    $message = ($e !== null ? ErrorText::of($e) : null) ?? (CombinationState::isCurrent(state: $this->loadItemColumn(itemId: $id, column: 'state'))
+                        ? Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE')
+                        : Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED'));
+
+                    // The detail goes to the component log; the merchant gets the
+                    // reason in the back office's words where one exists.
+                    Log::add(
+                        entry: sprintf(
+                            'Inline stock correction refused for item %d at location %d, nothing applied: %s',
+                            $id,
+                            $locationId,
+                            $e !== null ? ErrorText::of($e) : 'the product is archived, has variants now or no longer tracks stock',
+                        ),
+                        priority: Log::WARNING,
+                        category: 'com_alfa.inventory',
                     );
 
-                    // ONE CORRECTION, ALL OR NOTHING. The product's stock records are
-                    // locked first; a refusal the checks above could not foresee (a
-                    // location disabled, stock moved or reserved in between) rolls back
-                    // every location already converged.
-                    $db->transactionStart(true);
-
-                    try {
-                        $inventory->lockItemStock(itemId: $id);
-
-                        foreach ($targets as $locationId => $target) {
-                            // A changed figure is an absolute target: the kernel converges
-                            // the locked record to it, so two saves of the same figure move
-                            // the stock once. One command per location, so the ledger keeps
-                            // saying WHERE.
-                            $operation = $inventory->adjustTo(
-                                itemId:        $id,
-                                combinationId: null,
-                                locationId:    $locationId,
-                                target:        $target,
-                                sourceType:    'catalog_edit',
-                                sourceId:      $id,
-                                context:       $context,
-                            );
-
-                            // Null means the kernel found no stock unit to converge: the
-                            // product was archived, grew variants or stopped tracking since
-                            // the gate ran. Read in this transaction, the product's state is
-                            // the one the kernel judged, so an archived product is refused
-                            // with the reason the dry run gives it.
-                            if ($operation === null) {
-                                throw new RuntimeException(
-                                    CombinationState::isCurrent(state: $this->loadItemColumn(itemId: $id, column: 'state'))
-                                        ? Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE')
-                                        : Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED'),
-                                );
-                            }
-
-                            if (($operation['operation_id'] ?? null) !== null) {
-                                $applied++;
-                            }
-                        }
-
-                        // The adjustments' events are announced once this commits.
-                        TransactionState::commitLevel(db: $db);
-                    } catch (Throwable $e) {
-                        // Closes the whole correction, after a deadlock too, and
-                        // discards what it would have announced.
-                        TransactionState::rollBackLevel(db: $db, failure: $e);
-                        $applied = 0;
-
-                        // The detail goes to the component log; the merchant gets the
-                        // reason in the back office's words where one exists.
-                        Log::add(
-                            entry: sprintf(
-                                'Inline stock correction refused for item %d at location %d, nothing applied: %s',
-                                $id,
-                                $locationId,
-                                $e->getMessage(),
-                            ),
-                            priority: Log::WARNING,
-                            category: 'com_alfa.inventory',
-                        );
-
-                        $refusals[] = match (true) {
-                            // Stock reserved at a location while the correction waited for
-                            // its lock: the figures read under that lock, in the dry run's words.
-                            $e instanceof InventoryReservedFloorException => $e->operatorMessage(),
-                            // Stock figures with no stock records behind them: nothing may
-                            // move until the figures are repaired on the audit page.
-                            $e instanceof InventoryIntegrityException => self::ledgerMissingMessage(exception: $e),
-                            // The product was archived, or stopped tracking stock, while
-                            // waiting for its lock: an archived one with the dry run's reason.
-                            $e instanceof InventoryUnitException => $e->reason === InventoryUnitException::ITEM_ARCHIVED
-                                ? Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED')
-                                : Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE'),
-                            default => $e->getMessage(),
-                        };
-                    }
+                    $refusals[] = match (true) {
+                        $e === null => $message,
+                        // Stock reserved at a location while the correction waited for
+                        // its lock: the figures read under that lock, in the dry run's words.
+                        $e instanceof InventoryReservedFloorException => $e->operatorMessage(),
+                        // Stock figures with no stock records behind them: nothing may
+                        // move until the figures are repaired on the audit page.
+                        $e instanceof InventoryIntegrityException => self::ledgerMissingMessage(exception: $e),
+                        // The product was archived, or stopped tracking stock, while
+                        // waiting for its lock: an archived one with the dry run's reason.
+                        $e instanceof InventoryUnitException => $e->reason === InventoryUnitException::ITEM_ARCHIVED
+                            ? Text::_('COM_ALFA_ITEM_STOCK_REASON_ARCHIVED')
+                            : Text::_('COM_ALFA_INLINE_STOCK_NOT_EDITABLE'),
+                        default => ErrorText::of($e),
+                    };
                 }
+            }
 
-                $refusals = array_values(array_unique($refusals));
+            $refusals = array_values(array_unique($refusals));
 
-                // Read back the column the list's Stock cell shows (the stock
-                // projection the inventory service keeps with the stock records), so
-                // the cell agrees with the refreshed Available cell beside it. Never
-                // echo the input, which a concurrent movement may already have shifted.
-                $fresh = InventoryAvailabilityService::formatQuantity(
-                    value: (float) ($this->loadItemColumn(itemId: $id, column: 'stock') ?? 0.0),
-                );
+            // Read back the column the list's Stock cell shows (the stock
+            // projection the inventory service keeps with the stock records), so
+            // the cell agrees with the refreshed Available cell beside it. Never
+            // echo the input, which a concurrent movement may already have shifted.
+            $fresh = InventoryAvailabilityService::formatQuantity(
+                value: (float) ($this->loadItemColumn(itemId: $id, column: 'stock') ?? 0.0),
+            );
 
-                // Available is DERIVED from the figure just written, so it goes
-                // stale the moment stock moves. Ship the re-rendered cell with
-                // every outcome, including a refusal, where the row must fall
-                // back to what the product's figures say now, as the list does.
-                $refresh = ['availability' => $this->renderAvailabilityCell(itemId: $id)];
+            // Available is DERIVED from the figure just written, so it goes
+            // stale the moment stock moves. Ship the re-rendered cell with
+            // every outcome, including a refusal, where the row must fall
+            // back to what the product's figures say now, as the list does.
+            $refresh = ['availability' => ItemListCells::availability(itemId: $id)];
 
-                if ($refusals !== []) {
-                    $this->sendInlineJson(
-                        false,
-                        Text::sprintf('COM_ALFA_INLINE_STOCK_REFUSED', implode('; ', $refusals)),
-                        ['display' => $fresh, 'refresh' => $refresh],
-                    );
-
-                    return;
-                }
-
-                if ($applied === 0) {
-                    $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_STOCK_UNCHANGED'), [
-                        'display' => $fresh,
-                        'refresh' => $refresh,
-                    ]);
-
-                    return;
-                }
-
+            if ($refusals !== []) {
                 $this->sendInlineJson(
-                    true,
-                    Text::sprintf('COM_ALFA_INLINE_STOCK_SAVED', $fresh),
+                    false,
+                    StaffWords::carry('COM_ALFA_INLINE_STOCK_REFUSED', StaffWords::read(StaffWords::together(...$refusals))),
                     ['display' => $fresh, 'refresh' => $refresh],
                 );
 
                 return;
             }
 
-            throw new RuntimeException(Text::_('COM_ALFA_INLINE_UNSUPPORTED_FIELD'));
+            if ($applied === 0) {
+                $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_STOCK_UNCHANGED'), [
+                    'display' => $fresh,
+                    'refresh' => $refresh,
+                ]);
+
+                return;
+            }
+
+            $this->sendInlineJson(
+                true,
+                Text::sprintf('COM_ALFA_INLINE_STOCK_SAVED', $fresh),
+                ['display' => $fresh, 'refresh' => $refresh],
+            );
+
+            return;
         } catch (Throwable $e) {
-            $this->sendInlineJson(false, $e->getMessage());
+            $this->sendInlineJson(false, ErrorText::of($e));
         }
     }
 
@@ -606,7 +675,7 @@ class ItemController extends FormController
         int $maxlength = 0,
         string $hint = '',
     ): string {
-        $base = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+        $layouts = ['component' => 'com_alfa', 'client' => 1];
 
         $inner = LayoutHelper::render(
             'inline.text',
@@ -617,108 +686,11 @@ class ItemController extends FormController
                 'maxlength' => $maxlength,
                 'hint' => $hint,
             ],
-            $base,
+            null,
+            $layouts,
         );
 
-        return LayoutHelper::render('inline.editor', ['inner' => $inner], $base);
-    }
-
-    /**
-     * Re-render the row's Available cell through the SAME layout the list uses,
-     * so a quick stock edit does not leave a derived figure contradicting the
-     * one just saved.
-     *
-     * Server-rendered rather than assembled in JS: the cell's badge rules are
-     * policy (low / backorder / out of stock / missing stock records / safety
-     * stock), and a second implementation in the browser is a second place for
-     * them to go wrong. The row facts are selected with the same expressions the
-     * items list uses, so the refreshed cell and the listed one agree: the figure
-     * is the product's salable projection, only combinations still in the
-     * catalogue make it a product with combinations (an archived one is kept only
-     * as the stock identity of order history), and a plain product's figure is
-     * judged against the smallest quantity its quantity rules let the cart sell.
-     *
-     * @param int $itemId The product.
-     *
-     * @return string The cell markup.
-     *
-     * @since  2.0.0
-     */
-    private function renderAvailabilityCell(int $itemId): string
-    {
-        $db = Factory::getContainer()->get('DatabaseDriver');
-
-        $row = $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName([
-                    'a.manage_stock', 'a.available_quantity', 'a.stock_low', 'a.min_qty', 'a.backorder',
-                    'a.quantity_min', 'a.quantity_step', 'a.quantity_max',
-                ]))
-                ->select(InventoryAvailabilityService::ledgerMissingSql(alias: 'a') . ' AS ' . $db->quoteName('ledger_missing'))
-                ->select(
-                    '(SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_item_combinations', 'cc')
-                    . ' WHERE ' . $db->quoteName('cc.item_id') . ' = ' . $db->quoteName('a.id')
-                    . ' AND ' . CombinationState::currentSql(column: $db->quoteName('cc.state'))
-                    . ') AS ' . $db->quoteName('combination_count'),
-                )
-                ->select(
-                    '(SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_item_combinations', 'tu')
-                    . ' WHERE ' . $db->quoteName('tu.item_id') . ' = ' . $db->quoteName('a.id')
-                    . ' AND ' . CombinationState::currentSql(column: $db->quoteName('tu.state'))
-                    . ' AND COALESCE(' . $db->quoteName('tu.manage_stock') . ', ' . $db->quoteName('a.manage_stock')
-                    . ', 0) = 1) AS ' . $db->quoteName('tracked_units'),
-                )
-                ->from($db->quoteName(self::INLINE_TABLE, 'a'))
-                ->where($db->quoteName('a.id') . ' = :id')
-                ->bind(':id', $itemId, ParameterType::INTEGER),
-        )->loadObject();
-
-        $hasVariants = (int) ($row->combination_count ?? 0) > 0;
-
-        // The smallest quantity the cart sells of a plain product, each rule resolved
-        // as the cart resolves it: the figure is out of stock while it cannot reach
-        // that quantity, and null means the rules accept no quantity at all. A product
-        // with combinations is judged against one unit, as the list judges it; its
-        // combinations carry their own rules.
-        $quantityPolicy = \Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy::class;
-        $saleMinimum = $hasVariants ? 1 : $quantityPolicy::saleMinimum(
-            min:  $quantityPolicy::ruleValue(combination: null, item: $row->quantity_min ?? null),
-            step: $quantityPolicy::ruleValue(combination: null, item: $row->quantity_step ?? null),
-            max:  $quantityPolicy::ruleValue(combination: null, item: $row->quantity_max ?? null),
-        );
-
-        // The component and client are named rather than read from the request, so
-        // the layout resolves from the back-end layouts in any caller, and an
-        // administrator template override applies here exactly as it does to the
-        // list's own cell.
-        return LayoutHelper::render(layoutFile: 'inventory.availability', displayData: [
-            'id' => $itemId,
-            // A product with combinations tracks stock when any of its units does.
-            'manageStock' => $hasVariants
-                ? (int) ($row->tracked_units ?? 0) > 0
-                : (int) ($row->manage_stock ?? 0) === 1,
-            'hasVariants' => $hasVariants,
-            // The same column the list passes (items.available_quantity).
-            'available' => (float) ($row->available_quantity ?? 0),
-            // Also set while the product is held unavailable until its stock figures
-            // are repaired, so the hold itself is not passed a second time.
-            'ledgerMissing' => (bool) ($row->ledger_missing ?? false),
-            'integrityHold' => false,
-            'saleMinimum' => $saleMinimum,
-            // The EFFECTIVE threshold, not the raw column: a product left on
-            // "Use Global" has one, and passing null here meant the list never
-            // badged it as low. Same chain the notification and the dashboard
-            // card resolve.
-            'stockLow' => InventoryAvailabilityService::lowStockThreshold(
-                combination: null,
-                item: ($row->stock_low ?? null) === null ? null : (float) $row->stock_low,
-            ) ?: null,
-            'minQty' => (float) ($row->min_qty ?? 0),
-            'backorder' => (string) ($row->backorder ?? ''),
-        ], options: [
-            'component' => 'com_alfa',
-            'client' => 1,
-        ]);
+        return LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts);
     }
 
     /**
@@ -825,20 +797,99 @@ class ItemController extends FormController
     }
 
     /**
-     * Refuse any inline edit of a field a variant owns for itself.
+     * The variants the list's SKU editor offers for a product: its current variants in the grid's order, with their
+     * labels, while they are no more than the editor shows (ItemListCells::SKU_VARIANTS); a product with more changes
+     * its variants' SKUs in its windows or in the product.
      *
      * @param int $itemId The product.
      *
+     * @return list<object> The variants (id, label, sku).
      *
-     * @throws RuntimeException When the product has combinations.
+     * @throws RuntimeException When the product has more variants than the editor shows.
      *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private function assertItemHasNoCombinations(int $itemId): void
+    private function inlineSkuVariants(int $itemId): array
     {
-        if ($this->countCombinations(itemId: $itemId) > 0) {
+        $variants = array_values(ItemFieldsAdminHelper::getCombinations(itemId: $itemId, limit: ItemListCells::SKU_VARIANTS + 1));
+
+        if (\count($variants) > ItemListCells::SKU_VARIANTS) {
+            throw new RuntimeException(Text::sprintf('COM_ALFA_INLINE_SKU_VARIANTS_TOO_MANY', ItemListCells::SKU_VARIANTS));
+        }
+
+        return $variants;
+    }
+
+    /**
+     * The list's SKU editor of a product with variants, Save: each variant's SKU as typed (values, by variant id) and as
+     * its box was drawn (baselines), only the SKUs changed in the editor written, by the writer the items list's windows
+     * use (ItemFieldsAdminHelper::writeSkus()), with the product's SKU registry in one transaction: a SKU another product
+     * or variant holds, or that two variants take, refuses the whole edit and nothing is written, as the product form's
+     * save refuses it. The search document folds the SKUs into its text, so the product is marked first and rebuilt
+     * after the write.
+     *
+     * @param int $itemId The product.
+     * @param array $payload The editor's post: values and baselines.
+     *
+     * @return string The cell's new display: how many variants carry their own SKU.
+     *
+     * @throws RuntimeException When the edit is refused; nothing is written.
+     *
+     * @since  3.0.0
+     */
+    private function saveInlineVariantSkus(int $itemId, array $payload): string
+    {
+        $values = $payload['values'] ?? null;
+        $baselines = \is_array($payload['baselines'] ?? null) ? $payload['baselines'] : [];
+
+        if (!\is_array($values) || $values === []) {
             throw new RuntimeException(Text::_('COM_ALFA_INLINE_SKU_VARIANT_OWNED'));
         }
+
+        // Only the variants the editor offered: a box for any other id is not one this request may write.
+        $offered = array_map(static fn (object $variant): int => (int) $variant->id, $this->inlineSkuVariants(itemId: $itemId));
+        $cells = [];
+
+        foreach ($values as $combinationId => $value) {
+            if (!\in_array((int) $combinationId, $offered, true) || !\is_scalar($value)) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_SKU_VARIANT_OWNED'));
+            }
+
+            $baseline = $baselines[$combinationId] ?? null;
+            $cells[(int) $combinationId] = ['sku' => (string) $value, 'sku_baseline' => \is_scalar($baseline) ? (string) $baseline : null];
+        }
+
+        $skus = ItemFieldsAdminHelper::changedSkus(itemId: $itemId, cells: $cells);
+        $refusals = ItemFieldsAdminHelper::skuRefusals(itemId: $itemId, skus: $skus, markup: false);
+
+        if ($refusals !== []) {
+            throw new RuntimeException(implode(' ', $refusals));
+        }
+
+        $display = Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', \count($offered));
+
+        if ($skus === []) {
+            return $display;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $change = ProjectionManager::markChange(itemId: $itemId);
+        $skusBefore = SkuIndex::skusOf(itemId: $itemId);
+        $db->transactionStart(true);
+
+        try {
+            ItemFieldsAdminHelper::writeSkus(itemId: $itemId, skus: $skus);
+            SkuIndex::keep(itemId: $itemId, before: $skusBefore);
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        } finally {
+            ProjectionManager::rebuildChanged(change: $change);
+        }
+
+        return $display;
     }
 
     /**
@@ -916,6 +967,37 @@ class ItemController extends FormController
     }
 
     /**
+     * The fields of the Variables panel under each of the product's own sections, drawn again for the product's
+     * categories as its form holds them now (its main category, jform[id_category_default], and its other ones,
+     * jform[categories][]), while it is edited and before anything is saved: the fields of those categories and of the
+     * categories above them, and those of every category (SectionvariablesField::productFieldsData()). Answers JSON
+     * {fields}, the markup of the layout pagesection.variables_fields.
+     *
+     * @since  3.0.0
+     */
+    public function sectionVariables(): void
+    {
+        $this->requireToken('post', postOnly: true);
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit') || AlfaHelper::can(section: 'items', action: 'create'));
+
+        $this->app->setHeader('Content-Type', 'application/json', true);
+
+        $form = (array) $this->input->post->get('jform', [], 'array');
+        $categories = array_map('intval', array_merge([$form['id_category_default'] ?? 0], (array) ($form['categories'] ?? [])));
+
+        try {
+            echo new JsonResponse([
+                'fields' => LayoutHelper::render('pagesection.variables_fields', SectionvariablesField::productFieldsData(categories: $categories), null, ['component' => 'com_alfa', 'client' => 1]),
+            ]);
+        } catch (Throwable $e) {
+            Log::add('Product: the fields of the sections\' Variables could not be drawn again: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+            echo new JsonResponse(null, Text::_('COM_ALFA_ITEM_SECTION_VARIABLES_REFRESH_FAILED'), true);
+        }
+
+        $this->app->close();
+    }
+
+    /**
      * EXPLICIT combination generation: the admin picks
      * values per variant field in the grid's Generate panel; only the missing
      * tuples are created: additive and idempotent, no orphan handling.
@@ -928,13 +1010,11 @@ class ItemController extends FormController
      */
     public function generateCombinations(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $valuesByField = [];
 
@@ -948,39 +1028,170 @@ class ItemController extends FormController
         $app->sendHeaders();
 
         try {
-            // Dimension order is editable in the popup ONLY while the set is fresh
-            // (no combinations yet); once created it's locked; reorder from the
-            // live grid. Capture the pre-generation state to gate the persist.
-            $wasFresh = ItemFieldsAdminHelper::getCombinationFieldIds(itemId: $itemId) === [];
-            // Newly generated variants contribute titles to the search document and
-            // values to the facet projection: the item is marked first under its lock
-            // and rebuilt after the rows, so none of them is ever left unprojected.
-            $change = ProjectionManager::markChange(itemId: $itemId);
-
-            try {
-                $created = ItemFieldsAdminHelper::generateCombinations(
-                    itemId: $itemId,
-                    valuesByField: $valuesByField,
-                );
-
-                // Persist the variant dimension order chosen in the popup (drag whole
-                // fields); the payload key order is the chosen order. Reported back so
-                // the UI reloads even when no NEW rows were created (pure reorder).
-                $reordered = $wasFresh
-                    && ItemFieldsAdminHelper::applyGeneratorFieldOrder(
-                        itemId: $itemId,
-                        orderedVariantIds: array_keys($valuesByField),
-                    );
-            } finally {
-                ProjectionManager::rebuildChanged(change: $change);
-            }
+            // The grid's Generate, whole (ItemFieldsAdminHelper::generateFromPanel()): the dimension order is kept
+            // ONLY while the set is fresh, and is reported back so the UI reloads even when no NEW rows were created.
+            ['created' => $created, 'reordered' => $reordered] = ItemFieldsAdminHelper::generateFromPanel(
+                itemId: $itemId,
+                valuesByField: $valuesByField,
+            );
 
             echo new \Joomla\CMS\Response\JsonResponse(['created' => $created, 'reordered' => $reordered]);
         } catch (ExecutionFailureException | ConnectionFailureException $e) {
             echo $this->databaseRefused(endpoint: 'generateCombinations', itemId: $itemId, failure: $e);
+        } catch (StockHeldRefusedException $e) {
+            // The product's stock still holds: the refusal as markup, its order lines linked, for the dialog.
+            echo new \Joomla\CMS\Response\JsonResponse(['markup' => true], $e->markup, true);
         } catch (RuntimeException $e) {
             // Depth lock and friends: surfaced verbatim in the generator UI.
             echo new \Joomla\CMS\Response\JsonResponse($e);
+        }
+
+        $app->close();
+    }
+
+    /**
+     * The variants grid's bulk Set stock (AJAX, a POST with the form token, for staff who may edit products): the
+     * figure typed for each enabled stock location, set for each selected variant that keeps stock, through the stock
+     * ledger by the variant's Edit window's own writer (ItemFieldsAdminHelper::bulkLocationStock()). Answered as JSON
+     * {figures, variants, locations, untracked, notApplied, said, passed}: the counts of the variants set, what changed
+     * in words (else why nothing did), the variants passed over as keeping no stock, and the sentences of those the
+     * writer did not apply (markup: a variant that stopped keeping stock while the save waited for its lock); a refusal
+     * as the dialog's markup, nothing written. A database failure, or any other, is answered as JSON too, with a plain
+     * sentence, its detail in the log (com_alfa.items) and never in the answer. The page is then drawn again through
+     * item.reload, so unsaved product changes survive.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  3.0.0
+     */
+    public function bulkStock(): void
+    {
+        $this->requireToken();
+
+        $app = WebApp::of(Factory::getApplication());
+
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
+
+        $itemId = RequestScalar::int($this->input, 'id');
+        $ids = array_values(array_filter(
+            array_map('intval', (array) $this->input->get('ids', [], 'array')),
+            static fn (int $id): bool => $id > 0,
+        ));
+        $figures = (array) $this->input->get('stock', [], 'array');
+
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
+
+        try {
+            $result = ItemFieldsAdminHelper::bulkLocationStock(itemId: $itemId, combinationIds: $ids, figures: $figures);
+
+            // What changed, in words: the count of variants and of locations, else why nothing did.
+            $said = match (true) {
+                $result['variants'] > 0 => Text::plural('COM_ALFA_COMBI_BULK_STOCK_DONE', $result['variants'], Text::plural('COM_ALFA_COMBI_BULK_STOCK_AT', $result['locations'])),
+                $result['figures'] === 0 => Text::_('COM_ALFA_COMBI_BULK_STOCK_EMPTY'),
+                $result['untracked'] === [] && $result['notApplied'] === [] => Text::_('COM_ALFA_COMBI_BULK_STOCK_SAME'),
+                default => '',
+            };
+
+            echo new \Joomla\CMS\Response\JsonResponse($result + [
+                'said' => $said,
+                'passed' => $result['untracked'] === [] ? '' : Text::sprintf('COM_ALFA_COMBI_BULK_STOCK_UNTRACKED', implode(', ', $result['untracked'])),
+            ]);
+        } catch (ExecutionFailureException | ConnectionFailureException | mysqli_sql_exception | PDOException $e) {
+            // The driver's own exceptions are runtime ones too: caught first, so their text never reaches the answer.
+            echo $this->databaseRefused(endpoint: 'bulkStock', itemId: $itemId, failure: $e);
+        } catch (RuntimeException $e) {
+            // A figure refused, each naming its variant: the dialog shows it as markup, nothing was written.
+            echo new \Joomla\CMS\Response\JsonResponse(['markup' => true], $e->getMessage(), true);
+        } catch (Throwable $e) {
+            // Anything else still answers JSON, with a plain sentence; the detail goes to the log alone.
+            try {
+                AlfaLog::register();
+                Log::add(sprintf('bulkStock of item #%d failed: %s: %s', $itemId, $e::class, ErrorText::of($e)), Log::ERROR, 'com_alfa.items');
+            } catch (Throwable) {
+                // The answer below holds whether or not the log can be written.
+            }
+
+            echo new \Joomla\CMS\Response\JsonResponse(new RuntimeException(Text::_('COM_ALFA_COMBI_BULK_STOCK_FAILED')));
+        }
+
+        $app->close();
+    }
+
+    /**
+     * The variants grid's delete, asked the moment it is pressed (AJAX, a POST with the form token, for staff who may
+     * edit products): whether the variants chosen may be deleted now, by the item save's own rule
+     * (ItemFieldsAdminHelper::combinationDeleteAnswer()). Answered as JSON {allowed, refused, html}: the variants
+     * nothing holds back, whether any is held back, and then the body of the dialog that says why and what to do
+     * (layout combinations.deleterefused). Nothing is written here; the item save judges the same again before it
+     * deletes anything, so a variant that took stock since is still refused there.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  3.0.0
+     */
+    public function combinationDeleteCheck(): void
+    {
+        $this->requireToken();
+
+        $app = WebApp::of(Factory::getApplication());
+
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
+
+        $itemId = RequestScalar::int($this->input, 'id');
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', (array) $this->input->get('ids', [], 'array')),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
+
+        try {
+            echo new JsonResponse(ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $itemId, combinationIds: $ids));
+        } catch (ExecutionFailureException | ConnectionFailureException $e) {
+            echo $this->databaseRefused(endpoint: 'combinationDeleteCheck', itemId: $itemId, failure: $e);
+        } catch (RuntimeException $e) {
+            echo new JsonResponse($e);
+        }
+
+        $app->close();
+    }
+
+    /**
+     * A related row's variant cell (AJAX) for the product picked in it: the cell RelatedVariantField draws for that
+     * product under the row's control (jform[related][related<n>]), answered as JSON {html}. A GET carrying the form
+     * token, for staff who may edit products; a bad token or a missing permission answers 403, a control of any other
+     * shape 400.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  3.0.0
+     */
+    public function relatedVariant(): void
+    {
+        $this->requireToken('get');
+
+        $app = WebApp::of(Factory::getApplication());
+
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
+
+        try {
+            $control = (string) $this->input->getString('control', '');
+
+            if (!preg_match('/^jform\[related\]\[related\d+\]$/', $control)) {
+                throw new RuntimeException(Text::_('JGLOBAL_VALIDATION_FORM_FAILED'), 400);
+            }
+
+            // The row's own form, bound to the product picked: its variant cell is drawn as the tab draws it.
+            $row = new Form('com_alfa.related_link', ['control' => $control]);
+            $row->loadFile(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/related_link.xml');
+            $row->bind(['item_id' => RequestScalar::int($this->input, 'item_id')]);
+
+            echo new JsonResponse(['html' => $row->getInput('variant')]);
+        } catch (Throwable $e) {
+            $app->setHeader('status', (int) $e->getCode() === 400 ? '400' : '500', true);
+            echo new JsonResponse($e);
         }
 
         $app->close();
@@ -991,27 +1202,37 @@ class ItemController extends FormController
      * editors render NOTHING on item load; their HTML is fetched on first
      * open (same zero-page-weight idea as the Studio iframe).
      *
+     * With field_id, the generator, Options and Informational bodies hold that one field's place only, drawn as the
+     * whole body draws it: what a field's "New value" window asks for when it closes (layout itemfield.newvalue). A
+     * field that is no longer in that popup is not in the body.
+     *
      * @return void Emits JSON {html} and closes the application.
      *
      * @since  2.0.0
      */
     public function fieldsPopup(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
         $type = RequestScalar::cmd($this->input, 'type', 'generator');
+        $fieldId = RequestScalar::int($this->input, 'field_id');
 
         $fields = ItemFieldsAdminHelper::getFieldsPopupData(
             itemId: $itemId,
             categoryIds: ItemFieldsAdminHelper::getItemCategoryIds(itemId: $itemId),
         );
+
+        // One field's place drawn again: the fields the popup lists, that one only. The visibility popup reads its own
+        // field_id below.
+        if ($fieldId > 0 && $type !== 'visibility') {
+            $fields = array_filter($fields, static fn (object $field): bool => (int) $field->id === $fieldId);
+        }
+
         $comboFieldIds = ItemFieldsAdminHelper::getCombinationFieldIds(itemId: $itemId);
 
         $choiceFields = array_values(array_filter(
@@ -1027,7 +1248,8 @@ class ItemController extends FormController
 
         $layout = new \Joomla\CMS\Layout\FileLayout(
             'combinations.' . (['generator' => 'generator', 'options' => 'options_editor', 'info' => 'info_editor', 'visibility' => 'visibility_editor'][$type] ?? 'generator'),
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
 
         $html = $layout->render(match ($type) {
@@ -1047,7 +1269,7 @@ class ItemController extends FormController
             ],
             'visibility' => ItemFieldsAdminHelper::getShowonPopupData(
                 itemId: $itemId,
-                fieldId: RequestScalar::int($this->input, 'field_id'),
+                fieldId: $fieldId,
             ) ?? ['field' => null, 'itemId' => $itemId, 'rule' => ''],
             default => [
                 'choiceFields' => $liveChoiceFields,
@@ -1078,11 +1300,11 @@ class ItemController extends FormController
      */
     public function studioAsset(): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         // Admin only. A script READ, but gated exactly like the studio it powers.
         if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            $app->setHeader('status', 403, true)->sendHeaders();
+            $app->setHeader('status', '403', true)->sendHeaders();
             echo '/* forbidden */';
             $app->close();
         }
@@ -1095,7 +1317,7 @@ class ItemController extends FormController
             : false;
 
         if ($path === false || strpos($path, realpath($base) . DIRECTORY_SEPARATOR) !== 0 || !is_file($path)) {
-            $app->setHeader('status', 404, true)->sendHeaders();
+            $app->setHeader('status', '404', true)->sendHeaders();
             echo '/* not found */';
             $app->close();
         }
@@ -1127,6 +1349,8 @@ class ItemController extends FormController
      */
     public function executeFieldAction(): void
     {
+        $this->requireToken('request');
+
         $app = Factory::getApplication();
 
         // JSON body (the normal save path), or multipart/form-data when the
@@ -1138,77 +1362,24 @@ class ItemController extends FormController
         $data = (array) ($json['data'] ?? $app->getInput()->post->get('data', [], 'array'));
 
         try {
-            if (!\Joomla\CMS\Session\Session::checkToken('request')) {
-                throw new RuntimeException(Text::_('JINVALID_TOKEN'), 403);
-            }
+            // Scope first (input only), then the permission it asks, the field, and the run through its plugin, the
+            // code the REST API's field action routes run too (ItemFieldActions).
+            $scope = ItemFieldActions::scopeOf(data: $data);
 
-            // Scope first (input only). Every field action can write the product's field config:
-            // an order-scope save lands on the item (ItemFieldsPlugin::saveConfig), so editing
-            // items is always required; an order-scope action is also work on the order.
-            $scope = in_array($data['scope'] ?? '', ['item', 'combination', 'option', 'order'], true)
-                ? $data['scope'] : 'item';
-            $identity = $app->getIdentity();
-            $mayAct = AlfaHelper::can(section: 'items', action: 'edit', user: $identity)
-                && ($scope !== 'order' || AlfaHelper::can(section: 'orders', action: 'edit', user: $identity));
+            $this->requirePermission(ItemFieldActions::mayAct(scope: $scope, user: $app->getIdentity()));
 
-            if (!$mayAct) {
-                throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-            }
-
-            $db = Factory::getContainer()->get('DatabaseDriver');
-
-            // Load field
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->select('*')
-                    ->from($db->qn('#__alfa_item_fields'))
-                    ->where($db->qn('id') . ' = ' . $fieldId),
-            );
-            $field = $db->loadObject();
+            $field = ItemFieldActions::field(fieldId: $fieldId);
 
             if (!$field) {
-                throw new RuntimeException("Item field #{$fieldId} not found.");
+                throw new RuntimeException(Text::_('COM_ALFA_ITEMFIELD_NOT_FOUND'));
             }
 
-            // Resolve the scope row
-            $scopeId = (int) ($data['scope_id'] ?? 0);
-            $itemId = (int) ($data['item_id'] ?? 0);
-
-            // An action changes state unless the field's plugin offers it
-            // read-only for this row: such an action answers only a POST, and
-            // is refused here before the plugin is asked.
-            if (strtoupper((string) $app->getInput()->getMethod()) !== 'POST'
-                && ActionRegistry::actionMutates(
-                    offered: ActionRegistry::getItemFieldActions(field: $field, scope: $scope, scopeId: $scopeId, itemId: $itemId),
-                    actionId: $action,
-                )) {
-                throw new RuntimeException(Text::_('COM_ALFA_PANEL_TASK_POST_ONLY'), 405);
-            }
-
-            // The field's own plugin, through the plugin helper (2.2.0, mode B): unavailable or without the hook, the
-            // action is refused; its handler's exception is the action's failure.
-            $plugins = AlfaPluginHelper::get();
-
-            try {
-                $plugin = $plugins->bootSingle(PluginId::from('alfa-item-fields', (string) $field->type));
-            } catch (PluginUnavailable|InvalidArgumentException) {
-                $plugin = null;
-            }
-
-            if ($plugin === null || !$plugins->declares($plugin, 'onExecuteFieldAction')) {
-                throw new RuntimeException("Item-field plugin \"{$field->type}\" not found or outdated.");
-            }
-
-            $event = new ExecuteFieldActionEvent('onExecuteFieldAction', [
-                'action' => $action,
-                'scope' => $scope,
-                'scopeId' => $scopeId,
-                'itemId' => $itemId,
-                'field' => $field,
-                'data' => $data,
-            ]);
-
-            $plugins->dispatchTo($plugin, $event);
+            $event = ItemFieldActions::run(
+                field: $field,
+                action: $action,
+                data: $data,
+                isPost: strtoupper((string) $app->getInput()->getMethod()) === 'POST',
+            );
 
             header('Content-Type: application/json; charset=utf-8');
             echo $event->toResponseJson();
@@ -1216,7 +1387,7 @@ class ItemController extends FormController
             $app->close();
         } catch (Throwable $e) {
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+            echo json_encode(['success' => false, 'message' => ErrorText::of($e)]);
             $app->close();
         }
     }
@@ -1232,13 +1403,11 @@ class ItemController extends FormController
      */
     public function addOptions(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
 
@@ -1246,22 +1415,23 @@ class ItemController extends FormController
         $app->sendHeaders();
 
         try {
-            // These rows are committed by THIS request and feed the item-field value
-            // index, which the search document reads. The follow-up item.reload is core
-            // FormController::reload; it never calls save(), so the item is marked first
-            // under its lock and rebuilt here, never left unprojected.
-            $change = ProjectionManager::markChange(itemId: $itemId);
+            // Only the values not yet options are added, in the picked order; the service rebuilds the product's
+            // catalogue after its commit (the follow-up item.reload never saves).
+            $current = array_column(ItemOptionService::options(itemId: $itemId), 'value_id');
+            $picked = array_values(array_diff(array_unique(array_map('intval', (array) $this->input->get('values', [], 'array'))), $current, [0]));
+            $write = ItemOptionService::of(itemId: $itemId);
 
-            try {
-                $added = ItemFieldsAdminHelper::addItemOptions(
-                    itemId: $itemId,
-                    valueIds: array_map('intval', (array) $this->input->get('values', [], 'array')),
-                );
-            } finally {
-                ProjectionManager::rebuildChanged(change: $change);
+            foreach ($picked as $valueId) {
+                $write->add(valueId: $valueId);
             }
 
-            echo new \Joomla\CMS\Response\JsonResponse(['added' => $added]);
+            $result = $write->save();
+
+            if (!$result->saved) {
+                throw new RuntimeException(implode(' ', array_map(static fn ($refusal): string => $refusal->sentence, $result->refusals)));
+            }
+
+            echo new \Joomla\CMS\Response\JsonResponse(['added' => \count($result->added)]);
         } catch (ExecutionFailureException | ConnectionFailureException $e) {
             echo $this->databaseRefused(endpoint: 'addOptions', itemId: $itemId, failure: $e);
         } catch (RuntimeException $e) {
@@ -1283,13 +1453,11 @@ class ItemController extends FormController
      */
     public function addInfoValues(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
 
@@ -1297,22 +1465,17 @@ class ItemController extends FormController
         $app->sendHeaders();
 
         try {
-            // These rows are committed by THIS request and feed the item-field value
-            // index, which the search document reads. The follow-up item.reload is core
-            // FormController::reload; it never calls save(), so the item is marked first
-            // under its lock and rebuilt here, never left unprojected.
-            $change = ProjectionManager::markChange(itemId: $itemId);
+            // The values not yet specifications of the product are added after its list, in the picked order; the
+            // service rebuilds the product's catalogue after its commit (the follow-up item.reload never saves).
+            $current = array_column(ItemOptionService::specifications(itemId: $itemId), 'value_id');
+            $picked = array_values(array_diff(array_unique(array_map('intval', (array) $this->input->get('values', [], 'array'))), $current, [0]));
+            $result = $picked === [] ? null : ItemOptionService::of(itemId: $itemId)->informational(valueIds: array_merge($current, $picked))->save();
 
-            try {
-                $added = ItemFieldsAdminHelper::addItemInfoValues(
-                    itemId: $itemId,
-                    valueIds: array_map('intval', (array) $this->input->get('values', [], 'array')),
-                );
-            } finally {
-                ProjectionManager::rebuildChanged(change: $change);
+            if ($result !== null && !$result->saved) {
+                throw new RuntimeException(implode(' ', array_map(static fn ($refusal): string => $refusal->sentence, $result->refusals)));
             }
 
-            echo new \Joomla\CMS\Response\JsonResponse(['added' => $added]);
+            echo new \Joomla\CMS\Response\JsonResponse(['added' => \count($picked)]);
         } catch (ExecutionFailureException | ConnectionFailureException $e) {
             echo $this->databaseRefused(endpoint: 'addInfoValues', itemId: $itemId, failure: $e);
         } catch (RuntimeException $e) {
@@ -1335,13 +1498,11 @@ class ItemController extends FormController
      */
     public function saveVisibility(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
         $fieldId = RequestScalar::int($this->input, 'field_id');
@@ -1350,26 +1511,13 @@ class ItemController extends FormController
         $app->sendHeaders();
 
         try {
-            $saved = ItemFieldsAdminHelper::saveItemShowon(
+            // Saved, then the new inline display (state + human summary) answered so the editor swaps it in place: no
+            // full reload, no JS re-implementation of the wording. The code the REST API's visibility route runs too.
+            echo new \Joomla\CMS\Response\JsonResponse(ItemFieldsAdminHelper::saveVisibility(
                 itemId: $itemId,
                 fieldId: $fieldId,
                 rule: (string) RequestScalar::read($this->input, 'showon', '', 'raw'),
-            );
-
-            // Return the new inline display (state + human summary) so the editor swaps
-            // it in place: no full reload, no JS re-implementation of the wording.
-            $fields = ItemFieldsAdminHelper::getFieldsPopupData(
-                itemId: $itemId,
-                categoryIds: ItemFieldsAdminHelper::getItemCategoryIds(itemId: $itemId),
-            );
-            $display = ItemFieldsAdminHelper::getShowonDisplay(itemId: $itemId, fields: $fields)[$fieldId]
-                ?? ['state' => 'none', 'summary' => ''];
-
-            echo new \Joomla\CMS\Response\JsonResponse([
-                'saved' => $saved,
-                'state' => $display['state'],
-                'summary' => $display['summary'],
-            ]);
+            ));
         } catch (ExecutionFailureException | ConnectionFailureException $e) {
             echo $this->databaseRefused(endpoint: 'saveVisibility', itemId: $itemId, failure: $e);
         } catch (RuntimeException $e) {
@@ -1399,7 +1547,7 @@ class ItemController extends FormController
         try {
             AlfaLog::register();
             Log::add(
-                sprintf('%s of item #%d: the database refused it: %s: %s', $endpoint, $itemId, $failure::class, $failure->getMessage()),
+                sprintf('%s of item #%d: the database refused it: %s: %s', $endpoint, $itemId, $failure::class, ErrorText::of($failure)),
                 Log::ERROR,
                 'com_alfa.items',
             );
@@ -1430,80 +1578,317 @@ class ItemController extends FormController
      * product not saved yet takes the right to create products, a saved one the
      * right to edit them. Nothing is written.
      *
+     * A variant's row, asked from its Studio, names the one variant
+     * (combination_id) and the choice its discount rules switch holds now
+     * (variant_rules: empty as the product, 1, 0): it is previewed under the
+     * discount rules that variant takes (AlfapricesField::rowPreview()).
+     *
      * @return void Emits JSON and closes the application.
      *
      * @since  2.0.0
      */
     public function pricePreview(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $itemId = RequestScalar::int($this->input, 'id');
 
         // The screen's own permission: a product not saved yet is being created, a saved one edited.
-        if (!AlfaHelper::can(section: 'items', action: $itemId > 0 ? 'edit' : 'create', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: $itemId > 0 ? 'edit' : 'create', user: $app->getIdentity()));
 
         // The pricing context of the product as its item form holds it: always for a
         // product not saved yet, for a saved one when the editor sends it.
         $formContext = $itemId <= 0
             || $this->input->exists('id_category_default')
             || $this->input->exists('categories')
-            || $this->input->exists('manufacturers');
-        $unsaved = !$formContext ? null : UnsavedItem::fromForm(
-            defaultCategory: RequestScalar::string($this->input, 'id_category_default'),
-            categories: $this->input->get('categories', [], 'array'),
-            manufacturers: $this->input->get('manufacturers', [], 'array'),
-            itemId: max(0, $itemId),
+            || $this->input->exists('manufacturers')
+            || $this->input->exists('discount_rules');
+
+        // The preview, or the refusal the editor shows as such, through the code the REST API's preview route asks too.
+        $preview = PricePreview::answer(
+            itemId: $itemId,
+            row: [
+                'currency_id' => RequestScalar::int($this->input, 'currency_id'),
+                'country_id' => RequestScalar::int($this->input, 'country_id'),
+                'usergroup_id' => RequestScalar::int($this->input, 'usergroup_id'),
+                'user_id' => RequestScalar::int($this->input, 'user_id'),
+                'quantity_start' => RequestScalar::string($this->input, 'quantity_start'),
+                'quantity_end' => RequestScalar::string($this->input, 'quantity_end'),
+            ],
+            form: !$formContext ? null : [
+                'id_category_default' => RequestScalar::string($this->input, 'id_category_default'),
+                'categories' => $this->input->get('categories', [], 'array'),
+                'manufacturers' => $this->input->get('manufacturers', [], 'array'),
+                'discount_rules' => $this->input->exists('discount_rules') ? RequestScalar::string($this->input, 'discount_rules') : 1,
+            ],
+            combinationId: RequestScalar::int($this->input, 'combination_id'),
+            variantRules: $this->input->exists('variant_rules') ? RequestScalar::string($this->input, 'variant_rules') : null,
         );
-
-        if ($unsaved !== null && !$unsaved->hasCategory()) {
-            // The form's product with no category yet: the one refusal the editor
-            // shows as such (its with-tax price depends on the category's taxes).
-            $preview = new RuntimeException(Text::_('COM_ALFA_PRICES_FINAL_CATEGORY_FIRST'));
-        } else {
-            try {
-                $preview = \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::rowPreview(
-                    itemId: $itemId,
-                    row: [
-                        'currency_id' => RequestScalar::int($this->input, 'currency_id'),
-                        'country_id' => RequestScalar::int($this->input, 'country_id'),
-                        'usergroup_id' => RequestScalar::int($this->input, 'usergroup_id'),
-                        'user_id' => RequestScalar::int($this->input, 'user_id'),
-                        'quantity_start' => RequestScalar::string($this->input, 'quantity_start'),
-                        'quantity_end' => RequestScalar::string($this->input, 'quantity_end'),
-                    ],
-                    unsaved: $unsaved,
-                );
-            } catch (RuntimeException $e) {
-                // A stored item's refusal stays the request's error; the form's
-                // product's is answered, and the editor shuts its with-tax box.
-                if ($unsaved === null) {
-                    throw $e;
-                }
-
-                // Answered with a fixed sentence and logged: the failure's own text
-                // (a failed query's SQL and table names among them) never reaches the page.
-                try {
-                    Log::add(
-                        sprintf('Price preview of item #%d (0: a product not saved yet) failed: %s: %s', $itemId, $e::class, $e->getMessage()),
-                        Log::ERROR,
-                        'com_alfa.prices',
-                    );
-                } catch (Throwable) {
-                    // The answer below holds whether or not the log can be written.
-                }
-
-                $preview = new RuntimeException(Text::_('COM_ALFA_PRICES_PREVIEW_FAILED'));
-            }
-        }
 
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
         $app->sendHeaders();
         echo new \Joomla\CMS\Response\JsonResponse($preview);
         $app->close();
+    }
+
+    /**
+     * The items list's price window, Save: the window stays open on what was saved.
+     *
+     * @since  3.0.0
+     */
+    public function applyPrices(): void
+    {
+        $this->persistPrices(close: false);
+    }
+
+    /**
+     * The items list's price window, Save & Close: the window closes once the prices are saved.
+     *
+     * @since  3.0.0
+     */
+    public function savePrices(): void
+    {
+        $this->persistPrices(close: true);
+    }
+
+    /**
+     * The items list's stock window, Save: the window stays open on what was saved.
+     *
+     * @since  3.0.0
+     */
+    public function applyStock(): void
+    {
+        $this->persistStock(close: false);
+    }
+
+    /**
+     * The items list's stock window, Save & Close: the window closes once the stock is saved.
+     *
+     * @since  3.0.0
+     */
+    public function saveStock(): void
+    {
+        $this->persistStock(close: true);
+    }
+
+    /**
+     * Back to one of the items list's windows after its save, its cells then sent to the list behind it
+     * (item-window.js), which closes the window when asked. A save with something to say besides, of a figure it left
+     * as it was, stays open on its messages; a refused one never comes here.
+     *
+     * @param string $back The window's address.
+     * @param bool $close Whether the window closes.
+     * @param string $message What was saved.
+     *
+     * @since  3.0.0
+     */
+    private function windowSaved(string $back, bool $close, string $message): void
+    {
+        $closes = $close && Factory::getApplication()->getMessageQueue() === [];
+        $this->setRedirect(Route::_($back . '&saved=1' . ($closes ? '&close=1' : ''), false), $message);
+    }
+
+    /**
+     * The save of the items list's price window: the product's own price rows, its variants' price cells and the SKUs
+     * changed in their boxes, written by the item save (ItemWriteService, the product form's model path: the price
+     * rows' refusals, the grid's refusals for the cells, the SKU registry's refusal of a SKU another product or variant
+     * holds, the catalogue's rebuild marks, one transaction), then back to the window, which sends the list the
+     * product's new figure. The window holds no check-out of its own, as the list's other quick edits: a product
+     * another user holds checked out is refused. A save made on prices changed elsewhere since the window read them is
+     * refused (prices_state). A refused save's rows are shown again, as they were typed. An editor emptied of every row
+     * removes them, as on the product form (postedPriceRows()).
+     *
+     * @param bool $close Whether the window closes once the prices are saved ({@see self::windowSaved()}).
+     *
+     * @since  3.0.0
+     */
+    private function persistPrices(bool $close): void
+    {
+        $this->checkToken();
+
+        $app = WebApp::of(Factory::getApplication());
+        $itemId = RequestScalar::int($this->input, 'id');
+        $back = 'index.php?option=com_alfa&view=item&layout=prices&id=' . $itemId;
+
+        // Changing the prices is editing the product.
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
+            $this->setRedirect(Route::_($back, false), Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
+
+            return;
+        }
+
+        try {
+            $this->assertRecordUnlocked(id: $itemId, table: self::INLINE_TABLE);
+        } catch (RuntimeException $held) {
+            $this->setRedirect(Route::_($back, false), $held->getMessage(), 'error');
+
+            return;
+        }
+
+        $jform = $this->input->post->get('jform', [], 'array');
+        $data = [
+            'combination_price_cells' => ItemFieldsAdminHelper::priceCells(
+                payload: \is_array($jform['combination_price_cells'] ?? null) ? $jform['combination_price_cells'] : [],
+            ),
+            'combination_sku_cells' => ItemFieldsAdminHelper::skuCells(
+                payload: \is_array($jform['combination_sku_cells'] ?? null) ? $jform['combination_sku_cells'] : [],
+            ),
+        ];
+
+        // Work bound: never more variants than the window draws in its grid (PriceWindow::GRID_VARIANTS).
+        if (max(\count($data['combination_price_cells']), \count($data['combination_sku_cells'])) > PriceWindow::GRID_VARIANTS) {
+            $this->setRedirect(Route::_($back, false), Text::sprintf('COM_ALFA_PRICE_WINDOW_TOO_MANY', PriceWindow::GRID_VARIANTS), 'error');
+
+            return;
+        }
+
+        // The rows by the product form's own rule: their periods stored as UTC, and an editor emptied of every row
+        // removes them.
+        $prices = self::postedPriceRows(rows: $jform['prices'] ?? null, form: $jform);
+
+        if ($prices !== null) {
+            $data['prices'] = $prices;
+        }
+
+        $write = ItemWriteService::change(id: $itemId)->with($data);
+        $state = RequestScalar::string($this->input, 'prices_state');
+
+        if (preg_match(PricesState::PATTERN, $state) === 1) {
+            $write->expectPricesState(state: $state);
+        }
+
+        try {
+            $result = $write->save();
+        } catch (PricesStateChanged) {
+            $this->setRedirect(Route::_($back, false), Text::_('COM_ALFA_PRICE_WINDOW_CHANGED'), 'error');
+
+            return;
+        }
+
+        if (!$result->saved) {
+            foreach ($result->refusals as $refusal) {
+                $app->enqueueMessage($refusal, 'error');
+            }
+
+            if (isset($data['prices'])) {
+                $app->setUserState(PriceWindow::KEPT_POST, ['id' => $itemId, 'prices' => $data['prices']]);
+            }
+
+            $this->setRedirect(Route::_($back, false));
+
+            return;
+        }
+
+        foreach ($result->warnings as $warning) {
+            $app->enqueueMessage($warning['message'], $warning['type']);
+        }
+
+        $this->windowSaved(back: $back, close: $close, message: Text::_('COM_ALFA_PRICE_WINDOW_SAVED'));
+    }
+
+    /**
+     * The save of the items list's stock window: the product's own stock as the product form's stock field posts it
+     * (the plain figure, or the figure of each location, with the figures they were drawn with), its variants' stock, a
+     * cell each on a shop with one enabled location, a figure at each location on a shop with several, and the SKUs
+     * changed in the variants' boxes (refused by the SKU registry when another product or variant holds one), written
+     * by the item save (ItemWriteService, the product form's model path: the stock adapter for the product's own stock,
+     * the grid's writer for the cells, the variant's Edit window's writer for the figures by location, one
+     * transaction). Every change is a stock instruction to the stock ledger (an adjustment converged to the figure
+     * typed), never a write of a stock column; a figure posted back as it was drawn moves nothing. The checks are the
+     * product form's and the grid's. The window holds no check-out of its own, as the list's other quick edits: a
+     * product another user holds checked out is refused. A save made on stock that moved since the window read it is
+     * refused whole (stock_state). Then back to the window, which sends the list the product's Stock and Available
+     * cells.
+     *
+     * @param bool $close Whether the window closes once the stock is saved ({@see self::windowSaved()}).
+     *
+     * @since  3.0.0
+     */
+    private function persistStock(bool $close): void
+    {
+        $this->checkToken();
+
+        $app = Factory::getApplication();
+        $itemId = RequestScalar::int($this->input, 'id');
+        $back = 'index.php?option=com_alfa&view=item&layout=stock&id=' . $itemId;
+
+        // Changing the stock is editing the product.
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
+            $this->setRedirect(Route::_($back, false), Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
+
+            return;
+        }
+
+        try {
+            $this->assertRecordUnlocked(id: $itemId, table: self::INLINE_TABLE);
+        } catch (RuntimeException $held) {
+            $this->setRedirect(Route::_($back, false), $held->getMessage(), 'error');
+
+            return;
+        }
+
+        $jform = $this->input->post->get('jform', [], 'array');
+        $data = [
+            'combination_stock_cells' => ItemFieldsAdminHelper::stockCells(
+                payload: \is_array($jform['combination_stock_cells'] ?? null) ? $jform['combination_stock_cells'] : [],
+            ),
+            'combination_location_stock' => ItemFieldsAdminHelper::locationStockCells(
+                payload: \is_array($jform['combination_location_stock'] ?? null) ? $jform['combination_location_stock'] : [],
+            ),
+            'combination_sku_cells' => ItemFieldsAdminHelper::skuCells(
+                payload: \is_array($jform['combination_sku_cells'] ?? null) ? $jform['combination_sku_cells'] : [],
+            ),
+        ];
+
+        // Work bound: never more figures than the window draws (StockWindow::CELLS), nor more SKU boxes than it has
+        // variants, at most one a cell.
+        if (
+            \count($data['combination_stock_cells']) + ItemFieldsAdminHelper::locationStockFigures(cells: $data['combination_location_stock']) > StockWindow::CELLS
+            || \count($data['combination_sku_cells']) > StockWindow::CELLS
+        ) {
+            $this->setRedirect(Route::_($back, false), Text::sprintf('COM_ALFA_STOCK_WINDOW_TOO_MANY', StockWindow::CELLS), 'error');
+
+            return;
+        }
+
+        // The product's own stock, as the product form's stock field posts it.
+        foreach (self::STOCK_EDITOR_KEYS as $key) {
+            if (\array_key_exists($key, $jform)) {
+                $data[$key] = $jform[$key];
+            }
+        }
+
+        $write = ItemWriteService::change(id: $itemId)->with($data);
+        $state = RequestScalar::string($this->input, 'stock_state');
+
+        if (preg_match(StockState::PATTERN, $state) === 1) {
+            $write->expectStockState(state: $state);
+        }
+
+        try {
+            $result = $write->save();
+        } catch (StockStateChanged) {
+            $this->setRedirect(Route::_($back, false), Text::_('COM_ALFA_STOCK_WINDOW_CHANGED'), 'error');
+
+            return;
+        }
+
+        if (!$result->saved) {
+            foreach ($result->refusals as $refusal) {
+                $app->enqueueMessage($refusal, 'error');
+            }
+
+            $this->setRedirect(Route::_($back, false));
+
+            return;
+        }
+
+        foreach ($result->warnings as $warning) {
+            $app->enqueueMessage($warning['message'], $warning['type']);
+        }
+
+        $this->windowSaved(back: $back, close: $close, message: Text::_('COM_ALFA_STOCK_WINDOW_SAVED'));
     }
 
     /**
@@ -1546,7 +1931,8 @@ class ItemController extends FormController
         // 'raw' keeps editor HTML and the per-language flat keys intact.
         $jform = $this->input->post->get('jform', [], 'array');
         $row = (array) (($jform['combinations'] ?? [])[$combinationId] ?? []);
-        $priceRows = (array) (($jform['combination_prices'] ?? [])[$combinationId] ?? []);
+        // The window's price rows, their periods typed in the operator's time zone and stored as UTC.
+        $priceRows = self::storedPriceRows(rows: (array) (($jform['combination_prices'] ?? [])[$combinationId] ?? []));
 
         // The Studio's stock section: tracked per-location figures with the figures
         // they were rendered with, or opening figures while tracking is switched on.
@@ -1560,16 +1946,16 @@ class ItemController extends FormController
         // service would refuse. A refused save writes no column, no media and no
         // stock, and says what is required. A thumbnail of the variant's gallery
         // that is not an image file of the media folders is one such refusal
-        // (2.2.1, MediaHelper::thumbnailRefusals()).
-        $plan = ItemFieldsAdminHelper::studioStockPlan(
-            itemId:         $itemId,
-            combinationId:  $combinationId,
-            row:            $row,
-            postedStock:    $postedStock,
-            postedBaseline: $postedBaseline,
-            postedOpening:  $postedOpening,
+        // (MediaHelper::thumbnailRefusals()).
+        $write = CombinationService::change(itemId: $itemId, combinationId: $combinationId)
+            ->with(fields: $row)
+            ->prices(rows: $priceRows)
+            ->stock(figures: $postedStock, read: $postedBaseline)
+            ->opening(figures: $postedOpening);
+        $refusals = array_merge(
+            array_map(static fn (Refusal $refusal): string => $refusal->markup(), $write->refusals()),
+            MediaHelper::thumbnailRefusals(mediaData: (array) ($jform['media'] ?? [])),
         );
-        $refusals = array_merge($plan['refusals'], MediaHelper::thumbnailRefusals(mediaData: (array) ($jform['media'] ?? [])));
 
         if ($refusals !== []) {
             foreach ($refusals as $refusal) {
@@ -1581,121 +1967,48 @@ class ItemController extends FormController
             return;
         }
 
-        // Variant titles and identity are part of the item's search document: the
-        // item is marked first under its lock and rebuilt after everything the save
-        // writes, so a renamed variant is never left unfindable.
-        $change = ProjectionManager::markChange(itemId: $itemId);
+        // The combination is saved in one transaction, a tracking switch and its opening figures included; changed
+        // tracked figures converge after it, and what could not apply comes back as the result's warnings.
+        $result = $write->save();
+        $saved = $result->saved;
 
-        try {
-            // Switching tracking on books the opening figures inside the save's own
-            // transaction, with the switch itself: they commit or roll back together.
-            $opening = $plan['transition'] === 'on';
-            $saved = false;
+        foreach ($result->refusals as $refusal) {
+            $app->enqueueMessage($refusal->code === 'not_found' ? Text::_('COM_ALFA_COMBINATION_SAVE_FAILED') : $refusal->markup(), 'error');
+        }
 
-            try {
-                $saved = ItemFieldsAdminHelper::saveSingleCombination(
-                    itemId:         $itemId,
-                    combinationId:  $combinationId,
-                    row:            $row,
-                    priceRows:      $priceRows,
-                    openingTargets: $opening ? $plan['targets'] : null,
-                );
+        if ($saved) {
+            // The variant's own gallery: same machinery as the item's media,
+            // keyed by the 'combination' origin.
+            MediaHelper::saveMedia(
+                mediaData:      $jform['media'] ?? [],
+                droppedMedia:   $this->input->files->get('jform')['uploads'] ?? [],
+                itemId:         $combinationId,
+                mediaOrigin:    'combination',
+                customFileName: (string) ($row['gtin'] ?? ''),
+            );
 
-                if (!$saved) {
-                    $app->enqueueMessage(Text::_('COM_ALFA_COMBINATION_SAVE_FAILED'), 'error');
-                }
-            } catch (RuntimeException $e) {
-                // The save rolled back as a whole; nothing after it may run.
-                Log::add(
-                    entry: sprintf('Combination %d of item %d was not saved: %s', $combinationId, $itemId, $e->getMessage()),
-                    priority: Log::ERROR,
-                    category: 'com_alfa.catalog',
-                );
-
-                $app->enqueueMessage($e->getMessage(), 'error');
+            foreach ($result->warnings as $warning) {
+                $app->enqueueMessage($warning['message'], $warning['type']);
             }
 
-            if ($saved) {
-                // The variant's own gallery: same machinery as the item's media,
-                // keyed by the 'combination' origin.
-                MediaHelper::saveMedia(
-                    mediaData:      $jform['media'] ?? [],
-                    droppedMedia:   $this->input->files->get('jform')['uploads'] ?? [],
-                    itemId:         $combinationId,
-                    mediaOrigin:    'combination',
-                    customFileName: (string) ($row['gtin'] ?? ''),
-                );
+            // Variant downloads metadata (title/limits/state) rides the
+            // Studio form like every other surface; bytes go via AJAX.
+            Entitlements::saveItemDownloadsMeta(
+                itemId:  $itemId,
+                payload: (array) ($jform['item_downloads'] ?? []),
+            );
 
-                // Changed tracked figures converge after the save. A refusal here is
-                // not a failed save: the combination is stored, and the operator is
-                // told its stock did not change and why.
-                if (!$opening && $postedStock !== []) {
-                    try {
-                        $notApplied = ItemFieldsAdminHelper::applyCombinationLocationStock(
-                            itemId:        $itemId,
-                            combinationId: $combinationId,
-                            posted:        $postedStock,
-                            baseline:      $postedBaseline,
-                        );
-
-                        foreach ($notApplied as $warning) {
-                            $app->enqueueMessage($warning, 'warning');
-                        }
-                    } catch (InventoryIntegrityException $e) {
-                        Log::add(
-                            entry: sprintf('Combination %d of item %d saved, but its stock was refused: %s', $combinationId, $itemId, $e->getMessage()),
-                            priority: Log::ERROR,
-                            category: 'com_alfa.inventory',
-                        );
-
-                        $app->enqueueMessage(self::ledgerMissingMessage(exception: $e), 'error');
-                    } catch (Throwable $e) {
-                        Log::add(
-                            entry: sprintf('Combination %d of item %d saved, but its stock was refused: %s', $combinationId, $itemId, $e->getMessage()),
-                            priority: Log::ERROR,
-                            category: 'com_alfa.inventory',
-                        );
-
-                        // Every refusal that reaches here is a complete sentence, so it
-                        // follows the saved notice whole.
-                        $app->enqueueMessage(Text::sprintf('COM_ALFA_ITEM_SAVED_STOCK_NOT_CHANGED', $e->getMessage()), 'error');
-                    }
-                }
-
-                // Tracking switched off keeps the stock records as they are; say which
-                // quantities are no longer counted for sale.
-                $tracking = ItemFieldsAdminHelper::lastTrackingChange();
-
-                if ((int) ($tracking['kept_rows'] ?? 0) > 0) {
-                    $app->enqueueMessage(
-                        Text::sprintf(
-                            'COM_ALFA_INVENTORY_TRACKING_OFF_STOCK_KEPT',
-                            (int) $tracking['kept_rows'],
-                            InventoryAvailabilityService::formatQuantity(value: (float) ($tracking['kept_on_hand'] ?? 0.0)),
-                        ),
-                        'warning',
-                    );
-                }
-
-                // Variant downloads metadata (title/limits/state) rides the
-                // Studio form like every other surface; bytes go via AJAX.
-                Entitlements::saveItemDownloadsMeta(
-                    itemId:  $itemId,
-                    payload: (array) ($jform['item_downloads'] ?? []),
-                );
-
-                $app->enqueueMessage(Text::_('COM_ALFA_COMBINATION_SAVED'));
-            }
-        } finally {
-            ProjectionManager::rebuildChanged(change: $change);
+            $app->enqueueMessage(Text::_('COM_ALFA_COMBINATION_SAVED'));
         }
 
         $this->redirectToStudio(itemId: $itemId, combinationId: $combinationId, saved: $saved, closeAfter: $closeAfter);
     }
 
     /**
-     * Send the Studio popup back to its own layout, which reports the outcome to
-     * the item screen.
+     * Send the Studio popup back to the address it was opened with ({@see ItemHtmlView::studioUrl()}), the outcome of
+     * the save waiting in the user state for the window drawn after it, which reports it to the item screen and clears
+     * it. One address before and after a save keeps the tab the window showed (Joomla's tab set remembers it by the
+     * address).
      *
      * @param int $itemId The owning item.
      * @param int $combinationId The combination.
@@ -1707,11 +2020,8 @@ class ItemController extends FormController
      */
     private function redirectToStudio(int $itemId, int $combinationId, bool $saved, int $closeAfter): void
     {
-        $this->setRedirect(Route::_(
-            'index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component'
-            . '&id=' . $itemId . '&combination_id=' . $combinationId
-            . '&alfasaved=' . ($saved ? '1' : '0') . '&close_after=' . $closeAfter,
-            false,
-        ));
+        // A refused Save & Close keeps the window open on its refusals; only a save closes it.
+        Factory::getApplication()->setUserState(ItemHtmlView::STUDIO_OUTCOME . '.' . $combinationId, ['saved' => $saved, 'close' => $saved && $closeAfter === 1]);
+        $this->setRedirect(ItemHtmlView::studioUrl(itemId: $itemId, combinationId: $combinationId));
     }
 }

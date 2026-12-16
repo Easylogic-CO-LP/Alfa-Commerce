@@ -11,7 +11,9 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\SiteAddress;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 
 /**
  * The web cron's secret: 32 random bytes from a cryptographically secure generator, encoded for a URL. Only its
@@ -64,7 +66,36 @@ final class RunnerCronKey
     }
 
     /**
-     * Make a key when none is kept (install and update): nobody sees it; staff make the one they copy in Tools > Tasks.
+     * The Background tab's New address: a new key in place of the old one, which stops the address a web-cron service
+     * may be calling, written to the tasks log with who asked (never the key). Answers the new key: the only time it is
+     * seen.
+     *
+     * @param int $userId Who asked.
+     *
+     * @since  3.0.0
+     */
+    public static function replace(int $userId): string
+    {
+        $key = self::generate();
+        Tasks::log(entry: 'The web-cron key was replaced by user ' . $userId . '.', priority: Log::INFO);
+
+        return $key;
+    }
+
+    /**
+     * The web-cron address up to its key, the site's root first: the address a web-cron service calls is this and the
+     * key.
+     *
+     * @since  3.0.0
+     */
+    public static function addressPrefix(): string
+    {
+        return SiteAddress::root() . 'index.php?option=com_alfa&task=runner.cron&key=';
+    }
+
+    /**
+     * Make a key when none is kept (install and update): nobody sees it; staff make the one they copy on the Background
+     * tab of Tools.
      *
      * @since  2.2.0
      */
@@ -92,7 +123,7 @@ final class RunnerCronKey
     }
 
     /**
-     * Whether a key is kept: Tools > Tasks offers to make the first one when none is.
+     * Whether a key is kept: the Background tab of Tools offers to make the first one when none is.
      *
      * @since  2.2.0
      */

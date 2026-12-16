@@ -58,7 +58,7 @@ class UserinfoModel extends FormModel
 
         FieldsHelper::prepareForm(context: 'user.edit', form: $form, data: [], targetFieldset: 'userinfo');
 
-        $id = RequestScalar::int(Factory::getApplication()->input, 'id', 0);
+        $id = RequestScalar::int(Factory::getApplication()->getInput(), 'id', 0);
 
         if ($id > 0) {
             $row = UserInfoHelper::getRow(userId: (int) Factory::getApplication()->getIdentity()->id, id: $id);

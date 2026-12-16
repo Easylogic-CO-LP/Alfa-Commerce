@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
@@ -42,8 +43,16 @@ class SeriesModel extends AlfaAdminModel
      */
     protected string $alfaEntity = 'series';
 
+    /**
+     * The states its list's Change status sets: Publish and Unpublish.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0];
+
     /*
-     * CONTRACT COVERAGE NOTES (decided at migration):
+     * CONTRACT COVERAGE NOTES:
      * - save() merges the composer's raw POST keys and bundles `positions` BEFORE
      *   parent::save(), so onAlfaAdminBeforeSave sees the finished payload; but
      *   onAlfaAdminAfterSave is dispatched through PostCommit as parent::save()
@@ -171,9 +180,9 @@ class SeriesModel extends AlfaAdminModel
                 );
 
                 if ((int) $db->loadResult() > 0) {
-                    Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_ERROR_SERIES_UNSCOPE_WITH_DOCUMENTS'), 'error');
-
-                    return false;
+                    // The model's error, as every refusal of a save: the form says it in its failed save, the REST API
+                    // answers it at the field.
+                    return $this->refuseField(pointer: '/year_scoped', sentence: Text::_('COM_ALFA_ERROR_SERIES_UNSCOPE_WITH_DOCUMENTS'), code: 'in_use');
                 }
             }
         }
@@ -305,7 +314,7 @@ class SeriesModel extends AlfaAdminModel
     protected function canDelete($record)
     {
         if (!empty($record->id) && $this->hasIssuedDocuments(seriesId: (int) $record->id)) {
-            $this->setError(Text::_('COM_ALFA_SERIES_ERROR_DELETE_HAS_DOCUMENTS'));
+            $this->setError(new DeleteRefusedException(Text::_('COM_ALFA_SERIES_ERROR_DELETE_HAS_DOCUMENTS')));
 
             return false;
         }

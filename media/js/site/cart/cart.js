@@ -1,3 +1,10 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 document.addEventListener("DOMContentLoaded", () => {
     // restoreInputData();
 
@@ -66,7 +73,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (event.target.matches('[data-action="cart-clear"], [data-action="cart-clear"] *')) {
             event.preventDefault();
 
-            // Emptying the cart cannot be undone, so the shopper is asked first (2.2.0, UX-77).
+            // Emptying the cart cannot be undone, so the shopper is asked first.
             if (window.confirm(Joomla.Text._('COM_ALFA_CART_CLEAR_CONFIRM'))) {
                 clearCart();
             }
@@ -220,10 +227,10 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         // DELIVERY DETAILS CHANGED: the offered methods and shipping costs depend on them. A carrier is offered only
-        // once the checkout gives what it needs (the country, the postcode: 2.2.2), so any delivery field reads the
+        // once the checkout gives what it needs (the country, the postcode), so any delivery field reads the
         // methods again, as the delivery place always did.
-        // The [data-alfa-delivery-place] clause serves a template override of the checkout form without the wrapper.
-        if (event.target.matches('[data-alfa-delivery-place]') || event.target.closest('[data-cart-delivery-fields]')) {
+        // The [data-delivery-place] clause serves a template override of the checkout form without the wrapper.
+        if (event.target.matches('[data-delivery-place]') || event.target.closest('[data-cart-delivery-fields]')) {
             deliveryPlaceChanged(event.target);
         }
         // alert("Hey");
@@ -272,7 +279,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 if(responseData.success){
                     const cartOuter = document.querySelector('[data-cart-outer]');
-                    cartOuter.innerHTML = responseData.data;
+                    Alfa.cartRefill(cartOuter, responseData.data);
+                    Alfa.cartSay(responseData.message);
 
                     // The contents changed here; the other cart surfaces re-read theirs.
                     announceCartChanged('clear');
@@ -582,7 +590,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // and is skipped.
     function applyMethodsResponse(cartOuter, responseData) {
         if (responseData.data.items.isEmpty) {
-            cartOuter.innerHTML = responseData.data.items.tmpl;
+            Alfa.cartRefill(cartOuter, responseData.data.items.tmpl);
             return;
         }
 
@@ -590,28 +598,32 @@ document.addEventListener("DOMContentLoaded", () => {
         const cartShipment = cartOuter.querySelector('[data-cart-shipments]');
         const cartPayment = cartOuter.querySelector('[data-cart-payments]');
 
+        // Each part in place with the keyboard's focus kept: the stepper pressed, the method chosen.
         if (cartItems) {
-            cartItems.outerHTML = responseData.data.items.tmpl;
+            Alfa.cartRedraw(cartItems, responseData.data.items.tmpl);
         }
         if (cartShipment && responseData.data.shipments) {
-            cartShipment.outerHTML = responseData.data.shipments.tmpl;
+            Alfa.cartRedraw(cartShipment, responseData.data.shipments.tmpl);
         }
         if (cartPayment && responseData.data.payments) {
-            cartPayment.outerHTML = responseData.data.payments.tmpl;
+            Alfa.cartRedraw(cartPayment, responseData.data.payments.tmpl);
         }
     }
 
     /**
      * Put what the server rendered for the cart's message slot in its place:
      * the fragment replaces the slot, so a change that said nothing clears what
-     * the one before it said. A layout without the slot shows nothing, and the
-     * cart still reads as the server answered.
+     * the one before it said, and a screen reader reads what it says. A layout
+     * without the slot shows nothing, and the cart still reads as the server answered.
      */
     function showMessages(cartOuter, responseData) {
         const slot = cartOuter.querySelector('[data-cart-messages]');
 
         if (slot && responseData.data && typeof responseData.data.messages === 'string') {
-            slot.outerHTML = responseData.data.messages;
+            const shown = Alfa.cartRedraw(slot, responseData.data.messages);
+
+            // What the cart said is read out; a change it said nothing about is told by the focus kept on its control.
+            Alfa.cartSay(shown ? shown.textContent : '');
         }
     }
 
@@ -800,7 +812,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // function restoreInputData(){
     //     // Adds saved data before page reload to the orderform.
     //     // window.addEventListener("pageshow", () =>{
-    //     // Get the input names of all input fields of orderform. (main alfa-commerce checkout form)
+    //     // Get the input names of all input fields of orderform. (main Alfa Commerce checkout form)
     //     let allCartInputs = document.querySelectorAll("[data-cart-outer] form input");
     //
     //     const inputNames = Array.from(allCartInputs)

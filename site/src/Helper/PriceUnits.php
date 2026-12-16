@@ -35,7 +35,7 @@ final class PriceUnits
 {
     /**
      * The per-unit figures of a price block, in the order it shows them: the tax-excluded saving (discount) beside the
-     * net figures, the tax-included saving (discount_with_tax) beside the tax-included ones (2.2.0, A-C16-12).
+     * net figures, the tax-included saving (discount_with_tax) beside the tax-included ones.
      *
      * @since  2.0.0
      */
@@ -180,6 +180,26 @@ final class PriceUnits
     }
 
     /**
+     * One page figure as a plain decimal, digit for digit what {@see self::page()} prints: 1.234,50 € is 1234.50. For
+     * data that must say what the page says (the product's data for search engines); the exact value behind the figure,
+     * which the page may round, is {@see self::exact()}.
+     *
+     * @param PriceResult $price The priced result at the page's quantity.
+     * @param string $figure One of FIGURES.
+     *
+     * @since  3.0.0
+     */
+    public static function plain(PriceResult $price, string $figure): string
+    {
+        $currency = $price->getCurrency();
+        // A currency may have no thousands separator, and one without decimals no decimal separator: nothing to change.
+        $marks = [$currency->getThousandSeparator() => '', $currency->getDecimalSeparator() => '.'];
+        unset($marks['']);
+
+        return strtr(self::page(price: $price, figures: [$figure], includeSymbol: false)[$figure], $marks);
+    }
+
+    /**
      * The exact value behind one page figure, as a plain decimal: the stated unit or the payable unit where the
      * figure is that unit, the exact unit after the discounts for a discounted figure, otherwise the line per piece
      * at the fewest decimals that give the line back.
@@ -249,6 +269,30 @@ final class PriceUnits
             'formatted' => $text,
             'minor_units' => PublishedDecimal::minorUnits(value: $exact, scale: $scale),
         ];
+    }
+
+    /**
+     * The stored price a figure IS: a price row's own value or a sale's own price, by the result's provenance, as the
+     * page prints it ({@see self::page()}); null when the figure is computed or is an agreed rate.
+     *
+     * An order line freezes it beside its units, so the line prints its unit as the storefront printed it.
+     *
+     * @param PriceResult $price The priced result.
+     * @param string $figure One of FIGURES.
+     *
+     * @return string|null The exact decimal text of the stored price, or null.
+     *
+     * @throws InvalidArgumentException When the figure is not one of FIGURES.
+     *
+     * @since  3.0.0
+     */
+    public static function stored(PriceResult $price, string $figure): ?string
+    {
+        if (!\in_array($figure, self::FIGURES, true)) {
+            throw new InvalidArgumentException(sprintf("'%s' is not a figure of a price block.", $figure));
+        }
+
+        return $price->getStatedOrigin() === UnitOrigin::AgreedRate ? null : self::statedValue(price: $price, figure: $figure);
     }
 
     /**

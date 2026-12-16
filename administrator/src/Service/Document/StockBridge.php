@@ -12,14 +12,16 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CommitmentRequest;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryLineUnresolvedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryReservedFloorException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -90,8 +92,9 @@ class StockBridge
      * inventory service's own typed refusal, before a number is drawn: when
      * that is all that stands in the way, the service's refusal itself is
      * thrown, so the caller can show the operator which stock is reserved.
-     * Beside a problem of another kind it is one clause of the refusal that
-     * lists them all ({@see self::clause()}).
+     * Beside a problem of another kind it is one of the problems the refusal
+     * lists, for the log ({@see self::clause()}) and for staff
+     * ({@see self::problemText()}).
      *
      * @param string $docType The document type alias.
      * @param int $orderId The order being documented.
@@ -105,8 +108,8 @@ class StockBridge
      *
      * @throws InventoryReservedFloorException When the only thing a deduct would be
      *                                         rejected for is stock other claims reserve.
-     * @throws RuntimeException When the effect would be rejected for
-     *                          anything else.
+     * @throws DocumentRefusedException When the effect would be rejected for
+     *                                  anything else.
      *
      * @since  2.0.0
      */
@@ -132,36 +135,72 @@ class StockBridge
         $service = new InventoryService();
 
         if ($effect === DocumentHelper::STOCK_EFFECT_RESTORE) {
-            $problems = $service->validateRestore(sourceType: 'document', lines: $requestLines);
+            $problems = $service->restoreProblems(sourceType: 'document', lines: $requestLines);
         } else {
             // Source id 0 for a deduct: the document does not exist yet; the dry
             // run only evaluates quantities, the real command anchors on the real id.
-            $judged = $service->commitmentProblems(
+            $problems = $service->commitmentProblems(
                 request: new CommitmentRequest(sourceType: 'document', sourceId: 0, lines: $requestLines),
             );
 
             // When stock other claims reserve is all that stands in the way, the
             // service's own refusal is thrown, as its command would throw it.
             $reserved = array_values(array_filter(
-                $judged,
+                $problems,
                 static fn (array $problem): bool => ($problem['code'] ?? '') === 'reserved_floor'
                     && ($problem['refusal'] ?? null) instanceof InventoryReservedFloorException,
             ));
 
-            if ($reserved !== [] && \count($reserved) === \count($judged)) {
+            if ($reserved !== [] && \count($reserved) === \count($problems)) {
                 throw $reserved[0]['refusal'];
             }
-
-            // Listed with other problems, each text is one clause of the refusal.
-            $problems = array_map(
-                callback: static fn (array $problem): string => self::clause(text: (string) ($problem['text'] ?? '')),
-                array: $judged,
-            );
         }
 
         if ($problems !== []) {
-            throw new RuntimeException(self::SERVICE_PREFIX . implode('; ', $problems));
+            $clauses = array_map(static fn (array $problem): string => self::clause(text: $problem['text']), $problems);
+
+            throw new DocumentRefusedException(
+                message: self::SERVICE_PREFIX . implode('; ', $clauses),
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_STOCK',
+                values:  [NotificationText::join(items: array_map(self::problemText(...), $problems), separator: ' ')],
+            );
         }
+    }
+
+    /**
+     * One problem of the pre-issue dry run as staff read it, as its language key and its values. A line whose
+     * combination is gone says where its stock identity is recorded; one whose product is gone says only that, since no
+     * stock identity is left to record for it.
+     *
+     * @param array $problem An entry of {@see InventoryService::commitmentProblems()} or restoreProblems().
+     *
+     * @return array<string, mixed>
+     *
+     * @since  3.0.0
+     */
+    private static function problemText(array $problem): array
+    {
+        $refusal = $problem['refusal'] ?? null;
+
+        if ($refusal instanceof InventoryReservedFloorException) {
+            return $refusal->noticeText();
+        }
+
+        $lineId = (int) $problem['line_id'];
+
+        return match ($problem['code']) {
+            'over_shipment' => NotificationText::key('COM_ALFA_DOCUMENTS_REFUSED_STOCK_OVER', $lineId, InventoryAvailabilityService::formatQuantity(value: (float) $problem['beyond'])),
+            'physical_floor' => NotificationText::key(
+                'COM_ALFA_DOCUMENTS_REFUSED_STOCK_SHORT',
+                $lineId,
+                InventoryAvailabilityService::formatQuantity(value: (float) $problem['needed']),
+                InventoryAvailabilityService::formatQuantity(value: (float) $problem['present']),
+            ),
+            // identity_gone
+            default => (int) ($problem['combination_id'] ?? 0) > 0
+                ? NotificationText::key('COM_ALFA_DOCUMENTS_REFUSED_STOCK_IDENTITY', InventoryLineUnresolvedException::lineText($problem))
+                : InventoryLineUnresolvedException::lineText($problem),
+        };
     }
 
     /**

@@ -25,6 +25,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -37,7 +38,7 @@ $number = '#' . (int) $order->id . (trim((string) ($order->reference ?? '')) !==
 <form action="<?php echo Route::_('index.php?option=com_alfa&view=order&id=' . (int) $order->id); ?>"
       method="post" name="adminForm" id="adminForm">
 
-    <div class="alert alert-danger" role="alert" data-alfa-order-no-currency>
+    <div class="alert alert-danger" role="alert" data-order-no-currency>
         <?php echo $this->escape($this->currencyRefusal); ?>
     </div>
 
@@ -54,7 +55,7 @@ $number = '#' . (int) $order->id . (trim((string) ($order->reference ?? '')) !==
                 <dd class="col-sm-9">
                     <?php echo $this->escape((string) ($order->user_name ?? '')); ?>
                     <?php if ((string) ($order->user_email ?? '') !== '') : ?>
-                        <span class="text-muted">- <?php echo $this->escape((string) $order->user_email); ?></span>
+                        <span class="text-muted">- <?php echo EmailAddress::markup((string) $order->user_email); ?></span>
                     <?php endif; ?>
                 </dd>
 

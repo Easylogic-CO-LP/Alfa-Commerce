@@ -11,7 +11,9 @@ namespace Alfa\Component\Alfa\Site\Model;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\SignUpHelper;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
@@ -21,6 +23,7 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Model\FormModel;
 use Joomla\CMS\User\UserHelper;
+use Joomla\Component\Users\Site\Model\RegistrationModel as UsersRegistrationModel;
 use RuntimeException;
 use Throwable;
 
@@ -34,28 +37,19 @@ use Throwable;
 class RegistrationModel extends FormModel
 {
     /**
-     * @var \Joomla\CMS\MVC\Model\BaseDatabaseModel|null Memoised core model.
+     * @var UsersRegistrationModel|null Memoised core model.
      * @since  1.0.1
      */
-    private $coreModel = null;
+    private ?UsersRegistrationModel $coreModel = null;
 
     /**
      * The core com_users registration model.
      *
-     * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel
-     *
      * @since  1.0.1
      */
-    private function getCoreModel()
+    private function getCoreModel(): UsersRegistrationModel
     {
-        if ($this->coreModel === null) {
-            $this->coreModel = Factory::getApplication()
-                ->bootComponent('com_users')
-                ->getMVCFactory()
-                ->createModel('Registration', 'Site', ['ignore_request' => true]);
-        }
-
-        return $this->coreModel;
+        return $this->coreModel ??= Models::create(UsersRegistrationModel::class, ['ignore_request' => true]);
     }
 
     /**
@@ -137,7 +131,7 @@ class RegistrationModel extends FormModel
      *
      * The details stored are the ones validate() answered: filtered by each field, checked by its rules and pruned of
      * every field a ShowOn rule hides. The raw request is never read here, and no other user save writes customer
-     * details (2.2.1).
+     * details.
      *
      * @param array $data Validated form data.
      *
@@ -193,7 +187,7 @@ class RegistrationModel extends FormModel
         } catch (Throwable $e) {
             AlfaLog::register();
             Log::add(
-                'Registration' . ($userId > 0 ? ' of user #' . $userId : '') . ': the customer details were not stored: ' . $e->getMessage(),
+                'Registration' . ($userId > 0 ? ' of user #' . $userId : '') . ': the customer details were not stored: ' . ErrorText::of($e),
                 Log::ERROR,
                 'com_alfa.admin',
             );

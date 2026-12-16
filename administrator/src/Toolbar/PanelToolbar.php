@@ -166,18 +166,17 @@ final class PanelToolbar
     }
 
     /**
-     * A "Delete" button with a confirm prompt, acting on the checked rows.
+     * A "Delete" button, acting on the checked rows. It asks first in Alfa's own popup ({@see DeleteButton}), which
+     * says how many rows are checked and that it cannot be undone.
      *
      * @param string $verb The task verb (default 'delete').
-     * @param string $message Confirm message language key.
+     * @param string $message What the popup says besides, a language key: what goes with the rows, or what stays.
      *
      * @since  2.0.0
      */
-    public function delete(string $verb = 'delete', string $message = 'JGLOBAL_CONFIRM_DELETE'): static
+    public function delete(string $verb = 'delete', string $message = ''): static
     {
-        $this->toolbar->delete($this->task($verb))
-            ->message($message)
-            ->listCheck(true);
+        DeleteButton::add(toolbar: $this->toolbar, task: $this->task($verb), asks: 'COM_ALFA_DELETE_ASKS_ENTRIES', says: $message);
 
         return $this;
     }
@@ -249,8 +248,8 @@ final class PanelToolbar
     public function link(string $text, string $url, string $icon = ''): static
     {
         $button = $this->toolbar->linkButton(strtolower(preg_replace('/[^a-z0-9]+/i', '-', $text)))
-            ->text($text)
             ->url($url);
+        $button->text($text);
 
         if ($icon !== '') {
             $button->icon('icon-' . $icon);

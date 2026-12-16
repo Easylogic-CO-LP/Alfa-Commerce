@@ -30,10 +30,11 @@ use Joomla\Registry\Registry;
  *               order line (onGetFieldActions / onExecuteFieldAction). A
  *               button runs an action or opens a popup via a layout. The
  *               event arrives pre-bound to that row's params.
- *  - Frontend -> LAYOUTS. setLayout/setLayoutData on the item page
- *               (onItemView), the listing card (onItemListPrepare, per field
+ *  - Frontend -> SURFACES. A layout set on a place the event offers
+ *               ($event->buyForm()->setLayout(...)->setData(...)) on the
+ *               item page (onItemView), the listing card (onItemListPrepare, per field
  *               the card draws, with setCartLayout() control of the card's
- *               cart) and the cart line (onCartItemView). A layout can carry
+ *               cart) and the cart line (onCartItemView: main()). A layout can carry
  *               its own buttons/JS. The whole-page onItemsListPrepare runs
  *               after every card is built and has no cart setters.
  *
@@ -42,7 +43,7 @@ use Joomla\Registry\Registry;
  *  - Value-level  params/value.xml  -> #__alfa_item_field_values.params
  *  - Item-level   #__alfa_item_field_overrides
  *  - Variant-level (combination|option) #__alfa_item_combination_field_params
- *  - Order-level  the order-line snapshot (order schema, task #7)
+ *  - Order-level  the order-line snapshot
  *
  * These surface hooks are invoked by DIRECT booted-plugin calls: the view/model
  * boot the field's OWN plugin by type ($app->bootPlugin($field->type,
@@ -62,69 +63,29 @@ use Joomla\Registry\Registry;
  *
  * @since  2.0.0
  */
-abstract class ItemFieldsPlugin extends Plugin implements TargetedHandlersInterface
+abstract class ItemFieldsPlugin extends Plugin
 {
     /**
-     * The events Alfa addresses to one plugin of this family alone (2.2.0, design 2.15.2): mode B only, never on the
-     * shared dispatcher, never in getSubscribedEvents().
-     *
-     * @since  2.2.0
-     */
-    public const TARGETED_EVENTS = [
-        'onItemView',
-        'onItemListPrepare',
-        'onItemFieldValueFacetGroups',
-        'onCartItemView',
-        'onCalculateItemPrice',
-        'onGetFieldActions',
-        'onExecuteFieldAction',
-        'onValidateCartAdd',
-        'onPrepareForCart',
-        'onClearData',
-    ];
-
-    /**
      * The events this plugin group subscribes to on the shared dispatcher: only the list page's broadcast
-     * onItemsListPrepare (2.2.0). The surface hooks are addressed to the field's own plugin (TARGETED_EVENTS), so a
-     * broadcast of a shared name such as onItemView never reaches a field plugin.
+     * onItemsListPrepare. The surface hooks are addressed to the field's own plugin, on its methods of the events'
+     * names, so a broadcast of a shared name such as onItemView never reaches a field plugin.
      *
      * @since  2.0.0
      */
     public static function getSubscribedEvents(): array
     {
-        // 2.2.0: onItemsListPrepare is the group's one broadcast; every other field hook is addressed to the field's
-        // plugin alone (TARGETED_EVENTS).
+        // onItemsListPrepare is the group's one broadcast; every other field hook is addressed to the field's
+        // plugin alone, on its method of the event's name.
         return [
             'onItemsListPrepare' => 'onItemsListPrepare',
         ];
     }
 
-    /**
-     * Alfa's targeted-handler declaration (2.2.0, design 2.15.2): each event of TARGETED_EVENTS this plugin
-     * handles, by the method of the same name. The helper's targeted mode reads it; nothing here is registered on the
-     * shared dispatcher.
-     *
-     * @return array<string, string>
-     *
-     * @since  2.2.0
-     */
-    public function getTargetedHandlers(): array
-    {
-        $handlers = [];
-
-        foreach (static::TARGETED_EVENTS as $event) {
-            if (\is_callable([$this, $event])) {
-                $handlers[$event] = $event;
-            }
-        }
-
-        return $handlers;
-    }
-
     //  SURFACE HOOKS: no-op defaults; concrete plugins override
 
     /**
-     * Item page: set a layout to render the field's buyer-facing surface.
+     * Item page: draw the field's buyer-facing surface through the places the
+     * event offers ($event->buyForm(), title(), specifications(), ...).
      *
      * @param object $event ItemViewEvent (type-guard before acting)
      *
@@ -168,7 +129,8 @@ abstract class ItemFieldsPlugin extends Plugin implements TargetedHandlersInterf
     }
 
     /**
-     * Cart line: set a layout to render the customer's saved configuration.
+     * Cart line: draw the customer's saved configuration through
+     * $event->main()->setLayout(...)->setData(...).
      *
      * @param object $event CartItemViewEvent (type-guard before acting)
      *
@@ -195,8 +157,9 @@ abstract class ItemFieldsPlugin extends Plugin implements TargetedHandlersInterf
     }
 
     /**
-     * Register action buttons for a backend surface (variation/option/order
-     * row). Default: no actions.
+     * Offer actions on a row of the product: its variants and its options,
+     * whose screens draw them as buttons, and the product itself and an
+     * order's line, which the REST API alone answers. Default: no actions.
      *
      * An action changes state unless it is declared ->readOnly(), and a
      * state-changing action answers only a POST: on the action page with a
@@ -228,8 +191,8 @@ abstract class ItemFieldsPlugin extends Plugin implements TargetedHandlersInterf
      *     $event->addButton('Cancel')                              // close
      *           ->addButton('Done', ['reload' => true])            // close + refresh
      *           ->addButton('Refund', ['action' => 'do_refund', 'class' => 'btn-danger']);
-     *   (A layout can still place its own data-alfa-close / data-alfa-reload /
-     *    data-alfa-run buttons inline if it wants custom positioning.)
+     *   (A layout can still place its own data-action-close / data-action-reload /
+     *    data-action-run buttons inline if it wants custom positioning.)
      *
      *   Report a result - setMessage() (+ setRefresh()):
      *     $event->setMessage('Saved.')->setRefresh(true);
@@ -273,8 +236,10 @@ abstract class ItemFieldsPlugin extends Plugin implements TargetedHandlersInterf
     }
 
     /**
-     * Validate the posted configuration, set the snapshot + price impact
-     * (dispatch lands with task #7).
+     * Validate the posted configuration: accept it, or refuse it with the
+     * reason the shopper reads. The snapshot is stored by onPrepareForCart,
+     * which also says in words what was chosen (PrepareForCartEvent::setWords()):
+     * the cart, the order's pages and its e-mails print those words.
      *
      * @param object $event ValidateCartAddEvent (type-guard before acting)
      *

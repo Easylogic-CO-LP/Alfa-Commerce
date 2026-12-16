@@ -9,10 +9,15 @@
 
 namespace Alfa\Component\Alfa\Administrator\Controller;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\CartModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSource;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -20,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorCheckout;
 use Alfa\Component\Alfa\Site\Helper\PriceUnits;
 use Alfa\Component\Alfa\Site\Service\Cart\AddToCartRequest;
+use Alfa\Component\Alfa\Site\Service\Cart\CartMessaging;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
 use Alfa\Component\Alfa\Site\Service\Cart\NamedCartEditor;
@@ -76,18 +82,19 @@ defined('_JEXEC') or die;
  */
 class CartController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * Placement codes whose storefront sentence speaks to the shopper, and the
      * admin key that says the same thing to the operator placing the cart.
      *
      * The storefront keeps its wording; only this screen reads these keys.
-     * They are distinct names because checkout() loads the site catalogue
-     * after the admin one, and a shared key would come back in the shopper's
-     * words. Each takes the same parameters as the code it replaces. A plugin's
+     * They are distinct names because the code is the storefront's key, which
+     * only the storefront's file words, and for the shopper. Each takes the
+     * same parameters as the code it replaces. A plugin's
      * veto, which only the plugin can word, is framed for the operator with its
      * words inside. A plugin whose check failed is named to the operator: the
-     * failure carries the plugin's name, which the shopper's sentence leaves out
-     * (2.2.1).
+     * failure carries the plugin's name, which the shopper's sentence leaves out.
      *
      * @var array<string, string>
      * @since  2.0.0
@@ -103,6 +110,35 @@ class CartController extends BaseController
         'COM_ALFA_ORDER_PLACE_PLUGIN_REFUSED' => 'COM_ALFA_CART_CHECKOUT_PLUGIN_REFUSED',
         'COM_ALFA_ORDER_PLACE_PLUGIN_FAILED' => 'COM_ALFA_CART_CHECKOUT_PLUGIN_FAILED',
     ];
+
+    /**
+     * What a coupon code's outcome says to the operator who entered it on the builder: the storefront's reasons,
+     * worded for staff. An unpublished rule is named as such (the shopper reads "not recognised"). A code that
+     * applied says nothing: the cart's table shows its rule.
+     *
+     * @var array<string, string>
+     * @since  3.0.0
+     */
+    private const COUPON_WORDING = [
+        CouponOutcome::CONDITIONS_NOT_MET => 'COM_ALFA_CART_BUILDER_COUPON_CONDITIONS_NOT_MET',
+        CouponOutcome::NOT_FOUND => 'COM_ALFA_CART_BUILDER_COUPON_NOT_FOUND',
+        CouponOutcome::UNPUBLISHED => 'COM_ALFA_CART_BUILDER_COUPON_UNPUBLISHED',
+        CouponOutcome::NOT_YET_ACTIVE => 'COM_ALFA_CART_BUILDER_COUPON_NOT_YET_ACTIVE',
+        CouponOutcome::EXPIRED => 'COM_ALFA_CART_BUILDER_COUPON_EXPIRED',
+        CouponOutcome::USAGE_LIMIT_REACHED => 'COM_ALFA_CART_BUILDER_COUPON_USAGE_LIMIT_REACHED',
+        CouponOutcome::CUSTOMER_LIMIT_REACHED => 'COM_ALFA_CART_BUILDER_COUPON_CUSTOMER_LIMIT_REACHED',
+        CouponOutcome::REQUIRES_LOGIN => 'COM_ALFA_CART_BUILDER_COUPON_REQUIRES_LOGIN',
+        CouponOutcome::NOT_ELIGIBLE => 'COM_ALFA_CART_BUILDER_COUPON_NOT_ELIGIBLE',
+        CouponOutcome::NOT_BETTER_THAN_EXISTING => 'COM_ALFA_CART_BUILDER_COUPON_NOT_BETTER_THAN_EXISTING',
+    ];
+
+    /**
+     * The builder page's sections a form may name for its reply to land on (the page's ids are builder-<name>).
+     *
+     * @var string[]
+     * @since  3.0.0
+     */
+    private const BUILDER_SECTIONS = ['customer', 'lines', 'methods'];
 
     /**
      * @var CartSource|null The source of the cart the request names, once a guard
@@ -142,7 +178,7 @@ class CartController extends BaseController
         // states the dependency instead of inheriting it: loaded once, here,
         // before anything is rendered, for refusals and warnings alike. The few
         // that speak to the shopper are said to staff by self::OPERATOR_WORDING.
-        $app->getLanguage()->load('com_alfa', JPATH_SITE);
+        $this->speakStorefront();
 
         $actor = $app->getIdentity() ?? new User(0);
 
@@ -179,12 +215,14 @@ class CartController extends BaseController
         //    is even opened, so a refused request settles nothing.
         //    OperatorCheckout::place() asks the same again, for a caller that
         //    never came through here.
-        $this->guardTakeover(cartId: $cartId, actor: $actor);
+        if (!$this->mayTakeOver(cartId: $cartId, actor: $actor)) {
+            throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_EDIT_DENIED'), 403);
+        }
 
         // THE METHODS ARE THE CART'S, NOT THE FORM'S.
         //
-        // The operator chose a carrier and a gateway on the Shipment & payment
-        // tab, and that choice was written to the cart and reconciled against
+        // The operator chose a carrier and a gateway in the Shipment & payment
+        // section, and that choice was written to the cart and reconciled against
         // what the engine actually offers. Reading the ids back off a POST would
         // make the last page the operator happened to be looking at the
         // authority, and a crafted one, naming a method the cart never
@@ -195,6 +233,14 @@ class CartController extends BaseController
         // recomputes inside the transaction. This is not that check; this is
         // making sure the thing being checked is what the cart says.
         $selection = $this->cartSelection($cartId, $actor, new User($customerId));
+
+        // The settle at the moment of placing withdrew the chosen carrier for its own answer about this cart: the
+        // order is not placed, and the operator is told the carrier's reason, as placement says it to staff.
+        if ($selection['withdrawn'] !== []) {
+            $this->refuse($cartId, [['code' => (string) $selection['withdrawn']['code'], 'params' => ['method' => (int) $selection['withdrawn']['id']]]]);
+
+            return;
+        }
 
         $result = OperatorCheckout::place(
             actor: $actor,
@@ -325,8 +371,8 @@ class CartController extends BaseController
             return;
         }
 
-        // THE RECORD COMES FIRST, because here it still can. The owner requires
-        // a trail for a deliberate takeover, and an unrecorded one is refused
+        // THE RECORD COMES FIRST, because here it still can. A deliberate takeover
+        // needs a trail, and an unrecorded one is refused
         // rather than performed and regretted.
         CartTakeover::recordOrFail(
             source: $this->cartSource,
@@ -408,11 +454,24 @@ class CartController extends BaseController
                 ]);
             }
 
+            // THE CART ALREADY HOLDS THE AVAILABLE QUANTITY: nothing was
+            // added, and the operator reads the stock's sentence as a notice, in
+            // the builder's own words about the cart being built (never the
+            // shopper's "your cart"), not the builder's failure, with the popup
+            // kept open as on any add that added nothing. The payload carries the
+            // figure and says how the message reads.
+            $held = $result->added ? null : $result->stockLimit;
+
             $this->emitCart(
                 $editor,
-                $result->added ? '' : Text::_('COM_ALFA_CART_BUILDER_ADD_FAILED'),
+                match (true) {
+                    $result->added => '',
+                    $held !== null => CartMessaging::builderHeldSentence(limit: $held),
+                    default => Text::_('COM_ALFA_CART_BUILDER_ADD_FAILED'),
+                },
                 !$result->added,
-                ['added' => $result->added, 'lineId' => $result->lineId],
+                ['added' => $result->added, 'lineId' => $result->lineId]
+                    + ($held !== null ? ['availableQuantity' => $held->quantity, 'messageType' => 'notice'] : []),
             );
         } catch (Throwable $e) {
             $this->emitThrowable($e);
@@ -571,9 +630,10 @@ class CartController extends BaseController
         $this->guardRead();
 
         try {
-            $priced = $this->getModel('Cart')->priceLineConfig(
+            $cartId = (int) RequestScalar::int($this->input, 'cart_id');
+            $priced = Models::of($this->getModel('Cart'), CartModel::class)->priceLineConfig(
                 itemId: (int) RequestScalar::int($this->input, 'item_id'),
-                cartId: (int) RequestScalar::int($this->input, 'cart_id'),
+                cartId: $cartId,
                 lineId: (int) RequestScalar::int($this->input, 'line_id'),
                 // As typed: a box below 1 is refused by the quote, never quoted as 1.
                 quantity: (int) RequestScalar::int($this->input, 'quantity'),
@@ -585,8 +645,17 @@ class CartController extends BaseController
                 return;
             }
 
-            // A line with no price applying (2.2.2) is quoted as waiting for its custom price: the layout reads null so.
-            $this->emit(['html' => LayoutHelper::render('cart.builder_quote', ['price' => $priced->isPriced() ? $priced : null], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts')]);
+            // A line with no price applying is quoted as waiting for its custom price where one may be entered, else as
+            // having no price for this customer: the layout reads null so.
+            $this->emit(['html' => LayoutHelper::render(
+                'cart.builder_quote',
+                [
+                    'price' => $priced->isPriced() ? $priced : null,
+                    'customPrice' => CartTakeover::mayPriceCustomCart(actor: Factory::getApplication()->getIdentity() ?? new User(0), cartId: $cartId),
+                ],
+                null,
+                ['component' => 'com_alfa', 'client' => 1],
+            )]);
         } catch (Throwable $e) {
             $this->emitThrowable($e);
         }
@@ -603,7 +672,8 @@ class CartController extends BaseController
      * @param User $actor The operator.
      * @param User $customer The cart's own customer.
      *
-     * @return array{shipment: int, payment: int}
+     * @return array{shipment: int, payment: int, withdrawn: array{id?: int, code?: string}} The methods, and the
+     *                                                                                       chosen carrier the settle withdrew for its own answer (empty when none).
      *
      * @since  2.0.0
      */
@@ -617,6 +687,7 @@ class CartController extends BaseController
         return [
             'shipment' => (int) $offers->selectedShipmentId,
             'payment' => (int) $offers->selectedPaymentId,
+            'withdrawn' => $offers->withdrawnShipment,
         ];
     }
 
@@ -630,14 +701,18 @@ class CartController extends BaseController
      * afterwards is too late: the string is already resolved. So it is loaded
      * before the guard returns, on the two doors every endpoint comes through,
      * rather than duplicating the wording into the admin catalogue where it
-     * would only get two places to drift apart.
+     * would only get two places to drift apart. The administrator's own file is
+     * loaded again over it, so a key both files carry reads as the administrator's
+     * says it: only the keys the administrator's file lacks come from the site's.
      *
      *
      * @since  2.0.0
      */
     private function speakStorefront(): void
     {
-        $this->app->getLanguage()->load('com_alfa', JPATH_SITE);
+        $language = $this->app->getLanguage();
+        $language->load('com_alfa', JPATH_SITE);
+        $language->load('com_alfa', JPATH_ADMINISTRATOR, null, true);
     }
 
     /**
@@ -685,6 +760,11 @@ class CartController extends BaseController
             // nothing behind to describe.
             if (CouponOutcome::isStored($outcome)) {
                 $this->recordTakeover($actor, 'applyCoupon', ['code' => $code, 'outcome' => $outcome]);
+            }
+
+            // The page's form is told why, in staff wording; a scripted caller reads the outcome in the reply.
+            if (RequestScalar::read($this->input, 'form', '', 'word') !== '' && isset(self::COUPON_WORDING[$outcome])) {
+                $this->app->enqueueMessage(Text::_(self::COUPON_WORDING[$outcome]), CouponOutcome::messageType($outcome));
             }
 
             $this->emitCart($editor, '', false, ['outcome' => $outcome]);
@@ -819,11 +899,11 @@ class CartController extends BaseController
             // column is the oracle, read either side, exactly as pointAddress()
             // reads its pointers.
             $repository = new CartRepository();
-            $before = (int) ($repository->loadCart($cartId)?->id_shipment ?? 0);
+            $before = (int) ($repository->loadCart($cartId)->id_shipment ?? 0);
 
             $result = $editor->chooseShipment(shipmentId: $shipmentId, placeId: $this->postedPlace());
 
-            if ($result->succeeded && (int) ($repository->loadCart($cartId)?->id_shipment ?? 0) !== $before) {
+            if ($result->succeeded && (int) ($repository->loadCart($cartId)->id_shipment ?? 0) !== $before) {
                 $this->recordTakeover($actor, 'chooseShipment', ['method' => $shipmentId]);
             }
 
@@ -853,11 +933,11 @@ class CartController extends BaseController
             $cartId = (int) RequestScalar::int($this->input, 'cart_id');
             $repository = new CartRepository();
             // The gateway answers the same change test as the carrier above.
-            $before = (int) ($repository->loadCart($cartId)?->id_payment ?? 0);
+            $before = (int) ($repository->loadCart($cartId)->id_payment ?? 0);
 
             $result = $editor->choosePayment(paymentId: $paymentId, placeId: $this->postedPlace());
 
-            if ($result->succeeded && (int) ($repository->loadCart($cartId)?->id_payment ?? 0) !== $before) {
+            if ($result->succeeded && (int) ($repository->loadCart($cartId)->id_payment ?? 0) !== $before) {
                 $this->recordTakeover($actor, 'choosePayment', ['method' => $paymentId]);
             }
 
@@ -883,8 +963,8 @@ class CartController extends BaseController
         }
 
         // A LOOK AT A SHOPPER'S CART DOES NOT SETTLE IT. Reconciliation writes
-        // id_shipment and id_payment on the row the shopper is using, and the
-        // owner's list names both as mutations. The rule is stated once, in
+        // id_shipment and id_payment on the row the shopper is using, and both
+        // are changes to that cart. The rule is stated once, in
         // CartTakeover; a builder cart settles as before, and so does a
         // shopper's cart this session has taken over.
         $cartId = (int) RequestScalar::int($this->input, 'cart_id');
@@ -919,52 +999,42 @@ class CartController extends BaseController
 
     /**
      * The four refusals every mutation meets, in order, before it may touch a
-     * cart: a POST, a valid token, the permission asked strictly, and (on a
-     * cart a storefront shopper created) Carts: Edit.
+     * cart: a valid token, a POST, the permission asked strictly, and (on a
+     * cart a storefront shopper created) Carts: Edit. Each is said by
+     * refuseRequest(): JSON with status 403 (405 for a link), or the builder's
+     * form sent back to its page with the sentence.
      *
      * @return User The authenticated, authorised operator.
-     *
-     * @throws RuntimeException 405 for a non-POST, 403 for a bad token, a
-     *                          missing permission, or a shopper's cart this
-     *                          operator may not take over.
      *
      * @since  2.0.0
      */
     private function guardMutation(): User
     {
         $this->speakStorefront();
-
-        if (strtoupper((string) $this->input->getMethod()) !== 'POST') {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 405);
-        }
-
-        if (!Session::checkToken('post')) {
-            throw new RuntimeException(Text::_('JINVALID_TOKEN_NOTICE'), 403);
-        }
+        $this->requireToken('post', postOnly: true);
 
         $actor = $this->authorisedActor();
-        $this->guardTakeover(cartId: (int) RequestScalar::int($this->input, 'cart_id'), actor: $actor);
+        $this->requirePermission(
+            $this->mayTakeOver(cartId: (int) RequestScalar::int($this->input, 'cart_id'), actor: $actor),
+            Text::_('COM_ALFA_ACCESS_CARTS_EDIT_DENIED'),
+        );
 
         return $actor;
     }
 
     /**
      * A read still proves who is asking and that they may: the token (in either
-     * verb, since a look is not a write) and the same permission.
+     * verb, since a look is not a write) and the same permission, refused as
+     * guardMutation() refuses.
      *
      * @return User The authenticated, authorised operator.
-     *
-     * @throws RuntimeException 403 for a bad token or a missing permission.
      *
      * @since  2.0.0
      */
     private function guardRead(): User
     {
         $this->speakStorefront();
-
-        if (!Session::checkToken('request')) {
-            throw new RuntimeException(Text::_('JINVALID_TOKEN_NOTICE'), 403);
-        }
+        $this->requireToken('request');
 
         return $this->authorisedActor();
     }
@@ -972,9 +1042,9 @@ class CartController extends BaseController
     /**
      * The operator, once their permission is confirmed: strictly, the carts
      * checkout permission alone, exactly as the placement endpoint asks it.
+     * Without it the request is refused (403).
      *
-     *
-     * @throws RuntimeException 403 when the permission is absent.
+     * @return User The operator.
      *
      * @since  2.0.0
      */
@@ -982,36 +1052,59 @@ class CartController extends BaseController
     {
         $actor = $this->app->getIdentity() ?? new User(0);
 
-        if (!AlfaHelper::can(section: 'carts', action: 'checkout', user: $actor)) {
-            throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_CHECKOUT_DENIED'), 403);
-        }
+        $this->requirePermission(
+            AlfaHelper::can(section: 'carts', action: 'checkout', user: $actor),
+            Text::_('COM_ALFA_ACCESS_CARTS_CHECKOUT_DENIED'),
+        );
 
         return $actor;
     }
 
     /**
-     * A cart a storefront shopper created is changed or placed only by an
-     * operator who also holds Carts: Edit. Reads the source the ROW persisted (
-     * never the request, the key, the customer id or the screen) and remembers
-     * it for the audit record this request may go on to write. A cart that does
-     * not exist is left to the endpoint's own refusal.
+     * Whether the operator may change or place the cart: a cart a storefront
+     * shopper created only with Carts: Edit as well. Reads the source the ROW
+     * persisted (never the request, the key, the customer id or the screen) and
+     * remembers it for the audit record this request may go on to write. A
+     * cart that does not exist is left to the endpoint's own refusal (true).
      *
      * @param int $cartId The cart the request names, or 0.
      * @param User $actor The operator.
      *
-     *
-     * @throws RuntimeException 403 when the cart is a shopper's and Carts: Edit
-     *                          (with Carts: View under it) is absent.
+     * @return bool False when the cart is a shopper's and Carts: Edit (with
+     *              Carts: View under it) is absent.
      *
      * @since  2.0.0
      */
-    private function guardTakeover(int $cartId, User $actor): void
+    private function mayTakeOver(int $cartId, User $actor): bool
     {
         $this->cartSource = CartTakeover::sourceOf($cartId);
 
-        if ($this->cartSource !== null && !CartTakeover::authorized(actor: $actor, source: $this->cartSource)) {
-            throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_EDIT_DENIED'), 403);
+        return $this->cartSource === null || CartTakeover::authorized(actor: $actor, source: $this->cartSource);
+    }
+
+    /**
+     * How the builder refuses (JsonRefusalTrait): a form on the builder's page
+     * or popup (it posts form=page or form=popup) is sent back to where it came
+     * from with the sentence, as emit() answers it; every other request, the
+     * builder's scripts, takes the JSON refusal.
+     *
+     * @param string $sentence The refusal in plain words, translated.
+     * @param int $status The HTTP status, for the JSON refusal.
+     *
+     * @return void Never returns: the application is closed.
+     *
+     * @since  3.0.0
+     */
+    protected function refuseRequest(string $sentence, int $status = 403): void
+    {
+        $form = RequestScalar::read($this->input, 'form', '', 'word');
+
+        if ($form === '') {
+            $this->refuseInJson($sentence, $status);
         }
+
+        $this->emitToBrowser($form, [], $sentence, true);
+        $this->redirect();
     }
 
     /**
@@ -1136,7 +1229,7 @@ class CartController extends BaseController
         if (RequestScalar::read($this->input, 'form', '', 'word') !== '') {
             foreach (['shipment', 'payment'] as $kind) {
                 foreach ($snapshot->offers->notices($kind) as $notice) {
-                    $this->app->enqueueMessage($notice, 'warning');
+                    $this->app->enqueueMessage(htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'), 'warning');
                 }
             }
         }
@@ -1162,7 +1255,7 @@ class CartController extends BaseController
      */
     private function emitThrowable(Throwable $e): void
     {
-        $this->emit([], $e->getMessage() !== '' ? $e->getMessage() : Text::_('COM_ALFA_CART_CHECKOUT_FAILED'), true);
+        $this->emit([], ErrorText::of($e) !== '' ? ErrorText::of($e) : Text::_('COM_ALFA_CART_CHECKOUT_FAILED'), true);
     }
 
     /**
@@ -1211,9 +1304,13 @@ class CartController extends BaseController
      * A refusal keeps the popup open with the configuration still on screen,
      * rather than closing over a message nobody read.
      *
+     * The message reads as the payload's messageType says (a notice for the
+     * stock's sentence on an add that added nothing); without one, a
+     * failure reads as an error and anything else as a plain message.
+     *
      * @param string $form Which form posted: 'popup' or 'page'.
      * @param array $data The response payload, for the cart it concerns.
-     * @param string $message A message for the operator.
+     * @param string $message A message for the operator, plain text.
      * @param bool $error Whether this reports a failure.
      *
      *
@@ -1226,15 +1323,20 @@ class CartController extends BaseController
         // it just created, so the operator lands in the cart they asked for.
         $cartId = (int) ($data['cartId'] ?? 0) ?: (int) RequestScalar::int($this->input, 'cart_id');
         $lineId = (int) RequestScalar::int($this->input, 'line_id');
+        // Joomla shows its messages as markup; the message is plain text.
+        $message = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
+        $type = (string) ($data['messageType'] ?? ($error ? 'error' : 'message'));
 
         if ($form !== 'popup') {
             // A form on the builder: back to the builder, with the outcome said
             // out loud. There is nothing to close and nothing to hand back.
             if ($message !== '') {
-                $this->app->enqueueMessage($message, $error ? 'error' : 'message');
+                $this->app->enqueueMessage($message, $type);
             }
 
-            $this->setRedirect(Route::_('index.php?option=com_alfa&view=cart&id=' . $cartId, false));
+            $this->setRedirect(
+                Route::_('index.php?option=com_alfa&view=cart&id=' . $cartId, false) . $this->sectionAnchor(),
+            );
 
             return;
         }
@@ -1242,7 +1344,7 @@ class CartController extends BaseController
         if ($error) {
             $this->app->enqueueMessage(
                 $message !== '' ? $message : Text::_('COM_ALFA_CART_BUILDER_ADD_FAILED'),
-                'error',
+                $type,
             );
 
             $this->setRedirect(Route::_(
@@ -1273,6 +1375,27 @@ class CartController extends BaseController
     }
 
     /**
+     * Where on the builder page a form's reply lands: the section the form belongs to, so the operator goes on where
+     * they were. When the act left a message, the page opens at the top instead, where Joomla prints it.
+     *
+     * @return string The address fragment, '#builder-<section>', or '' for the top of the page.
+     *
+     * @since  3.0.0
+     */
+    private function sectionAnchor(): string
+    {
+        $app = WebApp::of($this->app);
+
+        $section = (string) RequestScalar::read($this->input, 'section', '', 'word');
+
+        if (!\in_array($section, self::BUILDER_SECTIONS, true) || $app->getMessageQueue() !== []) {
+            return '';
+        }
+
+        return '#builder-' . $section;
+    }
+
+    /**
      * A refusal with no cart to describe.
      *
      * @param string $messageKey A language key for the reason.
@@ -1283,7 +1406,9 @@ class CartController extends BaseController
      */
     protected function emitError(string $messageKey, int $status = 400): void
     {
-        $this->app->setHeader('status', (string) $status, true);
+        $app = WebApp::of($this->app);
+
+        $app->setHeader('status', (string) $status, true);
 
         $this->emit([], Text::_($messageKey), true);
     }
@@ -1292,7 +1417,7 @@ class CartController extends BaseController
      * A cart snapshot as a stable data projection for the builder screen.
      *
      * Every money figure and every offered method is copied straight off the
-     * settled snapshot (nothing is recomputed here), so the number a tab shows
+     * settled snapshot (nothing is recomputed here), so the number a section shows
      * is the number the engine reached.
      *
      * @param CartSnapshot $snapshot The settled reading.

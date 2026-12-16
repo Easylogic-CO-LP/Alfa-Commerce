@@ -23,16 +23,16 @@
 
         <field name="fullordering"
                type="list"
-               label="COM_ALFA_LIST_FULL_ORDERING"
+               label="JGLOBAL_SORT_BY"
                description="COM_ALFA_LIST_FULL_ORDERING_DESC"
                onchange="this.form.submit();"
                default="a.id DESC"
         >
             <option value="">JGLOBAL_SORT_BY</option>
-            <option value="a.id ASC">COM_ALFA_ID_ASC</option>
-            <option value="a.id DESC">COM_ALFA_ID_DESC</option>
-            <option value="name ASC">COM_ALFA_NAME_ASC</option>
-            <option value="name DESC">COM_ALFA_NAME_DESC</option>
+            <option value="a.id ASC">JGRID_HEADING_ID_ASC</option>
+            <option value="a.id DESC">JGRID_HEADING_ID_DESC</option>
+            <option value="name ASC">JGLOBAL_NAME_ASC</option>
+            <option value="name DESC">JGLOBAL_NAME_DESC</option>
             <option value="a.color ASC">COM_ALFA_COLOR_ASC</option>
             <option value="a.color DESC">COM_ALFA_COLOR_DESC</option>
             <option value="a.bg_color ASC">COM_ALFA_BACKGROUND_COLOR_ASC</option>
@@ -42,7 +42,7 @@
 
         <field name="limit"
                type="limitbox"
-               label="COM_ALFA_LIST_LIMIT"
+               label="JGLOBAL_LIST_LIMIT"
                description="COM_ALFA_LIST_LIMIT_DESC"
                class="input-mini"
                default="25"

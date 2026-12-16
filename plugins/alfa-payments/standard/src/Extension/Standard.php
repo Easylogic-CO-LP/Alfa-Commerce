@@ -102,8 +102,10 @@
  *     $event->getSubject()   -> the event's main object
  *
  * Because "the main object" means something different in every hook,
- * each event also declares a DOMAIN-NAMED ALIAS returning the very same
- * thing (the body is literally `return $this->getSubject();`):
+ * each event also declares a DOMAIN-NAMED ALIAS returning the same thing:
+ * most return getSubject() as it is; the order events' getOrder() returns
+ * it as an Order (Order::of($this->getSubject())), and PaymentResponseEvent's
+ * null when the buyer returned for no order:
  *
  *   ItemViewEvent            getItem()   -> product being viewed
  *   CartViewEvent            getRequest()  -> MethodViewRequest for the method being rendered
@@ -111,7 +113,6 @@
  *   OrderAfterPlaceEvent     getOrder()  -> the committed order
  *   OrderProcessViewEvent    getOrder()  -> order awaiting payment
  *   OrderCompleteViewEvent   getOrder()  -> order on the thank-you page
- *   PaymentResponseEvent     getOrder()  -> order the buyer returned for
  *   AdminOrderDeleteEvent    getOrder()  -> order being deleted in the admin
  *
  * BOTH work. ALWAYS PREFER THE ALIAS: it names what you actually got,
@@ -132,11 +133,12 @@
  *
  *  SURFACES & LAYOUTS: where your HTML actually lands
  *
- * A payment plugin NEVER echoes HTML. It names a template and hands
- * over the data; the caller renders it:
+ * A payment plugin NEVER echoes HTML. It asks its event for a place,
+ * names a template and hands over the data; the caller renders it:
  *
- *     $event->setLayout('default_cart_view');        // tmpl/<name>.php
- *     $event->setLayoutData(['method' => ..., 'item' => ...]);
+ *     $event->paymentMethods()                        // the place
+ *         ->setLayout('default_cart_view')            // tmpl/<name>.php
+ *         ->setData(['method' => ..., 'item' => ...]);
  *
  * The file goes through Joomla's plugin layout chain, so a site
  * template can override any of them without touching the plugin:
@@ -145,23 +147,25 @@
  *   `- parent template (child templates inherit)
  *      `- plugins/alfa-payments/<element>/tmpl/<layout>.php   <- yours
  *
- * WHERE EACH LAYOUT APPEARS
- *   onItemView()           product page, payment-methods area
- *   onCartView()           cart / checkout, inside the method selector
- *   onOrderProcessView()   the processing page after checkout
- *   onOrderCompleteView()  the thank-you page
- *   onExecuteAction()      the action page (view=action), in a modal
+ * WHERE EACH LAYOUT APPEARS (the place each hook asks for)
+ *   onItemView()           product page: paymentMethods(), title(),
+ *                          nearAddToCart()
+ *   onCartView()           cart / checkout, under the method in the
+ *                          method selector: paymentMethods()
+ *   onOrderProcessView()   the processing page after checkout:
+ *                          orderProcess()
+ *   onOrderCompleteView()  the thank-you page: orderComplete()
+ *   onExecuteAction()      the action page (view=action), in a modal:
+ *                          $event->setLayout() on the action event
  *   onPaymentResponse()    NOTHING: redirect-only, no view
  *   onPaymentWebhook()     NOTHING: response-only (raw body + code, no HTML;
  *                          gateways only, Standard has none)
  *
- * SURFACES (product page only). Beyond its default slot the item hook
- * can push into shared page slots, so a finance badge can sit beside
- * the title instead of down in the methods list:
+ * A place the plugin does not ask for stays empty. On the product page
+ * a finance badge can sit beside the title instead of down in the
+ * methods list:
  *
- *     $event->paymentMethods()->setLayout('x')->setData([...]);  // default
- *     $event->title()->setLayout('badge')->setData([...]);       // slot
- *     $event->nearAddToCart()->setLayout('badge')->setData([...]);
+ *     $event->title()->setLayout('badge')->setData([...]);
  *
  * ADMIN ACTION LAYOUTS are not rendered inline. The button opens
  * index.php?option=com_alfa&view=action&tmpl=component... in an iframe
@@ -241,7 +245,7 @@
  *   3. reads $params['status_on_' . $newStatus]
  *   4. runs Transition::for($orderId)->to($target)->byPlugin($type)->save()
  *
- * Since 2.2.0 steps 2 to 4 run from the payment.automation task the write
+ * Steps 2 to 4 run from the payment.automation task the write
  * records with the row, in the same transaction: the move itself runs once
  * that transaction has committed and after any money lock you hold is
  * released (OrderMoneyLock::run()). At the top level, as here, that is
@@ -419,15 +423,12 @@
  * When creating a payment with the fluent builder, the amount is
  * auto-resolved if you don't call ->amount($x) explicitly:
  *
- *   Priority 1: $order->total_paid_tax_incl (Money object, always correct)
- *     - During checkout: set by OrderPlacement from the placement cart
- *     - During admin/API: computed by OrderModel::getItem() from DB
+ *   Without ->amount(): amountToCollect($order) as the order's Money, the
+ *     grand total minus what the shop still holds of it (money collected
+ *     less anything given back), clamped at zero
  *
- *   Priority 2: OrderTotalHelper::getOrderTotal() (recomputes from DB)
- *     - Defensive fallback if total_paid_tax_incl is missing
- *
- *   Priority 3: ->amount($x) manual override (always wins when called)
- *     - Use for: partial payments, split payments, specific refund amounts
+ *   ->amount($x): that amount (partial payments, split payments, a
+ *     specific refund amount)
  *
  * In this Standard plugin, onOrderAfterPlace() does NOT call ->amount()
  * because the auto-resolution handles it correctly.
@@ -530,9 +531,6 @@
  *          ->icon('icon-name')       // Joomla icon class (without 'icon-')
  *          ->css('btn-success')      // Bootstrap button class
  *          ->confirm('Are you sure?') // Optional confirmation dialog
- *          ->modal('layout_name')                // marks it a UI action;
- *                                                // the popup title is the
- *                                                // button label, always
  *          ->priority(200);          // Higher = more prominent
  *
  * 2. onExecuteAction($event): HANDLE button click.
@@ -643,8 +641,9 @@ final class Standard extends PaymentsPlugin
     //
     //  These render HTML on the storefront. Each hook receives an event
     //  with the relevant context (product, cart, order) and the payment
-    //  method record. The cart and order hooks MUST call setLayout(), even for
-    //  an empty layout; on the product page a method with nothing to add sets none.
+    //  method record, and draws through the place its event offers
+    //  (paymentMethods(), orderProcess(), orderComplete()); a hook with
+    //  nothing to add draws nothing.
     //
     //  For gateway plugins: onOrderProcessView() is where you redirect
     //  the customer to the external payment page (a hosted checkout,
@@ -653,15 +652,16 @@ final class Standard extends PaymentsPlugin
     /**
      * Product page: what the method adds below itself (e.g. "Pay in installments").
      *
-     * Core draws every method there first (2.2.2): its image when the shop set one,
+     * Core draws every method there first: its image when the shop set one,
      * its title and its description (layout methods.item). A plugin's layout adds
      * only its own content below them, never a logo, the title or the description.
      *
      * Available on $event:
      *   $event->getItem()     -> Product item object   (alias of getSubject())
      *   $event->getMethod()   -> Payment method record (id, name, params...)
-     *   $event->setLayout()   -> Template file in tmpl/ (without .php)
-     *   $event->setLayoutData() -> Associative array passed to template
+     *   $event->paymentMethods()->setLayout('x')->setData([...])
+     *                         -> Template file in tmpl/ (without .php), and
+     *                            the array passed to it
      *
      * For Standard: nothing; core's drawing of the method is all it shows.
      * For a card gateway: could show "Pay in 4 installments" badge.
@@ -675,14 +675,21 @@ final class Standard extends PaymentsPlugin
     }
 
     /**
-     * Cart page: show payment method selector or payment form.
+     * Cart page: what the method draws under itself in the payment methods.
+     *
+     * Core draws every offered method first (its radio, image, title and
+     * description); the plugin's layout adds only its own content under it,
+     * for every offered method. A panel meant only for the chosen method
+     * checks $event->getMethod()->isSelected() first.
      *
      * Available on $event:
-     *   $event->getRequest()  -> MethodViewRequest (methodId, methodType, methodParams, isSelected, cartTotal)
+     *   $event->getRequest()  -> MethodViewRequest: ->method (the Method, entire) and ->cart (the Cart, entire)
      *                           (alias of getSubject())
-     *   $event->getMethod()   -> Payment method record
+     *   $event->getMethod()   -> Method, the payment method the request is for
+     *   $event->paymentMethods()->setLayout('x')->setData([...])
+     *                         -> the method's panel
      *
-     * For Standard: shows method name and description.
+     * For Standard: an empty layout, a place a template override can fill.
      * For a card gateway: could render the gateway's hosted card form.
      * For a wallet gateway: could render the wallet's checkout buttons.
      *
@@ -691,13 +698,12 @@ final class Standard extends PaymentsPlugin
      */
     public function onCartView($event): void
     {
-        $event->setLayout('default_cart_view');
         // NOTHING IS PASSED BECAUSE NOTHING IS RENDERED. This layout emits no
         // bytes; handing it the whole view request would put an entire cart (
         // its priced lines, its customer and its raw address rows) into layout
         // data that is then carried on the cart snapshot. A presentation payload
         // carries what the template prints, and this one prints nothing.
-        $event->setLayoutData([]);
+        $event->paymentMethods()->setLayout('default_cart_view')->setData([]);
     }
 
     /**
@@ -714,8 +720,7 @@ final class Standard extends PaymentsPlugin
      *   - Redirect to the gateway:
      *       $event->setRedirectUrl($gatewayCheckoutUrl);
      *   - OR render a processing/waiting page:
-     *       $event->setLayout('default_order_process');
-     *       $event->setLayoutData([...]);
+     *       $event->orderProcess()->setLayout('default_order_process')->setData([...]);
      *     The component's default_order_process template renders your
      *     layout and nothing else; retry and cancel buttons are your
      *     layout's job.
@@ -725,7 +730,7 @@ final class Standard extends PaymentsPlugin
      *
      * Available on $event:
      *   $event->getOrder()    -> Order object (with ->id, ->payments, etc.)
-     *                           (alias of getSubject())
+     *                           (the subject, as an Order)
      *   $event->getMethod()   -> Payment method record
      *
      * @param object $event OrderProcessViewEvent
@@ -734,8 +739,8 @@ final class Standard extends PaymentsPlugin
     public function onOrderProcessView($event): void
     {
         // Standard payment is offline: no processing step needed.
-        // By not setting a layout or redirect, the HtmlView will
-        // automatically redirect to default_order_completed.
+        // By drawing no page and setting no redirect, the HtmlView
+        // sends the buyer on to default_order_completed.
     }
 
     /**
@@ -746,7 +751,7 @@ final class Standard extends PaymentsPlugin
      * external gateway site.
      *
      * Available on $event:
-     *   $event->getOrder()    -> Order object   (alias of getSubject())
+     *   $event->getOrder()    -> Order object   (the subject, as an Order)
      *   $event->getMethod()   -> Payment method record
      *
      * @param object $event OrderCompleteViewEvent
@@ -754,9 +759,8 @@ final class Standard extends PaymentsPlugin
      */
     public function onOrderCompleteView($event): void
     {
-        $event->setLayout('default_order_completed');
-        $event->setLayoutData([
-            'order' => $event->getOrder(),   // getSubject(): this event's subject is the order
+        $event->orderComplete()->setLayout('default_order_completed')->setData([
+            'order' => $event->getOrder(),   // The event's subject, the order, as an Order
             'method' => $event->getMethod(),
         ]);
     }
@@ -765,7 +769,7 @@ final class Standard extends PaymentsPlugin
     //
     //  Fired by the site PaymentController (task=payment.response) when the buyer
     //  returns from a hosted gateway. It runs in a CONTROLLER WITH NO VIEW, so it
-    //  is REDIRECT-ONLY: setLayout()/setLayoutData() are IGNORED here. Decide
+    //  is REDIRECT-ONLY: it offers no place to draw. Decide
     //  where to send the buyer and call setRedirectUrl():
     //
     //      success    -> the complete page : $this->getCompletePageUrl()
@@ -783,7 +787,9 @@ final class Standard extends PaymentsPlugin
     //
     //      public function onPaymentResponse($event): void
     //      {
-    //          $order  = $event->getOrder();
+    //          // The event carries no order: the plugin finds it from its own
+    //          // reference, here the signed return link the plugin built.
+    //          $order  = $this->orderFromReturnLink();
     //          $status = Factory::getApplication()->getInput()->getString('<gateway>_status', '');
     //
     //          if ($status === 'paid') {   // gateway confirmed the payment on return
@@ -852,12 +858,11 @@ final class Standard extends PaymentsPlugin
     //
     //  1. The gateway hooks (onCartViewAssets(), onOrderAfterPlace(),
     //     onPaymentResponse(), onPaymentWebhook(), onGetActions(),
-    //     onExecuteAction(), onPaymentCheckup() and the rest of
-    //     PaymentsPlugin::TARGETED_EVENTS) are addressed to this plugin alone by
-    //     Alfa's targeted dispatch (2.2.0): the base class's
-    //     getTargetedHandlers() declares each of those events this class has a
-    //     method of the same name for, and the component asks only the method
-    //     it is about. Writing the method IS the subscription; nothing is put
+    //     onExecuteAction(), onPaymentCheckup() and the other events of a
+    //     gateway) are addressed to this plugin alone by
+    //     Alfa's targeted dispatch: the component calls this class's public
+    //     method of the event's name, when it has one, and only the method it
+    //     is about. Writing the method IS the subscription; nothing is put
     //     on Joomla's dispatcher for it (getSubscribedEvents() answers none).
     //     The flip side: a method written only as an example is a live
     //     endpoint, which is why Standard has no onPaymentWebhook().
@@ -1095,7 +1100,7 @@ final class Standard extends PaymentsPlugin
             return;
         }
 
-        // Only an order this plugin takes (2.2.0): the order's recorded method type is this plugin's and its method is
+        // Only an order this plugin takes: the order's recorded method type is this plugin's and its method is
         // still one of this plugin's. Another gateway's order gets no row from here.
         if ($this->getPaymentMethod(orderId: (int) $order->id()) === null) {
             return;
@@ -1199,8 +1204,8 @@ final class Standard extends PaymentsPlugin
     //  grants nothing and moves no order status. Only
     //  $this->paymentUpdate($id)->completed() does.
     //
-    //  getPaymentsByOrder() returns RAW rows (plain floats), unlike the
-    //  order object's ->payments, whose amounts are Money objects.
+    //  getPaymentsByOrder() returns the rows with their amounts as Money,
+    //  as the order object's ->payments holds them.
     //
     //  Only completed rows of type 'payment' count, so a pending deposit
     //  leaves the order 'unpaid' until it is flipped to ->completed().
@@ -1230,16 +1235,8 @@ final class Standard extends PaymentsPlugin
      *
      * EVERY action opens the same way: the button loads the action page in
      * a modal iframe, and what appears there is whatever your
-     * onExecuteAction() sets with setLayout(). ->modal() only records the
-     * intent for readers:
-     *
-     *   $event->add('view_details', 'Details')
-     *       ->icon('eye')
-     *       ->modal('action_view_details');   // documentation, not wiring
-     *
-     * Its title and size arguments are NOT read by anything: the popup is
-     * always modal-xl and its title is the BUTTON LABEL. Same for
-     * $event->setModalTitle() in the handler: a dead write today.
+     * onExecuteAction() sets with setLayout(). The popup is always modal-xl
+     * and its title is the BUTTON LABEL.
      *
      * Available on $event:
      *   $event->getPayment()  -> Payment record (with Money objects, params)
@@ -1261,14 +1258,12 @@ final class Standard extends PaymentsPlugin
         // View Details: opens a modal with payment information
         $event->add('view_details', Text::_('PLG_ALFA_PAYMENTS_STANDARD_VIEW_DETAILS'))
             ->icon('eye')->css('btn-outline-secondary')
-            ->modal('action_view_details', Text::_('PLG_ALFA_PAYMENTS_STANDARD_PAYMENT_DETAILS') . ' #' . $payment->id)
             ->readOnly()
             ->priority(10);
 
         // View Logs: opens a modal with this payment's plugin log history
         $event->add('view_logs', Text::_('PLG_ALFA_PAYMENTS_STANDARD_VIEW_LOGS'))
             ->icon('list')->css('btn-outline-info')
-            ->modal('default_order_logs_view', Text::_('PLG_ALFA_PAYMENTS_STANDARD_PAYMENT_LOGS') . ' #' . $payment->id, 'lg')
             ->readOnly()
             ->priority(5);
 
@@ -1321,7 +1316,6 @@ final class Standard extends PaymentsPlugin
                 ->mutating()
                 ->startsRefund()
                 ->icon('undo-2')->css('btn-outline-warning')
-                ->modal('action_refund_partial', Text::_('PLG_ALFA_PAYMENTS_STANDARD_REFUND_PARTIAL'), 'sm')
                 ->priority(140);
         }
 
@@ -1347,9 +1341,8 @@ final class Standard extends PaymentsPlugin
      *   $event->setError()     -> error message shown to admin
      *   $event->setRefresh()   -> true to reload the page after action
      *   $event->setLayout()    -> render template (for modal actions)
-     *   $event->setLayoutData() -> data for the template
-     *   $event->setModalTitle() -> currently READ BY NOTHING; the popup
-     *                            title is the button's label
+     *   $event->setLayoutData() -> data for the template (the popup's
+     *                            title is the button's label)
      *   $event->addButton()    -> footer button on the action page; with
      *                            ['action' => 'x'] it runs another action
      *                            of THIS payment in the same popup
@@ -1366,7 +1359,7 @@ final class Standard extends PaymentsPlugin
      */
     public function onExecuteAction($event): void
     {
-        // Every action that writes acts only on a payment this plugin wrote (2.2.0): a row of another gateway, or one
+        // Every action that writes acts only on a payment this plugin wrote: a row of another gateway, or one
         // this plugin's name was never recorded on, is refused before anything is read or written.
         $payment = $event->getPayment();
 
@@ -1440,7 +1433,7 @@ final class Standard extends PaymentsPlugin
         // what you set), diffs old vs new to build the activity-log entry,
         // writes #__alfa_order_activity_log, and (because this is the
         // UPDATE path) grants download entitlements and runs the method's
-        // status_on_<status> order transition; since 2.2.0 those run from
+        // status_on_<status> order transition; those run from
         // tasks after the commit (no money lock is held here, so before
         // save() returns).
         $result = $this->paymentUpdate((int) $payment->id)
@@ -1636,16 +1629,14 @@ final class Standard extends PaymentsPlugin
         // the original through the CAS once its settled refunds cover it; a
         // refused row changes nothing.
         //
-        // This handler used to do those two steps by hand, and step 1 was a
-        // plain paymentUpdate()->refunded()->save() with no expected status,
-        // so it took the ordinary update() path and two admins clicking
-        // Refund BOTH passed it. The ledger then correctly refused the
-        // loser's audit row over the linked cap, and the loser's own
-        // compensation flipped the original back to 'completed' on top of the
-        // winner's committed, settled full refund: the order counted the
-        // money as collected and returned at the same time, and
-        // status_on_completed re-fired across it. Measured 6 rounds out of 6
-        // before this change.
+        // The two steps are never done by hand: a plain
+        // paymentUpdate()->refunded()->save() with no expected status takes
+        // the ordinary update() path, so two admins clicking Refund would BOTH
+        // pass it. The ledger would refuse the loser's audit row over the
+        // linked cap, and the loser's own compensation would flip the original
+        // back to 'completed' on top of the winner's committed, settled full
+        // refund: the order would count the money as collected and returned
+        // at the same time, and status_on_completed would fire again across it.
         //
         // The amount is deliberately NOT passed. null means "the refundable
         // remainder", which the ledger recomputes INSIDE its own lock; the
@@ -1754,7 +1745,7 @@ final class Standard extends PaymentsPlugin
     private function handleRefundPartialForm($event): void
     {
         $payment = $event->getPayment();
-        // The form's maximum is the base class's one figure for it (2.2.1): what the payment may still refund AND what
+        // The form's maximum is the base class's one figure for it: what the payment may still refund AND what
         // the order may still give back, so a payment whose order settled a credit note to the customer's wallet offers
         // no figure the ledger's pool cap then refuses.
         $max = $this->refundFormMaximum(paymentId: (int) $payment->id);
@@ -1859,7 +1850,7 @@ final class Standard extends PaymentsPlugin
         }
 
         // A NEW REFUND START, decided as every other: through the ledger's
-        // refund verb, as handleRefund() books (since 2.1.0). refundPayment()
+        // refund verb, as handleRefund() books. refundPayment()
         // holds it to what the order and this payment have left once the
         // pending provider refunds are reserved, waits while the refund block
         // holds, and decides it again under the order's lock. The audit row it
@@ -1976,7 +1967,8 @@ final class Standard extends PaymentsPlugin
     //  Modal action handlers
     //
     //  These open templates in a Bootstrap modal rather than
-    //  performing an action. Registered with ->modal() in onGetActions().
+    //  performing an action. Registered as read-only actions in
+    //  onGetActions(); the layout set here is what the popup shows.
 
     /**
      * Show payment details in a modal.
@@ -1997,7 +1989,6 @@ final class Standard extends PaymentsPlugin
             'payment' => $payment,
             'order' => $event->getOrder(),
         ]);
-        $event->setModalTitle(Text::_('PLG_ALFA_PAYMENTS_STANDARD_PAYMENT_DETAILS') . ' #' . $payment->id);
     }
 
     /**
@@ -2025,7 +2016,6 @@ final class Standard extends PaymentsPlugin
             'logData' => $logData ?? [],
             'xml' => $this->getLogsSchema(),
         ]);
-        $event->setModalTitle(Text::_('PLG_ALFA_PAYMENTS_STANDARD_PAYMENT_LOGS') . ' #' . $payment->id);
     }
 
     //  SETUP CHECKUP: the checklist in the method's settings, read-only

@@ -1,16 +1,17 @@
 <?php
 
 /**
- * @package     Alfa Commerce
- * @subpackage  com_alfa
- *
- * @copyright   (C) 2026 Easylogic. All rights reserved.
- * @license     GNU General Public License version 2 or later; see LICENSE.txt
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
 namespace Alfa\Component\Alfa\Administrator\Model\Traits;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StoredValues;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 
 // phpcs:disable PSR1.Files.SideEffects
@@ -65,7 +66,11 @@ trait HasDateRangeFilterTrait
     protected function resolveDateRangeFilter(bool $dateOnly = false): void
     {
         $app = Factory::getApplication();
-        $last = (array) $app->getUserState($this->context . '.dateresolved', []);
+
+        // The window the list last resolved is kept in the user state of a web request; a run without one starts from
+        // none and keeps nothing.
+        $web = $app instanceof CMSWebApplicationInterface;
+        $last = $web ? (array) $app->getUserState($this->context . '.dateresolved', []) : [];
 
         $lastRange = (string) ($last['range'] ?? '');
         $lastStart = (string) ($last['start'] ?? '');
@@ -73,8 +78,9 @@ trait HasDateRangeFilterTrait
 
         $req = (array) $app->getInput()->get('filter', [], 'array');
         $reqRange = \array_key_exists('date_range', $req) ? (string) $req['date_range'] : null;
-        $reqStart = \array_key_exists('date_start', $req) ? (string) $req['date_start'] : null;
-        $reqEnd = \array_key_exists('date_end', $req) ? (string) $req['date_end'] : null;
+        // A calendar posts in the date order of the operator's language; the bounds are kept, and compared, in one.
+        $reqStart = \array_key_exists('date_start', $req) ? StoredValues::ofCalendar(posted: (string) $req['date_start'], time: !$dateOnly) : null;
+        $reqEnd = \array_key_exists('date_end', $req) ? StoredValues::ofCalendar(posted: (string) $req['date_end'], time: !$dateOnly) : null;
 
         $bounds = static function (string $range) use ($dateOnly): array {
             $window = AlfaHelper::buildDateRange($range);
@@ -116,6 +122,10 @@ trait HasDateRangeFilterTrait
         $this->setState('filter.date_range', $range);
         $this->setState('filter.date_start', $start);
         $this->setState('filter.date_end', $end);
+
+        if (!$web) {
+            return;
+        }
 
         // loadFormData() binds the form from USER state, not model state, so the resolved
         // pair has to be written back or the calendars render empty next to a live preset.

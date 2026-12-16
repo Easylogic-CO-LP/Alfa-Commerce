@@ -26,6 +26,26 @@
 
         </fieldset>
 
+        <!-- What the storefront shows where a text the shop writes as content (a description, a meta description, a
+             product page section's body, a product's own label) has no translation in the page's language
+             (MultilingualHelper::CONTENT_TEXTS, read where the texts are read). Names and titles always show the
+             default language's. An empty box in the administrator shows faintly what this choice shows; the
+             REST API and the administrator's lists always read the default language's. -->
+        <fieldset name="general_languages" label="COM_ALFA_CONFIG_FIELDSET_LANGUAGES">
+            <field
+                    name="missing_text_translation"
+                    type="radio"
+                    class="btn-group"
+                    default="default"
+                    validate="options"
+                    label="COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION"
+                    description="COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_DESC"
+            >
+                <option value="default">COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_DEFAULT</option>
+                <option value="empty">COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_EMPTY</option>
+            </field>
+        </fieldset>
+
         <fieldset
                 name="general_catalog"
                 label="COM_ALFA_CONFIG_FIELDSET_CATALOG"
@@ -55,6 +75,21 @@
             >
                 <option value="0">JNO</option>
                 <option value="1">JYES</option>
+            </field>
+
+            <!-- Hidden by default, also where the Options were never saved: the absent key means Hidden
+                 (CatalogAccessPolicy::categoriesHideProducts()), so no installation or update writes it. -->
+            <field
+                    name="unpublished_category_products"
+                    type="radio"
+                    class="btn-group"
+                    default="hidden"
+                    validate="options"
+                    label="COM_ALFA_CONFIG_UNPUBLISHED_CATEGORY_PRODUCTS"
+                    description="COM_ALFA_CONFIG_UNPUBLISHED_CATEGORY_PRODUCTS_DESC"
+            >
+                <option value="hidden">COM_ALFA_CONFIG_UNPUBLISHED_CATEGORY_PRODUCTS_HIDDEN</option>
+                <option value="shown">COM_ALFA_CONFIG_UNPUBLISHED_CATEGORY_PRODUCTS_SHOWN</option>
             </field>
 
             <!-- Floor of the chain; the items menu item may override per landing.
@@ -153,6 +188,88 @@
                 <option value="1">JYES</option>
             </field>
 
+            <!-- The discount rule filter of the products list's own filters (its bar), and the default of every filters
+                 module's Discount section: a module set to Show or Hide follows its own choice. -->
+            <field
+                    name="discount_filter"
+                    type="radio"
+                    default="1"
+                    layout="joomla.form.field.radio.switcher"
+                    label="COM_ALFA_CONFIG_DISCOUNT_FILTER"
+                    description="COM_ALFA_CONFIG_DISCOUNT_FILTER_DESC"
+            >
+                <option value="0">JHIDE</option>
+                <option value="1">JSHOW</option>
+            </field>
+
+        </fieldset>
+
+        <!-- What the product and category pages say of themselves in their head, beside Joomla's title, description and
+             the canonical address (PageHead): the data search engines read, and the tags of a shared link. -->
+        <fieldset name="general_head" label="COM_ALFA_CONFIG_FIELDSET_HEAD">
+            <field
+                    name="structured_data"
+                    type="radio"
+                    default="1"
+                    layout="joomla.form.field.radio.switcher"
+                    label="COM_ALFA_CONFIG_STRUCTURED_DATA"
+                    description="COM_ALFA_CONFIG_STRUCTURED_DATA_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+
+            <field
+                    name="share_tags"
+                    type="radio"
+                    default="1"
+                    layout="joomla.form.field.radio.switcher"
+                    label="COM_ALFA_CONFIG_SHARE_TAGS"
+                    description="COM_ALFA_CONFIG_SHARE_TAGS_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+        </fieldset>
+
+        <!-- Products: what makes a product new (NewProducts), for the storefront's label and the discount rules
+             that leave new products out. -->
+        <fieldset name="general_products" label="COM_ALFA_CONFIG_FIELDSET_PRODUCTS">
+            <field
+                    name="new_product_days"
+                    type="number"
+                    min="0"
+                    step="1"
+                    default="0"
+                    filter="integer"
+                    label="COM_ALFA_CONFIG_NEW_PRODUCT_DAYS"
+                    description="COM_ALFA_CONFIG_NEW_PRODUCT_DAYS_DESC"
+            />
+            <field
+                    name="new_product_from"
+                    type="radio"
+                    class="btn-group"
+                    default="created"
+                    validate="options"
+                    label="COM_ALFA_CONFIG_NEW_PRODUCT_FROM"
+                    description="COM_ALFA_CONFIG_NEW_PRODUCT_FROM_DESC"
+            >
+                <option value="created">COM_ALFA_CONFIG_NEW_PRODUCT_FROM_CREATED</option>
+                <option value="published">COM_ALFA_CONFIG_NEW_PRODUCT_FROM_PUBLISHED</option>
+            </field>
+
+            <!-- The New label's look and places (Labels::newLabel()), drawn on a product while it is new by the days
+                 above, or always on a product that asks for it on its Labels tab, so the fields show whatever the
+                 days. A product hides it, always shows it or moves it to another corner on its Labels tab. -->
+            <field
+                    name="new_label"
+                    type="subform"
+                    formsource="administrator/components/com_alfa/forms/label_look.xml"
+                    multiple="false"
+                    default='{"name":"New"}'
+                    label="COM_ALFA_CONFIG_NEW_LABEL"
+                    description="COM_ALFA_CONFIG_NEW_LABEL_DESC"
+            />
         </fieldset>
 
         <!-- Floor of the listing chain: category -> menu item -> here.
@@ -177,9 +294,12 @@
                     validate="listLimit"
             />
 
+            <!-- Empty by default: the storefront keeps its standard page sizes, and "All"
+                 stays unavailable until a merchant adds a 0 entry. -->
             <field
                     name="items_limits"
                     type="listLimits"
+                    default=""
                     label="COM_ALFA_CONFIG_ITEMS_LIMITS"
                     description="COM_ALFA_CONFIG_ITEMS_LIMITS_DESC"
                     validate="listLimits"
@@ -226,24 +346,46 @@
                 <option value="2">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_HIDE_OUT_OF_STOCK</option>
             </field>
 
+            <!-- The notify button's window: who may send it. -->
+            <field name="stock_alert_who" type="list"
+                   label="COM_ALFA_CONFIG_STOCK_ALERT_WHO_LABEL"
+                   description="COM_ALFA_CONFIG_STOCK_ALERT_WHO_DESC"
+                   default="everyone">
+                <option value="everyone">COM_ALFA_CONFIG_STOCK_ALERT_WHO_EVERYONE</option>
+                <option value="members">COM_ALFA_CONFIG_STOCK_ALERT_WHO_MEMBERS</option>
+            </field>
+
+            <!-- How long a sent request, with its address, is kept. -->
+            <field
+                    name="stock_alert_keep_days"
+                    type="number"
+                    default="30"
+                    min="1"
+                    max="365"
+                    filter="integer"
+                    label="COM_ALFA_CONFIG_STOCK_ALERT_KEEP_DAYS_LABEL"
+                    description="COM_ALFA_CONFIG_STOCK_ALERT_KEEP_DAYS_DESC"
+            />
+
             <field
                     name="stock_low"
                     type="number"
+                    default="5"
                     label="COM_ALFA_FORM_LBL_ITEM_LOW_STOCK_VALUE"
-                    description="COM_ALFA_FORM_DESC_ITEM_LOW_STOCK_VALUE"
+                    description="COM_ALFA_CONFIG_STOCK_LOW_DESC"
                     min="1"
             />
 
             <field name="stock_low_message"
                    label="COM_ALFA_FORM_LBL_ITEM_LOW_STOCK_MESSAGE"
-                   description="COM_ALFA_FORM_DESC_ITEM_LOW_STOCK_MESSAGE"
+                   description="COM_ALFA_CONFIG_STOCK_LOW_MESSAGE_DESC"
                    type="editor"
                    showon="stock_low!:"
             />
 
             <field name="stock_zero_message"
-                   label="COM_ALFA_FORM_LBL_ITEM_STOCK_AVAILABILITY"
-                   description="COM_ALFA_FORM_DESC_ITEM_STOCK_AVAILABILITY"
+                   label="COM_ALFA_FORM_LBL_ITEM_ZERO_STOCK_MESSAGE"
+                   description="COM_ALFA_CONFIG_STOCK_ZERO_MESSAGE_DESC"
                    type="editor"
             />
 
@@ -306,7 +448,7 @@
     <fieldset name="cart" label="COM_ALFA_CONFIG_TAB_CART">
             <fieldset name="cart_checkout" label="COM_ALFA_CONFIG_FIELDSET_CHECKOUT">
 
-                <!-- ONLINE SALES (2.2.2). Read through ShopMode::sellsOnline(), from
+                <!-- ONLINE SALES. Read through ShopMode::sellsOnline(), from
                      these Options only: a menu item never switches selling back on.
                      Catalogue only: no prices, no buy form, no cart, no storefront
                      order; staff orders and orders already placed are not affected. -->
@@ -319,12 +461,43 @@
                     <option value="1">COM_ALFA_CONFIG_CATALOGUE_ONLY_CATALOGUE</option>
                 </field>
 
+                <!-- A PRICE OF ZERO, AS THE SHOPPER READS IT. Read through
+                     PriceDisplay: the product's price, a line's unit and total,
+                     the subtotal and the total, on the storefront, in a cart
+                     module, the order e-mails and the documents. The figure
+                     itself stays zero everywhere, the REST API included. -->
+                <field name="zero_price_display" type="list" default="show"
+                       label="COM_ALFA_CONFIG_ZERO_PRICE_DISPLAY"
+                       description="COM_ALFA_CONFIG_ZERO_PRICE_DISPLAY_DESC"
+                       validate="options"
+                       showon="catalogue_only:0"
+                >
+                    <option value="show">COM_ALFA_CONFIG_ZERO_PRICE_DISPLAY_SHOW</option>
+                    <option value="hide">COM_ALFA_CONFIG_ZERO_PRICE_DISPLAY_HIDE</option>
+                    <option value="text">COM_ALFA_CONFIG_ZERO_PRICE_DISPLAY_TEXT</option>
+                </field>
+
+                <!-- A PRODUCT WITH NO PRICE (none applies for the shopper, or the
+                     catalogue only mode): what its price's place shows, read
+                     through PriceDisplay::unpriced(). It is not bought, so it is
+                     a setting of its own, apart from a price of zero. -->
+                <field name="unpriced_display" type="list" default="text"
+                       label="COM_ALFA_CONFIG_UNPRICED_DISPLAY"
+                       description="COM_ALFA_CONFIG_UNPRICED_DISPLAY_DESC"
+                       validate="options"
+                >
+                    <option value="text">COM_ALFA_CONFIG_UNPRICED_DISPLAY_TEXT</option>
+                    <option value="none">COM_ALFA_CONFIG_UNPRICED_DISPLAY_NONE</option>
+                </field>
+
                 <!-- WHICH FIELD SAYS WHERE THE ORDER IS GOING. Only needed by a
                      checkout carrying more than one place field: with exactly
                      one it is inferred, and a shop with none sells fine without
                      geographic restrictions. It is NOT a default country; no
-                     destination is ever assumed on the shopper's behalf. -->
-                <field name="delivery_place_field" type="checkoutfield"
+                     destination is ever assumed on the shopper's behalf. The
+                     line under the picker says what the cart's resolver uses
+                     now, with the setting as saved, or why it uses none. -->
+                <field name="delivery_place_field" type="deliverydestination"
                        addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                        types="country"
                        sections="shipping"
@@ -342,6 +515,81 @@
                 >
                     <option value="0">COM_ALFA_CONFIG_CHECKOUT_GUEST_ACCOUNT</option>
                     <option value="1">COM_ALFA_CONFIG_CHECKOUT_GUEST_ALLOWED</option>
+                </field>
+
+                <!-- THE STATUS OF AN ORDER WITH NOTHING TO COLLECT (its total is
+                     zero), set at placement (OrderPlacement::placedStatusId()):
+                     a quote request lands where the shop picks it up. Empty is
+                     the initial status, as for every other order. -->
+                <field name="zero_total_status" type="model"
+                       model="orderstatuses"
+                       column_value="id"
+                       column_text="name"
+                       orderBy="ordering"
+                       filter="integer"
+                       label="COM_ALFA_CONFIG_ZERO_TOTAL_STATUS"
+                       description="COM_ALFA_CONFIG_ZERO_TOTAL_STATUS_DESC"
+                >
+                    <option value="">COM_ALFA_CONFIG_ZERO_TOTAL_STATUS_INITIAL</option>
+                </field>
+
+            </fieldset>
+
+            <!-- THE CART SHOWS: which amounts the cart page with its checkout
+                 summary, a cart module and the added-to-cart card show, read
+                 through CartShows. Display only: the cart, the placement and the
+                 order carry every amount. -->
+            <fieldset name="cart_shows" label="COM_ALFA_CONFIG_FIELDSET_CART_SHOWS"
+                      description="COM_ALFA_CONFIG_FIELDSET_CART_SHOWS_DESC">
+
+                <field name="cart_show_line_price" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+                       label="COM_ALFA_CONFIG_CART_SHOW_LINE_PRICE"
+                       description="COM_ALFA_CONFIG_CART_SHOW_LINE_PRICE_DESC"
+                >
+                    <option value="0">JHIDE</option>
+                    <option value="1">JSHOW</option>
+                </field>
+
+                <field name="cart_show_subtotal" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+                       label="COM_ALFA_CONFIG_CART_SHOW_SUBTOTAL"
+                       description="COM_ALFA_CONFIG_CART_SHOW_SUBTOTAL_DESC"
+                >
+                    <option value="0">JHIDE</option>
+                    <option value="1">JSHOW</option>
+                </field>
+
+                <field name="cart_show_shipping" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+                       label="COM_ALFA_CONFIG_CART_SHOW_SHIPPING"
+                       description="COM_ALFA_CONFIG_CART_SHOW_SHIPPING_DESC"
+                >
+                    <option value="0">JHIDE</option>
+                    <option value="1">JSHOW</option>
+                </field>
+
+                <field name="cart_show_tax" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+                       label="COM_ALFA_CONFIG_CART_SHOW_TAX"
+                       description="COM_ALFA_CONFIG_CART_SHOW_TAX_DESC"
+                >
+                    <option value="0">JHIDE</option>
+                    <option value="1">JSHOW</option>
+                </field>
+
+                <field name="cart_show_total" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+                       label="COM_ALFA_CONFIG_CART_SHOW_TOTAL"
+                       description="COM_ALFA_CONFIG_CART_SHOW_TOTAL_DESC"
+                >
+                    <option value="0">JHIDE</option>
+                    <option value="1">JSHOW</option>
+                </field>
+
+                <!-- The coupon form on the cart page, the one storefront way to
+                     enter a code; off, cart.applyCoupon refuses every code. -->
+                <field name="coupon_field" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+                       label="COM_ALFA_CONFIG_COUPON_FIELD"
+                       description="COM_ALFA_CONFIG_COUPON_FIELD_DESC"
+                >
+                    <option value="0">JHIDE</option>
+                    <option value="1">JSHOW</option>
                 </field>
 
             </fieldset>
@@ -707,6 +955,56 @@
             </field>
         </fieldset>
 
+        <field name="spacer_price_audit" type="spacer" hr="true" />
+
+        <!-- The price check (view=priceaudit, the dashboard card and the daily job): what it reports besides the defects. -->
+        <fieldset name="price_audit" label="COM_ALFA_CONFIG_PRICE_AUDIT_LABEL">
+            <field
+                    name="price_audit_no_price"
+                    type="radio"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    label="COM_ALFA_CONFIG_PRICE_AUDIT_NO_PRICE_LABEL"
+                    description="COM_ALFA_CONFIG_PRICE_AUDIT_NO_PRICE_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+            <field
+                    name="price_audit_zero"
+                    type="radio"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    label="COM_ALFA_CONFIG_PRICE_AUDIT_ZERO_LABEL"
+                    description="COM_ALFA_CONFIG_PRICE_AUDIT_ZERO_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+            <field
+                    name="price_audit_open_sale"
+                    type="radio"
+                    layout="joomla.form.field.radio.switcher"
+                    default="1"
+                    label="COM_ALFA_CONFIG_PRICE_AUDIT_OPEN_SALE_LABEL"
+                    description="COM_ALFA_CONFIG_PRICE_AUDIT_OPEN_SALE_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
+            </field>
+            <field
+                    name="price_audit_large_share"
+                    type="number"
+                    default="50"
+                    min="1"
+                    max="99"
+                    step="1"
+                    filter="integer"
+                    label="COM_ALFA_CONFIG_PRICE_AUDIT_LARGE_SHARE_LABEL"
+                    description="COM_ALFA_CONFIG_PRICE_AUDIT_LARGE_SHARE_DESC"
+            />
+        </fieldset>
+
         <field name="spacer_unit_display_precision" type="spacer" hr="true" />
 
         <field
@@ -724,7 +1022,7 @@
     </fieldset>
 
     <fieldset name="currencies" label="COM_ALFA_CONFIG_CURRENCIES_LABEL">
-        <!-- Published currencies only, and a saved value must be one of them (2.2.2): the shop's prices are in its
+        <!-- Published currencies only, and a saved value must be one of them: the shop's prices are in its
              default currency, which Currency::getDefault() resolves among the published currencies. The empty first
              option is what a stored default that is no longer published shows, so no currency is chosen for the
              merchant, and required refuses to save Options until one is (the sql field's header attribute draws
@@ -839,26 +1137,39 @@
         </fieldset>
 
         <fieldset name="mediazone_thumbnails" label="COM_ALFA_MEDIA_CONFIG_FIELDSET_THUMBNAILS">
-            <!-- The box every thumbnail fits in, uploads and library picks alike: 500 x 500 unless the site stores its
-                 own (2.2.0). After a change, Tools > Media recreates the thumbnails. -->
+            <!-- The box every thumbnail fits in, uploads, library picks and Recreate alike: 500 x 500 unless the site
+                 stores its own. Whole pixels from 100 to 5000 (MediaHelper::THUMBNAIL_BOX_MIN and
+                 THUMBNAIL_BOX_MAX, which thumbnailBox() holds a stored value to). A thumbnail is never larger than its
+                 image, and an image too large for the memory left is given none (MediaHelper::decodeCheck()). A change
+                 applies to the thumbnails made after it. -->
             <field
                     name="media_thumbnail_width"
-                    type="int"
+                    type="number"
                     label="COM_ALFA_MEDIA_CONFIG_THUMBNAIL_WIDTH_LABEL"
-                    min="50"
+                    description="COM_ALFA_MEDIA_CONFIG_THUMBNAIL_WIDTH_DESC"
                     default="500"
-                    max="500"
-                    description=""
+                    min="100"
+                    max="5000"
+                    step="1"
+                    required="true"
+                    filter="integer"
+                    validate="number"
+                    message="COM_ALFA_MEDIA_CONFIG_THUMBNAIL_SIZE_INVALID"
             />
 
             <field
                     name="media_thumbnail_height"
-                    type="int"
+                    type="number"
                     label="COM_ALFA_MEDIA_CONFIG_THUMBNAIL_HEIGHT_LABEL"
-                    min="50"
+                    description="COM_ALFA_MEDIA_CONFIG_THUMBNAIL_HEIGHT_DESC"
                     default="500"
-                    max="500"
-                    description=""
+                    min="100"
+                    max="5000"
+                    step="1"
+                    required="true"
+                    filter="integer"
+                    validate="number"
+                    message="COM_ALFA_MEDIA_CONFIG_THUMBNAIL_SIZE_INVALID"
             />
         </fieldset>
 
@@ -956,7 +1267,7 @@
                     type="viewLayout"
                     view="items"
                     label="COM_ALFA_LAYOUT_ITEMS_LABEL"
-                    description="COM_ALFA_LAYOUT_ITEMS_DESC"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEMS_DESC"
             />
 
             <field
@@ -965,6 +1276,7 @@
                     view="items"
                     slot="item"
                     label="COM_ALFA_LAYOUT_ITEMS_CARD_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEMS_CARD_DESC"
             />
 
             <field
@@ -973,6 +1285,7 @@
                     view="items"
                     slot="card_images"
                     label="COM_ALFA_LAYOUT_ITEMS_CARD_IMAGES_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEMS_CARD_IMAGES_DESC"
             />
 
             <field
@@ -980,7 +1293,7 @@
                     type="list"
                     default="0"
                     label="COM_ALFA_LAYOUT_CARD_IMAGES_COUNT_LABEL"
-                    description="COM_ALFA_LAYOUT_CARD_IMAGES_COUNT_DESC"
+                    description="COM_ALFA_CONFIG_LAYOUT_CARD_IMAGES_COUNT_DESC"
                     validate="options"
             >
                 <option value="0">JALL</option>
@@ -1002,6 +1315,7 @@
                     view="items"
                     slot="categories"
                     label="COM_ALFA_LAYOUT_ITEMS_CATEGORIES_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEMS_CATEGORIES_DESC"
             />
         </fieldset>
 
@@ -1015,7 +1329,7 @@
                     type="viewLayout"
                     view="item"
                     label="COM_ALFA_LAYOUT_ITEM_LABEL"
-                    description="COM_ALFA_LAYOUT_ITEM_DESC"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEM_DESC"
             />
 
             <field
@@ -1024,6 +1338,7 @@
                     view="item"
                     slot="images"
                     label="COM_ALFA_LAYOUT_ITEM_IMAGES_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEM_IMAGES_DESC"
             />
 
             <field
@@ -1031,7 +1346,7 @@
                     type="list"
                     default="2"
                     label="COM_ALFA_LAYOUT_IMAGES_GRID_COLUMNS_LABEL"
-                    description="COM_ALFA_LAYOUT_IMAGES_GRID_COLUMNS_DESC"
+                    description="COM_ALFA_CONFIG_LAYOUT_IMAGES_GRID_COLUMNS_DESC"
                     validate="options"
             >
                 <option value="2">2</option>
@@ -1045,6 +1360,7 @@
                     view="item"
                     slot="manufacturers"
                     label="COM_ALFA_LAYOUT_ITEM_MANUFACTURERS_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEM_MANUFACTURERS_DESC"
             />
 
             <field
@@ -1053,7 +1369,21 @@
                     view="item"
                     slot="categories"
                     label="COM_ALFA_LAYOUT_ITEM_CATEGORIES_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEM_CATEGORIES_DESC"
             />
+
+            <field
+                    name="item_sections"
+                    type="list"
+                    default="stacked"
+                    label="COM_ALFA_LAYOUT_ITEM_SECTIONS"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEM_SECTIONS_DESC"
+                    validate="options"
+            >
+                <option value="stacked">COM_ALFA_LAYOUT_ITEM_SECTIONS_STACKED</option>
+                <option value="tabs">COM_ALFA_LAYOUT_ITEM_SECTIONS_TABS</option>
+                <option value="accordion">COM_ALFA_LAYOUT_ITEM_SECTIONS_ACCORDION</option>
+            </field>
 
             <field
                     name="item_related_layout"
@@ -1061,30 +1391,8 @@
                     view="item"
                     slot="related"
                     label="COM_ALFA_LAYOUT_ITEM_RELATED_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_ITEM_RELATED_DESC"
             />
-
-            <field
-                    name="item_related_count"
-                    type="list"
-                    default="4"
-                    label="COM_ALFA_LAYOUT_RELATED_COUNT_LABEL"
-                    description="COM_ALFA_LAYOUT_RELATED_COUNT_DESC"
-                    validate="options"
-            >
-                <option value="0">0</option>
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6">6</option>
-                <option value="7">7</option>
-                <option value="8">8</option>
-                <option value="9">9</option>
-                <option value="10">10</option>
-                <option value="11">11</option>
-                <option value="12">12</option>
-            </field>
         </fieldset>
 
         <fieldset
@@ -1097,6 +1405,7 @@
                     type="viewLayout"
                     view="manufacturers"
                     label="COM_ALFA_LAYOUT_MANUFACTURERS_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_MANUFACTURERS_DESC"
             />
 
             <field
@@ -1104,6 +1413,7 @@
                     type="viewLayout"
                     view="manufacturer"
                     label="COM_ALFA_LAYOUT_MANUFACTURER_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_MANUFACTURER_DESC"
             />
         </fieldset>
 
@@ -1118,6 +1428,7 @@
                     view="cart"
                     slot="cart_items"
                     label="COM_ALFA_LAYOUT_CART_ITEMS_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_CART_ITEMS_DESC"
             />
 
             <field
@@ -1126,6 +1437,7 @@
                     view="cart"
                     slot="cart_form"
                     label="COM_ALFA_LAYOUT_CART_FORM_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_CART_FORM_DESC"
             />
 
             <field
@@ -1134,6 +1446,7 @@
                     view="cart"
                     slot="select_user_info"
                     label="COM_ALFA_LAYOUT_CART_USER_INFO_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_CART_USER_INFO_DESC"
             />
 
             <field
@@ -1142,6 +1455,7 @@
                     view="cart"
                     slot="select_payment"
                     label="COM_ALFA_LAYOUT_CART_PAYMENT_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_CART_PAYMENT_DESC"
             />
 
             <field
@@ -1150,6 +1464,7 @@
                     view="cart"
                     slot="select_shipment"
                     label="COM_ALFA_LAYOUT_CART_SHIPMENT_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_CART_SHIPMENT_DESC"
             />
 
             <field
@@ -1171,6 +1486,7 @@
                     type="viewLayout"
                     view="registration"
                     label="COM_ALFA_LAYOUT_REGISTRATION_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_REGISTRATION_DESC"
             />
 
             <field
@@ -1178,6 +1494,7 @@
                     type="viewLayout"
                     view="userinfo"
                     label="COM_ALFA_LAYOUT_USERINFO_LABEL"
+                    description="COM_ALFA_CONFIG_LAYOUT_USERINFO_DESC"
             />
         </fieldset>
 

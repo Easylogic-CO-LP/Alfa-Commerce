@@ -11,7 +11,13 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Model\PlaceModel;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\AdminController;
 use Joomla\CMS\Router\Route;
@@ -24,6 +30,10 @@ use Throwable;
  */
 class PlacesController extends AdminController
 {
+    use AnswersListTasks;
+    use JsonRefusalTrait;
+    use UnlocksRows;
+
     /**
      * Proxy for getModel.
      *
@@ -41,13 +51,14 @@ class PlacesController extends AdminController
     }
 
     /**
-     * Add, unpublished, the places Alfa Commerce ships inside the selected countries (Greece's regions and Mount Athos;
-     * the Canary Islands, Ceuta and Melilla inside Spain), the existing shop's way to them (2.2.1): an update never adds
-     * them. One message per selected place says what was added, or why nothing was.
+     * Load regions: the regions of the selected countries, from the countries and regions list, added
+     * unpublished (PlaceModel::loadRegions()); a country row's own button sends the same task for that country. One
+     * message per selected place says what was added, or why nothing was: a download that failed changed nothing and
+     * says to press the button again later or to add the regions by hand with New.
      *
-     * @since  2.2.1
+     * @since  3.0.0
      */
-    public function addSubdivisions(): void
+    public function loadRegions(): void
     {
         $this->checkToken();
 
@@ -68,26 +79,50 @@ class PlacesController extends AdminController
         }
 
         try {
-            $summary = $this->getModel()->addSubdivisions($pks);
+            $summary = $this->getModel()->loadRegions($pks);
         } catch (Throwable $e) {
-            $this->setMessage($e->getMessage(), 'error');
+            $this->setMessage(ErrorText::of($e), 'error');
 
             return;
         }
 
-        foreach ($summary as $country) {
-            if ($country['outcome'] === 'added') {
-                $this->app->enqueueMessage(Text::sprintf(
-                    'COM_ALFA_PLACES_SUBDIVISIONS_ADDED',
-                    $country['name'],
-                    \count($country['added']),
-                    implode(', ', $country['added']),
-                ));
-            } elseif ($country['outcome'] === 'present') {
-                $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_SUBDIVISIONS_PRESENT', $country['name']));
-            } else {
-                $this->app->enqueueMessage(Text::sprintf('COM_ALFA_PLACES_SUBDIVISIONS_NONE', $country['name']), 'warning');
+        $said = PlaceModel::regionsSaid(summary: $summary, html: true);
+
+        foreach ($said['places'] as $sentences) {
+            foreach ($sentences as $sentence) {
+                $this->app->enqueueMessage($sentence['text'], $sentence['type']);
             }
         }
+
+        if ($said['pending'] !== '') {
+            $this->app->enqueueMessage($said['pending']);
+        }
+    }
+
+    /**
+     * The parent picker's search: the places of every depth and state whose name holds what staff typed or whose code
+     * begins with it, labelled with the places above them, as the fancy select reads them ([{value, text}]); never the
+     * place whose parent is picked or a place inside it ({@see PlaceTree::search()}). A request without the form's
+     * token, or of a user who may neither add nor edit places, is refused (403, the fancy select then lists nothing).
+     *
+     * @since  3.0.0
+     */
+    public function search(): void
+    {
+        $this->requireToken('get');
+
+        $user = $this->app->getIdentity();
+
+        $this->requirePermission(AlfaHelper::can(section: 'places', action: 'create', user: $user) || AlfaHelper::can(section: 'places', action: 'edit', user: $user));
+
+        $results = [];
+
+        foreach (PlaceTree::search(term: $this->input->getString('term', ''), exclude: $this->input->getInt('exclude', 0)) as $id => $label) {
+            $results[] = ['value' => (string) $id, 'text' => $label];
+        }
+
+        $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        echo json_encode($results, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $this->app->close();
     }
 }

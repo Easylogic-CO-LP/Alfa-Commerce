@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaVersion;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Version;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Http\HttpFactory;
@@ -140,16 +141,13 @@ class IntegrityHelper
     private const ALARM_EXTRA_ONE = "\x20\x65\x78\x74\x72\x61\x20\x66\x69\x6c\x65\x20\x6e\x6f\x74\x20\x69\x6e\x20\x74\x68\x65\x20\x6f\x66\x66\x69\x63\x69\x61\x6c\x20\x72\x65\x6c\x65\x61\x73\x65\x2e";
 
     /**
-     * The whole banner when the official checksums could not be verified (bad signature) or could not be
-     * fetched: then nothing is known about the files, so it says what happened instead.
+     * The whole banner when the official checksums could not be verified (bad signature): then nothing is known
+     * about the files, so it says what happened instead.
      *
      * @var string
      * @since  2.1.1
      */
     private const ALARM_UNVERIFIED = "\x3c\x73\x74\x72\x6f\x6e\x67\x3e\x53\x65\x63\x75\x72\x69\x74\x79\x20\x63\x6f\x6e\x63\x65\x72\x6e\x3a\x3c\x2f\x73\x74\x72\x6f\x6e\x67\x3e\x20\x74\x68\x69\x73\x20\x41\x6c\x66\x61\x20\x43\x6f\x6d\x6d\x65\x72\x63\x65\x20\x69\x6e\x73\x74\x61\x6c\x6c\x61\x74\x69\x6f\x6e\x20\x63\x6f\x75\x6c\x64\x20\x6e\x6f\x74\x20\x62\x65\x20\x63\x68\x65\x63\x6b\x65\x64\x20\x61\x67\x61\x69\x6e\x73\x74\x20\x74\x68\x65\x20\x73\x69\x67\x6e\x65\x64\x20\x6f\x66\x66\x69\x63\x69\x61\x6c\x20\x72\x65\x6c\x65\x61\x73\x65\x3a\x20\x74\x68\x65\x20\x6f\x66\x66\x69\x63\x69\x61\x6c\x20\x63\x68\x65\x63\x6b\x73\x75\x6d\x73\x20\x63\x6f\x75\x6c\x64\x20\x6e\x6f\x74\x20\x62\x65\x20\x76\x65\x72\x69\x66\x69\x65\x64\x2e";
-
-    /** @since  2.1.1 */
-    private const ALARM_UNFETCHED = "\x3c\x73\x74\x72\x6f\x6e\x67\x3e\x53\x65\x63\x75\x72\x69\x74\x79\x20\x63\x6f\x6e\x63\x65\x72\x6e\x3a\x3c\x2f\x73\x74\x72\x6f\x6e\x67\x3e\x20\x74\x68\x69\x73\x20\x41\x6c\x66\x61\x20\x43\x6f\x6d\x6d\x65\x72\x63\x65\x20\x69\x6e\x73\x74\x61\x6c\x6c\x61\x74\x69\x6f\x6e\x20\x63\x6f\x75\x6c\x64\x20\x6e\x6f\x74\x20\x62\x65\x20\x63\x68\x65\x63\x6b\x65\x64\x20\x61\x67\x61\x69\x6e\x73\x74\x20\x74\x68\x65\x20\x73\x69\x67\x6e\x65\x64\x20\x6f\x66\x66\x69\x63\x69\x61\x6c\x20\x72\x65\x6c\x65\x61\x73\x65\x3a\x20\x74\x68\x65\x20\x6f\x66\x66\x69\x63\x69\x61\x6c\x20\x63\x68\x65\x63\x6b\x73\x75\x6d\x73\x20\x63\x6f\x75\x6c\x64\x20\x6e\x6f\x74\x20\x62\x65\x20\x66\x65\x74\x63\x68\x65\x64\x2e";
 
     /** @since  2.1.1 */
     private const ALARM_EXTRA_MANY = "\x20\x65\x78\x74\x72\x61\x20\x66\x69\x6c\x65\x73\x20\x6e\x6f\x74\x20\x69\x6e\x20\x74\x68\x65\x20\x6f\x66\x66\x69\x63\x69\x61\x6c\x20\x72\x65\x6c\x65\x61\x73\x65\x2e";
@@ -215,25 +213,7 @@ class IntegrityHelper
         [$jsonBytes, $sigB64] = $fetched;
 
         // Verify the detached signature over the EXACT fetched bytes.
-        $sigRaw = base64_decode(trim($sigB64), true);
-        $sigOk = false;
-
-        if ($sigRaw !== false && \strlen($sigRaw) === SODIUM_CRYPTO_SIGN_BYTES) {
-            foreach (self::TRUSTED_PUBLIC_KEYS as $b64pk) {
-                $pk = base64_decode($b64pk, true);
-
-                if ($pk === false || \strlen($pk) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
-                    continue;
-                }
-
-                if (sodium_crypto_sign_verify_detached($sigRaw, $jsonBytes, $pk)) {
-                    $sigOk = true;
-                    break;
-                }
-            }
-        }
-
-        if (!$sigOk) {
+        if (!self::signatureVerifies(bytes: $jsonBytes, signature: $sigB64)) {
             // We fetched something, but it isn't signed by us -> trust nothing in it.
             return ['status' => 'bad_signature', 'siteVersion' => $siteVersion, 'fellBack' => $fellBack];
         }
@@ -246,6 +226,52 @@ class IntegrityHelper
             siteVersion: $siteVersion,
             root: JPATH_ROOT,
         );
+    }
+
+    /**
+     * Whether a detached ed25519 signature, base64 as a .sig file holds it, was made over these exact bytes by one of
+     * the public keys given (base64), the bundled ones ({@see self::TRUSTED_PUBLIC_KEYS}) when none are given. The one
+     * check the Security tab runs on the checksums it fetches, and build/integrity/sign.php on the checksums it signs.
+     *
+     * @param string $bytes The signed bytes, exactly as published.
+     * @param string $signature The .sig file's text.
+     * @param list<string>|null $publicKeys Base64 ed25519 public keys; null for the bundled ones.
+     *
+     * @since  3.0.0
+     */
+    public static function signatureVerifies(string $bytes, string $signature, ?array $publicKeys = null): bool
+    {
+        if (!\function_exists('sodium_crypto_sign_verify_detached')) {
+            return false;
+        }
+
+        $raw = base64_decode(trim($signature), true);
+
+        if ($raw === false || \strlen($raw) !== SODIUM_CRYPTO_SIGN_BYTES) {
+            return false;
+        }
+
+        foreach ($publicKeys ?? self::TRUSTED_PUBLIC_KEYS as $b64pk) {
+            $pk = base64_decode((string) $b64pk, true);
+
+            if ($pk !== false && \strlen($pk) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES && sodium_crypto_sign_verify_detached($raw, $bytes, $pk)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The bundled public keys the published checksums must be signed with, base64: a signer's key must match one.
+     *
+     * @return list<string>
+     *
+     * @since  3.0.0
+     */
+    public static function trustedPublicKeys(): array
+    {
+        return self::TRUSTED_PUBLIC_KEYS;
     }
 
     /**
@@ -425,6 +451,48 @@ class IntegrityHelper
     }
 
     /**
+     * The Security tab's Recheck: the cached verdict dropped and the check run now against the signed checksums, its
+     * verdict cached for the passive surfaces and the Security notification and tamper banner set from it
+     * (SyncHelper::applyIntegrityVerdict()), as a render of the Tools page does after it.
+     *
+     * @return array The fresh verdict, as {@see self::verifyAgainstOfficial()} answers it.
+     *
+     * @since  3.0.0
+     */
+    public static function recheck(): array
+    {
+        self::clearVerdictCache();
+        $verdict = self::cachedVerdict();
+        SyncHelper::applyIntegrityVerdict(verdict: $verdict);
+
+        return $verdict;
+    }
+
+    /**
+     * The Security tab's sentence for a verdict: the install matches the release, does not match it, is ahead of it,
+     * the list could not be read, or the list's signature or hash method failed. The release's version goes in where
+     * the sentence names it.
+     *
+     * @param array $verdict A verdict, as {@see self::verifyAgainstOfficial()} answers it.
+     * @param bool $html Whether the sentence goes into a page (the version escaped) or into plain text.
+     *
+     * @since  3.0.0
+     */
+    public static function verdictSentence(array $verdict, bool $html): string
+    {
+        $version = (string) ($verdict['officialVersion'] ?? '');
+        $version = $html ? htmlspecialchars($version, ENT_QUOTES, 'UTF-8') : $version;
+
+        return match ((string) ($verdict['status'] ?? 'unreachable')) {
+            'official' => Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_OK', $version),
+            'modified' => Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_MODIFIED', $version),
+            'ahead' => Text::sprintf('COM_ALFA_TOOLS_OFFICIAL_AHEAD', $version),
+            'bad_signature' => Text::_(($verdict['reason'] ?? '') === 'unknown_hash' ? 'COM_ALFA_TOOLS_OFFICIAL_UNKNOWN_HASH' : 'COM_ALFA_TOOLS_OFFICIAL_BAD_SIG'),
+            default => Text::_('COM_ALFA_TOOLS_OFFICIAL_UNREACHABLE'),
+        };
+    }
+
+    /**
      * Reverse-walk every extension folder the catalog claims and return each file
      * present on disk whose root-relative path is NOT a key in $known. This is the
      * half that surfaces injected files: the expected-set loop alone never visits a
@@ -569,10 +637,12 @@ class IntegrityHelper
     }
 
     /**
-     * The tamper banner's text for the recorded counts. When the official checksums could not
-     * be verified or fetched it says so (nothing is known about the files then); when nothing
-     * is modified or missing and only extra files were found, it names how many; otherwise,
-     * and when no counts are recorded, it says the files have been changed.
+     * The tamper banner's text for the recorded counts. The banner is raised for a danger verdict
+     * only (files changed, or checksums that failed their signature): checksums that could not
+     * be fetched are an information notice, never a banner. When the official checksums could not
+     * be verified it says so (nothing is known about the files then); when nothing is modified or
+     * missing and only extra files were found, it names how many; otherwise, and when no counts
+     * are recorded, it says the files have been changed.
      *
      * @param array|null $summary Counts from {@see self::recordedSummary()}.
      *
@@ -584,10 +654,6 @@ class IntegrityHelper
 
         if ($status === 'bad_signature') {
             return self::ALARM_UNVERIFIED;
-        }
-
-        if ($status === 'unreachable') {
-            return self::ALARM_UNFETCHED;
         }
 
         $extra = (int) ($summary['injected'] ?? 0);

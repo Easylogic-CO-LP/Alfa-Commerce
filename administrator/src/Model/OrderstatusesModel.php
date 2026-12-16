@@ -12,7 +12,9 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Exception;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
@@ -88,27 +90,8 @@ class OrderstatusesModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), not (array): the model State keeps LITERAL dotted keys, so an
-        // object cast returns its protected properties and matches nothing.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = \is_array($value) ? implode(',', $value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
@@ -132,6 +115,10 @@ class OrderstatusesModel extends AlfaListModel
             ),
         );
         $query->from('`#__alfa_orders_statuses` AS a');
+
+        // Whether the status tells staff: an administrator recipient who may receive mail, by the definition
+        // the status e-mail reads (EmailService::staffRecipientsSql()); the REST list publishes it as notifies_staff.
+        $query->select(EmailService::staffRecipientsSql(statusColumn: 'a.id') . ' AS ' . $db->quoteName('notifies_staff'));
 
         // Join over the users for the checked out user
         $query->select('uc.name AS uEditor');
@@ -184,6 +171,7 @@ class OrderstatusesModel extends AlfaListModel
 
         if ($orderCol && $orderDirn) {
             $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
         }
 
         return $query;

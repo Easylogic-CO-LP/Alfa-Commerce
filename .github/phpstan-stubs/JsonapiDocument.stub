@@ -1,0 +1,23 @@
+<?php
+
+// Joomla's JsonapiDocument::addMeta() is documented as taking a string value, its docblock copied from addLink()
+// ("Add a link to the output"). It hands the value to Tobscure\JsonApi\Document::addMeta(), which keeps any value
+// under the key, and JSON:API meta is any JSON value: an object, a list, a number, true. PHPStan reads the method's
+// value as what it takes, so a REST answer's structured meta is checked as it is written.
+
+namespace Joomla\CMS\Document;
+
+class JsonapiDocument
+{
+    /**
+     * Add a meta member to the output.
+     *
+     * @param string $key The name of the metadata key.
+     * @param mixed $value The value, any JSON value.
+     *
+     * @return $this
+     */
+    public function addMeta($key, $value)
+    {
+    }
+}

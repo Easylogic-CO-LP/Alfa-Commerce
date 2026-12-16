@@ -1,3 +1,13 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
+ * The product page's gallery: the images slider with its thumbnails, its arrows and dots, and the lightbox its images,
+ * videos and links open in. variant.js starts them again on the gallery a variant swaps in (window.alfaInitItemMedia).
+ */
+
 // Live instances so a re-init (after the variant swap replaces the gallery DOM)
 // can tear the old ones down before binding the fresh nodes.
 var itemGlightbox = null;
@@ -33,13 +43,55 @@ window.alfaInitItemMedia = initItemMedia;
 // data-item-gallery (the grid, default_images-grid.php), whose images are never the slider's.
 var ITEM_LIGHTBOX = '.item-images-wrapper .main-images .item-image, .item-images-wrapper [data-item-gallery] .item-image';
 
+/** A word of the page's language, written safely into an attribute. */
+function galleryWord(key) {
+    var div = document.createElement('div');
+    div.textContent = Joomla.Text._(key);
+    return div.innerHTML.replace(/"/g, '&quot;');
+}
+
 function itemMediasGallery(){
     // item gallery support
     var galleryFlag = document.querySelector(ITEM_LIGHTBOX);
     if(galleryFlag!==null){
+        // The lightbox is a modal dialog with a name, its buttons in the page's language: the library's own markup
+        // with the words put in. It takes the keyboard's focus on its close button and gives it back, when it
+        // closes, to the image that opened it.
+        var opener = null;
+
+        // The player a link to a video opens in (Plyr): its files are this site's own, named by the page (the item
+        // view), in place of the addresses on the player's own host that the lightbox and the player carry.
+        var player = Joomla.getOptions('com_alfa.player') || {};
+
         itemGlightbox = GLightbox({
             selector: ITEM_LIGHTBOX,
+            skin: 'storefront', // the arrows and the close button take the storefront's look (general.css)
             zoomable: true, // Enable zoom functionality
+            plyr: {
+                js: player.js,
+                css: player.css,
+                config: { iconUrl: player.icons, blankVideo: player.blank }
+            },
+            lightboxHTML: '<div id="glightbox-body" class="glightbox-container" tabindex="-1" role="dialog" aria-modal="true" aria-label="' + galleryWord('COM_ALFA_LIGHTBOX_LABEL') + '" aria-hidden="false">'
+                + '<div class="gloader visible"></div><div class="goverlay"></div><div class="gcontainer">'
+                + '<div id="glightbox-slider" class="gslider"></div>'
+                + '<button type="button" class="gclose gbtn" aria-label="' + galleryWord('COM_ALFA_CLOSE') + '" data-taborder="3">{closeSVG}</button>'
+                + '<button type="button" class="gprev gbtn" aria-label="' + galleryWord('COM_ALFA_CARD_IMAGES_PREVIOUS') + '" data-taborder="2">{prevSVG}</button>'
+                + '<button type="button" class="gnext gbtn" aria-label="' + galleryWord('COM_ALFA_CARD_IMAGES_NEXT') + '" data-taborder="1">{nextSVG}</button>'
+                + '</div></div>',
+        });
+        itemGlightbox.on('open', function () {
+            opener = document.activeElement;
+            var close = document.querySelector('#glightbox-body .gclose');
+            if (close) {
+                close.focus();
+            }
+        });
+        itemGlightbox.on('close', function () {
+            if (opener && opener.isConnected && typeof opener.focus === 'function') {
+                opener.focus();
+            }
+            opener = null;
         });
     }
     //end of item gallery support
@@ -59,7 +111,7 @@ function itemMediasIntoSlider(){
             loop: false,
             selector: '.item-image'
         },
-        [navigation]
+        [navigation, wheelSwipe]
     )
     itemMainSlider = slider;
 
@@ -155,17 +207,26 @@ function navigation(slider) {
         return div
     }
 
+    // The shop's one slider arrow (general.css), the button the listing card's slider draws: a chevron, named for
+    // a screen reader, in the tab order, dimmed at the track's end.
+    function arrowButton(side) {
+        var button = document.createElement("button")
+        button.type = "button"
+        button.className = "slider-arrow slider-arrow-" + side
+        button.setAttribute("aria-label", Joomla.Text._(side === "prev" ? "COM_ALFA_CARD_IMAGES_PREVIOUS" : "COM_ALFA_CARD_IMAGES_NEXT"))
+        button.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' + (side === "prev" ? "M15 18l-6-6 6-6" : "M9 6l6 6-6 6") + '"/></svg>'
+        return button
+    }
+
     function arrowMarkup(remove) {
         if (remove) {
             removeElement(arrowLeft)
             removeElement(arrowRight)
             return
         }
-        arrowLeft = createDiv("arrow arrow--left")
-        arrowLeft.appendChild(createDiv("arrow--left-img"));
+        arrowLeft = arrowButton("prev")
         arrowLeft.addEventListener("click", () => slider.prev())
-        arrowRight = createDiv("arrow arrow--right");
-        arrowRight.appendChild(createDiv("arrow--right-img"));
+        arrowRight = arrowButton("next")
         arrowRight.addEventListener("click", () => slider.next())
 
         wrapper.appendChild(arrowLeft)
@@ -192,8 +253,13 @@ function navigation(slider) {
             return
         }
         dots = createDiv("dots")
+        // Each dot a button, named with the image it shows, the current one marked.
+        var count = slider.track.details.slides.length
         slider.track.details.slides.forEach((_e, idx) => {
-            var dot = createDiv("dot")
+            var dot = document.createElement("button")
+            dot.type = "button"
+            dot.className = "dot"
+            dot.setAttribute("aria-label", Joomla.Text._("COM_ALFA_CARD_IMAGES_SHOW").replace("%1$d", idx + 1).replace("%2$d", count))
             dot.addEventListener("click", () => slider.moveToIdx(idx))
             dots.appendChild(dot)
         })
@@ -202,16 +268,15 @@ function navigation(slider) {
 
     function updateClasses() {
         var slide = slider.track.details.rel
-        slide === 0
-            ? arrowLeft.classList.add("arrow--disabled")
-            : arrowLeft.classList.remove("arrow--disabled")
-        slide === slider.track.details.slides.length - 1
-            ? arrowRight.classList.add("arrow--disabled")
-            : arrowRight.classList.remove("arrow--disabled")
+        arrowLeft.setAttribute("aria-disabled", slide === 0 ? "true" : "false")
+        arrowRight.setAttribute("aria-disabled", slide === slider.track.details.slides.length - 1 ? "true" : "false")
         Array.from(dots.children).forEach(function (dot, idx) {
-            idx === slide
-                ? dot.classList.add("dot--active")
-                : dot.classList.remove("dot--active")
+            dot.classList.toggle("dot--active", idx === slide)
+            if (idx === slide) {
+                dot.setAttribute("aria-current", "true")
+            } else {
+                dot.removeAttribute("aria-current")
+            }
         })
     }
 
@@ -232,19 +297,47 @@ function navigation(slider) {
     })
 }
 
-// Amount
-function incrementValue() {
-    let value = parseInt(document.getElementById('customNumberInput').value, 10);
-    value = isNaN(value) ? 1 : value;
-    value++;
-    document.getElementById('customNumberInput').value = value;
+// A trackpad swipe (and a mouse wheel turned sideways) moves the slider as a drag does: the slider reads only a
+// mouse and a touch by itself, and a sideways wheel over it would scroll nothing. The wheel's sideways travel is fed
+// to the slider as a drag, from its first event to a pause of 50 ms after its last; a wheel that mostly moves up or
+// down is left to the page, which scrolls as always.
+function wheelSwipe(slider) {
+    var timer = 0
+    var active = false
+    var position = { x: 0, y: 0 }
+
+    function send(name, event) {
+        position.x -= event.deltaX
+        position.y -= event.deltaY
+        slider.container.dispatchEvent(new CustomEvent(name, { detail: { x: position.x, y: position.y } }))
+    }
+
+    function onWheel(event) {
+        if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) {
+            return
+        }
+
+        event.preventDefault()
+
+        if (!active) {
+            active = true
+            // The drag's start: a point of its own, never the origin, which the slider reads as no point.
+            position = { x: 100000, y: 100000 }
+            send("ksDragStart", event)
+        }
+
+        send("ksDrag", event)
+        clearTimeout(timer)
+        timer = setTimeout(function () {
+            active = false
+            send("ksDragEnd", event)
+        }, 50)
+    }
+
+    slider.on("created", function () {
+        slider.container.addEventListener("wheel", onWheel, { passive: false })
+    })
+    slider.on("destroyed", function () {
+        slider.container.removeEventListener("wheel", onWheel)
+    })
 }
-
-function decrementValue() {
-    let value = parseInt(document.getElementById('customNumberInput').value, 10);
-    value = isNaN(value) ? 1 : value;
-    value = value > 1 ? value - 1 : 1;
-    document.getElementById('customNumberInput').value = value;
-}
-
-

@@ -11,6 +11,9 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AudienceTags;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\Database\QueryInterface;
@@ -62,6 +65,7 @@ class CategoriesModel extends AlfaListModel
                 'parent_id', 'a.parent_id',
                 'id', 'a.id',
                 'state', 'a.state',
+                'featured', 'a.featured',
                 // Translatable: resolved via the lang-table COALESCE alias in the query.
                 'name',
                 'alias',
@@ -104,27 +108,8 @@ class CategoriesModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), not (array): the model State keeps LITERAL dotted keys, so an
-        // object cast returns its protected properties and matches nothing.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = \is_array($value) ? implode(',', $value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
@@ -194,6 +179,26 @@ class CategoriesModel extends AlfaListModel
             $query->where('(a.state IN (0, 1))');
         }
 
+        // Featured or not: the star of the list (the REST API's filter[featured]).
+        $featured = $this->getState('filter.featured');
+
+        if (is_numeric($featured)) {
+            $query->where($db->quoteName('a.featured') . ' = ' . ((int) $featured === 1 ? 1 : 0));
+        }
+
+        // Who sees it: everyone, only some, or one user group, by the category's own lists (a category follows none of
+        // its parent's), so the list gives exactly the categories its tags name.
+        $audience = CatalogAccessPolicy::audienceCondition(
+            db:     $db,
+            record: CatalogAccessPolicy::RECORD_CATEGORY,
+            alias:  'a',
+            value:  (string) $this->getState('filter.audience', ''),
+        );
+
+        if ($audience !== null) {
+            $query->where($audience);
+        }
+
         // Filter by search in title
         $search = $this->getState('filter.search');
 
@@ -217,6 +222,7 @@ class CategoriesModel extends AlfaListModel
 
         if ($orderCol && $orderDirn) {
             $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
         }
 
         return $query;
@@ -240,12 +246,18 @@ class CategoriesModel extends AlfaListModel
             return $items;
         }
 
-        // Hierarchy enrichment rebuilds the tree from the CURRENT PAGE only and
-        // drops rows whose ancestors fell outside it, fatal to API pagination,
-        // where every paginated row must be returned. Admin grids page the tree
-        // from the root so the assumption holds there.
+        // Depth and path for the grid's indent come from the whole tree, so every
+        // row of the page shows whatever page its ancestors sit on. The API returns
+        // the rows as they are.
         if (!Factory::getApplication()->isClient('api')) {
-            $items = AlfaHelper::addHierarchyData($items);
+            $items = AlfaHelper::stampTreeRows($items, '#__alfa_categories', 'name', '#__alfa_categories', 'id_category');
+
+            // Who sees each category, for the tag under its name when not everyone does: read for the page at once.
+            $audiences = AudienceTags::read(db: $this->getDatabase(), record: CatalogAccessPolicy::RECORD_CATEGORY, ids: array_column($items, 'id'));
+
+            foreach ($items as $item) {
+                $item->audience = $audiences[(int) $item->id] ?? null;
+            }
         }
 
         return $this->alfaEnriched = $items;

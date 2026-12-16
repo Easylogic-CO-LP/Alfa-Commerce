@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Commerce: place the Alfa menu into Joomla's native admin sidebar.
  *
  * The layout emits the Alfa nav as hidden markup inside the component output; this moves it
@@ -20,15 +25,15 @@
 
     ready(function () {
         var sidebarmenu = document.getElementById('sidebarmenu');
-        var alfaWrap    = document.querySelector('[data-alfa-sidebar]');
+        var alfaWrap    = document.querySelector('[data-sidebar-menu]');
 
         if (!sidebarmenu || !alfaWrap) {
             return;
         }
 
-        var alfaNav = alfaWrap.querySelector('ul.alfa-nav');
-        var cmsNav  = sidebarmenu.querySelector('ul.main-nav:not(.alfa-nav)')
-            || sidebarmenu.querySelector('ul:not(.alfa-nav)');
+        var alfaNav = alfaWrap.querySelector('ul.app-nav');
+        var cmsNav  = sidebarmenu.querySelector('ul.main-nav:not(.app-nav)')
+            || sidebarmenu.querySelector('ul:not(.app-nav)');
 
         if (!alfaNav) {
             return;
@@ -56,7 +61,7 @@
 
         // Pin a "jump back into Alfa" entry to the TOP of the CMS menu, so it is the first
         // thing you see when you switch to Joomla's menu.
-        var backWrap = document.querySelector('[data-alfa-back]');
+        var backWrap = document.querySelector('[data-back-link]');
 
         if (backWrap) {
             var jump = backWrap.querySelector('li');
@@ -64,7 +69,7 @@
             if (jump && cmsNav) {
                 cmsNav.insertBefore(jump, cmsNav.firstChild);
 
-                var toApp = jump.querySelector('[data-alfa-to-app]');
+                var toApp = jump.querySelector('[data-to-app]');
 
                 if (toApp) {
                     toApp.addEventListener('click', function (event) {
@@ -78,7 +83,7 @@
         }
 
         // The Back arrow inside the Alfa menu returns to the CMS menu.
-        var toJoomla = alfaNav.querySelector('[data-alfa-to-joomla]');
+        var toJoomla = alfaNav.querySelector('[data-to-joomla]');
 
         if (toJoomla) {
             toJoomla.addEventListener('click', function (event) {

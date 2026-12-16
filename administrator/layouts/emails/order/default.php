@@ -19,12 +19,22 @@
  *                              = a new editor on the form (discovered via a
  *                              collector render) + a per-recipient show/hide
  *                              toggle. Tokens inside resolve later.
+ *                              The one position no editor exists for is
+ *                              'note': the note to the customer staff typed
+ *                              on the order for THIS send (a status change,
+ *                              or the status e-mail sent again). Rendered
+ *                              below after the intro; an override may move
+ *                              it. Empty on a send without a note.
  *    $hasPosition($name)     - true when that slot has content (guard
  *                              wrappers, like Joomla's countModules()).
  *    $render($id, $data?)    - render a sub-layout, e.g.
  *                              $render('emails.partials.order_items'). Each
  *                              distinct $render also gets a show/hide toggle.
  *    $order, $items, $status, $tokens, $recipient, $langTag - raw data.
+ *    $langTag is the language the e-mail is said in (the order's on a send,
+ *    the one Preview email or Send test asked for), the one its words are
+ *    loaded in: the <html> element's lang, so mail programs and screen
+ *    readers read a Greek e-mail as Greek. An override writes it the same way.
  *
  *  Variables you can drop into any position or subject
  *  Resolved in ONE central pass after the layout composes (so positions,
@@ -33,7 +43,8 @@
  *    Site     {{SITE_NAME}}  {{SITE_URL}}   (also {site_name} / {site_url})
  *    Order    {order_id}  {order_number}  {order_date}  {order_total}
  *    Status   {status}            - internal name (admin-facing)
- *             {status_customer}   - customer-facing name (required)
+ *             {status_customer}   - the name customers read (the customer-facing
+ *                                   name, else the internal one)
  *    Methods  {payment_method}    - the order's chosen payment method
  *             {shipment_method}   - the order's chosen shipment method
  *    Customer {user_name}  {user_email}  {user_username}  {user_registered}
@@ -41,6 +52,14 @@
  *
  *  Items, totals, payments and shipments are TABLES, not tokens; they are
  *  rendered structurally via $render('emails.partials.<name>') below.
+ *
+ *  $payUrl is the address of the order's payment step (Pay now), set on the
+ *  customer's send while the order still owes money and may be paid again;
+ *  '' otherwise.
+ *
+ *  $orderUrl is the address of the order's page, set on the customer's send:
+ *  an account's order in the customer's account, a guest's order on its keyed
+ *  page; '' otherwise.
  *
  *  Intentionally generic: system fonts only, grayscale palette, thin
  *  hairlines, no accent colour. Designed to look at home next to any
@@ -64,11 +83,13 @@
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Language\Text;
+
 /** @var array $displayData */
 extract($displayData);
 ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<html lang="<?php echo htmlspecialchars((string) $langTag, ENT_COMPAT, 'UTF-8'); ?>" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -185,14 +206,24 @@ extract($displayData);
 
                     <?php // Positions
                           // Body content the admin authors. Order:
-                          //   header -> intro -> [items/totals] -> outro -> legal
+                          //   header -> intro -> note -> [items/totals] -> outro -> legal
                           // header is the brand top slot; intro is the message
-                          // (greeting + status line); outro follows the table;
-                          // legal is the muted fine-print footer. ?>
+                          // (greeting + status line); note is what staff typed for
+                          // this send; outro follows the table; legal is the muted
+                          // fine-print footer. ?>
                     <?php if ($hasPosition('intro')) : ?>
                     <tr>
                         <td class="email__pad email__body" style="padding:12px 44px 0 44px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#111827;">
                             <?php echo $position('intro'); ?>
+                        </td>
+                    </tr>
+                    <?php endif; ?>
+
+                    <?php // The note to the customer of this send, typed by staff on the order. ?>
+                    <?php if ($hasPosition('note')) : ?>
+                    <tr>
+                        <td class="email__pad email__body" style="padding:14px 44px 0 44px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#111827;">
+                            <?php echo $position('note'); ?>
                         </td>
                     </tr>
                     <?php endif; ?>
@@ -227,6 +258,26 @@ extract($displayData);
                     <tr>
                         <td class="email__pad" style="padding:6px 44px 0 44px;">
                             <?php echo $render('emails.partials.order_shipments', ['shipments' => $shipments]); ?>
+                        </td>
+                    </tr>
+                    <?php endif; ?>
+
+                    <?php // Pay now: only on the genuine customer send, while the
+                          // order still owes money and may be paid again. ?>
+                    <?php if (!empty($payUrl)) : ?>
+                    <tr>
+                        <td class="email__pad email__body" style="padding:14px 44px 0 44px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#111827;">
+                            <p style="margin:0 0 10px 0;"><?php echo htmlspecialchars(Text::_('COM_ALFA_ORDEREMAIL_PAY_NOW_TEXT'), ENT_COMPAT, 'UTF-8'); ?></p>
+                            <a href="<?php echo htmlspecialchars((string) $payUrl, ENT_COMPAT, 'UTF-8'); ?>" style="display:inline-block;padding:10px 18px;background:#111827;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:600;"><?php echo htmlspecialchars(Text::_('COM_ALFA_ORDEREMAIL_PAY_NOW'), ENT_COMPAT, 'UTF-8'); ?></a>
+                        </td>
+                    </tr>
+                    <?php endif; ?>
+
+                    <?php // The order's page: only on the genuine customer send. ?>
+                    <?php if (!empty($orderUrl)) : ?>
+                    <tr>
+                        <td class="email__pad email__body" style="padding:14px 44px 0 44px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#111827;">
+                            <a href="<?php echo htmlspecialchars((string) $orderUrl, ENT_COMPAT, 'UTF-8'); ?>" style="color:#111827;"><?php echo htmlspecialchars(Text::_('COM_ALFA_ORDEREMAIL_VIEW_ORDER'), ENT_COMPAT, 'UTF-8'); ?></a>
                         </td>
                     </tr>
                     <?php endif; ?>

@@ -27,7 +27,8 @@
         <article>
             <?php if (!empty($manufacturerMedia)): ?>
                 <div class="manufacturer-image-wrapper">
-                    <img src="<?php echo $this->escape($manufacturerMedia->url); ?>">
+                    <?php // The logo says whose it is: its own description, else the manufacturer's name. ?>
+                    <img src="<?php echo $this->escape($manufacturerMedia->thumbnail_url); ?>" alt="<?php echo $this->escape(trim((string) ($manufacturerMedia->alt ?? '')) ?: (string) ($this->item->name ?? '')); ?>">
                 </div>
             <?php endif; ?>
             <div class="manufacturer-info">
@@ -40,7 +41,7 @@
                 </div>
 
                 <div class="manufacturer-products">
-                    <a href="<?php echo $this->item->link; ?>">
+                    <a href="<?php echo $this->escape($this->item->link); ?>">
                         <?php echo Text::_('COM_ALFA_MANUFACTURER_SHOW_ALL_PRODUCTS'); ?> </a>
                 </div>
             </div>

@@ -14,12 +14,16 @@ use \Joomla\CMS\Factory;
 use \Joomla\CMS\Uri\Uri;
 use \Joomla\CMS\Router\Route;
 use \Joomla\CMS\Language\Text;
+use \Joomla\CMS\Layout\LayoutHelper;
+use \Joomla\CMS\Session\Session;
 
 $wa = $this->document->getWebAssetManager();
 $wa->useScript('keepalive')
 	->useScript('form.validate')
 	->useScript('com_alfa.validate.engine')
-	->useStyle('com_alfa.validate');
+	->useStyle('com_alfa.validate')
+	// A product row's variant cell follows the product picked in the row.
+	->useScript('com_alfa.admin.discount-variants');
 
 ?>
 
@@ -51,11 +55,24 @@ $wa->useScript('keepalive')
 
                 <?php echo $this->form->renderField('publish_up'); ?>
                 <?php echo $this->form->renderField('publish_down'); ?>
+
+                <?php echo $this->form->renderField('filterable'); ?>
+            </fieldset>
+
+            <?php // What the rule applies to: each kind with its exception right under it (an exception always wins),
+            // then the parts without one, then the new products. ?>
+            <fieldset class="adminform">
+                <legend><?php echo Text::_('COM_ALFA_DISCOUNT_FS_APPLIES_TO'); ?></legend>
                 <?php echo $this->form->renderField('categories'); ?>
+                <?php echo $this->form->renderField('excluded_categories'); ?>
+                <?php echo $this->form->renderField('items'); ?>
+                <?php echo $this->form->renderField('excluded_items'); ?>
                 <?php echo $this->form->renderField('manufacturers'); ?>
                 <?php echo $this->form->renderField('places'); ?>
                 <?php echo $this->form->renderField('usergroups'); ?>
                 <?php echo $this->form->renderField('users'); ?>
+                <?php echo $this->form->renderField('new_products'); ?>
+                <?php echo $this->form->renderField('new_days'); ?>
             </fieldset>
         </div>
         <div class="col-lg-3">
@@ -66,6 +83,10 @@ $wa->useScript('keepalive')
                 <?php echo $this->form->renderField('modified'); ?>
                 <?php echo $this->form->renderField('modified_by'); ?>
             </fieldset>
+            <?php // The saved rule's reach check, done when asked from the toolbar's Reach menu: the rules it stacks with, the products its scope leaves out. ?>
+            <?php if ($this->reachOf > 0) : ?>
+                <?php echo LayoutHelper::render('discount.reach', ['id' => $this->reachOf, 'stored' => $this->reachStored, 'url' => Route::_('index.php?option=com_alfa&task=discount.reach', false), 'token' => Session::getFormToken()], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -77,13 +98,11 @@ $wa->useScript('keepalive')
         <div class="col-lg-9">
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_DISCOUNT_TAG_FS_CARD'); ?></legend>
-                <?php echo $this->form->renderField('tag_list_show'); ?>
                 <?php echo $this->form->renderField('tag_list_slot'); ?>
             </fieldset>
 
             <fieldset class="adminform">
                 <legend><?php echo Text::_('COM_ALFA_DISCOUNT_TAG_FS_PAGE'); ?></legend>
-                <?php echo $this->form->renderField('tag_item_show'); ?>
                 <?php echo $this->form->renderField('tag_item_slot'); ?>
             </fieldset>
 
@@ -92,6 +111,7 @@ $wa->useScript('keepalive')
                 <?php echo $this->form->renderField('tag_bg'); ?>
                 <?php echo $this->form->renderField('tag_color'); ?>
                 <?php echo $this->form->renderField('tag_class'); ?>
+                <?php echo $this->form->renderField('tag_corner'); ?>
             </fieldset>
         </div>
     </div>
@@ -123,5 +143,21 @@ foreach ($this->form->getFieldsets() as $fieldset) {
 	<?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
 	<?php echo $this->form->renderControlFields(); ?>
+	<?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>
+<?php
+// Try on a product, opened by the Reach menu of a saved rule: drawn after the form, so the product's own picker opens
+// over it and nothing of it is posted with the rule.
+if ($this->tryOn) {
+    $wa->useScript('com_alfa.discount-trial');
+    Text::script('COM_ALFA_DISCOUNT_TRIAL_FAILED');
+    echo LayoutHelper::render('discount.try', [
+        'popup' => $this::TRIAL_POPUP,
+        'fields' => $this->form->renderField('trial_item') . $this->form->renderField('trial_visitor') . $this->form->renderField('trial_language'),
+        'id' => (int) $this->item->id,
+        'address' => Route::_('index.php?option=com_alfa&task=discount.trial', false),
+        'token' => Session::getFormToken(),
+    ], null, ['component' => 'com_alfa', 'client' => 1]);
+}
+?>

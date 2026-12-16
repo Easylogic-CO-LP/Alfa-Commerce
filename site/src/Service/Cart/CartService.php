@@ -9,8 +9,10 @@
 
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
+use Alfa\Component\Alfa\Administrator\Service\Cart\AddToCartCommand;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Throwable;
@@ -105,23 +107,41 @@ final class CartService
      */
     public function add(int $itemId, int|float $quantity): CartAddResult
     {
-        $cart = $this->cart(CartResolution::Mutable);
-
         // READING THE REQUEST IS INSIDE THE NET. A malformed request answers
         // with the same one sentence as a failed write, never with a page of
         // the framework's words.
         try {
             $command = AddToCartRequest::command(Factory::getApplication()->getInput(), $itemId, $quantity);
         } catch (Throwable $e) {
+            $cart = $this->cart(CartResolution::Mutable);
             $cart->messaging->failed('addToCart (reading the request)', $cart->hydrator->current()->identity()->cartId, $e, 'COM_ALFA_CART_ADD_FAILED');
 
             return new CartAddResult(false, 0, null, 0, 0);
         }
 
+        return $this->addCommand(command: $command);
+    }
+
+    /**
+     * Put a product in the cart as a built command says it: the product, the quantity and the configuration, with no
+     * request read. The storefront's add builds its command from the request ({@see self::add()}); an add made by code
+     * (an order bought again, say) builds it itself, and both land through the same line writer.
+     *
+     * Mutable, as {@see self::add()}: the first product may mint the visitor's cart.
+     *
+     * @param AddToCartCommand $command The product, how many, and its configuration.
+     *
+     * @return CartAddResult The line it landed on, and what the cart comes to.
+     *
+     * @since  3.0.0
+     */
+    public function addCommand(AddToCartCommand $command): CartAddResult
+    {
+        $cart = $this->cart(CartResolution::Mutable);
         $lineId = (int) $cart->lines->add($command);
 
         if ($lineId <= 0) {
-            return new CartAddResult(false, 0, null, 0, 0);
+            return $this->notAdded(cart: $cart);
         }
 
         // A SECOND READING, DELIBERATELY. The cart that performed the write
@@ -138,8 +158,34 @@ final class CartService
             line: $line,
             itemCount: $state->itemCount(),
             quantity: $state->quantity(),
-            grandTotal: $again->computation->totals()->grandTotal(),
+            grandTotal: static fn (): Money => $again->computation->totals()->grandTotal(),
+            stockLimit: $cart->lines->stockLimit(),
         );
+    }
+
+    /**
+     * The answer to an add that added nothing.
+     *
+     * When the cart already holds the available quantity the answer
+     * says so with its figure and, like an add that landed, what the cart
+     * holds: its lines and units as the writer left them. Any other refusal
+     * names no line and no totals.
+     *
+     * @param OpenedCart $cart The cart the add was made on.
+     *
+     * @since  3.0.0
+     */
+    private function notAdded(OpenedCart $cart): CartAddResult
+    {
+        $limit = $cart->lines->stockLimit();
+
+        if ($limit === null) {
+            return new CartAddResult(false, 0, null, 0, 0);
+        }
+
+        $state = $cart->hydrator->current();
+
+        return new CartAddResult(false, 0, null, $state->itemCount(), $state->quantity(), stockLimit: $limit);
     }
 
     /**
@@ -150,27 +196,30 @@ final class CartService
      * clamps it against stock and the product's own rules, and removes the line
      * when it reaches zero.
      *
-     * The reading is the plain one: the mini-cart, which asks for this, shows
-     * lines and totals and no methods, so it carries no offers and no carrier
-     * is asked to quote for a list (2.2.2). The checkout asks
-     * {@see setLineQuantityAtCheckout()} instead.
+     * The reading is the settled money of the cart the change left ({@see CheckoutCart::settleMoney()}): the totals
+     * the cart page shows for it, figure for figure, and no offers, no method plugin asked what to show. A surface
+     * that shows lines and totals and no methods asks for this; the checkout asks
+     * {@see setLineQuantityAtCheckout()} instead. A cart the change left empty has no totals to show and is answered
+     * with no reading.
      *
      * @param int $lineId The line.
      * @param int $quantity What it should become.
+     * @param int|null $placeId Where the checkout says the cart is going.
      *
-     * @return CartMutationResult With a reading, because both callers re-render.
+     * @return CartMutationResult With the reading, or none for a cart left empty.
      *
      * @since  2.0.0
      */
-    public function setLineQuantity(int $lineId, int $quantity): CartMutationResult
+    public function setLineQuantity(int $lineId, int $quantity, ?int $placeId): CartMutationResult
     {
         $cart = $this->cart(CartResolution::Current);
         $done = $cart->lines->setQuantity($lineId, $quantity);
+        $checkout = new CheckoutCart($cart, $this->snapshots);
 
         return new CartMutationResult(
             succeeded: $done,
             cartId: $cart->hydrator->current()->identity()->cartId,
-            snapshot: $this->snapshots->plain($cart->hydrator->current(), $cart->computation),
+            snapshot: $checkout->isEmpty() ? null : $checkout->settleMoney($placeId),
         );
     }
 
@@ -396,10 +445,10 @@ final class CartService
     }
 
     /**
-     * Whether this cart's person can have one at all (2.2.1): an account, or a well-formed key of the browser. A
+     * Whether this cart's person can have one at all: an account, or a well-formed key of the browser. A
      * first-time visitor has neither and has no cart, and saying so reads nothing: the same test the hydrator makes
      * before it reads a cart's row, and System - Alfa Commerce Sync before Joomla's page cache. A reader shown on
-     * every page (the cart module) asks this first, so a visitor with no cart costs it no query.
+     * every page (a cart module) asks this first, so a visitor with no cart costs it no query.
      *
      * @since  2.2.1
      */
@@ -409,12 +458,26 @@ final class CartService
     }
 
     /**
+     * How many lines and pieces this person's own cart holds, from its rows alone ({@see CartOpener::counts()}): no
+     * product is read, nothing is priced and no plugin is asked. For a surface that only says how much the cart holds
+     * until the visitor asks to see it.
+     *
+     * @return array{lines: int, quantity: int} Both 0 for a person with no cart.
+     *
+     * @since  3.0.0
+     */
+    public function counts(): array
+    {
+        return $this->opener->counts($this->subject);
+    }
+
+    /**
      * A reading of a cart, changing nothing about it.
      *
      * The mode is the caller's, because this is the one use case where callers
      * genuinely differ: a storefront reader takes the visitor's own cart, an
-     * operator screen takes one by name. Mutable is refused: a look does not
-     * leave a row behind.
+     * operator screen takes one by name. A creating mode (Mutable, Fresh) is
+     * refused: a look does not leave a row behind.
      *
      * NOT A PURE FUNCTION, AND NOT PRETENDING TO BE. Resolving a cart under a
      * discovering mode is what performs guest adoption, and hydrating its lines
@@ -432,44 +495,13 @@ final class CartService
      */
     public function read(CartResolution $mode, int $cartId = 0): CartSnapshot
     {
-        if ($mode === CartResolution::Mutable) {
-            throw new InvalidArgumentException('A cart is not created in order to be read.');
+        if ($mode->mayCreate()) {
+            throw new InvalidArgumentException('A cart is not created in order to be read: ' . $mode->value . ' may create one.');
         }
 
         $cart = $this->cart($mode, $cartId);
 
         return $this->snapshots->from($cart->hydrator->current(), $cart->computation);
-    }
-
-    /**
-     * The mini-cart's reading: the lines and the totals, and no offers.
-     *
-     * The same cart as {@see read()}, found the same way and with the same writes, but plain: a drawer that shows no
-     * method reads no method list, so no carrier is asked to quote for one on every page it renders on (2.2.2). The
-     * chosen carrier is still asked for the shipping total.
-     *
-     * @api ANSWERS: the lines and totals of the cart under the mode given, without offers; CURRENT creates no cart for
-     *      a visitor without one (resolving may adopt a guest cart and re-clamp a quantity, as every cart page does);
-     *      Mutable is refused.
-     *
-     * @param CartResolution $mode How to find it.
-     * @param int $cartId Which one, when naming it.
-     *
-     * @return CartSnapshot A reading whose offers are null.
-     *
-     * @throws InvalidArgumentException When asked to read under a creating mode.
-     *
-     * @since  2.2.2
-     */
-    public function summary(CartResolution $mode, int $cartId = 0): CartSnapshot
-    {
-        if ($mode === CartResolution::Mutable) {
-            throw new InvalidArgumentException('A cart is not created in order to be read.');
-        }
-
-        $cart = $this->cart($mode, $cartId);
-
-        return $this->snapshots->plain($cart->hydrator->current(), $cart->computation);
     }
 
     /**

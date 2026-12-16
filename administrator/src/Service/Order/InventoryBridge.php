@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CommitmentRequest;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\DefaultReservationPolicy;
@@ -22,7 +24,6 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\ReconciliationIntent;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
 use Throwable;
 
 /**
@@ -635,10 +636,9 @@ class InventoryBridge
                 // document's movement" (the intent above) and "do not deduct the
                 // same unit twice", which are separate rules and both hold.
                 //
-                // Measured while building item 2: with the edit intent in place
-                // but this target left at the full line quantity, lowering a
-                // delivery-noted line from 2 to 1 made the order DEDUCT a second
-                // unit: the same defect as before with its sign reversed.
+                // With the edit intent in place but this target left at the full
+                // line quantity, lowering a delivery-noted line from 2 to 1 would
+                // make the order DEDUCT a second unit.
                 // CLAMPED AT ZERO, and the clamp is load-bearing. The net is
                 // COALESCE(-SUM(qty_change)) over DEDUCT and RESTORE, so a
                 // document that put units BACK (a credit note carries
@@ -759,12 +759,11 @@ class InventoryBridge
 
                 // A RESERVATION COVERS ONLY WHAT IS NOT ALREADY PHYSICALLY OUT.
                 //
-                // Measured before this patch: a 2-unit line whose delivery note had
-                // already deducted 2 moved to a reserving status and gained a
-                // 2-unit hold on top: 4 units of shelf committed to a 2-unit line,
-                // the availability axis wrong by exactly what the document moved.
-                // The deduct branch above learned this in item 2; this branch is
-                // the same rule on the other axis, against the same target.
+                // Otherwise a 2-unit line whose delivery note had already deducted
+                // 2, moved to a reserving status, would gain a 2-unit hold on top:
+                // 4 units of shelf committed to a 2-unit line, the availability
+                // axis wrong by exactly what the document moved. The deduct branch
+                // above holds the same rule on the other axis, against the same target.
                 //
                 // The delta stays SIGNED: negative is how an existing hold that now
                 // exceeds the target is released, and clamping it would strand it.
@@ -1280,7 +1279,8 @@ class InventoryBridge
      * before this is asked: the order row always comes before stock records.
      * Without $lock nothing is locked: the check a screen makes before a save.
      *
-     * The text is raw: the caller escapes it where it renders HTML.
+     * The text is read in words where it is shown ({@see StaffWords::read()}), raw: the
+     * caller escapes it where it renders HTML.
      *
      * @param int $orderId The order.
      * @param string $claim The claim the state the order would enter holds on stock
@@ -1289,13 +1289,13 @@ class InventoryBridge
      *                   (inside a transaction, after the order's row lock), or
      *                   read plainly.
      *
-     * @return string|null One sentence per such line, naming the line, its unit and
-     *                     the quantity a reservation would have to cover, or null
-     *                     when the order may enter the state.
+     * @return NotificationText|null One sentence per such line, naming the line, its unit and
+     *                               the quantity a reservation would have to cover, or null
+     *                               when the order may enter the state.
      *
      * @since  2.0.0
      */
-    public static function unheldClaimRefusal(int $orderId, string $claim, bool $lock): ?string
+    public static function unheldClaimRefusal(int $orderId, string $claim, bool $lock): ?NotificationText
     {
         if ($claim !== StockPolicy::CLAIM_RESERVATION) {
             return null;
@@ -1372,19 +1372,15 @@ class InventoryBridge
                 continue;
             }
 
-            if ($sentences === []) {
-                self::loadAdministratorStrings();
-            }
-
-            $sentences[] = Text::sprintf(
+            $sentences[] = NotificationText::key(
                 'COM_ALFA_ORDER_CLAIM_UNHELD',
                 $line['line_id'],
-                InventoryUnitException::labelFor(itemId: $identity['item_id'], combinationId: $identity['combination_id']),
+                InventoryUnitException::labelText(itemId: $identity['item_id'], combinationId: $identity['combination_id']),
                 InventoryAvailabilityService::formatQuantity(value: $toCover),
             );
         }
 
-        return $sentences === [] ? null : implode(separator: ' ', array: $sentences);
+        return $sentences === [] ? null : NotificationText::sentences(...$sentences);
     }
 
     /**
@@ -1414,37 +1410,13 @@ class InventoryBridge
             return null;
         }
 
-        return self::unheldClaimRefusal(
+        $refusal = self::unheldClaimRefusal(
             orderId: $orderId,
             claim:   StockPolicy::claimFor(statusId: (int) $order->id_order_status),
             lock:    false,
         );
-    }
 
-    /**
-     * Load the component's administrator strings into the application language when
-     * they are not there yet: a status change runs from any request that moves an
-     * order, a storefront payment callback included. A failure is logged; the
-     * refusal then shows its key.
-     *
-     *
-     * @since  2.0.0
-     */
-    private static function loadAdministratorStrings(): void
-    {
-        try {
-            $language = Factory::getApplication()->getLanguage();
-
-            if (!$language->hasKey(string: 'COM_ALFA_ORDER_CLAIM_UNHELD')) {
-                $language->load(extension: 'com_alfa', basePath: JPATH_ADMINISTRATOR);
-            }
-        } catch (Throwable $e) {
-            Log::add(
-                entry:    'InventoryBridge: the administrator strings could not be loaded: ' . $e->getMessage(),
-                priority: Log::WARNING,
-                category: 'com_alfa.inventory',
-            );
-        }
+        return $refusal === null ? null : StaffWords::read($refusal);
     }
 
     /**

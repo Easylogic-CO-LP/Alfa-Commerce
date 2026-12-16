@@ -13,9 +13,12 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\DocumentsModel;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Factory;
@@ -84,7 +87,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), DocumentsModel::class);
 
         // The void modal, and the page it returns to
         // Its own request, in an iframe, exactly like the order screen's
@@ -114,7 +117,7 @@ class HtmlView extends BaseHtmlView
                 // read back ONLY on the redisplay the controller asked for
                 // (kept=1). Any other open (the list's or the order's Void
                 // button, or after the dialog was closed by its X) forgets it.
-                $app = Factory::getApplication();
+                $app = WebApp::of(Factory::getApplication());
                 $stateKey = 'com_alfa.edit.documents.void.' . $documentId;
 
                 if (RequestScalar::int($app->getInput(), 'kept') !== 1) {
@@ -163,7 +166,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTS_ACTION_VOID'), 'generic');
 
@@ -184,7 +187,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar()
     {
         $user = $this->getCurrentUser();
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTS_TITLE'), 'generic');
 

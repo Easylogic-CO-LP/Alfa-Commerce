@@ -11,6 +11,9 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\ConfirmsMethodListsTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Joomla\CMS\MVC\Controller\AdminController;
 
 /**
@@ -20,6 +23,10 @@ use Joomla\CMS\MVC\Controller\AdminController;
  */
 class PaymentsController extends AdminController
 {
+    use AnswersListTasks;
+    use ConfirmsMethodListsTrait;
+    use UnlocksRows;
+
     /**
      * Proxy for getModel.
      *
@@ -33,6 +40,7 @@ class PaymentsController extends AdminController
      */
     public function getModel($name = 'Payment', $prefix = 'Administrator', $config = ['ignore_request' => true]): object
     {
-        return parent::getModel($name, $prefix, $config);
+        // The operator's confirmation of what the products' payment lists are warned of (ConfirmsMethodListsTrait).
+        return $this->confirmedFromRequest(parent::getModel($name, $prefix, $config));
     }
 }

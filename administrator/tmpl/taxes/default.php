@@ -15,6 +15,7 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
@@ -53,6 +54,8 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 
                 <div class="clearfix"></div><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
 
+                <p class="text-muted"><?php echo \Joomla\CMS\Language\Text::_('COM_ALFA_TAXES_ORDER_HELP'); ?></p>
+
                 <?php if (empty($this->items)) : ?>
                 	<div class="alert alert-info">
                 		<span class="icon-info-circle" aria-hidden="true"></span><span class="visually-hidden"><?php echo \Joomla\CMS\Language\Text::_("INFO"); ?></span>
@@ -60,12 +63,12 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                 	</div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="taxList">
+                <table class="table table-striped" id="taxList" data-name="com_alfa.taxes">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
 
                         <?php if (isset($this->items[0]->ordering)): ?>
                             <th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -123,7 +126,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                     <?php foreach ($this->items as $i => $item) :
                         $ordering   = ($listOrder == 'a.ordering');
                         $canEdit    = AlfaHelper::can(section: 'taxes', action: 'edit', user: $user);
-                        $canCheckin = $canEdit; // check-in is part of editing
                         $canChange  = AlfaHelper::can(section: 'taxes', action: 'edit.state', user: $user);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -155,9 +157,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'taxes.', $canChange, 'cb'); ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'taxes.', $canCheckin); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'taxes', user: $user); ?>
                                 <?php endif; ?>
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=tax.edit&id='.(int) $item->id); ?>">

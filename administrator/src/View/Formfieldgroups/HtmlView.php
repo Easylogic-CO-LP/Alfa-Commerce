@@ -13,7 +13,11 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\FormfieldgroupsModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -42,7 +46,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), FormfieldgroupsModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -61,7 +65,7 @@ class HtmlView extends BaseHtmlView
 
     /**
      * Build the list toolbar: title, New button, a Change-Status dropdown
-     * (publish/unpublish/trash/checkin or empty-trash when viewing trashed),
+     * (publish, unpublish, move to trash, unlock), Delete Permanently in the trash,
      * a Back-to-Fields link and the notification badge, gated by permissions.
      *
      * @return void
@@ -75,7 +79,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'formfieldgroups', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'formfieldgroups', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'formfieldgroups', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_FORMFIELDGROUPS'), 'generic');
 
@@ -98,22 +102,19 @@ class HtmlView extends BaseHtmlView
                 $childBar->unpublish('formfieldgroups.unpublish')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('formfieldgroups.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'formfieldgroups.trash');
                 }
             }
 
             // Releasing edit locks is part of editing.
             if ($canEdit) {
-                $childBar->checkin('formfieldgroups.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'formfieldgroups.checkin');
             }
         }
 
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
             // Trashed view -> hard-delete selected rows.
-            $toolbar->delete('formfieldgroups.delete')
-                ->text('JTOOLBAR_EMPTY_TRASH')
-                ->message('COM_ALFA_FORMFIELDGROUP_DELETE_CONFIRM')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'formfieldgroups.delete', asks: 'COM_ALFA_DELETE_ASKS_FORMFIELDGROUPS', says: 'COM_ALFA_FORMFIELDGROUP_DELETE_CONFIRM');
         }
 
         // Back to the Fields list: groups are managed from inside the Fields admin area.

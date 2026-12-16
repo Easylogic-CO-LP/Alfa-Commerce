@@ -1,10 +1,16 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Add to cart: posts the buy form, then mounts the outcome card the server rendered
  * (the `cart.added` layout) and announces `alfaProductAdded`. This script builds no
  * markup: the card, its words and its close controls come from the layout; here it is
  * only inserted, timed and removed, through data attributes. A listener that presents
  * the add itself (event.preventDefault() on `alfaProductAdded`, e.g. a cart module
- * opening its drawer) keeps the card away.
+ * opening its drawer) keeps the card away, unless the card carries the stock's notice
+ * (data-notice), which is shown whoever presents the add.
  *
  * On success it also announces `alfa:cart:changed` ({ source: 'add-to-cart', action:
  * 'add' }), the signal every cart surface re-reads on, after this add has presented
@@ -62,6 +68,8 @@
     let closeTimer = 0;
     let closeAt = 0;
     let remaining = 0;
+    // The Add button the card answers, where the keyboard's focus goes back when the card leaves with it.
+    let cardOpener = null;
 
     // Per button: the pending return to idle, and the title a retry label replaced.
     const idleTimers = new WeakMap();
@@ -220,11 +228,21 @@
         closeTimer = 0;
         card.setAttribute('data-state', 'closing');
 
+        const opener = cardOpener;
         let done = false;
         const finish = () => {
             if (!done) {
                 done = true;
+
+                // The focus inside the card, on its close button or its links, goes back to the Add button it
+                // answers rather than to the page's start.
+                const held = card.contains(document.activeElement);
+
                 card.remove();
+
+                if (held && opener && opener.isConnected) {
+                    opener.focus();
+                }
             }
         };
 
@@ -256,11 +274,20 @@
     /**
      * Mount the outcome card: parse the server fragment, drop any card already showing,
      * append the new one and open it. Nothing mounts when the fragment carries no
-     * [data-cart-added] root: an override that removed it fails closed.
+     * [data-cart-added] root: an override that removed it fails closed. A screen reader
+     * reads the card's name (its aria-labelledby) out, a card of role alert whole; with
+     * the card switched off, the Add button's added label.
+     *
+     * @param {string|undefined|null} html The card as the server rendered it.
+     * @param {Element} button The Add button the card answers.
      */
-    function showCard(html) {
+    function showCard(html, button) {
         // No card key at all = the confirmation is switched off; an empty card = a broken layout.
         if (html === undefined || html === null) {
+            if (button.getAttribute('data-state') === 'added') {
+                Alfa.cartSay(button.getAttribute('data-label-added') || '');
+            }
+
             return;
         }
 
@@ -279,9 +306,19 @@
         document.querySelectorAll(CARD).forEach((previous) => previous.remove());
 
         document.body.appendChild(document.adoptNode(card));
+        cardOpener = button;
         // Commit the closed styles first so the opening transition runs.
         void card.offsetWidth;
         card.setAttribute('data-state', 'open');
+
+        // An alert is read out as it appears; the others say their name through the page's one region.
+        if (card.getAttribute('role') !== 'alert') {
+            Alfa.cartSay((card.getAttribute('aria-labelledby') || '').split(/\s+/)
+                .map((id) => document.getElementById(id))
+                .filter(Boolean)
+                .map((part) => part.textContent)
+                .join(' '));
+        }
 
         const timeout = parseInt(card.getAttribute('data-timeout') || '0', 10);
 
@@ -292,6 +329,12 @@
             card.addEventListener('mouseleave', () => resumeClose(card));
             card.addEventListener('focusout', () => resumeClose(card));
         }
+    }
+
+    /** Whether the card the server rendered carries the stock's notice: its root has data-notice. */
+    function carriesNotice(html) {
+        return typeof html === 'string'
+            && new DOMParser().parseFromString(html, 'text/html').querySelector(CARD + '[data-notice]') !== null;
     }
 
     async function addToCart(button) {
@@ -437,8 +480,14 @@
                 return;
             }
 
+            // Nothing was added, yet a line may have been lowered to what the stock
+            // holds (cart_changed): every cart surface on the page reads again.
+            if (responseData.data.cart_changed === true) {
+                announceCartChanged();
+            }
+
             setButtonState(button, null);
-            showCard(card);
+            showCard(card, button);
             return;
         }
 
@@ -453,16 +502,29 @@
         document.dispatchEvent(event);
 
         if (event.defaultPrevented) {
-            // Someone else presents this add (a cart drawer opening): no new card,
-            // and a card still on screen from an earlier add leaves.
-            closeCard(document.querySelector(CARD));
+            // Someone else presents this add (a cart drawer opening). A card that
+            // carries the stock's notice (data-notice: fewer went in than were asked
+            // for) is still shown, since the drawer does not say why; otherwise no
+            // new card, and a card still on screen from an earlier add leaves.
+            if (carriesNotice(card)) {
+                showCard(card, button);
+            } else {
+                closeCard(document.querySelector(CARD));
+            }
         } else {
-            showCard(card);
+            showCard(card, button);
         }
 
         // The cart's contents changed: every cart surface on the page re-reads its own
-        // reading. A notification only, nothing of this answer travels with it; sent
-        // after the add has presented itself, whoever presented it.
+        // reading. Sent after the add has presented itself, whoever presented it.
+        announceCartChanged();
+    }
+
+    /**
+     * Tell every cart surface on the page that the cart's contents changed. A
+     * notification only, nothing of the answer travels with it.
+     */
+    function announceCartChanged() {
         document.dispatchEvent(new CustomEvent('alfa:cart:changed', {
             bubbles: true,
             detail: { source: CART_CHANGED_SOURCE, action: 'add' },

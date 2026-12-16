@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Filters: panel section composer (module edit form).
  *
  * Atum-token driven so it follows light and dark without a second palette; see the Atum
@@ -10,7 +15,7 @@
     max-width: 34rem;
 }
 
-.afx-sections-list {
+:where(.afx-sections) .afx-sections-list {
     margin: 0;
     padding: 0;
     list-style: none;
@@ -20,7 +25,7 @@
     background: var(--card-bg, #fff);
 }
 
-.afx-section {
+:where(.afx-sections) .afx-section {
     display: flex;
     align-items: center;
     gap: .6rem;
@@ -31,35 +36,36 @@
     cursor: grab;
 }
 
-.afx-section:last-child {
+:where(.afx-sections) .afx-section:last-child {
     border-bottom: 0;
 }
 
-.afx-section.is-dragging {
+:where(.afx-sections) .afx-section.is-dragging {
     opacity: .45;
     cursor: grabbing;
 }
 
-.afx-section.is-hidden .afx-section-name,
-.afx-section.is-hidden .afx-section-kind {
+:where(.afx-sections) .afx-section.is-hidden .afx-section-name,
+:where(.afx-sections) .afx-section.is-hidden .afx-section-kind {
     opacity: .45;
     text-decoration: line-through;
 }
 
-.afx-section-grip {
+:where(.afx-sections) .afx-section-grip {
     color: var(--secondary-color, #6c757d);
     cursor: grab;
 }
 
-.afx-section-name {
+/* The name takes the free space and never less than a few words: it says which group the row is. */
+:where(.afx-sections) .afx-section-name {
     flex: 1 1 auto;
-    min-width: 0;
+    min-width: 6rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.afx-section-kind {
+:where(.afx-sections) .afx-section-kind {
     flex: 0 0 auto;
     font-size: .72rem;
     text-transform: uppercase;
@@ -67,7 +73,20 @@
     color: var(--secondary-color, #6c757d);
 }
 
-.afx-section-eye {
+/*
+ * A group's own number: a small box of its own width, which neither grows nor shrinks. Atum gives every
+ * .form-control the whole width of its parent (width: 100%), and in this row that took the name's place and pushed
+ * the eye out of view: the box's size is set with the classes it carries, so it holds whatever order the stylesheets
+ * load in.
+ */
+:where(.afx-sections) .afx-section > .afx-section-length.form-control {
+    flex: 0 0 5rem;
+    width: 5rem;
+    min-width: 5rem;
+    max-width: 5rem;
+}
+
+:where(.afx-sections) .afx-section-eye {
     flex: 0 0 auto;
     padding: .15rem .35rem;
     border: 0;
@@ -77,25 +96,25 @@
     cursor: pointer;
 }
 
-.afx-section-eye:hover,
-.afx-section-eye:focus-visible {
+:where(.afx-sections) .afx-section-eye:hover,
+:where(.afx-sections) .afx-section-eye:focus-visible {
     color: var(--body-color, #212529);
     background: var(--secondary-bg-subtle, rgba(0, 0, 0, .06));
 }
 
-.afx-sections-foot {
+:where(.afx-sections) .afx-sections-foot {
     display: flex;
     align-items: center;
     gap: .75rem;
     margin-top: .5rem;
 }
 
-.afx-sections-state {
+:where(.afx-sections) .afx-sections-state {
     font-size: .8rem;
     color: var(--secondary-color, #6c757d);
 }
 
-.afx-sections-empty {
+:where(.afx-sections) .afx-sections-empty {
     margin: 0;
     color: var(--secondary-color, #6c757d);
 }

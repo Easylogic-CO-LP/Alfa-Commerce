@@ -197,6 +197,7 @@ final class OperatorCheckout
             languageTag: $language,
             source: PlacementCommand::SOURCE_ADMIN,
             initialStatusId: $initialStatus,
+            takenOver: $source?->requiresTakeover() === true,
         ));
 
         // THE OUTCOME, NOT THE BOOL. place() answers "did this work", which is

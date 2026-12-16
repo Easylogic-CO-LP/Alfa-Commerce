@@ -12,8 +12,11 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * Tax table
@@ -33,14 +36,37 @@ class TaxTable extends Table
     /**
      * Constructor
      *
-     * @param JDatabase &$db A database connector object
+     * @param DatabaseInterface $db A database connector object
      * @since  1.0.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         $this->typeAlias = 'com_alfa.tax';
         parent::__construct('#__alfa_taxes', 'id', $db);
         $this->setColumnAlias('published', 'state');
+    }
+
+    /**
+     * A tax whose period ends at or before its start would never apply: refused for every writer that reaches the
+     * table, the admin screen and the REST route alike, as the price rows and the discounts refuse it.
+     *
+     * @return bool True when the row may be stored.
+     *
+     * @since  3.0.0
+     */
+    public function check()
+    {
+        if (!parent::check()) {
+            return false;
+        }
+
+        if (!PublishPeriod::endsAfterStart(start: $this->publish_up ?? null, end: $this->publish_down ?? null)) {
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_TAX_PERIOD_END_BEFORE_START'), pointer: '/publish_down'));
+
+            return false;
+        }
+
+        return true;
     }
 
     /**

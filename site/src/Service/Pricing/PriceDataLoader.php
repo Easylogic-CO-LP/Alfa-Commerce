@@ -12,6 +12,9 @@ namespace Alfa\Component\Alfa\Site\Service\Pricing;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
+use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
 
@@ -44,7 +47,7 @@ use Joomla\CMS\Factory;
  *
  * All five dimensions must match simultaneously for a discount/tax to apply.
  *
- * Place: a rule scoped to a place reaches every place inside it (2.2.1): the
+ * Place: a rule scoped to a place reaches every place inside it: the
  * visitor's place and every place above it (PlaceTree::placesFor()) are
  * matched, and the matched rules are put in one order (RulePrecedence). A
  * product's price rows stay exact to their place.
@@ -73,12 +76,24 @@ class PriceDataLoader
     protected $dateHelper;
 
     /**
-     * The rows loadBatch() loaded in this process, by product set and pricing context.
+     * The rows loadBatch() loaded in this process, by product set and pricing context: the prices, the discounts, the
+     * taxes, the rules as matched and the products excluded from the rules.
      *
-     * @var array<string, array{0: array, 1: array, 2: array}>
+     * @var array<string, array{0: array, 1: array, 2: array, 3: array, 4: array}>
      * @since  2.0.0
      */
     private static array $loaded = [];
+
+    /**
+     * The published price rows of each product read in this process, its own rows and its combinations' alike, in id
+     * order: a product's rows are read once and matched here to each pricing context, so pricing one product in many
+     * contexts (the price index writes every context of a product a save touched) reads them once. Forgotten with
+     * forgetLoaded(), which every writer of the rows calls.
+     *
+     * @var array<int, list<object>>
+     * @since  3.0.0
+     */
+    private static array $rowsOf = [];
 
     /**
      * The product as its item form holds it, or null: a loader made by
@@ -87,6 +102,15 @@ class PriceDataLoader
      * @since  2.1.0
      */
     private ?UnsavedItem $unsaved = null;
+
+    /**
+     * The discount rules switch of each combination read in this process (see combinationDiscountSwitch()).
+     *
+     * @var array<int, int|null>
+     *
+     * @since  3.0.0
+     */
+    private static array $combinationSwitches = [];
 
     public function __construct()
     {
@@ -148,9 +172,9 @@ class PriceDataLoader
             . ($this->unsaved === null ? '' : '|' . $this->unsaved->cacheKey());
 
         if (isset(self::$loaded[$cacheKey])) {
-            [$prices, $discounts, $taxes] = self::$loaded[$cacheKey];
+            [$prices, $discounts, $taxes, $rules, $excluded] = self::$loaded[$cacheKey];
 
-            return new PriceDataCollection($prices, $discounts, $taxes);
+            return new PriceDataCollection($prices, $discounts, $taxes, $rules, $excluded);
         }
 
         $prices = $this->executeBatched(
@@ -158,7 +182,7 @@ class PriceDataLoader
             $productIds,
         );
 
-        $discounts = $this->executeBatched(
+        $rules = $this->executeBatched(
             fn ($chunk) => $this->fetchDiscounts($chunk, $context),
             $productIds,
         );
@@ -168,9 +192,99 @@ class PriceDataLoader
             $productIds,
         );
 
-        self::$loaded[$cacheKey] = [$prices, $discounts, $taxes];
+        // The product's own switch: an excluded product keeps no rule, whatever the rules say. The rules as matched
+        // stay on the collection for a variant that takes them on its own.
+        $excluded = $this->excludedItems(productIds: $productIds);
+        $discounts = $rules;
 
-        return new PriceDataCollection($prices, $discounts, $taxes);
+        foreach ($excluded as $itemId) {
+            $discounts[$itemId] = [];
+        }
+
+        self::$loaded[$cacheKey] = [$prices, $discounts, $taxes, $rules, $excluded];
+
+        return new PriceDataCollection($prices, $discounts, $taxes, $rules, $excluded);
+    }
+
+    /**
+     * The products among some whose own switch excludes them from every discount rule: the form's switch for the
+     * product as its item form holds it, the stored switch for every other.
+     *
+     * @param array $productIds The products.
+     *
+     * @return int[]
+     *
+     * @since  3.0.0
+     */
+    private function excludedItems(array $productIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $productIds), static fn (int $id): bool => $id >= 0)));
+
+        if ($this->unsaved !== null) {
+            return $this->unsaved->rulesApply() ? [] : [$this->unsaved->id()];
+        }
+
+        $stored = array_values(array_filter($ids, static fn (int $id): bool => $id > 0));
+
+        if ($stored === []) {
+            return [];
+        }
+
+        return array_map('intval', $this->db->setQuery(
+            $this->db->getQuery(true)
+                ->select($this->db->quoteName('id'))
+                ->from($this->db->quoteName('#__alfa_items'))
+                ->whereIn($this->db->quoteName('id'), $stored)
+                ->where($this->db->quoteName('discount_rules') . ' = 0'),
+        )->loadColumn() ?: []);
+    }
+
+    /**
+     * A combination's own discount rules switch: 1 the rules apply, 0 excluded from every rule, null as its product.
+     * Read once a process for each combination; {@see self::loadCombinationPriceRowsFor()} reads a batch at once.
+     *
+     * @param int $combinationId The combination.
+     *
+     * @since  3.0.0
+     */
+    public function combinationDiscountSwitch(int $combinationId): ?int
+    {
+        if ($combinationId <= 0) {
+            return null;
+        }
+
+        if (!\array_key_exists($combinationId, self::$combinationSwitches)) {
+            $this->readCombinationSwitches(combinationIds: [$combinationId]);
+        }
+
+        return self::$combinationSwitches[$combinationId] ?? null;
+    }
+
+    /**
+     * Read the discount rules switch of some combinations, once a process.
+     *
+     * @param int[] $combinationIds The combinations.
+     *
+     * @since  3.0.0
+     */
+    private function readCombinationSwitches(array $combinationIds): void
+    {
+        $missing = array_values(array_filter(array_unique(array_map('intval', $combinationIds)), static fn (int $id): bool => $id > 0 && !\array_key_exists($id, self::$combinationSwitches)));
+
+        foreach (array_chunk($missing, self::CHUNK_SIZE) as $chunk) {
+            foreach ($chunk as $id) {
+                self::$combinationSwitches[$id] = null;
+            }
+
+            foreach ($this->db->setQuery(
+                $this->db->getQuery(true)
+                    ->select($this->db->quoteName(['id', 'discount_rules']))
+                    ->from($this->db->quoteName('#__alfa_item_combinations'))
+                    ->whereIn($this->db->quoteName('id'), $chunk),
+            )->loadObjectList() ?: [] as $row) {
+                self::$combinationSwitches[(int) $row->id] = $row->discount_rules === null ? null : (int) $row->discount_rules;
+            }
+        }
     }
 
     /**
@@ -187,6 +301,109 @@ class PriceDataLoader
     public static function forgetLoaded(): void
     {
         self::$loaded = [];
+        self::$rowsOf = [];
+        self::$combinationSwitches = [];
+    }
+
+    /**
+     * The published price rows of the products, read once a process for each product (see self::$rowsOf).
+     *
+     * @param int[] $itemIds The products.
+     *
+     * @return array<int, list<object>> The rows by product, in id order.
+     *
+     * @since  3.0.0
+     */
+    private function publishedRowsOf(array $itemIds): array
+    {
+        $itemIds = array_values(array_unique(array_map('intval', $itemIds)));
+        $missing = array_values(array_filter($itemIds, static fn (int $id): bool => $id > 0 && !isset(self::$rowsOf[$id])));
+
+        foreach (array_chunk($missing, self::CHUNK_SIZE) as $chunk) {
+            $rows = $this->db->setQuery(
+                $this->db->getQuery(true)
+                    ->select('*')
+                    ->from($this->db->quoteName('#__alfa_items_prices'))
+                    ->whereIn($this->db->quoteName('item_id'), $chunk)
+                    ->where($this->db->quoteName('state') . ' = 1')
+                    ->order($this->db->quoteName('id') . ' ASC'),
+            )->loadObjectList() ?: [];
+
+            foreach ($chunk as $id) {
+                self::$rowsOf[$id] = [];
+            }
+
+            foreach ($rows as $row) {
+                self::$rowsOf[(int) $row->item_id][] = $row;
+            }
+        }
+
+        $rowsOf = [];
+
+        foreach ($itemIds as $id) {
+            $rowsOf[$id] = self::$rowsOf[$id] ?? [];
+        }
+
+        return $rowsOf;
+    }
+
+    /**
+     * The rows of one product that apply in a context, most specific first: its own rows (no combination) or the rows
+     * of the combinations named; in their period at the context's moment (no start, or the empty date, has begun; no
+     * end, or the empty date, has not ended); of the context's currency or of any (0); of one of its groups, the "any
+     * group" 0 among them; of its user or of any (0), only of any for a guest or the index; of its place or of any (0),
+     * only of any when the place is not known. A row whose dimension is empty (NULL) applies nowhere. Ordered by
+     * currency, group, user and place, each the more specific first, then the lowest quantity first.
+     *
+     * @param list<object> $rows The product's published rows.
+     * @param PriceContext $context The context.
+     * @param int[]|null $combinationIds The combinations whose rows are asked, or null for the product's own rows.
+     *
+     * @return list<object> The rows that apply.
+     *
+     * @since  3.0.0
+     */
+    private function applying(array $rows, PriceContext $context, ?array $combinationIds): array
+    {
+        $moment = $context->getReferenceDate() ?? ActiveDateCondition::now();
+        $none = '0000-00-00 00:00:00';
+        $currencyId = $context->getCurrencyId();
+        $currencies = $currencyId > 0 ? [0, $currencyId] : [0];
+        $groups = array_map('intval', explode(',', $context->getUserGroupsSql()));
+        $userId = $context->getUserId();
+        $users = $userId !== null && $userId > 0 ? [0, $userId] : [0];
+        $placeId = $context->getLocationId();
+        $places = $placeId !== null && $placeId > 0 ? [0, $placeId] : [0];
+        $combinations = $combinationIds === null ? null : array_flip(array_map('intval', $combinationIds));
+        $in = static fn (mixed $value, array $allowed): bool => $value !== null && \in_array((int) $value, $allowed, true);
+        $applying = [];
+
+        foreach ($rows as $row) {
+            $own = $row->combination_id === null;
+
+            if ($combinations === null ? !$own : ($own || !isset($combinations[(int) $row->combination_id]))) {
+                continue;
+            }
+
+            // A start that has not come, or an end that has passed, takes the row out; none, or the empty date, does not.
+            $up = $row->publish_up;
+            $down = $row->publish_down;
+
+            if (($up !== null && $up !== $none && $moment < (string) $up) || ($down !== null && $down !== $none && $moment > (string) $down)) {
+                continue;
+            }
+
+            if ($in($row->currency_id, $currencies) && $in($row->usergroup_id, $groups) && $in($row->user_id, $users) && $in($row->country_id, $places)) {
+                $applying[] = $row;
+            }
+        }
+
+        // No quantity start comes before any, as the database sorts an empty value first.
+        usort($applying, static fn (object $a, object $b): int => ([(int) $b->currency_id, (int) $b->usergroup_id, (int) $b->user_id, (int) $b->country_id]
+            <=> [(int) $a->currency_id, (int) $a->usergroup_id, (int) $a->user_id, (int) $a->country_id])
+            ?: ([$a->quantity_start !== null, (float) $a->quantity_start] <=> [$b->quantity_start !== null, (float) $b->quantity_start]));
+
+        return $applying;
     }
 
     /**
@@ -252,37 +469,19 @@ class PriceDataLoader
             return [];
         }
 
-        $db = $this->db;
+        // Item-level rows only: combination rows are the variants' own prices and must never win as the item's base
+        // price; the combination-aware stage resolves them separately. Most specific first, for the engine.
+        $grouped = [];
 
-        $query = $db->getQuery(true)
-            ->select('*')
-            ->from($db->qn('#__alfa_items_prices'))
-            ->whereIn($db->qn('item_id'), $productIds)
-            // Item-level rows ONLY: combination rows (combination_id set) are
-            // the variants' own prices and must never win as the item's base
-            // price. The combination-aware stage resolves them separately.
-            ->where($db->qn('combination_id') . ' IS NULL')
-            ->where('state = 1')
-            ->where($this->dateHelper->getActiveCondition('publish_up', 'publish_down', $context->getReferenceDate()));
+        foreach ($this->publishedRowsOf(itemIds: $productIds) as $itemId => $rows) {
+            $applying = $this->applying(rows: $rows, context: $context, combinationIds: null);
 
-        // Apply currency / usergroup / user / location filters from the visitor context.
-        // This was previously commented out; it MUST be active so the engine receives
-        // only the price rows relevant to this specific visitor / index slot.
-        $this->applyPriceContextFilters($query, $context);
+            if ($applying !== []) {
+                $grouped[$itemId] = $applying;
+            }
+        }
 
-        // Most specific prices first (for selectBasePrice in the engine)
-        $query->order([
-            'currency_id DESC',
-            'usergroup_id DESC',
-            'user_id DESC',
-            'country_id DESC',
-            'quantity_start ASC',
-        ]);
-
-        $db->setQuery($query);
-        $results = $db->loadObjectList();
-
-        return $this->groupByProductId($results, 'item_id');
+        return $grouped;
     }
 
     /**
@@ -307,39 +506,7 @@ class PriceDataLoader
             return [];
         }
 
-        // Per-request memo (static, like loadBatch): the product page resolves the
-        // same default-variant combination price from several render paths. Cache by
-        // item + combination + visitor context; the rows are read-only, so sharing
-        // them is safe.
-        static $cache = [];
-        $cacheKey = $itemId . '|' . $combinationId . '|' . $context->toCacheKey();
-
-        if (isset($cache[$cacheKey])) {
-            return $cache[$cacheKey];
-        }
-
-        $db = $this->db;
-        $query = $db->getQuery(true)
-            ->select('*')
-            ->from($db->qn('#__alfa_items_prices'))
-            ->where($db->qn('item_id') . ' = ' . $itemId)
-            ->where($db->qn('combination_id') . ' = ' . $combinationId)
-            ->where('state = 1')
-            ->where($this->dateHelper->getActiveCondition('publish_up', 'publish_down', $context->getReferenceDate()));
-
-        $this->applyPriceContextFilters($query, $context);
-
-        $query->order([
-            'currency_id DESC',
-            'usergroup_id DESC',
-            'user_id DESC',
-            'country_id DESC',
-            'quantity_start ASC',
-        ]);
-
-        $db->setQuery($query);
-
-        return $cache[$cacheKey] = $db->loadObjectList() ?: [];
+        return $this->applying(rows: $this->publishedRowsOf(itemIds: [$itemId])[$itemId], context: $context, combinationIds: [$combinationId]);
     }
 
     /**
@@ -366,28 +533,52 @@ class PriceDataLoader
             return [];
         }
 
-        $db = $this->db;
-        $query = $db->getQuery(true)
-            ->select('*')
-            ->from($db->qn('#__alfa_items_prices'))
-            ->whereIn($db->qn('item_id'), $itemIds)
-            ->whereIn($db->qn('combination_id'), $combinationIds)
-            ->where('state = 1')
-            ->where($this->dateHelper->getActiveCondition('publish_up', 'publish_down', $context->getReferenceDate()));
+        $grouped = [];
 
-        $this->applyPriceContextFilters($query, $context);
+        foreach ($this->publishedRowsOf(itemIds: $itemIds) as $itemId => $rows) {
+            $applying = $this->applying(rows: $rows, context: $context, combinationIds: $combinationIds);
 
-        $query->order([
-            'currency_id DESC',
-            'usergroup_id DESC',
-            'user_id DESC',
-            'country_id DESC',
-            'quantity_start ASC',
-        ]);
+            if ($applying !== []) {
+                $grouped[$itemId] = $applying;
+            }
+        }
 
-        $db->setQuery($query);
+        return $grouped;
+    }
 
-        return $this->groupByProductId($db->loadObjectList() ?: [], 'item_id');
+    /**
+     * The price rows of many combinations in one statement (the price index prices every published combination
+     * of a chunk from one load), under the same terms as {@see self::loadCombinationPriceRowsBatch()}, grouped by
+     * combination.
+     *
+     * @param int[] $itemIds The products.
+     * @param int[] $combinationIds The combinations, of those products.
+     * @param PriceContext $context Whose terms the rows are read under.
+     *
+     * @return array<int, object[]> The rows by combination id.
+     *
+     * @since  3.0.0
+     */
+    public function loadCombinationPriceRowsFor(array $itemIds, array $combinationIds, PriceContext $context): array
+    {
+        $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds))));
+        $combinationIds = array_values(array_unique(array_filter(array_map('intval', $combinationIds))));
+
+        if ($itemIds === [] || $combinationIds === []) {
+            return [];
+        }
+
+        // The switches of the batch in one read, for the pricing that follows.
+        $this->readCombinationSwitches(combinationIds: $combinationIds);
+        $byCombination = [];
+
+        foreach ($this->publishedRowsOf(itemIds: $itemIds) as $rows) {
+            foreach ($this->applying(rows: $rows, context: $context, combinationIds: $combinationIds) as $row) {
+                $byCombination[(int) $row->combination_id][] = $row;
+            }
+        }
+
+        return $byCombination;
     }
 
     /**
@@ -412,71 +603,15 @@ class PriceDataLoader
 
         $db = $this->db;
         $query = $db->getQuery(true)
-            ->select($db->qn(['value_id', 'operation', 'amount', 'apply_on']))
-            ->from($db->qn('#__alfa_item_option_values'))
-            ->where($db->qn('item_id') . ' = ' . $itemId)
-            ->whereIn($db->qn('value_id'), $valueIds)
-            ->where($db->qn('operation') . ' IS NOT NULL');
+            ->select($db->quoteName(['value_id', 'operation', 'amount', 'apply_on']))
+            ->from($db->quoteName('#__alfa_item_option_values'))
+            ->where($db->quoteName('item_id') . ' = ' . $itemId)
+            ->whereIn($db->quoteName('value_id'), $valueIds)
+            ->where($db->quoteName('operation') . ' IS NOT NULL');
 
         $db->setQuery($query);
 
         return $db->loadObjectList() ?: [];
-    }
-
-    /**
-     * Apply context-based filters to a #__alfa_items_prices query.
-     *
-     * Every dimension uses the "0 = applies to all" convention so a price
-     * row with currency_id=0 is returned for every currency, and so on.
-     *
-     * NOTE: All properties of PriceContext are private: always use the
-     * public getters (getCurrencyId(), getUserGroups() etc.).
-     * Direct property access ($context->currencyId) is a PHP fatal error.
-     *
-     * @param mixed $query Joomla database query object
-     * @param PriceContext $context Pricing context
-     * @since  1.0.0
-     */
-    protected function applyPriceContextFilters($query, PriceContext $context): void
-    {
-        // Currency
-        // 0 in the DB means "applies to any currency".
-        $currencyId = $context->getCurrencyId();
-
-        if ($currencyId > 0) {
-            $query->where('(currency_id = 0 OR currency_id = ' . (int) $currencyId . ')');
-        } else {
-            // No specific currency in context: return only universal prices
-            $query->where('currency_id = 0');
-        }
-
-        // Usergroups
-        // getUserGroups() always includes 0 (the "any group" sentinel), so
-        // using IN() here naturally matches both public and group-specific rows.
-        $query->where('usergroup_id IN (' . $context->getUserGroupsSql() . ')');
-
-        // User
-        // 0 in the DB means "applies to any user" (public / not user-specific).
-        $userId = $context->getUserId();
-
-        if ($userId !== null && $userId > 0) {
-            $query->where('(user_id = 0 OR user_id = ' . (int) $userId . ')');
-        } else {
-            // Guest or index context: return only universal (non-user-specific) rows
-            $query->where('user_id = 0');
-        }
-
-        // Location / place
-        // country_id in #__alfa_items_prices stores a #__alfa_places id.
-        // 0 means "applies to any place".
-        $locationId = $context->getLocationId();
-
-        if ($locationId !== null && $locationId > 0) {
-            $query->where('(country_id = 0 OR country_id = ' . (int) $locationId . ')');
-        } else {
-            // Unknown location: return only universal (non-place-specific) rows
-            $query->where('country_id = 0');
-        }
     }
 
     // Discount fetching
@@ -484,7 +619,7 @@ class PriceDataLoader
     /**
      * Fetch active discounts for the given products, matched to the visitor's context.
      *
-     * A discount applies to a product when ALL five scope dimensions match:
+     * A discount applies to a product when ALL six scope dimensions match:
      *
      *   1. Category scope    - discount targets all categories (category_id=0/NULL)
      *                          or a category this product belongs to
@@ -492,9 +627,17 @@ class PriceDataLoader
      *                          or one of this product's manufacturers; a
      *                          product with no manufacturer gets only the rules
      *                          that target all manufacturers
+     *   6. Product scope      - discount names no product (no row) or names
+     *                          this product, whole or by one of its variants
+     *
+     * Then the rule's exclusions: a product it names whole, or a product in a category it names, is never reached
+     * (RuleReach::excludedSql(), the wording the reach counts read too). The product's own switch is applied on the
+     * collection (loadBatch()), not here, so a variant set to take the rules still finds them. What the rule names of
+     * the product by its variants rides on each row (unit_only, unit_except: DiscountUnits::restrictions()), and the
+     * collection gives a unit only the rules that take it in.
      *   3. Place scope        - discount targets all places (place_id=0/NULL)
      *                          or the visitor's place or a place above it
-     *                          (2.2.1; RulePrecedence orders what matched)
+     *                          (RulePrecedence orders what matched)
      *   4. Usergroup scope    - discount targets all groups (usergroup_id=0/NULL)
      *                          or one of the VISITOR'S Joomla usergroups
      *   5. User scope         - discount targets all users (user_id=0/NULL)
@@ -534,7 +677,7 @@ class PriceDataLoader
             // portability trap that would surface as a fatal on a customer's host.
             // The place of the scope row that matched rides along, for the order (RulePrecedence): a rule that matches
             // through two places of the chain comes twice and is kept once, at its nearest place.
-            ->select('DISTINCT d.id, d.ordering, d.value, d.is_amount, d.behavior, d.apply_before_tax, d.tag_list_show, d.tag_list_slot, d.tag_item_show, d.tag_item_slot, d.tag_bg, d.tag_color, d.tag_class, ic.item_id, dp.place_id AS matched_place')
+            ->select('DISTINCT d.id, d.ordering, d.value, d.is_amount, d.behavior, d.apply_before_tax, d.tag_list_slot, d.tag_item_slot, d.tag_bg, d.tag_color, d.tag_class, d.tag_corner, ic.item_id, dp.place_id AS matched_place')
             ->from('#__alfa_discounts AS d')
 
             // Scope 1: Category
@@ -558,6 +701,22 @@ class PriceDataLoader
             ->join('LEFT', '#__alfa_discount_manufacturers AS dm ON dm.discount_id = d.id')
             ->join('LEFT', $this->manufacturerLinks() . ' AS im ON im.item_id = ic.item_id')
             ->where('(dm.discount_id IS NULL OR dm.manufacturer_id = 0 OR dm.manufacturer_id = im.manufacturer_id)')
+
+            // Scope 6: Product
+            // The rule's own products: no row reaches every product the other parts take in; a row names the one
+            // product it reaches, whole or by a variant (the 0 row, should one be written, reads as every product like
+            // the other parts).
+            ->join('LEFT', '#__alfa_discount_items AS di ON di.discount_id = d.id')
+            ->where('(di.discount_id IS NULL OR di.item_id = 0 OR di.item_id = ic.item_id)')
+
+            // Except: a product the rule names whole, or a product in a category it names, is never reached, whatever
+            // the scope above takes in. A variant it names is left out by its unit entry, below.
+            ->where('NOT ' . RuleReach::excludedSql(ruleId: 'd.id', itemId: 'ic.item_id', categoryLinks: $this->categoryLinks()))
+
+            // New products: a rule that leaves them out does not reach a product new at the moment, within the shop's
+            // days or the rule's own. A product not saved yet has no date and is reached.
+            ->join('LEFT', '#__alfa_items AS it ON it.id = ic.item_id')
+            ->where($this->newProductsSql(context: $context))
 
             // Scope 3: Place
             // Matches when: no place restriction exists, applies-to-all-places (0),
@@ -607,8 +766,22 @@ class PriceDataLoader
         );
 
         $db->setQuery($query);
+        $rows = $db->loadObjectList() ?: [];
 
-        return $this->inPrecedence(grouped: $this->groupByProductId($db->loadObjectList() ?: [], 'item_id'), chain: $chain);
+        // What each rule names of each product, whole or by its variants: the units a price takes the rule on.
+        $units = DiscountUnits::restrictions(
+            db: $db,
+            ruleIds: array_map(static fn (object $row): int => (int) $row->id, $rows),
+            itemIds: array_map(static fn (object $row): int => (int) $row->item_id, $rows),
+        );
+
+        foreach ($rows as $row) {
+            $entry = $units[(int) $row->id][(int) $row->item_id] ?? null;
+            $row->unit_only = $entry['only'] ?? null;
+            $row->unit_except = $entry['except'] ?? [];
+        }
+
+        return $this->inPrecedence(grouped: $this->groupByProductId($rows, 'item_id'), chain: $chain);
     }
 
     // Tax fetching
@@ -616,8 +789,9 @@ class PriceDataLoader
     /**
      * Fetch active taxes for the given products, matched to the visitor's context.
      *
-     * Scope matching follows the same five-dimension logic as fetchDiscounts().
-     * See that method's doc block for the full explanation.
+     * Scope matching follows the same logic as fetchDiscounts(), products
+     * included; a tax has no exclusions and no new-products choice. See that
+     * method's doc block for the full explanation.
      *
      * @param array $productIds Product IDs
      * @param PriceContext $context Pricing context
@@ -661,7 +835,12 @@ class PriceDataLoader
             ->join('LEFT', $this->manufacturerLinks() . ' AS im ON im.item_id = ic.item_id')
             ->where('(tm.tax_id IS NULL OR tm.manufacturer_id = 0 OR tm.manufacturer_id = im.manufacturer_id)')
 
-            // Scope 3: Place: the visitor's place or a place above it (2.2.1)
+            // Scope 6: Product, as for discounts: no row reaches every product the other parts take in; a row names
+            // the one product it reaches.
+            ->join('LEFT', '#__alfa_tax_items AS ti ON ti.tax_id = t.id')
+            ->where('(ti.tax_id IS NULL OR ti.item_id = 0 OR ti.item_id = ic.item_id)')
+
+            // Scope 3: Place: the visitor's place or a place above it
             ->join('LEFT', '#__alfa_tax_places AS tp ON tp.tax_id = t.id')
             ->where(self::placeMatch(alias: 'tp', foreignKey: 'tax_id', chain: $chain))
 
@@ -700,7 +879,26 @@ class PriceDataLoader
     // Helpers
 
     /**
-     * The place condition of a discount's or a tax's scope (2.2.1): no place row, the "every place" row (0), or a row
+     * The condition that a discount rule (alias d) does not leave the product (items alias it) out as new at the
+     * context's moment: the rule reaches new products, or the product does not count as new, by its own choice (always
+     * or never) or else by the days the rule names (the shop's, or its own). A product with no items row (one not saved
+     * yet) is reached.
+     *
+     * @param PriceContext $context The context, for its moment.
+     *
+     * @since  3.0.0
+     */
+    private function newProductsSql(PriceContext $context): string
+    {
+        return NewProducts::reachedByRuleSql(
+            ruleAlias: 'd',
+            itemAlias: 'it',
+            momentSql: $this->db->quote($context->getReferenceDate() ?? ActiveDateCondition::now()),
+        );
+    }
+
+    /**
+     * The place condition of a discount's or a tax's scope: no place row, the "every place" row (0), or a row
      * naming the buyer's place or a place above it. The same words as the shipping taxes (ShippingTaxResolver).
      *
      * @param string $alias The scope table's alias.

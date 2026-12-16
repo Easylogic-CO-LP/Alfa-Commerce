@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -30,14 +31,14 @@ class UsersModel extends AlfaListModel
      * 2 awaiting activation (blocked with a pending activation code, which Joomla's list reads as longer than one
      * character). Selected and filtered through this one expression; the code itself never leaves the query.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const ACCOUNT_STATE = 'CASE WHEN u.block = 1 AND CHAR_LENGTH(u.activation) > 1 THEN 2 WHEN u.block = 1 THEN 1 ELSE 0 END';
 
     /**
      * The account states, by their code in {@see self::ACCOUNT_STATE}.
      *
-     * @since  2.2.2
+     * @since  3.0.0
      */
     public const ACCOUNT_ENABLED = 0;
     public const ACCOUNT_BLOCKED = 1;
@@ -109,27 +110,8 @@ class UsersModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), not (array): the model State keeps LITERAL dotted keys, so an
-        // object cast returns its protected properties and matches nothing.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = \is_array($value) ? implode(',', $value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
@@ -139,7 +121,7 @@ class UsersModel extends AlfaListModel
      * for display (username, email, lastvisitDate). The INNER JOIN ensures
      * rows whose linked Joomla user has been hard-deleted are excluded.
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */
@@ -169,14 +151,18 @@ class UsersModel extends AlfaListModel
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $search = $db->quote('%' . $db->escape($search, true) . '%');
-                $query->where(
-                    '(' .
-                        'u.username LIKE ' . $search .
-                        ' OR u.email LIKE ' . $search .
-                        ' OR a.note LIKE ' . $search .
-                    ')',
-                );
+                // By Joomla's keys on the accounts, never a scan of every customer: the beginning of the account's name,
+                // username or e-mail, each read on its own key, their union naming the customers.
+                $begins = $db->quote($db->escape(trim((string) $search), true) . '%');
+                $parts = [];
+
+                foreach (['name', 'username', 'email'] as $column) {
+                    $parts[] = 'SELECT ' . $db->quoteName('c.id') . ' FROM ' . $db->quoteName('#__users', 'su')
+                        . ' INNER JOIN ' . $db->quoteName('#__alfa_users', 'c') . ' ON ' . $db->quoteName('c.id_user') . ' = ' . $db->quoteName('su.id')
+                        . ' WHERE ' . $db->quoteName('su.' . $column) . ' LIKE ' . $begins;
+                }
+
+                $query->where($db->quoteName('a.id') . ' IN (SELECT ' . $db->quoteName('found.id') . ' FROM (' . implode(' UNION ', $parts) . ') AS ' . $db->quoteName('found') . ')');
             }
         }
 
@@ -190,6 +176,7 @@ class UsersModel extends AlfaListModel
         $orderCol = $this->getState('list.ordering', 'a.id');
         $orderDirn = $this->getState('list.direction', 'ASC');
         $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+        $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
 
         return $query;
     }

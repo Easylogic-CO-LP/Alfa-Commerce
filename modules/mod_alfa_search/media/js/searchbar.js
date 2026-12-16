@@ -4,6 +4,9 @@
  *
  * @package     Alfa.Module
  * @subpackage  mod_alfa_search
+ * @author      Agamemnon Fakas <info@easylogic.gr>
+ * @copyright   (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license     GNU General Public License version 3 or later; see LICENSE
  * @since  1.0.0
  */
 
@@ -15,9 +18,16 @@
      */
     class AlfaSearchModule {
         /**
-         * Constructor
+         * One search box: the module's root (.alfasearch-wrapper), so two search modules on a page each drive
+         * their own box and popup.
+         *
+         * @param {HTMLElement} root The module's root
+         * @param {boolean} shortcut Whether this box answers the "/" key (the page's first box only)
          */
-        constructor() {
+        constructor(root, shortcut) {
+            this.root = root;
+            this.shortcut = shortcut;
+
             // Configuration
             this.config = {
                 typingDelay: 300,
@@ -30,6 +40,7 @@
                 searchInput: null,
                 searchPopup: null,
                 searchLoading: null,
+                searchStatus: null,
                 form: null
             };
 
@@ -76,9 +87,10 @@
          * @returns {boolean} Success status
          */
         getDOMElements() {
-            this.elements.searchInput = document.querySelector('#search-container-input');
-            this.elements.searchPopup = document.querySelector('#search-container-popup');
-            this.elements.searchLoading = document.querySelector('#search-container-loading-img');
+            this.elements.searchInput = this.root.querySelector('.searchbar');
+            this.elements.searchPopup = this.root.querySelector('.searchbar-popup');
+            this.elements.searchLoading = this.root.querySelector('.loading-img');
+            this.elements.searchStatus = this.root.querySelector('[data-search-status]');
 
             if (!this.elements.searchInput || !this.elements.searchPopup) {
                 return false;
@@ -130,6 +142,7 @@
 
             // Keyboard shortcuts
             document.addEventListener('keydown', (e) => this.handleKeyboard(e));
+            this.root.addEventListener('keydown', (e) => this.handleEscape(e));
         }
 
         /**
@@ -162,9 +175,8 @@
          * @param {Event} event Click event
          */
         handleOutsideClick(event) {
-            const isInsideSearch = event.target.closest(
-                '#search-container-input, #search-container-popup'
-            );
+            const isInsideSearch = this.elements.searchInput.contains(event.target)
+                || this.elements.searchPopup.contains(event.target);
 
             if (!isInsideSearch) {
                 this.state.isPopupFocused = false;
@@ -188,7 +200,7 @@
 
             // Validate max length
             if (query.length > 100) {
-                this.showError('Search query is too long');
+                this.showError(this.elements.form.getAttribute('data-too-long') || '');
                 return;
             }
 
@@ -232,8 +244,8 @@
          * @param {KeyboardEvent} event Keyboard event
          */
         handleKeyboard(event) {
-            // "/" key to focus search
-            if (event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+            // "/" key to focus search: the page's first box only, so two boxes do not both take it
+            if (this.shortcut && event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey) {
                 const activeElement = document.activeElement;
 
                 // Don't trigger if already in an input
@@ -244,14 +256,22 @@
                 event.preventDefault();
                 this.elements.searchInput.focus();
             }
+        }
 
-            // "Escape" key to close
-            if (event.key === 'Escape') {
-                if (this.isSearchFocused()) {
-                    event.preventDefault();
-                    this.closeSearch();
-                }
+        /**
+         * "Escape", pressed anywhere in the module, closes the open results and goes no further: a window of the
+         * page's that holds the box, a native one or a script's, stays. With none open the key is the page's.
+         *
+         * @param {KeyboardEvent} event Keyboard event
+         */
+        handleEscape(event) {
+            if (event.key !== 'Escape' || !this.isOpen()) {
+                return;
             }
+
+            event.preventDefault();
+            event.stopPropagation();
+            this.closeSearch();
         }
 
         /**
@@ -304,8 +324,9 @@
                     signal: this.state.abortController.signal
                 });
 
-                // Check response status
-                if (!response.ok) {
+                // A failure is said in the layout's words; a refusal (400, 404) is read like any answer, and says why
+                // in its own sentence.
+                if (response.status >= 500) {
                     throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                 }
 
@@ -314,15 +335,16 @@
 
                 // Handle response
                 if (data.error || data.success === false) {
-                    this.showError(data.message || 'Search error occurred');
+                    this.showError(data.message || this.elements.form.getAttribute('data-error') || '');
                 } else {
                     this.displayResults(data.data);
+                    this.say(data.message || '');
                 }
 
             } catch (error) {
                 if (error.name !== 'AbortError') {
                     this.logError('Search request failed', error);
-                    this.showError('Network error. Please try again.');
+                    this.showError(this.elements.form.getAttribute('data-error') || '');
                 }
             } finally {
                 this.hideLoading();
@@ -353,13 +375,14 @@
         showError(message) {
             const errorHtml = `
                 <div class="search-error">
-                    <span class="search-error-icon">⚠</span>
+                    <span class="search-error-icon" aria-hidden="true">⚠</span>
                     <span class="search-error-text">${this.escapeHtml(message)}</span>
                 </div>
             `;
 
             this.elements.searchPopup.innerHTML = errorHtml;
             this.elements.searchPopup.classList.add('active');
+            this.say(message);
         }
 
         /**
@@ -392,20 +415,33 @@
          * Close search popup
          */
         closeSearch() {
-            this.elements.searchInput.blur();
+            // The focus stays in the search box, or comes back to it from the results, rather than leaving the page.
+            if (this.elements.searchPopup.contains(document.activeElement)) {
+                this.elements.searchInput.focus();
+            }
+
             this.elements.searchPopup.classList.remove('active');
             this.state.isPopupFocused = false;
         }
 
         /**
-         * Check if search is focused
+         * Say what a search found on the module's status line, which a screen reader reads.
          *
-         * @returns {boolean} True if search is focused
+         * @param {string} words The words; empty clears the line.
          */
-        isSearchFocused() {
-            const activeElement = document.activeElement;
-            return activeElement === this.elements.searchInput
-                || this.elements.searchPopup.contains(activeElement);
+        say(words) {
+            if (this.elements.searchStatus) {
+                this.elements.searchStatus.textContent = words;
+            }
+        }
+
+        /**
+         * Whether the results are open.
+         *
+         * @returns {boolean} True while they are shown
+         */
+        isOpen() {
+            return this.elements.searchPopup.classList.contains('active');
         }
 
         /**
@@ -477,11 +513,14 @@
      * Initialize module when DOM is ready
      */
     function initialize() {
-        const searchModule = new AlfaSearchModule();
-        if (searchModule.init()) {
-            // Expose to the window for debugging (optional)
-            window.alfaSearch = searchModule;
-        }
+        document.querySelectorAll('.alfasearch-wrapper').forEach((root, index) => {
+            const searchModule = new AlfaSearchModule(root, index === 0);
+
+            if (searchModule.init() && index === 0) {
+                // The page's first box, exposed for debugging (optional)
+                window.alfaSearch = searchModule;
+            }
+        });
     }
 
     // Initialize on DOM ready

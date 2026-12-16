@@ -7,10 +7,11 @@
  * @license        GNU General Public License version 3 or later; see LICENSE
  */
 
-use Alfa\Component\Alfa\Administrator\Event\ItemFields\CartSurface;
+use Alfa\Component\Alfa\Site\Helper\CartShows;
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Module\AlfaCart\Site\Helper\AlfaCartHelper;
+use Joomla\CMS\Helper\ModuleHelper;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 
 defined('_JEXEC') or die;
@@ -19,18 +20,26 @@ if (isset($displayData)) {
     extract($displayData);
 }
 
-// The reading of the visitor's cart is what this layout renders from. A visitor
-// who has no cart yet is handed none (2.2.1): the empty drawer, read from nothing.
+// The reading of the visitor's cart is what this layout renders from, once the visitor opened the drawer. The page
+// hands none, only how much the cart holds (counts, from its rows): a cart that holds lines is drawn waiting for its
+// reading, which the module's script asks for when the drawer is opened. A visitor who has no cart, or an empty one, is
+// drawn the empty drawer, read from nothing.
 $snapshot = ($snapshot ?? null);
+$counts = ($counts ?? null);
 
 $priceSettings = ($priceSettings ?? null);
 
+// The amounts the cart shows, as the Options' switches set them for the cart page (CartShows): a line's prices here,
+// the totals' rows in default_totals.php.
+$shows = CartShows::options();
+
 $items = $snapshot === null ? [] : $snapshot->lines;
-$itemsCount = count($items);
+$itemsCount = $snapshot === null ? (int) ($counts['lines'] ?? 0) : count($items);
+$pending = $snapshot === null && $itemsCount > 0;
 
 ?>
 
-<div class="mod-alfa-cart-data-inner" data-cart-items="<?php echo $itemsCount; ?>">
+<div class="mod-alfa-cart-data-inner" data-cart-items="<?php echo $itemsCount; ?>"<?php echo $pending ? ' data-cart-pending aria-busy="true"' : ''; ?>>
     <div class="cart-header">
         <div class="cart-quantity">
 			<?php if ($itemsCount > 0): ?>
@@ -40,8 +49,10 @@ $itemsCount = count($items);
                 <?php echo Text::plural('MOD_ALFA_CART_NUMBER_OF_ITEMS', $itemsCount); ?>
             </span>
         </div>
-        <button class="close-btn" aria-label="<?php echo Text::_('MOD_ALFA_CART_CLOSE'); ?>">
+        <button type="button" class="close-btn" aria-label="<?php echo Text::_('MOD_ALFA_CART_CLOSE'); ?>">
             <svg
+                    aria-hidden="true"
+                    focusable="false"
                     fill="currentColor"
                     height="24"
                     width="24"
@@ -58,120 +69,15 @@ $itemsCount = count($items);
 
 		<?php if (!empty($items)): ?>
             <ul class="cart-list">
+				<?php // Each line as default_line.php draws it, its picture read once for every line.?>
+				<?php $pictures = AlfaCartHelper::pictures(lines: $items); ?>
 				<?php foreach ($items as $cartItem): ?>
-					<?php
-                    // AN UNAVAILABLE LINE IS REMOVE-ONLY HERE TOO.
-                    // Its product left the catalogue or its unit is out of stock. The
-                    // drawer reads the same lines the cart page does, so the line is
-                    // shown, named and explained, its quantity is a number rather than
-                    // a control, and the only thing still offered on it is taking it
-                    // out. Its money is not in the cart total, so its total is a dash:
-                    // a withdrawn line has no price, and a line out of stock keeps its
-                    // price, shows the unit and is labelled out of stock, as on the
-                    // cart page.
-                    $unavailable = !empty($cartItem->unavailable);
-				    // A line refused only for its quantity names the smallest one that
-				    // is charged, and keeps its stepper so the shopper can set it.
-				    $requantify = $unavailable && isset($cartItem->chargeable_from);
-				    $outOfStock = $unavailable && \is_object($cartItem->data->price ?? null);
-				    ?>
-                    <li class="cart-item-outer<?php echo $unavailable ? ' cart-item-unavailable' : ''; ?>" data-item-id="<?= (int) $cartItem->id_item; ?>" data-line-id="<?= (int) $cartItem->id; ?>">
-                        <div class="cart-item-details">
-                            <div class="cart-item-name">
-								<?php echo htmlspecialchars($cartItem->data->name); ?>
-                            </div>
-							<?php if ($unavailable): ?>
-                                <p class="cart-item-unavailable-reason"><?php echo htmlspecialchars((string) ($cartItem->unavailable_reason ?? '')); ?></p>
-							<?php endif; ?>
-							<?php $cartFieldSurfaces = $cartItem->surfaces[CartSurface::Main->value] ?? []; ?>
-							<?php if ($cartFieldSurfaces): ?>
-                                <ul class="cart-item-fields">
-									<?php foreach ($cartFieldSurfaces as $surface): ?>
-                                        <li><?php echo Layout::render($surface['layout'], $surface['layoutData'], $surface['layoutPluginType'], $surface['layoutPluginName']); ?></li>
-									<?php endforeach; ?>
-                                </ul>
-							<?php endif; ?>
-                            <div class="cart-item-price">
-								<?php if ($unavailable): ?>
-									<?php if ($outOfStock): ?>
-										<?php
-				                        // One unit figure, the one the cart page prints for the line:
-				                        // the unit price with tax, before discounts. The module's price
-				                        // settings are not applied, since a total or a breakdown they
-				                        // switch on would print line money the cart does not count.
-				                        echo LayoutHelper::render(
-				                            layoutFile: 'item.price',
-				                            displayData: [
-				                                'item' => $cartItem->data,
-				                                'settings' => ['base_price_with_tax_show' => 1],
-				                                'options' => ['show_totals' => false],
-				                            ],
-				                            basePath: JPATH_ROOT . '/components/com_alfa/layouts',
-				                        );
-									    ?>
-									<?php endif; ?>
-									<?php echo '&mdash;'; ?>
-									<?php if ($outOfStock): ?>
-										<span class="cart-item-out-of-stock"><?php echo Text::_(string: 'MOD_ALFA_CART_OUT_OF_STOCK'); ?></span>
-									<?php endif; ?>
-								<?php else: ?>
-									<?php
-                                    echo LayoutHelper::render('item.price', [
-									    'item' => $cartItem->data,  // Pass item data
-									    'settings' => $priceSettings,
-									    'options' => ['show_totals' => true],
-                                    ], JPATH_ROOT . '/components/com_alfa/layouts');
-								    ?>
-								<?php endif; ?>
-                            </div>
-
-                        </div>
-
-                        <div class="item-quantity-controls-wrapper">
-							<?php if ($unavailable && !$requantify): ?>
-                                <span class="cart-item-quantity-static"><?php echo (int) $cartItem->quantity; ?></span>
-							<?php else: ?>
-                            <div class="alfa-stepper">
-                                <button class="alfa-stepper-btn decrement" data-action="cart-item-decrement">-
-                                </button>
-
-                                <input class="alfa-stepper-input"
-                                       type="number"
-                                       name="quantity"
-                                       data-action="cart-item-quantity"
-                                       <?php // The line's smallest sale in whole units, as the cart
-								             // page renders it from the hydrator's figures.?>
-                                       min="<?php echo $cartItem->sale_minimum ?? 1; ?>"
-                                       <?php // The line's canonical maximum, rendered as on the cart page:
-								             // empty means no limit, '+' is disabled at the maximum and the
-								             // box is read-only at 0. The server clamp enforces it.?>
-                                       max="<?php echo $cartItem->quantity_limit ?? ''; ?>"
-                                       <?php // The line's step in whole units, as the cart page renders it.?>
-                                       data-step="<?php echo $cartItem->sale_increment ?? 1; ?>"
-                                       value="<?php echo $cartItem->quantity; ?>"<?php echo ($cartItem->quantity_limit ?? null) === 0 ? ' readonly' : ''; ?>>
-
-                                <button class="alfa-stepper-btn increment" data-action="cart-item-increment"<?php echo isset($cartItem->quantity_limit) && (int) $cartItem->quantity >= $cartItem->quantity_limit ? ' disabled' : ''; ?>>+
-                                </button>
-                            </div>
-							<?php endif; ?>
-
-                            <button class="cart-item-remove" data-action="cart-item-remove">
-                                <svg fill="currentColor"
-                                     height="20"
-                                     width="20"
-                                     viewBox="0 0 32 32"
-                                     xmlns="http://www.w3.org/2000/svg">
-                                    <path d="m3 7h2v20.48a3.53 3.53 0 0 0 3.52 3.52h15a3.53 3.53 0 0 0 3.48-3.52v-20.48h2a1 1 0 0 0 0-2h-26a1 1 0 0 0 0 2zm22 0v20.48a1.52 1.52 0 0 1 -1.52 1.52h-15a1.52 1.52 0 0 1 -1.48-1.52v-20.48z"/>
-                                    <path d="m12 3h8a1 1 0 0 0 0-2h-8a1 1 0 0 0 0 2z"/>
-                                    <path d="m12.68 25a1 1 0 0 0 1-1v-12a1 1 0 0 0 -2 0v12a1 1 0 0 0 1 1z"/>
-                                    <path d="m19.32 25a1 1 0 0 0 1-1v-12a1 1 0 0 0 -2 0v12a1 1 0 0 0 1 1z"/>
-                                </svg>
-                            </button>
-                        </div>
-                    </li>
+					<?php require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_line'); ?>
 				<?php endforeach; ?>
             </ul>
 
+		<?php elseif ($pending): ?>
+            <span class="cart-loading"><?php echo Text::_('MOD_ALFA_CART_LOADING'); ?></span>
 		<?php else: ?>
             <span class="cart-empty"><?php echo Text::_('MOD_ALFA_CART_EMPTY_MSG'); ?></span>
 		<?php endif; ?>
@@ -181,33 +87,8 @@ $itemsCount = count($items);
 	<?php if (!empty($items)): ?>
         <div class="cart-footer">
 
-            <!-- Totals Summary -->
-            <div class="cart-totals">
-
-                <!-- Shipping Row -->
-				<?php //if (!$snapshot->totals->shipment->isZero()):?>
-                <div class="totals-row shipping-row">
-                    <div class="totals-label">
-                        <strong><?php echo Text::_('MOD_ALFA_CART_SHIPPING'); ?>:</strong>
-                    </div>
-                    <div class="totals-value">
-						<?php // Before a shipping method is chosen, the words, never a zero that reads as free (2.2.0, UX-76).?>
-						<?php echo $snapshot->shippingAwaitsChoice() ? Text::_('MOD_ALFA_CART_SHIPPING_LATER') : $snapshot->totals->shipment->format(); ?>
-                    </div>
-                </div>
-				<?php //endif;?>
-
-                <!-- Grand Total Row -->
-                <div class="totals-row grand-total-row">
-                    <div class="totals-label">
-                        <strong><?php echo Text::_('MOD_ALFA_CART_TOTAL_PRICE_TEXT'); ?>:</strong>
-                    </div>
-                    <div class="totals-value">
-                        <strong><?php echo $snapshot->totals->grand->format(); ?></strong>
-                    </div>
-                </div>
-
-            </div>
+            <?php // The totals: the cart page's rows and amounts, from the same reading (default_totals.php).?>
+            <?php require ModuleHelper::getLayoutPath('mod_alfa_cart', 'default_totals'); ?>
 
             <!-- Checkout Button -->
             <a href="<?php echo Route::_('index.php?option=com_alfa&view=cart'); ?>"

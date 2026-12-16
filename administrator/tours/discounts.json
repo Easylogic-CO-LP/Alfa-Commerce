@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.discounts",
-    "version": 6,
+    "version": 7,
     "ordering": 180,
     "title": "COM_ALFA_GUIDEDTOUR_DISCOUNTS_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_DISCOUNTS_DESC",
@@ -135,7 +135,7 @@
             "title": "COM_ALFA_GUIDEDTOUR_DISCOUNTS_STEP_16_TITLE",
             "description": "COM_ALFA_GUIDEDTOUR_DISCOUNTS_STEP_16_DESC",
             "position": "top",
-            "target": ".control-group:not(.hidden):has(#jform_tag_list_show), #jform_tag_list_show",
+            "target": ".control-group:not(.hidden):has(#jform_tag_list_slot), #jform_tag_list_slot",
             "type": 0,
             "url": "administrator/index.php?option=com_alfa&view=discount&layout=edit"
         },

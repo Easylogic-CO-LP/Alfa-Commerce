@@ -11,12 +11,14 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Throwable;
 
 /**
- * What the request-bound triggers share (design 2.7): the session closed before any work, and the response finished
+ * What the request-bound triggers share: the session closed before any work, and the response finished
  * first where the server can end the request before the tick (PHP-FPM, LiteSpeed's LSAPI). The triggers own nothing:
  * every one calls Runner::tick() with its budget.
  *
@@ -40,6 +42,14 @@ final class RunnerTrigger
     public const REMAINS_HEADER = 'X-Alfa-Work-Remains';
 
     /**
+     * The staff tick's answer header that says, when nothing remains, in how many milliseconds a waiting job starts
+     * within the page's stretch (Runner::kickDelayMs()), so the page asks again at that moment; absent when none does.
+     *
+     * @since  3.0.0
+     */
+    public const STARTS_HEADER = 'X-Alfa-Work-Starts-In';
+
+    /**
      * Close the request's session, so a tick never holds the session lock a member of staff's next page waits on.
      *
      * @since  2.2.0
@@ -47,7 +57,12 @@ final class RunnerTrigger
     public static function closeSession(): void
     {
         try {
-            Factory::getApplication()->getSession()->close();
+            $app = Factory::getApplication();
+
+            // A web request's session; a run without one holds none open.
+            if ($app instanceof CMSWebApplicationInterface) {
+                $app->getSession()->close();
+            }
         } catch (Throwable) {
             // No session to close.
         }
@@ -99,7 +114,7 @@ final class RunnerTrigger
         try {
             Runner::tick(trigger: $trigger, budgetMs: $finished ? $budgetMs : $inlineMs);
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the ' . $trigger . ' tick failed: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the ' . $trigger . ' tick failed: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 }

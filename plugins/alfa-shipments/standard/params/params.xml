@@ -40,8 +40,8 @@
         multiple=    offer several; read them with $cart->delivery()->fields()
                      or ->firstFilled().
         defaultrole= start a setting never saved on the offered field carrying
-                     that role: address, city or postcode (2.2.1; a shop
-                     installed before 2.2.1 has none and starts on nothing).
+                     that role: address, city or postcode (a shop
+                     with no field of that role starts on nothing).
 
         IT SAVES THE FIELD'S ID, NOT THE COLUMN NAME. Renaming a field rewrites
         the name and ALTERs the column; an id does not move. Read it back with
@@ -78,10 +78,26 @@
         contract. (A filter transforms, a rule accepts or refuses; a rule that
         tries to rewrite a value writes into a copy that is thrown away.)
 
-    categories model="places": pick places (countries, regions, towns).
+    places: pick places (countries, regions, towns), the ones the shop offers.
         See cost-per-place below. Match a delivery against the WHOLE chain with
         $this->placesFor($placeId), never against the id alone: a zone naming a
         country has to match an order going to a town inside it.
+
+    decimal: a number with decimals, an amount of money or a measure (the
+        cost rows below).
+
+            <field name="cost" type="decimal" min="0" step="any"
+                   validate="decimal" required="true"
+                   addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                   addruleprefix="Alfa\Component\Alfa\Administrator\Rule"
+                   label="..."/>
+
+        Joomla's number field reads step="any" as no step, and the browser
+        then takes only whole steps of 1 from the minimum: from min="0.01" it
+        refuses 0, 5 and 5.25 alike. This one takes every number from the
+        minimum up. validate="decimal" checks it on the server as well, where
+        a REST call has no browser to: a text that is no number, 5,25 with a
+        comma too, and a number under the minimum are refused.
 
     And from Joomla, the ones worth knowing
 
@@ -91,6 +107,8 @@
     note                     guidance in the form itself, with showon= to make
                              it appear only when it is relevant.
     color, number, radio layout="joomla.form.field.radio.switcher"
+                             (number: whole numbers, or the step it is given
+                             as a number; decimals of any length: decimal)
     useglobal="true"         inherit a com_alfa global of the SAME field name;
                              Joomla draws "Use Global (...)" and resolves it for
                              you. The names must match; that is how it resolves.
@@ -121,13 +139,9 @@
                 <form>
 
                     <field name="places"
-                           type="categories"
-                           model="places"
+                           type="places"
+                           addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
                            multiple="true"
-                           showPath="false"
-                           orderBy="id"
-                           orderDir="desc"
-                           disableDescendants="true"
                            default="0"
                            header="PLG_ALFA_SHIPMENTS_STANDARD_FORM_PLACE_ALL"
                            layout="joomla.form.field.list-fancy-select"
@@ -147,7 +161,8 @@
                             layout="joomla.form.field.subform.repeatable-table"
                     >
 
-                        <form>
+                        <!-- A limit of 0 is no limit. A cost is always typed, so 0 is free only where staff wrote it. -->
+                        <form addruleprefix="Alfa\Component\Alfa\Administrator\Rule">
                             <field
                                     name="zip-start"
                                     type="text"
@@ -166,8 +181,11 @@
 
                             <field
                                     name="weight-max"
-                                    type="number"
-                                    min='0.01'
+                                    type="decimal"
+                                    addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                                    min="0"
+                                    step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_WEIGHT_MAX"
@@ -175,8 +193,11 @@
 
                             <field
                                     name="width-max"
-                                    type="number"
-                                    min='0.01'
+                                    type="decimal"
+                                    addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                                    min="0"
+                                    step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_WIDTH_MAX"
@@ -184,8 +205,11 @@
 
                             <field
                                     name="height-max"
-                                    type="number"
-                                    min='0.01'
+                                    type="decimal"
+                                    addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                                    min="0"
+                                    step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_HEIGHT_MAX"
@@ -193,8 +217,11 @@
 
                             <field
                                     name="depth-max"
-                                    type="number"
-                                    min='0.01'
+                                    type="decimal"
+                                    addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                                    min="0"
+                                    step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_DEPTH_MAX"
@@ -202,8 +229,11 @@
 
                             <field
                                     name="amount-start"
-                                    type="number"
-                                    min='0.01'
+                                    type="decimal"
+                                    addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                                    min="0"
+                                    step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_AMOUNT_START"
@@ -211,8 +241,11 @@
 
                             <field
                                     name="amount-end"
-                                    type="number"
-                                    min='0.01'
+                                    type="decimal"
+                                    addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                                    min="0"
+                                    step="any"
+                                    validate="decimal"
                                     default="0"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_AMOUNT_END"
@@ -220,9 +253,12 @@
 
                             <field
                                     name="cost"
-                                    type="number"
-                                    min='0.01'
-                                    default="0"
+                                    type="decimal"
+                                    addfieldprefix="Alfa\Component\Alfa\Administrator\Field"
+                                    min="0"
+                                    step="any"
+                                    validate="decimal"
+                                    required="true"
                                     readonly="false"
                                     label="PLG_ALFA_SHIPMENTS_STANDARD_FORM_SHIPMENT_COST"
                             />
@@ -258,8 +294,8 @@
                 address. Cost rows whose band is unrestricted still match; rows
                 with a real band do not.
             -->
-            <!-- defaultrole (2.2.1): a new method starts on the shop's postcode field, which a new shop ships with the
-                 role postcode; a shop installed before 2.2.1 has no such role and starts on nothing, as before. -->
+            <!-- defaultrole: a new method starts on the shop's postcode field, which a new shop ships with the
+                 role postcode; a shop with no field of that role starts on nothing. -->
             <field
                     name="postcode_field"
                     type="checkoutfield"

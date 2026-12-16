@@ -11,7 +11,7 @@ namespace Alfa\Component\Alfa\Site\Service\Checkout;
 
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
-use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Utilities\IpHelper;
@@ -19,7 +19,7 @@ use Joomla\Utilities\IpHelper;
 defined('_JEXEC') or die;
 
 /**
- * The order the checkout's own pages show this visitor, and where that came from (2.2.1).
+ * The order the checkout's own pages show this visitor, and where that came from.
  *
  * The process page and the completed page's arrival act on the order the session names: the process page asks the
  * order's gateway for its payment page, the arrival sends the visitor to the order's keyed address. A gateway's
@@ -28,11 +28,14 @@ defined('_JEXEC') or die;
  *
  * - placed: this session placed the order (the storefront's placement writes it);
  * - return: a gateway authenticated a browser return for the order (PaymentsPlugin::authenticatedReturnFor(), in any
- *   session, a fresh one included: a hosted payment page outlives the PHP session).
+ *   session, a fresh one included: a hosted payment page outlives the PHP session);
+ * - pay: the buyer opened the order's pay again address (its payment token, PayAgain), which the process page checks
+ *   again before it asks the gateway.
  *
- * An order id with neither mark is refused by both pages: the visitor goes to the cart with one neutral message, the
- * same whether the order exists or not, and nothing of the order is shown. The mark is written and cleared only with
- * the id: a new placement or another authenticated return replaces both, the arrival and a refusal clear both.
+ * An order id with none of these marks is refused by both pages: the visitor goes to the cart with one neutral message,
+ * the same whether the order exists or not, and nothing of the order is shown. The mark is written and cleared only
+ * with the id: a new placement, another authenticated return or a pay again replaces both, the arrival and a refusal
+ * clear both.
  *
  * @since  2.2.1
  */
@@ -50,15 +53,18 @@ final class SessionOrder
     /** A gateway authenticated a browser return for the order. */
     public const AUTHENTICATED_RETURN = 'return';
 
+    /** The buyer opened the order's pay again address. */
+    public const PAY_AGAIN = 'pay';
+
     /**
      * This session placed the order: the storefront's placement, the buyer's own flow.
      *
-     * @param CMSApplicationInterface $app The storefront request.
+     * @param CMSWebApplicationInterface $app The storefront request.
      * @param int $orderId The order just placed.
      *
      * @since  2.2.1
      */
-    public static function placed(CMSApplicationInterface $app, int $orderId): void
+    public static function placed(CMSWebApplicationInterface $app, int $orderId): void
     {
         self::point($app, $orderId, self::PLACED);
     }
@@ -67,12 +73,12 @@ final class SessionOrder
      * A gateway authenticated a browser return for the order. Idempotent: the same order again changes nothing (an
      * order placed in this session keeps that mark); another order replaces the id and its mark.
      *
-     * @param CMSApplicationInterface $app The storefront request.
+     * @param CMSWebApplicationInterface $app The storefront request.
      * @param int $orderId The order the authenticated return names, 1 or more.
      *
      * @since  2.2.1
      */
-    public static function authenticatedReturn(CMSApplicationInterface $app, int $orderId): void
+    public static function authenticatedReturn(CMSWebApplicationInterface $app, int $orderId): void
     {
         if (self::id($app) === $orderId && self::markedOrder($app) === $orderId) {
             return;
@@ -82,13 +88,39 @@ final class SessionOrder
     }
 
     /**
+     * The buyer opened the order's pay again address: the session names the order for the payment step.
+     *
+     * @param CMSWebApplicationInterface $app The storefront request.
+     * @param int $orderId The order the address names, 1 or more.
+     *
+     * @since  3.0.0
+     */
+    public static function payAgain(CMSWebApplicationInterface $app, int $orderId): void
+    {
+        self::point($app, $orderId, self::PAY_AGAIN);
+    }
+
+    /**
+     * Whether the session names the order through its pay again address.
+     *
+     * @param CMSWebApplicationInterface $app The storefront request.
+     * @param int $orderId The session's order id.
+     *
+     * @since  3.0.0
+     */
+    public static function isPayAgain(CMSWebApplicationInterface $app, int $orderId): bool
+    {
+        return $orderId > 0 && $app->getUserState(self::ORIGIN) === $orderId . ':' . self::PAY_AGAIN;
+    }
+
+    /**
      * The session's order id, 0 when it names none.
      *
-     * @param CMSApplicationInterface $app The storefront request.
+     * @param CMSWebApplicationInterface $app The storefront request.
      *
      * @since  2.2.1
      */
-    public static function id(CMSApplicationInterface $app): int
+    public static function id(CMSWebApplicationInterface $app): int
     {
         return (int) $app->getUserState(self::ID);
     }
@@ -96,12 +128,12 @@ final class SessionOrder
     /**
      * Whether the session may show this order: it names it with a mark of its origin.
      *
-     * @param CMSApplicationInterface $app The storefront request.
+     * @param CMSWebApplicationInterface $app The storefront request.
      * @param int $orderId The session's order id.
      *
      * @since  2.2.1
      */
-    public static function isEntitled(CMSApplicationInterface $app, int $orderId): bool
+    public static function isEntitled(CMSWebApplicationInterface $app, int $orderId): bool
     {
         return $orderId > 0 && self::markedOrder($app) === $orderId;
     }
@@ -109,11 +141,11 @@ final class SessionOrder
     /**
      * Forget the session's order: the id and its mark.
      *
-     * @param CMSApplicationInterface $app The storefront request.
+     * @param CMSWebApplicationInterface $app The storefront request.
      *
      * @since  2.2.1
      */
-    public static function clear(CMSApplicationInterface $app): void
+    public static function clear(CMSWebApplicationInterface $app): void
     {
         $app->setUserState(self::ID, null);
         $app->setUserState(self::ORIGIN, null);
@@ -123,13 +155,13 @@ final class SessionOrder
      * Refuse the session's order on one of the checkout's pages: the id and its mark forgotten, the neutral message
      * queued, one log line. The caller sends the visitor to the cart.
      *
-     * @param CMSApplicationInterface $app The storefront request.
+     * @param CMSWebApplicationInterface $app The storefront request.
      * @param int $orderId The order the session names.
      * @param string $page Which page refused it, for the log.
      *
      * @since  2.2.1
      */
-    public static function refuse(CMSApplicationInterface $app, int $orderId, string $page): void
+    public static function refuse(CMSWebApplicationInterface $app, int $orderId, string $page): void
     {
         // Forgotten first: whatever happens after, the next request finds no order in this session.
         self::clear($app);
@@ -139,8 +171,8 @@ final class SessionOrder
 
         AlfaLog::register();
         Log::add(
-            'Order pages: the ' . $page . ' page refused order ' . $orderId . ', which this session neither placed nor had a'
-            . ' gateway authenticate a return for; client ' . IpHelper::getIp() . ', a cart (account or cart key): ' . $cart . '.',
+            'Order pages: the ' . $page . ' page refused order ' . $orderId . ', which this session neither placed, nor had a'
+            . ' gateway authenticate a return for, nor opened with its pay again address; client ' . IpHelper::getIp() . ', a cart (account or cart key): ' . $cart . '.',
             Log::WARNING,
             'com_alfa.orders',
         );
@@ -149,13 +181,13 @@ final class SessionOrder
     /**
      * Write the id and its mark together.
      *
-     * @param CMSApplicationInterface $app The storefront request.
+     * @param CMSWebApplicationInterface $app The storefront request.
      * @param int $orderId The order.
-     * @param string $origin PLACED or AUTHENTICATED_RETURN.
+     * @param string $origin PLACED, AUTHENTICATED_RETURN or PAY_AGAIN.
      *
      * @since  2.2.1
      */
-    private static function point(CMSApplicationInterface $app, int $orderId, string $origin): void
+    private static function point(CMSWebApplicationInterface $app, int $orderId, string $origin): void
     {
         $app->setUserState(self::ID, $orderId);
         $app->setUserState(self::ORIGIN, $orderId . ':' . $origin);
@@ -164,15 +196,15 @@ final class SessionOrder
     /**
      * The order the session's mark names, 0 when there is no mark or it names no origin this class writes.
      *
-     * @param CMSApplicationInterface $app The storefront request.
+     * @param CMSWebApplicationInterface $app The storefront request.
      *
      * @since  2.2.1
      */
-    private static function markedOrder(CMSApplicationInterface $app): int
+    private static function markedOrder(CMSWebApplicationInterface $app): int
     {
         $mark = $app->getUserState(self::ORIGIN);
 
-        if (!\is_string($mark) || !preg_match('/^([1-9][0-9]*):(' . self::PLACED . '|' . self::AUTHENTICATED_RETURN . ')$/', $mark, $found)) {
+        if (!\is_string($mark) || !preg_match('/^([1-9][0-9]*):(' . self::PLACED . '|' . self::AUTHENTICATED_RETURN . '|' . self::PAY_AGAIN . ')$/', $mark, $found)) {
             return 0;
         }
 

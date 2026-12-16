@@ -76,9 +76,14 @@ final class SearchQuery
          */
         public readonly SearchEntity $entity = SearchEntity::ITEM,
         /**
-         * THE READ THAT BACKS A RENDERED RESULT SET (2.2.0), or null for any other read
+         * THE READ THAT BACKS A RENDERED RESULT SET, or null for any other read
          * (a facet re-read, a type-ahead lookup, a programmatic read). A provider may mint
-         * a handle only for a query that carries one ({@see SearchResult::$eventId}).
+         * a handle only for a query that carries one ({@see SearchResult::$eventId}). A later
+         * page of the listing asks once, with its context, for its count and its cards; a start
+         * past the last page is asked a second time for the cards, with the last page's offset,
+         * and only that answer's handle is rendered. A read without a context of a search the
+         * request has already answered for a rendered result set (a facet's re-read) is served
+         * that answer's ids without its handle, and the provider is not asked again.
          *
          * @since 2.2.0
          */

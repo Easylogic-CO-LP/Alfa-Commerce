@@ -65,6 +65,76 @@ jobs:
       - name: Run the docblock lint
         run: php scripts/docblock-lint/docblock-lint.php
 
+      # Every shipped stylesheet and script is there as its source, its .min twin and the gzip of the .min, is
+      # registered by its .min name, and each .min is the one php build/media-min/build.php made from the source as it
+      # is now (the rules are in the suite's docblock).
+      - name: Run the media forms suite
+        run: php scripts/media-forms/media-forms-suite.php .
+
+      # Every file the last release (main) installed is installed by this tree too, or listed in script.php for the
+      # update to remove with the copy it installed (the rules are in the suite's docblock).
+      - name: Run the obsolete files suite
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          php scripts/obsolete-files/obsolete-files-suite.php --base=FETCH_HEAD
+
+      # A shop installed from any release and updated to this tree has the tables a fresh install makes: every table,
+      # column (type, NULL, default) and key, the update files and script.php's schema steps applied in Joomla's order
+      # (the rules are in the gate's docblock). The release commits it reads are fetched first.
+      - name: Run the schema drift gate
+        run: |
+          git fetch --no-tags --depth=1 origin $(php scripts/schema-drift/schema-drift-gate.php --commits)
+          php scripts/schema-drift/schema-drift-gate.php
+
+      # A module's or a plugin's setting, and an Option of the component, that a site does not hold behaves as the
+      # default its manifest or the Options form gives it: every read of it gives that default, so nothing is stored to
+      # make sites alike (the rules are in the gate's docblock).
+      - name: Run the settings defaults gate
+        run: php scripts/settings-defaults/settings-defaults-gate.php
+
+  run-twice:
+    name: Update file run twice (${{ matrix.database }})
+    # The newest update file may run again on a shop that has run it, and changes nothing there: run on a database of
+    # each kind Alfa supports, in a container that ends with the job (the rules are in the gate's docblock).
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: MariaDB 10.6
+            image: mariadb:10.6.28@sha256:c7d726a1c0d29e486a1ab4ef0c76c75431a11428e76c50e99ba32106cea04114
+          - database: MySQL 8.0
+            image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.3"
+          extensions: pdo_mysql
+
+      - name: Run the run twice gate
+        run: |
+          git fetch --no-tags --depth=1 origin $(php scripts/schema-drift/schema-drift-gate.php --commits)
+          php scripts/schema-drift/run-twice-gate.php host=127.0.0.1 port=3306
+
   phpstan:
     name: PHPStan
     runs-on: ubuntu-latest

@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use RuntimeException;
 use Throwable;
 
@@ -51,6 +52,20 @@ final class OrderCurrencyException extends RuntimeException
             code:     $orderExists ? 409 : 404,
             previous: $previous,
         );
+    }
+
+    /**
+     * The refusal as a reason that another sentence carries ("Nothing was recorded: ..."), where getMessage() is the
+     * sentence a screen shows by itself.
+     *
+     *
+     * @since  3.0.0
+     */
+    public function why(): NotificationText
+    {
+        return $this->orderExists
+            ? NotificationText::of('COM_ALFA_REFUSE_ORDER_CURRENCY')
+            : NotificationText::of('COM_ALFA_REFUSE_ORDER_GONE', $this->orderId);
     }
 
     /**

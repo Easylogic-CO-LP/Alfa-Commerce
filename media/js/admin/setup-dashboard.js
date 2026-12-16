@@ -10,7 +10,10 @@
  * Tour buttons on the rows are NOT handled here: `.button-start-guidedtour` is the
  * core Guided Tours click contract (plg_system_guidedtours owns it).
  *
- * @package  Alfa Commerce
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @since  2.0.0
  */
 (function () {
@@ -43,7 +46,16 @@
      * The shared iframe modal actions.js builds (Alfa.openActionFrame); closing it
      * is our cue that a setup task may have been completed.
      */
-    var FRAME_MODAL_ID = 'alfa-action-frame-modal';
+    var FRAME_MODAL_ID = 'action-frame-modal';
+
+    /**
+     * While the checklist's job runs, the card asks for itself again this often, and at most this many times; a
+     * page left open longer shows the card of its last answer, and the next page load the kept checklist.
+     */
+    var FOLLOW_MS = 2500;
+    var FOLLOW_MOST = 120;
+    var followed = 0;
+    var followTimer = null;
 
     var opts; // resolved script options (cardUrl, stateUrl, token)
 
@@ -71,7 +83,16 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: body.toString()
-        }).catch(function () { /* a lost preference is not an error worth surfacing */ });
+        })
+            .then(Alfa.refusal.read)
+            .then(function (answer) {
+                // Refused (the page outlived the session, a right taken away): said as the card's other failures are,
+                // since the card stays as it was clicked only until the next page.
+                if (answer.success === false && window.Alfa && typeof Alfa.notify === 'function') {
+                    Alfa.notify(answer.message, 'error');
+                }
+            })
+            .catch(function () { /* not answered at all (the network): a lost preference is not worth a notice */ });
     }
 
     /**
@@ -106,6 +127,32 @@
         if (fresh && stale) {
             stale.replaceWith(fresh);
         }
+
+        follow();
+    }
+
+    /**
+     * While the card says the checklist's job is running, ask for the card again (the kept checklist, no new run),
+     * so the steps tick themselves off when the run ends; a job that waits for a start ahead (data-starts-in,
+     * milliseconds) is asked about from that start.
+     */
+    function follow() {
+        var node = root();
+
+        if (followTimer !== null) {
+            window.clearTimeout(followTimer);
+            followTimer = null;
+        }
+
+        if (!node || node.getAttribute('data-checking') !== '1' || followed >= FOLLOW_MOST) {
+            return;
+        }
+
+        followTimer = window.setTimeout(function () {
+            followTimer = null;
+            followed++;
+            requestCard(opts.cardUrl + '&follow=1', null);
+        }, (Number(node.getAttribute('data-starts-in')) || 0) + FOLLOW_MS);
     }
 
     /**
@@ -174,9 +221,11 @@
     }
 
     /**
-     * Re-fetch the card (fresh evaluation server-side) and swap the node in place.
+     * Ask for the checklist to be checked again (a run of its job, due now) and swap the card in place; the card then
+     * follows the run.
      */
     function refresh(trigger) {
+        followed = 0;
         requestCard(opts.cardUrl, null, trigger);
     }
 
@@ -238,6 +287,7 @@
                     provisionBody.set('answer[' + field.getAttribute('data-provision-answer') + ']', field.value || '');
                 });
             }
+            followed = 0;
             requestCard(opts.provisionUrl, provisionBody, provision);
 
             return;
@@ -272,6 +322,9 @@
         }
 
         document.addEventListener('click', onClick);
+
+        // A card printed while the checklist's job runs follows it from the start.
+        follow();
 
         // Whatever happened inside the iframe modal, the truth may have changed:
         // re-evaluate when it closes so the row ticks itself off immediately.

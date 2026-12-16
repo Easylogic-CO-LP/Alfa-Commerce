@@ -1,6 +1,9 @@
 /**
  * @package     Alfa.Administrator
  * @subpackage  com_alfa
+ * @author      Agamemnon Fakas <info@easylogic.gr>
+ * @copyright   (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license     GNU General Public License version 3 or later; see LICENSE
  * @version     1.0.2
  *
  * Media Manager: handles drag-and-drop uploads, media picker integration,
@@ -142,8 +145,8 @@
             // Re-read here, on init (DOM ready), so the values are always populated.
             this.config.allowedMimes = Joomla.getOptions('com_alfa.mimes', this.config.allowedMimes);
 
-            // Align the client size cap to the server's real upload limit (the smaller of
-            // PHP upload_max_filesize / post_max_size). Falls back to the literal default.
+            // Align the client size cap to the upload limit the save applies: Joomla's Media
+            // limit within PHP's (MediaLimits::upload()). Falls back to the literal default.
             const serverMaxUpload = Joomla.getOptions('com_alfa.maxUploadSize', 0);
             if (serverMaxUpload > 0) {
                 this.config.maxFileSize = serverMaxUpload;
@@ -225,7 +228,7 @@
             if (typeof Joomla !== 'undefined' && Joomla.renderMessages) {
                 Joomla.renderMessages({ error: [message] });
             } else {
-                alert(message);
+                Alfa.alert(message);
             }
         },
 
@@ -397,24 +400,31 @@
                 const isNew   = card.dataset.isNew === '1';
                 const message = this.getText(this.config.messages.deleteConfirm, 'Delete this image?');
 
-                if (!confirm(message)) return;
-
-                if (isNew) {
-                    const sourceInput = card.querySelector(this.config.sourceInputSelector);
-                    if (sourceInput && sourceInput.value.startsWith('blob:')) {
-                        this.fileMap.delete(sourceInput.value);
+                // Asked first in the administrator's own popup; the image goes on yes.
+                Alfa.confirm(message, { confirm: this.getText('JACTION_DELETE', 'Delete'), icon: 'icon-trash' }).then((yes) => {
+                    if (yes) {
+                        this.removeCard(card, isNew);
                     }
-                    card.remove();
-                    this.updatePlaceholder();
-                    this.updateFileInputOrder();
-                } else {
-                    const deleteFlag = card.querySelector(this.config.deleteFlagSelector);
-                    if (deleteFlag) {
-                        deleteFlag.checked = true;
-                        card.classList.add(this.config.deletedCardClass);
-                    }
-                }
+                });
             });
+        },
+
+        removeCard(card, isNew) {
+            if (isNew) {
+                const sourceInput = card.querySelector(this.config.sourceInputSelector);
+                if (sourceInput && sourceInput.value.startsWith('blob:')) {
+                    this.fileMap.delete(sourceInput.value);
+                }
+                card.remove();
+                this.updatePlaceholder();
+                this.updateFileInputOrder();
+            } else {
+                const deleteFlag = card.querySelector(this.config.deleteFlagSelector);
+                if (deleteFlag) {
+                    deleteFlag.checked = true;
+                    card.classList.add(this.config.deletedCardClass);
+                }
+            }
         },
 
         //  Thumbnail picker
@@ -497,10 +507,16 @@
                 });
             }
 
+            // What the popup is told, under the address: never on the page behind the popup.
+            const sayUnder = (message) => {
+                urlError.innerText = message;
+                urlError.classList.add('visible');
+            };
+
             urlSubmit.addEventListener('click', (e) => {
                 e.preventDefault();
 
-                const availableSlots = this.checkMediaSlotAvailability();
+                const availableSlots = this.checkMediaSlotAvailability(sayUnder);
 
                 if (availableSlots === 0) {
                     urlSubmit.disabled = true;
@@ -519,7 +535,9 @@
                     body: formData,
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 })
-                    .then(response => response.json())
+                    // A refusal (status 403, an expired form token) or an answer that is not JSON is said under the
+                    // address, as the address's own errors are.
+                    .then(Alfa.refusal.read)
                     .then(data => {
                         if (data.success) {
                             this.addPreviewToContainer(data.html);
@@ -529,10 +547,12 @@
                         } else {
                             urlError.innerText = data.message;
                             urlError.classList.add('visible');
-                            console.error('Error:', data.message);
                         }
                     })
-                    .catch(error => console.error('Fetch error:', error));
+                    .catch(() => {
+                        urlError.innerText = this.getText(this.config.messages.loadPreviewError, 'Error');
+                        urlError.classList.add('visible');
+                    });
             });
         },
 
@@ -582,7 +602,7 @@
                     if (task.endsWith('.cancel')) return;
 
                     e.preventDefault();
-                    alert(mediaThumbnailErrorMsg);
+                    Alfa.alert(mediaThumbnailErrorMsg);
                     actualErrors[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }
             });
@@ -605,13 +625,15 @@
             return uniqueMediaIds.size;
         },
 
-        checkMediaSlotAvailability() {
+        // The slots left; none says the limit through say(): the page's message area for a file dropped or chosen on
+        // the page, the popup's own line for an address given in the Insert from URL popup.
+        checkMediaSlotAvailability(say = (message) => this.showError(message)) {
             const currentTotal= this.mediaLimiter();
             const maxAllowed= this.config.allowMultiple ? 100 : 1;
             const availableSlots= maxAllowed - currentTotal;
 
             if (availableSlots <= 0) {
-                this.showError(this.getText('COM_ALFA_MEDIA_LIMIT_REACHED', 'Maximum media limit reached. Cannot add more files.'));
+                say(this.getText('COM_ALFA_MEDIA_LIMIT_REACHED', 'Maximum media limit reached. Cannot add more files.'));
                 return 0;
             }
 
@@ -633,10 +655,11 @@
                 body: formData,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             })
-                .then(response => {
-                    if (!response.ok) throw new Error('Network response was not ok');
-                    return response.json();
-                })
+                // A refusal (status 403, an expired form token) is JSON too: its message is shown below as any
+                // other error's. Only an answer that is not JSON at all falls to the generic notice.
+                .then(response => response.json().catch(() => {
+                    throw new Error('Network response was not ok');
+                }))
                 .then(data => {
                     if (data.success) {
                         this.addPreviewToContainer(data.html);

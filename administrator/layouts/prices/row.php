@@ -10,7 +10,8 @@
 // No direct access
 defined('_JEXEC') or die;
 
-use Joomla\CMS\Form\Form;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowDates;
 use Joomla\CMS\Language\Text;
 
 /**
@@ -21,7 +22,7 @@ use Joomla\CMS\Language\Text;
  *            one per line); corner: Enabled switch + delete, top right
  *
  * Class names are plain (price-row, price-cluster, ...) because all styling
- * and behavior is scoped under the .alfa-prices root. Both modes share the
+ * and behavior is scoped under the .prices root. Both modes share the
  * FULL dimension set; only the sale-price cell is price-mode-only. Input
  * names are the exact ItemModel::setPrices() contract.
  *
@@ -45,8 +46,10 @@ $idBase = preg_replace('#\W#', '_', $base);
 $mode = (string) ($row['_mode'] ?? 'price');
 $operation = (string) ($row['operation'] ?? '+');
 $active = !isset($row['state']) || (int) $row['state'] === 1;
-$value = trim((string) ($row['value'] ?? ''));
-$override = trim((string) ($row['override_value'] ?? ''));
+// A stored figure is exact decimal text (DECIMAL(24,8)): shown as typed, without the column's padding zeros.
+$typed = static fn (string $figure): string => preg_match('/^-?\d+\.\d+$/', $figure) === 1 ? (rtrim(rtrim($figure, '0'), '.') ?: '0') : $figure;
+$value = $typed(trim((string) ($row['value'] ?? '')));
+$override = $typed(trim((string) ($row['override_value'] ?? '')));
 $overrideType = in_array($row['override_type'] ?? '', ['start', 'final'], true) ? $row['override_type'] : 'start';
 
 // Adjust target (net/gross): for an adjust row, override_type is repurposed as
@@ -80,6 +83,13 @@ $baseNet = (float) ($preview['baseNet'] ?? 0.0);
 $decimals = (int) ($preview['decimals'] ?? 2);
 $netDecimals = $decimals + 2;
 $money = static fn (float $amount, int $places): string => number_format($amount, $places, '.', '');
+// A figure the row shows as text (after discounts, the other end of a sale, the price a sale is taken off), as the
+// shop writes the row currency's amounts: its decimal and thousands separators. An input's value stays $money's, the
+// dot it posts. prices.js writes the live figures the same way, from the row's data-decimal-separator and
+// data-thousand-separator.
+$decimalSeparator = (string) ($preview['decimalSeparator'] ?? '.');
+$thousandSeparator = (string) ($preview['thousandSeparator'] ?? '');
+$figure = static fn (float $amount, int $places): string => number_format($amount, $places, $decimalSeparator, $thousandSeparator);
 $stepOf = static fn (int $places): string => $places > 0 ? '0.' . str_repeat('0', $places - 1) . '1' : '1';
 // A stored price or sale is shown and posted as stored, to the catalogue's
 // eight places: the browser never shortens it, the save judges it.
@@ -90,7 +100,7 @@ $storedStep = $stepOf(8);
 // options rows (combinations.js [data-op-cycle] handler).
 $opCycle = static function (string $name, ?string $current): string {
     $current = in_array($current, ['+', '-', '%', '-%'], true) ? $current : '+';
-    $labels = ['+' => '+', '-' => '−', '%' => '+%', '-%' => '−%'];
+    $labels = ['+' => '+', '-' => "\u{2212}", '%' => '+%', '-%' => "\u{2212}%"];
 
     return '<span class="op-cycle">'
         . '<button type="button" data-op-cycle title="' . $labels[$current] . '">' . $labels[$current] . '</button>'
@@ -127,7 +137,7 @@ $appliedDiscounts = (array) ($preview['discounts'] ?? []);
 // combination popup, or under the final price for the item; prices.js refreshes
 // whichever [data-price-pipeline] element by selector.
 $discountChip = static fn (array $d): string => '<span class="applied-discount">' . htmlspecialchars($d['name'], ENT_QUOTES, 'UTF-8')
-    . ($d['type'] === 'percentage' ? ' −' . rtrim(rtrim(number_format((float) $d['percent'], 2, '.', ''), '0'), '.') . '%' : '') . '</span>';
+    . ($d['type'] === 'percentage' ? " \u{2212}" . rtrim(rtrim(number_format((float) $d['percent'], 2, '.', ''), '0'), '.') . '%' : '') . '</span>';
 $taxChip = static fn (array $t): string => '<span class="applied-tax">' . htmlspecialchars($t['name'], ENT_QUOTES, 'UTF-8')
     . ' +' . rtrim(rtrim(number_format((float) $t['rate'], 2, '.', ''), '0'), '.') . '%</span>';
 
@@ -145,16 +155,57 @@ foreach ($appliedDiscounts as $pipelineDiscount) {
     $pipelineChips .= ($pipelineDiscount['timing'] ?? 'before_tax') === 'after_tax' ? $discountChip((array) $pipelineDiscount) : '';
 }
 
+// The sentence under the after-discounts figure: the rules applied now, or, once the row carries a sale, the rules the
+// sale replaces and what they would give (a*net + b, never below zero). Each rule as the chips name it: its name, and
+// the rate the engine applied when it has one. prices.js keeps the sentence live from the names kept on the element.
+$ruleNames = implode(', ', array_map(
+    static fn (array $d): string => (string) $d['name'] . ((float) ($d['percent'] ?? 0) > 0 ? " \u{2212}" . rtrim(rtrim(number_format((float) $d['percent'], 2, '.', ''), '0'), '.') . '%' : ''),
+    array_map(static fn ($d): array => (array) $d, $appliedDiscounts),
+));
+// The product's own switch comes first: excluded from every discount rule, whatever the rules say.
+$rulesExcluded = !empty($preview['excluded']);
+$rulesNote = '';
+
+if ($rulesExcluded) {
+    $rulesNote = Text::_('COM_ALFA_PRICES_RULES_EXCLUDED');
+} elseif ($ruleNames !== '') {
+    $rulesNote = ($mode === 'price' && $override !== '' && $value !== '')
+        ? Text::sprintf('COM_ALFA_PRICES_SALE_REPLACES_RULES', $ruleNames, $figure(max(0.0, ((float) $value * $calcA) + $calcB), $decimals))
+        : Text::sprintf('COM_ALFA_PRICES_RULES_APPLIED', $ruleNames);
+}
+
 // Custom discount: the computed other end - Starting pins the net, so show
 // the resulting final (taxes on top); Final pins the gross, show the net.
 $overrideOn = $override !== '' ? $overrideType : '';
 $overrideHint = '';
 
 if ($overrideOn === 'final') {
-    $overrideHint = Text::_('COM_ALFA_PRICES_PRICE') . ': ' . $money((float) $override / max($taxFactor, 0.000001), $netDecimals);
+    $overrideHint = Text::_('COM_ALFA_PRICES_PRICE') . ': ' . $figure((float) $override / max($taxFactor, 0.000001), $netDecimals);
 } elseif ($overrideOn === 'start') {
-    $overrideHint = Text::_('COM_ALFA_PRICES_FINAL') . ': ' . $money((float) $override * $taxFactor, $decimals);
+    $overrideHint = Text::_('COM_ALFA_PRICES_FINAL') . ': ' . $figure((float) $override * $taxFactor, $decimals);
 }
+
+// The discount a sale gives, as a share of the price it replaces: the net price when the sale pins the net, the
+// price with taxes when it pins the final. It fills the percent input and the figure after the amount; the percent
+// input's name and the figure's tip name the price it is taken off. The figure warns when the sale takes more than
+// half the price, or when the sale is above the price (a net sale above the net is what the save refuses). The
+// percent is a helper for typing: the amount is what is stored, so a later change of the price does not move the
+// sale. Without a price to take it off (a pinned final price while the item's tax is not known yet) there is no
+// share, and the name is plain.
+$salePercent = '';
+$salePercentLabel = Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT');
+$salePercentWarns = false;
+
+if (\in_array($overrideOn, ['start', 'final'], true) && $value !== '' && (float) $value > 0 && ($overrideOn === 'start' || $taxKnown)) {
+    $replaced = $overrideOn === 'final' ? (float) $value * $taxFactor : (float) $value;
+    $share = (($replaced - (float) $override) / $replaced) * 100;
+    $salePercent = $typed(number_format($share, 2, '.', ''));
+    $salePercentLabel = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', $figure($replaced, $decimals));
+    $salePercentWarns = $share > 50 || $share < 0;
+}
+
+// The figure after the input typed in: a row opens on the amount, so it shows the percent.
+$saleFigure = $salePercent !== '' ? '= ' . str_replace('.', $decimalSeparator, $salePercent) . '%' : '';
 
 // "After discounts" is the engine's result for the row: a row carrying its own
 // sale is charged the sale, with no regular discount, and a sale below zero is
@@ -165,11 +216,14 @@ $discountedValue = '';
 
 if ($mode === 'price' && $value !== '') {
     $discountedValue = match ($overrideOn) {
-        'final' => $money(max(0.0, (float) $override), $decimals),
-        'start' => $money(max(0.0, (float) $override) * $taxFactor, $decimals),
-        default => $money(max(0.0, ((float) $value * $calcA) + $calcB), $decimals),
+        'final' => $figure(max(0.0, (float) $override), $decimals),
+        'start' => $figure(max(0.0, (float) $override) * $taxFactor, $decimals),
+        default => $figure(max(0.0, ((float) $value * $calcA) + $calcB), $decimals),
     };
 }
+
+// The account the row holds; 0 for any.
+$rowUser = (int) ($row['user_id'] ?? 0);
 
 $selectHtml = static function (string $name, string $id, array $list, $current, string $anyLabel) use ($esc) {
     $current = (string) (int) $current;
@@ -184,23 +238,15 @@ $selectHtml = static function (string $name, string $id, array $list, $current, 
 };
 
 // REAL Joomla calendar fields: clone-safe because prices.js dispatches
-// `joomla:updated` on inserted rows (core's re-init contract).
-$clean = static fn ($value) => (str_starts_with((string) $value, '0000') ? '' : (string) ($value ?? ''));
-
-$calendarForm = new Form('com_alfa.pricerow.' . md5($base), ['control' => $base]);
-$calendarForm->load('<form>
-    <field name="publish_up" type="calendar" showtime="true" format="%Y-%m-%d %H:%M" filter="USER_UTC" hiddenLabel="true" label="COM_ALFA_PRICES_FROM"/>
-    <field name="publish_down" type="calendar" showtime="true" format="%Y-%m-%d %H:%M" filter="USER_UTC" hiddenLabel="true" label="COM_ALFA_PRICES_TO"/>
-</form>');
-$calendarForm->bind([
-    'publish_up' => $clean($row['publish_up'] ?? ''),
-    'publish_down' => $clean($row['publish_down'] ?? ''),
-]);
+// `joomla:updated` on inserted rows (core's re-init contract). The row's period as PriceRowDates declares it: the
+// stored UTC moment shown in the user's time zone, and the same fields read what is posted back.
+$calendarForm = PriceRowDates::form(control: $base, row: $row);
 ?>
 <div class="price-row" data-mode="<?php echo $esc($mode); ?>"
-     data-override="<?php echo $override !== '' ? $esc($overrideType) : ''; ?>"
+     data-override="<?php echo $override !== '' ? $esc($overrideType) : ''; ?>" data-sale-by="amount"
      data-calc-a="<?php echo $esc($calcA); ?>" data-calc-b="<?php echo $esc($calcB); ?>"
      data-tax-factor="<?php echo $esc($taxFactor); ?>" data-decimals="<?php echo $decimals; ?>"
+     data-decimal-separator="<?php echo $esc($decimalSeparator); ?>" data-thousand-separator="<?php echo $esc($thousandSeparator); ?>"
      data-base-net="<?php echo $esc($baseNet); ?>"
      data-base-sale="<?php echo !empty($preview['baseSale']) ? '1' : '0'; ?>">
     <input type="hidden" name="<?php echo $esc($base); ?>[id]" value="<?php echo (int) ($row['id'] ?? 0); ?>">
@@ -289,6 +335,13 @@ $calendarForm->bind([
                 </div>
             </div>
 
+            <!-- The sentence on the rules: which apply now, which the sale replaces, or that the product's own switch
+                 excludes it from every rule. Its own cell, so it shows when no rule reaches the row. -->
+            <div class="price-cell" data-price-rules-note data-rule-names="<?php echo $esc($ruleNames); ?>"
+                 data-rules-excluded="<?php echo $rulesExcluded ? '1' : ''; ?>" <?php echo $rulesNote === '' ? 'hidden' : ''; ?>>
+                <span class="override-hint<?php echo $rulesExcluded ? ' text-warning' : ''; ?>" data-price-rules-text><?php echo $esc($rulesNote); ?></span>
+            </div>
+
             <!-- Custom discount: replaces every regular discount with one
                  fixed price. Segmented: Off / pins the starting (net)
                  price (taxes still apply on top) / pins the final gross
@@ -309,13 +362,37 @@ $calendarForm->bind([
                         <span><?php echo Text::_('COM_ALFA_PRICES_OVERRIDE_FINAL'); ?></span>
                     </label>
                 </div>
-                <!-- A pinned FINAL price is customer-facing money: whole
-                     cents only. The net variant keeps 4-decimal precision. -->
-                <input type="number" step="<?php echo $storedStep; ?>"
-                       name="<?php echo $esc($base); ?>[override_value]" id="<?php echo $esc($idBase . '_override_value'); ?>"
-                       value="<?php echo $esc($override); ?>" class="form-control form-control-sm mt-1"
-                       data-price-override placeholder="-" <?php echo $overrideOn === '' ? 'disabled' : ''; ?>>
-                <div class="override-hint" data-price-override-hint <?php echo $overrideHint === '' ? 'hidden' : ''; ?>><?php echo $esc($overrideHint); ?></div>
+                <!-- The sale, typed as an amount or as a percent off the price it
+                     replaces, on one line as in the variants grid: the cycle button,
+                     right after it the one input it names, then the other figure as
+                     text. The two follow each other on every change. Only the amount
+                     is posted: the percent is a helper, never stored. The input not
+                     typed in is not shown (the row's data-sale-by) and is read-only.
+                     The whole block shows only while the discount is on. -->
+                <div class="sale-by" data-price-sale<?php echo $overrideOn === '' ? ' hidden' : ''; ?>>
+                    <div class="sale-line">
+                        <span class="op-cycle sale-by-cycle">
+                            <button type="button" data-price-sale-by-cycle
+                                    data-label-amount="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT')); ?>"
+                                    data-label-percent="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT')); ?>"
+                                    title="<?php echo $esc(Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT')); ?>"><?php echo Text::_('COM_ALFA_PRICES_SALE_BY_AMOUNT'); ?></button>
+                        </span>
+                        <!-- Posted as typed, to eight places: the save judges it. -->
+                        <input type="number" step="<?php echo $storedStep; ?>"
+                               name="<?php echo $esc($base); ?>[override_value]" id="<?php echo $esc($idBase . '_override_value'); ?>"
+                               value="<?php echo $esc($override); ?>" class="form-control form-control-sm sale-amount"
+                               data-price-override placeholder="-" min="0" <?php echo $overrideOn === '' ? 'disabled' : ''; ?>>
+                        <input type="number" step="0.01" min="0" max="100" id="<?php echo $esc($idBase . '_sale_percent'); ?>"
+                               value="<?php echo $esc($salePercent); ?>" class="form-control form-control-sm sale-percent"
+                               aria-label="<?php echo $esc($salePercentLabel); ?>" data-price-sale-percent placeholder="-" readonly>
+                        <output class="sale-figure" for="<?php echo $esc($idBase . '_override_value ' . $idBase . '_sale_percent'); ?>"
+                                title="<?php echo $esc($salePercentLabel); ?>"<?php echo $salePercentWarns ? ' data-warns' : ''; ?> data-price-sale-figure><?php echo $esc($saleFigure); ?></output>
+                    </div>
+                    <div class="override-hint" data-price-override-hint <?php echo $overrideHint === '' ? 'hidden' : ''; ?>><?php echo $esc($overrideHint); ?></div>
+                    <div class="override-hint" data-price-sale-by-hint hidden><?php echo Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT_HINT'); ?></div>
+                    <?php // A sale below zero, more than 100% off: said here, and refused by the save. ?>
+                    <div class="override-hint text-danger" data-price-sale-limit <?php echo $salePercent !== '' && (float) $salePercent > 100 ? '' : 'hidden'; ?>><?php echo Text::_('COM_ALFA_PRICES_SALE_LIMIT'); ?></div>
+                </div>
             </div>
 
         </div>
@@ -362,7 +439,14 @@ $calendarForm->bind([
             </div>
             <div class="price-inline">
                 <label for="<?php echo $esc($idBase . '_user_id'); ?>"><?php echo Text::_('COM_ALFA_PRICES_USER'); ?></label>
-                <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $options['users'], $row['user_id'] ?? 0, Text::_('COM_ALFA_PRICES_ANY')); ?>
+                <?php // Joomla's fancy select searching the accounts as typed, a page at a time (AccountSearch, users.search),
+                      // never every account of the site; it offers the account the row holds, named. A search refused
+                      // (the page outlived the session) says why under it (data-alfa-search, com_alfa.prices loads it). ?>
+                <joomla-field-fancy-select remote-search data-alfa-search term-key="like" min-term-length="<?php echo AccountSearch::MIN_TERM; ?>"
+                                           url="<?php echo $esc(AccountSearch::url()); ?>"
+                                           search-placeholder="<?php echo $esc(Text::sprintf('COM_ALFA_PRICES_USER_SEARCH', AccountSearch::MIN_TERM)); ?>">
+                    <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $rowUser > 0 ? [$rowUser => $options['users'][$rowUser] ?? Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $rowUser)] : [], $rowUser, Text::_('COM_ALFA_PRICES_ANY')); ?>
+                </joomla-field-fancy-select>
             </div>
         </div>
     </div>

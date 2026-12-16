@@ -17,19 +17,26 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemViewEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\Surfaces;
 use Alfa\Component\Alfa\Administrator\Event\Items\ItemDisplayEvent;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper as AdminAlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Site\Helper\ItemField;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Helper\ReadOnlyFields;
-use Alfa\Component\Alfa\Site\Helper\SaleTag;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
+use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder;
 use Alfa\Component\Alfa\Site\Service\Pricing;
 use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
@@ -69,7 +76,7 @@ class ItemModel extends BaseItemModel
         $app = Factory::getApplication();
 
         // Get the item ID from the request
-        $id = RequestScalar::int($app->input, 'id', 0);
+        $id = RequestScalar::int($app->getInput(), 'id', 0);
         $this->setState('item.id', $id);
     }
 
@@ -106,17 +113,30 @@ class ItemModel extends BaseItemModel
                 ->where($db->quoteName('a.id') . ' = :pk')
                 ->bind(':pk', $pk, ParameterType::INTEGER);
 
+            // A draft, and a product whose categories are all unpublished, render for whoever may edit products:
+            // the preview from the back office, while the listings and the search keep showing what a visitor sees.
+            $editor = AdminAlfaHelper::can(section: 'items', action: 'edit');
+
             // A restricted product must be PRIVATE, not merely unlisted: without this
-            // its own URL still served it to anyone who had the link.
-            (new CatalogAccessPolicy())->applyToItems($query, 'a');
+            // its own URL still served it to anyone who had the link. Judged for the
+            // model's visitor: the identity on a page, the visitor a section's Try on a
+            // product sets. A product none of whose categories opens to him is refused
+            // too, as the listing hides it (Products of an unpublished category); for an
+            // editor the categories' states are not asked, who may see them still is.
+            $this->accessPolicy()->applyToItems(
+                $query,
+                'a',
+                $editor ? CatalogAccessPolicy::CATEGORIES_ANY_STATE : CatalogAccessPolicy::CATEGORIES_PUBLISHED,
+            );
 
             // Published state + active publish window: a draft, scheduled or expired
             // product must 404 by direct URL, exactly as the listing hides it. Empty
             // dates are stored NULL. The moment is the shared UTC clock (see
             // ActiveDateCondition::now()), never the DB's local-time NOW().
             $now = $db->quote(Pricing\ActiveDateCondition::now());
+            $states = $editor ? '(0, 1)' : '(1)';
 
-            $query->where($db->quoteName('a.state') . ' = 1')
+            $query->where($db->quoteName('a.state') . ' IN ' . $states)
                 ->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= ' . $now . ')')
                 ->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= ' . $now . ')');
 
@@ -142,11 +162,11 @@ class ItemModel extends BaseItemModel
             $settings = AlfaHelper::getGeneralSettings();
 
             if ($data->stock_action == -1) {
-                $data->stock_action = $settings->get('stock_action');
-                $data->stock_low_message = $settings->get('stock_low_message');
-                $data->stock_zero_message = $settings->get('stock_zero_message');
+                $data->stock_action = $settings->get('stock_action', 0);
             }
 
+            // The product's own stock messages, else the shop's: the stock action decides what the page does at no
+            // stock, not which text it shows.
             if (empty($data->stock_low_message)) {
                 $data->stock_low_message = $settings->get('stock_low_message');
             }
@@ -198,6 +218,22 @@ class ItemModel extends BaseItemModel
             $data->combinations = $fieldData->combinations;
             $data->informational = $fieldData->informational;
 
+            // The shipping and payment lists of the product and its combinations (ItemMethods), for its page and for a
+            // cart line of it.
+            foreach (MethodKind::cases() as $kind) {
+                $data->{$kind->scopeProperty()} = ItemMethods::forItems($this->getDatabase(), $kind, [$pk])[$pk] ?? null;
+            }
+
+            // The page sections the visitor is shown on the product's page now: those its categories admit, whose
+            // access level is one of the visitor's and whose publishing dates hold the moment, read once per request
+            // whatever their dates and levels; the next moment one of them begins or ends, which the page's caching
+            // follows; and the product's own sections, title and body in the page's language (PageSections draws them).
+            $levels = array_map('intval', $user->getAuthorisedViewLevels());
+            $moment = Pricing\ActiveDateCondition::now();
+            $data->pageSections = PageSectionRecords::forItem(db: $this->getDatabase(), categoryIds: array_keys($data->categories), levels: $levels, now: $moment);
+            $data->pageSectionsChangeAt = PageSectionRecords::nextChange(db: $this->getDatabase(), categoryIds: array_keys($data->categories), levels: $levels, now: $moment);
+            $data->sections = ItemSections::forDisplay($this->getDatabase(), $pk);
+
             // Item gallery: the fallback the variant overlay may replace.
             $data->medias = MediaHelper::getMediaData(origin: 'item', itemIDs: $pk);
 
@@ -229,11 +265,11 @@ class ItemModel extends BaseItemModel
                 $data->editLine = $editLine; // wrapper: "Update" + hidden edit_line
             }
 
-            // Catalogue only (2.2.2): the storefront sells nothing, so no price is computed and the item says so; every
+            // Catalogue only: the storefront sells nothing, so no price is computed and the item says so; every
             // template reads $data->sellsOnline, never a view (the cards carry it too).
             $data->sellsOnline = ShopMode::sellsOnline();
 
-            // The quantity the page opens with (2.2.2): the product's minimum, as a listing card prices it, or the quantity
+            // The quantity the page opens with: the product's minimum, as a listing card prices it, or the quantity
             // the request states (recalculate() sets it), never under the minimum. The item says it ($data->pricedQuantity)
             // for a caller that draws beside the price (recalculate()'s stock line).
             $opening = Pricing\PricingIntent::catalog()->getQuantityForItem($data);
@@ -279,27 +315,22 @@ class ItemModel extends BaseItemModel
             // one that stays conditional.
             $this->buildBuyUrls($data);
 
-            // Get payment and shipment methods, for the groups the visitor is
-            // priced with: the product page lists what the cart will offer.
-            $categoryIDs = empty($data->categories) ? [] : array_keys($data->categories);
-            $manufacturerIDs = empty($data->manufacturers) ? [] : array_keys($data->manufacturers);
+            // Get payment and shipment methods, for the groups the visitor is priced with: the product page lists what
+            // the cart will offer, the product being the one line of the methods' scope (its page shows the shipping
+            // methods it ships with). Every method that applies, as the REST resource states them; the page's view
+            // keeps the block's in these lists, and the codes of its texts choose among them all
+            // (ProductMethods::of()).
             $customerGroups = Pricing\PriceContext::customerGroups(customer: $user);
 
-            $data->payment_methods = AlfaHelper::getFilteredMethods(
-                categories:    $categoryIDs,
-                manufacturers: $manufacturerIDs,
-                usergroups:    $customerGroups,
-                userId:        $user->id,
-                baseTable:     'payment',
-            );
+            foreach (['payment', 'shipment'] as $kind) {
+                $data->{$kind . '_methods'} = ProductMethods::judge(item: $data, kind: $kind, groups: $customerGroups, userId: (int) $user->id);
+            }
 
-            $data->shipment_methods = AlfaHelper::getFilteredMethods(
-                categories:    $categoryIDs,
-                manufacturers: $manufacturerIDs,
-                usergroups:    $customerGroups,
-                userId:        $user->id,
-                baseTable:     'shipment',
-            );
+            // The labels the product carries (Labels::carried()): the New label, the shop's labels ticked for it, its
+            // own labels between their dates. One Not shown automatically on the product page is among them, drawn
+            // nowhere by itself, for an override to print from $this->item->labels. Read whether or not the page draws
+            // them: the REST resource states the ones the page shows.
+            $data->labels = Labels::carried(item: $data);
 
             // Field display surfaces (selectors + cart slot). Opt-out via
             // setState('plugin.layouts', false) for data-only consumers (cart,
@@ -308,6 +339,16 @@ class ItemModel extends BaseItemModel
             if ($this->getState('plugin.layouts', true)) {
                 $this->dispatchFieldSurfaces($data);
             }
+
+            // The fields as a template reads them: by number, each with its label, the values the item carries and
+            // render(); every property of the definition stays on the entry.
+            $byId = [];
+
+            foreach ((array) $data->fields as $field) {
+                $byId[(int) $field->id] = ItemField::of($field, $data);
+            }
+
+            $data->fields = $byId;
 
             $this->_item[$pk] = $data;
         }
@@ -322,8 +363,8 @@ class ItemModel extends BaseItemModel
      * listing card does the same in ItemsModel via onItemListPrepare; this is the
      * product-page (onItemView) twin. A plain field's handler is a no-op. The
      * cart region and its children are kept here, changed only from the setters
-     * of a field event that succeeded, and handed to the item after each field
-     * (2.2.2): a write to $item->cart or $item->cartChildren from onItemView is not
+     * of a field event that succeeded, and handed to the item after each field:
+     * a write to $item->cart or $item->cartChildren from onItemView is not
      * kept, and a plugin that throws loses what it set.
      *
      * @param object $item The loaded item (carries ->fields).
@@ -332,7 +373,7 @@ class ItemModel extends BaseItemModel
      */
     protected function dispatchFieldSurfaces(object $item): void
     {
-        // A product with no price applying offers no add to cart (2.2.2): core's main slot is no layout, which the
+        // A product with no price applying offers no add to cart: core's main slot is no layout, which the
         // wrapper renders as nothing. One priced from a larger quantity keeps it, and the cart says from which quantity.
         // A field plugin that sets its own slot decides for itself, and the cart refuses the add in any case.
         $cart = [
@@ -345,8 +386,8 @@ class ItemModel extends BaseItemModel
         $item->cart = $cart;
         $item->cartChildren = $cartChildren;
 
-        // The page's surfaces are collected here and handed to the item as a read-only map after each contribution
-        // (2.2.1): a plugin holding the item reads what the others contributed and cannot change it.
+        // The page's surfaces are collected here and handed to the item as a read-only map after each contribution:
+        // a plugin holding the item reads what the others contributed and cannot change it.
         $slots = [];
         $item->surfaces = new SurfaceMap();
 
@@ -355,7 +396,7 @@ class ItemModel extends BaseItemModel
         // engine then owns every live toggle from the identical rule + state.
         $showonBag = StateBagBuilder::fromItem($item);
 
-        // Each field's own plugin, through the plugin helper (2.2.0, mode B): booted through Joomla's list (a disabled
+        // Each field's own plugin, through the plugin helper (targeted): booted through Joomla's list (a disabled
         // or missing one, or another family's, takes no part), asked only when it declares the hook.
         $plugins = AlfaPluginHelper::get();
 
@@ -377,10 +418,10 @@ class ItemModel extends BaseItemModel
                 'selections' => $item->fieldSelections ?? [],
             ]);
 
-            // Isolated (2.2.1): a plugin whose handler throws loses this field's part, logged once, and the
+            // Isolated: a plugin whose handler throws loses this field's part, logged once, and the
             // product page renders without it.
-            if (!$plugins->dispatchToIsolated($plugin, $event, 'the field ' . ($field->field_name ?? '') . ' (#' . (int) $field->id . ') on the product page')) {
-                // What the failed plugin wrote on the item's cart is not kept (2.2.2).
+            if (!$plugins->dispatchToIsolated($plugin, $event, 'the field #' . (int) $field->id . ' on the product page')) {
+                // What the failed plugin wrote on the item's cart is not kept.
                 $item->cart = $cart;
                 $item->cartChildren = $cartChildren;
 
@@ -391,7 +432,7 @@ class ItemModel extends BaseItemModel
             // combination role (variant->sel[]/item, option->opt[]/price). Loud in dev.
             Surfaces::assertSelectorRole(
                 $event->getSurfaces(),
-                \in_array((int) $field->id, $item->variant?->variantFieldIds ?? [], true),
+                \in_array((int) $field->id, $item->variant->variantFieldIds ?? [], true),
                 (int) $field->id,
                 (string) $field->type,
             );
@@ -416,26 +457,25 @@ class ItemModel extends BaseItemModel
                 ];
             }
 
-            // Handed after each field (2.2.2): what a plugin wrote on the item's cart outside the setters is not kept.
+            // Handed after each field: what a plugin wrote on the item's cart outside the setters is not kept.
             $item->cart = $cart;
             $item->cartChildren = $cartChildren;
 
             // Aggregate this field's surfaces onto the page slot map (insertion
-            // order). Legacy setLayout() bridges to BuyForm; showon rides along.
+            // order); showon rides along.
             Surfaces::appendTo(
                 $slots,
                 $event,
                 'alfa-item-fields',
                 (string) $field->type,
-                ItemSurface::BuyForm->value,
                 Surfaces::showonAttr($field) . InitialState::hiddenAttr($field, $showonBag),
                 field: $field,
             );
             $item->surfaces = new SurfaceMap($slots);
         }
 
-        // Feature plugins (onItemDisplay, 2.2.0): one event on the shared dispatcher after the
-        // field surfaces (mode A, a display phase, isolated), so their contributions land on
+        // Feature plugins (onItemDisplay): one event on the shared dispatcher after the
+        // field surfaces (broadcast, a display phase, isolated), so their contributions land on
         // the same slot map, each owner defaulted to the plugin it names.
         $plugins = AlfaPluginHelper::get();
         $plugins->importGroup('alfa');
@@ -444,19 +484,21 @@ class ItemModel extends BaseItemModel
         $displayEvent->harvestInto($slots);
         $item->surfaces = new SurfaceMap($slots);
 
-        // Sale-tag badges: a flagged discount's name onto the product-page slots.
+        // The labels and the sale tags onto the product-page slots (Labels), one stack per slot and corner.
         // Appended AFTER the surface reset above and once the price/discounts are
         // known (set by resolveAndPrice before this runs).
-        SaleTag::contribute($item, false);
+        Labels::contribute(item: $item, isListing: false);
 
-        // Catalogue only (2.2.2), core's last word, after every pass that can change the buy area (the field events, the
-        // feature plugins, the badges): the buy form's slots hold only plain read-only lists of the fields that drew a
-        // surface there, whoever else contributed to them, and the cart main slot is none, whatever a plugin set.
+        // Catalogue only, core's last word, after every pass that can change the buy area (the field events, the
+        // feature plugins, the badges): the buy form's slots lose what anyone contributed to them but the informational
+        // fields, each field the customer chooses that drew a surface there is a plain read-only row of the
+        // Specifications section, and the cart main slot is none, whatever a plugin set.
         if (!($item->sellsOnline ?? true)) {
             $slots = ReadOnlyFields::replace(
                 slots: $item->surfaces instanceof SurfaceMap ? $item->surfaces->toArray() : (array) ($item->surfaces ?? []),
                 fields: (array) $item->fields,
-                buySlots: [ItemSurface::BuyForm->value, ItemSurface::NearAddToCart->value],
+                buySlots: [ItemSurface::BuyForm->value, ItemSurface::NearAddToCart->value, ItemSurface::Manual->value],
+                into: ItemSurface::SpecificationsSection->value,
             );
             $item->cart = ReadOnlyFields::NO_CART;
             $item->surfaces = new SurfaceMap($slots);
@@ -476,7 +518,7 @@ class ItemModel extends BaseItemModel
     {
         // The form's action, always: without it the buy form posts to the current page and a
         // shopper without JavaScript adds nothing at all.
-        $data->addToCartUrl = Route::_('index.php?option=com_alfa&task=cart.addToCart');
+        $data->addToCartUrl = Route::_('index.php?option=com_alfa&task=cart.addToCart', false);
 
         // Empty unless there is something to re-render: the template always prints it as the
         // buy form's data-action, and variant.js reads an empty one as nothing to reload.
@@ -507,6 +549,19 @@ class ItemModel extends BaseItemModel
     }
 
     /**
+     * The catalogue's access lists as they admit the model's visitor ({@see self::getCurrentUser()}): the identity of the
+     * request on a page, or the visitor a page section's Try on a product reads the page for.
+     *
+     * @since  3.0.0
+     */
+    private function accessPolicy(): CatalogAccessPolicy
+    {
+        $user = $this->getCurrentUser();
+
+        return new CatalogAccessPolicy(userId: (int) $user->id, groups: array_map('intval', $user->getAuthorisedGroups()));
+    }
+
+    /**
      * Get item categories
      *
      * @param int $pk Item ID
@@ -534,7 +589,7 @@ class ItemModel extends BaseItemModel
         // deliberately does not hide the products inside it, so a public product can
         // legitimately sit under one, and this strip would then publish its name,
         // link and image to everyone who can see that product.
-        (new CatalogAccessPolicy())->applyToCategories($query, 'c');
+        $this->accessPolicy()->applyToCategories($query, 'c');
 
         // Resolve the category name in the active language from the per-language tables.
         MultilingualHelper::addMultilingualJoinToQuery(

@@ -15,10 +15,17 @@
  * Row actions are TOUR-FIRST: while the row's guided tour exists and this user has not
  * completed/skipped it, the primary action starts the tour ("Show me how", the core
  * `button-start-guidedtour` API) and the deep link demotes to "just take me there";
- * afterwards they flip. No tour in the DB (they ship in a later slice) -> plain CTA.
+ * afterwards they flip. No tour in the DB -> plain CTA.
  * Styling: setup-dashboard.css.
  *
- * @var array $displayData  ['status'       => array (SetupHelper::evaluate() shape),
+ * Above the steps, where the kept checklist stands: checked when (and how long ago), checking
+ * now, waiting for a start ahead (said with when), out of date since a change, or failed with its
+ * reason. While a run is on the card carries data-checking, and the script asks for the card again
+ * until the run ends, from the start of one that waits for it (data-starts-in); the refresh button
+ * owes a run due now ("Check again").
+ *
+ * @var array $displayData  ['status'       => array (SetupHelper::status() shape),
+ *                           'stored'       => array (SetupChecklistStore::status(): the kept checklist's state),
  *                           'tours'        => array<uid, {id:int, seen:bool}>,
  *                           'state'        => 'open'|'collapsed',
  *                           'canProvision' => bool: may this viewer run a row's one-click fix]
@@ -26,6 +33,9 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -94,8 +104,26 @@ foreach ($status['checks'] ?? [] as $row) {
 
 $tiers['ignored'] = $ignored;
 $ignoredCount = \count($ignored['rows']);
+
+// Where the kept checklist stands, in one line: checking now, failed, out of date since a change, or checked when.
+$stored = (array) ($displayData['stored'] ?? []);
+$storedState = (string) ($stored['state'] ?? StoredResult::STATE_NEVER);
+$checking = $storedState === StoredResult::STATE_RUNNING;
+// A run waiting for a start ahead (a burst of saves gathered into one) is never said to check: it says when it starts,
+// and the card is asked for again from that start, a second after it.
+$startsAt = StoredResult::startsAt(status: $stored);
+$startsIn = $startsAt === null ? 0 : (StoredMoment::secondsUntil(utc: $startsAt) + 1) * 1000;
+$keptAt = (string) ($stored['summary']['finished_at'] ?? '');
+// Its moments as every stored line says them: how long ago, then when (StoredMoment).
+$storedLine = match ($storedState) {
+    StoredResult::STATE_RUNNING => $startsAt !== null ? Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: $startsAt)) : Text::_('COM_ALFA_SETUP_CARD_CHECKING'),
+    StoredResult::STATE_FAILED => Text::sprintf('COM_ALFA_STORED_STATE_FAILED', htmlspecialchars((string) ($stored['failure'] ?? ''), ENT_QUOTES, 'UTF-8')),
+    StoredResult::STATE_STALE => Text::sprintf('COM_ALFA_STORED_STATE_STALE', StoredMoment::when(utc: (string) ($stored['stale_since'] ?? ''))),
+    StoredResult::STATE_NEVER => Text::_('COM_ALFA_STORED_STATE_NEVER'),
+    default => Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $keptAt)),
+};
 ?>
-<section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>">
+<section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>" data-checking="<?php echo $checking ? '1' : '0'; ?>" data-starts-in="<?php echo $startsIn; ?>">
 
     <header class="setup-head">
         <div class="setup-headline">
@@ -108,6 +136,7 @@ $ignoredCount = \count($ignored['rows']);
             <?php if ($ignoredCount > 0) : ?>
                 <span class="setup-ignored-text"><?php echo Text::sprintf('COM_ALFA_SETUP_CARD_IGNORED', $ignoredCount); ?></span>
             <?php endif; ?>
+            <span class="setup-checked-text" data-region="checked" data-stored-state="<?php echo $storedState; ?>"><?php echo $storedLine; ?></span>
         </div>
         <div class="setup-progress" role="progressbar" aria-valuenow="<?php echo $percent; ?>" aria-valuemin="0" aria-valuemax="100">
             <span class="setup-progress-fill" style="width: <?php echo $percent; ?>%"></span>
@@ -172,7 +201,8 @@ $ignoredCount = \count($ignored['rows']);
                                 <span class="setup-item-tier"><?php echo Text::_('COM_ALFA_SETUP_TIER_' . strtoupper((string) ($row['tier'] ?? ''))); ?></span>
                             <?php endif; ?>
                             <?php if (!$isPass && (string) ($row['reason'] ?? '') !== '') : ?>
-                                <?php $reasonArgs = array_map(static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'), (array) ($row['reason_args'] ?? [])); ?>
+                                <?php // Each value as the job kept it: plain text, or a core text's parameter said in the reader's language. ?>
+                                <?php $reasonArgs = array_map(static fn ($value): string => htmlspecialchars(NotificationText::readParameter($value), ENT_QUOTES, 'UTF-8'), (array) ($row['reason_args'] ?? [])); ?>
                                 <span class="setup-item-reason"><?php echo $reasonArgs === [] ? Text::_((string) $row['reason']) : Text::sprintf((string) $row['reason'], ...$reasonArgs); ?></span>
                             <?php endif; ?>
                             <?php if ((string) ($row['note'] ?? '') !== '') : ?>
@@ -207,7 +237,7 @@ $ignoredCount = \count($ignored['rows']);
                                                     data-provision-answer="<?php echo htmlspecialchars((string) $choice['name'], ENT_QUOTES, 'UTF-8'); ?>"
                                                     title="<?php echo htmlspecialchars(Text::_((string) $choice['label']), ENT_QUOTES, 'UTF-8'); ?>">
                                                 <?php foreach ($choice['options'] as $value => $text) : ?>
-                                                    <option value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); ?></option>
+                                                    <option value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(NotificationText::readParameter($text), ENT_QUOTES, 'UTF-8'); ?></option>
                                                 <?php endforeach; ?>
                                             </select>
                                         </label>

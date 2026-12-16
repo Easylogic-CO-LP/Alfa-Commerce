@@ -13,11 +13,13 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\DisplayController;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 use Alfa\Component\Alfa\Administrator\Helper\IntegrityHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
@@ -51,6 +53,8 @@ class Dispatcher extends ComponentDispatcher
      */
     public function dispatch()
     {
+        $app = WebApp::of($this->app);
+
         // Refused before any housekeeping below runs for a request that will not be served.
         // parent::dispatch() asks again; the answer is the same.
         $this->checkAccess();
@@ -61,9 +65,9 @@ class Dispatcher extends ComponentDispatcher
             if (!$this->isMaintenanceRequest()) {
                 if (
                     RequestScalar::cmd($this->input, 'format', 'html') === 'html'
-                    && FactoryReset::permitted(user: $this->app->getIdentity())
+                    && FactoryReset::permitted(user: $app->getIdentity())
                 ) {
-                    $this->app->redirect(Route::_('index.php?option=com_alfa&view=cleardata', false));
+                    $app->redirect(Route::_('index.php?option=com_alfa&view=cleardata', false));
 
                     return;
                 }
@@ -79,9 +83,19 @@ class Dispatcher extends ComponentDispatcher
         // Said on every Alfa administrator page while plg_system_alfasync is off: nothing of it runs then.
         $this->warnSyncPluginOff();
 
+        // The words of the administrator's own popup (in place of the browser's confirm() and alert()), on every Alfa
+        // administrator page, for any script that asks through it; and the sentence a script says where the person
+        // acted when an endpoint's answer cannot be read at all (media/js/admin/refusal.js); and the loader's name, which
+        // a screen reader says while it turns (media/js/admin/alfa-core-loader.js, on many screens and fields).
+        if ($app->isClient('administrator') && RequestScalar::cmd($this->input, 'format', 'html') === 'html') {
+            Dialogs::strings();
+            Text::script('COM_ALFA_ANSWER_UNREADABLE');
+            Text::script('COM_ALFA_LOADING');
+        }
+
         // Register the item-fields plugins' getSubscribedEvents maps (their ambient
         // events: onBeforeRender, onBeforeCompileHead, ...) with the shared
-        // dispatcher through the plugin helper (2.2.0), on every com_alfa admin page.
+        // dispatcher through the plugin helper, on every com_alfa admin page.
         AlfaPluginHelper::get()->importGroup('alfa-item-fields');
 
         // Override-proof tamper banner: when the last integrity sync recorded a real
@@ -97,7 +111,7 @@ class Dispatcher extends ComponentDispatcher
                 // No language string (can't be silenced by a language override): the text is
                 // character-encoded in IntegrityHelper, a signed source (which is checked), and
                 // worded from the counts recorded with the same verdict as the notification.
-                $this->app->enqueueMessage(
+                $app->enqueueMessage(
                     IntegrityHelper::alarmText(summary: IntegrityHelper::recordedSummary()),
                     'error',
                 );
@@ -106,14 +120,14 @@ class Dispatcher extends ComponentDispatcher
             // Never let the tamper banner break the page.
         }
 
-        // Ambient setup tick: serve the CACHED checklist verdict (recompute at most
-        // once per TTL), which is also what pushes/clears the `alfa.setup`
-        // notification on a real transition. A cache hit costs one read. Admin only:
+        // Ambient setup tick: one read of the KEPT checklist, owing its first run when
+        // none was kept; the checklist's job judges the steps and pushes/clears the
+        // `alfa.setup` notification on a real transition, never a page. Admin only:
         // this dispatcher serves the storefront too, and shoppers must never pay for
         // (or trigger) admin housekeeping.
         try {
             if (
-                $this->app->isClient('administrator')
+                $app->isClient('administrator')
                 && RequestScalar::cmd($this->input, 'format', 'html') === 'html'
             ) {
                 SetupHelper::sync();
@@ -132,7 +146,7 @@ class Dispatcher extends ComponentDispatcher
             $task = strtolower(RequestScalar::cmd($this->input, 'task'));
 
             if (
-                $this->app->isClient('administrator')
+                $app->isClient('administrator')
                 && RequestScalar::cmd($this->input, 'format', 'html') === 'html'
                 && ($task === '' || $task === 'display' || str_ends_with($task, '.display'))
                 && StoreProtection::isOn()
@@ -143,7 +157,7 @@ class Dispatcher extends ComponentDispatcher
                 $warning = $protection->warning($result);
 
                 if ($warning !== null) {
-                    $this->app->enqueueMessage($warning, $result->state === StoreProtection::STATE_EXPOSED ? 'error' : 'warning');
+                    $app->enqueueMessage($warning, $result->state === StoreProtection::STATE_EXPOSED ? 'error' : 'warning');
                 }
             }
         } catch (Throwable) {
@@ -155,11 +169,11 @@ class Dispatcher extends ComponentDispatcher
         // core tours plugin is there to run tours at all.
         try {
             if (
-                $this->app->isClient('administrator')
+                $app->isClient('administrator')
                 && RequestScalar::cmd($this->input, 'format', 'html') === 'html'
                 && AlfaPluginHelper::get()->isAvailable(PluginId::from('system', 'guidedtours'))
             ) {
-                TourHelper::attachGrammar($this->app->getDocument());
+                TourHelper::attachGrammar($app->getDocument());
             }
         } catch (Throwable) {
             // Never let tour polish break the page.
@@ -176,7 +190,7 @@ class Dispatcher extends ComponentDispatcher
      * pages and modules that show a visitor's own data keep themselves out of the page cache without it). The link to
      * the plugin is offered only to a user who may manage plugins. Cost on every Alfa administrator HTML page: one
      * indexed read of the plugin's extension row (SyncPluginState::read(); the guest's view levels are read once per
-     * request), besides the checklist's own read of the same row through SetupHelper::sync(); one more read, of the
+     * request), besides the checklist's own read of its kept summary through SetupHelper::sync(); one more read, of the
      * plugin's id, only when a warning is shown.
      *
      * @since  2.1.2

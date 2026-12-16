@@ -10,21 +10,22 @@
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 
-// Get a database connection.
+// The Products list's batch of manufacturers: what to do with them (Add, Remove, Replace: batch.action, as the
+// categories), and the manufacturers a new choice may take, by the one rule of the record pickers (RecordPickerPolicy),
+// an unpublished one marked; a replace keeps an archived or trashed one a product holds.
 $db = Factory::getContainer()->get('DatabaseDriver');
+$query = $db->getQuery(true)
+    ->select($db->quoteName(['a.id', 'a.state']))
+    ->from($db->quoteName('#__alfa_manufacturers', 'a'))
+    ->order($db->quoteName('name') . ' ASC');
 
-// Create a new query object.
-$query = $db->getQuery(true);
-
-// Select the id; the translatable name is resolved in the active language
-// from the per-language tables (name no longer lives in the main table).
-$query->select($db->quoteName('a.id'))
-    ->from($db->quoteName('#__alfa_manufacturers', 'a'));
-
+// The name in the active language, from the per-language tables.
 MultilingualHelper::addMultilingualJoinToQuery(
     query:             $query,
     mainAlias:         'a',
@@ -34,40 +35,41 @@ MultilingualHelper::addMultilingualJoinToQuery(
     fields:            ['name'],
 );
 
-// Set the query and load the result.
-$db->setQuery($query);
+$options = [];
 
-// Load the result as an associative array.
-$manufacturers = $db->loadAssocList();
+foreach ($db->setQuery($query)->loadAssocList() ?: [] as $manufacturer) {
+    $reason = RecordPickerPolicy::stateReason(state: (int) $manufacturer['state']);
 
-// Create options array for the select list
-$options = array();
-foreach ($manufacturers as $manufacturer) {
-    $options[] = HTMLHelper::_('select.option', $manufacturer['id'], $manufacturer['name']);
+    if (RecordPickerPolicy::offered($reason)) {
+        $options[] = HTMLHelper::_('select.option', $manufacturer['id'], RecordPickerPolicy::label(text: (string) $manufacturer['name'], reason: $reason));
+    }
 }
 
 Factory::getApplication()->getDocument()->getWebAssetManager()
     ->usePreset('choicesjs')
     ->useScript('webcomponent.field-fancy-select');
 
-// Create the select list
+// What to do with them (the categories' own control: batch.action), then the manufacturers.
 ?>
+<?php echo LayoutHelper::render('batch.action', ['field' => 'manufacturer_action', 'id' => 'batch-manufacturer-action', 'desc' => 'COM_ALFA_BATCH_MANUFACTURER_ACTION_DESC'], '', ['component' => 'com_alfa', 'client' => 1]); ?>
 
-<label id="batch-manufacturer-lbl" for="batch-manufacturer-id">
-    <?php echo Text::_('COM_ALFA_BATCH_MANUFACTURER_LABEL'); ?>
-</label>
-
-<joomla-field-fancy-select>
-    <?php echo HTMLHelper::_(
-    'select.genericlist',
-    $options,
-    'batch[manufacturer_id][]',
-    array(
-        // The select's id is given as genericlist's own option: an id inside list.attr loses to the one it writes.
-        'id' => 'batch-manufacturer-id',
-        'list.attr' => 'class="form-select" multiple data-placeholder="' . htmlspecialchars(Text::_('COM_ALFA_BATCH_MANUFACTURER_PLACEHOLDER'), ENT_QUOTES, 'UTF-8') . '"',
-        'list.select' => ''
-    ),
-);
-?>
-</joomla-field-fancy-select>
+<div class="control-group">
+    <div class="control-label">
+        <label id="batch-manufacturer-lbl" for="batch-manufacturer-id"><?php echo Text::_('COM_ALFA_BATCH_MANUFACTURER_LABEL'); ?></label>
+    </div>
+    <div class="controls">
+        <joomla-field-fancy-select>
+            <?php echo HTMLHelper::_(
+                'select.genericlist',
+                $options,
+                'batch[manufacturer_id][]',
+                [
+                    // The select's id is given as genericlist's own option: an id inside list.attr loses to the one it writes.
+                    'id' => 'batch-manufacturer-id',
+                    'list.attr' => 'class="form-select" multiple data-placeholder="' . htmlspecialchars(Text::_('COM_ALFA_BATCH_MANUFACTURER_PLACEHOLDER'), ENT_QUOTES, 'UTF-8') . '"',
+                    'list.select' => '',
+                ],
+            ); ?>
+        </joomla-field-fancy-select>
+    </div>
+</div>

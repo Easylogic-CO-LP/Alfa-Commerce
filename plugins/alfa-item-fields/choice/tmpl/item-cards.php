@@ -3,7 +3,7 @@
 /**
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
- * @copyright  (C) 2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * Choice field - item-page selector, CARDS mode: a big tappable card per value
@@ -24,6 +24,7 @@
 
 use Alfa\Component\Alfa\Site\Service\Facet\MediaStyle;
 use Alfa\Plugin\AlfaItemFields\Choice\Color\ChoiceColors;
+use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
 
@@ -79,11 +80,16 @@ $mediaStyleOf = static function (object $value): string {
                    title="<?php echo $esc($value->display_name); ?>">
                 <input type="radio" name="<?php echo $esc($inputName); ?>"
                        value="<?php echo $vid; ?>" class="variant-card-input" data-item-reload="<?php echo $esc($reloadScope); ?>"
+                    <?php // Out of stock is said, not only drawn struck through.?>
+                    <?php echo $isAvailable && !$isInStock ? 'aria-label="' . $esc(Text::sprintf('PLG_ALFA_ITEM_FIELDS_CHOICE_OUT_OF_STOCK_OF', $value->display_name)) . '"' : ''; ?>
                     <?php echo $selected === $vid ? 'checked' : ''; ?>
                     <?php echo $isAvailable ? '' : 'disabled'; ?>>
                 <span class="variant-card-media"<?php echo $mediaStyle; ?>>
                     <?php if ($safeImage !== '') : ?>
-                        <img src="<?php echo $esc($safeImage); ?>" alt="" loading="lazy">
+                        <?php // The swatch image has no description of its own: the value's name says what it shows. The
+                              // name follows in the card, so the image is kept out of the accessibility tree and the
+                              // choice is announced once.?>
+                        <img src="<?php echo $esc($safeImage); ?>" alt="<?php echo $esc($value->display_name); ?>" aria-hidden="true" loading="lazy">
                     <?php endif; ?>
                 </span>
                 <span class="variant-card-name"><?php echo $esc($value->display_name); ?></span>

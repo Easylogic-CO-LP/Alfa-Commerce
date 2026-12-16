@@ -14,11 +14,18 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
-use Alfa\Component\Alfa\Administrator\Service\Place\PlaceSeed;
+use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataset;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceDataUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -35,7 +42,15 @@ use Throwable;
 class PlaceModel extends AlfaAdminModel
 {
     /**
-     * How many products the warning of a deleted place names before it counts the rest (2.2.1).
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
+    /**
+     * How many products the warning of a deleted place names before it counts the rest.
      *
      * @since  2.2.1
      */
@@ -46,6 +61,14 @@ class PlaceModel extends AlfaAdminModel
      * @since  2.0.0
      */
     protected string $alfaEntity = 'place';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
     /**
      * @var string The prefix to use with controller messages.
      *
@@ -162,32 +185,105 @@ class PlaceModel extends AlfaAdminModel
             $table->created_by = $user->id;
         }
 
-        $table->modified = Factory::getDate()->toSql();
         $table->modified_by = $user->id;
     }
 
     /**
-     * Save a place. A place that takes another parent changes the chain of every place below it, so the price index
-     * slots kept at or below it, priced with the old chain, owe the catalogue a rebuild (2.2.1): it runs in Tools >
-     * Tasks and staff are told.
+     * Save a place: the row and its name per language, in one transaction. The list's key, its retired day and what
+     * it gave the place are the import's ({@see PlaceImport}) and are never taken from the data. A place that takes
+     * another parent changes the chain of every place below it, so the price index's contexts priced at or below it,
+     * priced with the old chain, get their next generation, prepared by the price.set.prepare job (Background) and
+     * switched whole when complete; staff are told.
      *
      * @param array $data The form data.
      *
      * @return bool True on success.
      *
+     * @throws Throwable What ended the transaction; nothing of the save is kept.
+     *
      * @since  2.2.1
      */
     public function save($data)
     {
+        // The per-language keys (name_el_gr) the form filter drops, recovered without overwriting a validated field.
+        $rawData = Factory::getApplication()->getInput()->post->get('jform', [], 'array');
+        $data = MultilingualHelper::mergeValidatedFormData($data, $rawData, $this->getForm($data, false));
+        unset($data['source_key'], $data['source_retired'], $data['source_record']);
+
         $id = (int) ($data['id'] ?? 0);
         $before = $id > 0 ? $this->parentOf(placeId: $id) : null;
 
-        if (!parent::save($data)) {
+        // Alfa's before-save is asked before the transaction: no plugin code runs under it.
+        $asked = $this->alfaAskSave(data: $data);
+
+        if ($asked === null) {
             return false;
         }
 
+        // The language tables are extended BEFORE the transaction opens: DDL commits implicitly.
+        MultilingualHelper::ensureLangSchemaForData(tableName: PlaceImport::TABLE, primaryColumnName: PlaceImport::LANG_PK, data: $data);
+        $db = $this->alfaDriver();
+        $db->transactionStart(true);
+
+        try {
+            $this->alfaSaveAsked = $asked;
+
+            if (!parent::save($data)) {
+                TransactionState::rollBackLevel(db: $db);
+
+                return false;
+            }
+
+            $currentId = $id > 0 ? $id : (int) $this->getState($this->getName() . '.id');
+
+            // MULTILINGUAL: the name per language. A place has no alias.
+            MultilingualHelper::saveMultilingualData(
+                currentId:         $currentId,
+                primaryColumnName: PlaceImport::LANG_PK,
+                tableName:         PlaceImport::TABLE,
+                data:              $data,
+                aliasFields:       [],
+            );
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        // The place's order in every content language, and the places inside it with it: its name, its parent or its
+        // ordering may have changed.
+        (new PlaceOrder(db: $db))->refresh(placeIds: [$currentId]);
+
         if ($before !== null && $before !== $this->parentOf(placeId: $id) && (new PriceIndexSyncService())->oweChainRebuild(placeIds: [$id])) {
             Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_PLACE_PARENT_CHANGED_REBUILD'), 'warning');
+        }
+
+        return true;
+    }
+
+    /**
+     * Publish, unpublish, archive or trash places: a place prices a buyer only while it and every place above it
+     * are published, so the price index's contexts priced at or below a place whose state changed get their next
+     * generation, prepared by the price.set.prepare job and switched whole when complete, and staff are told
+     * (PriceIndexSyncService::oweChainRebuild()).
+     *
+     * @param array $pks The places.
+     * @param int $value The state.
+     *
+     * @return bool True on success.
+     *
+     * @since  3.0.0
+     */
+    public function publish(&$pks, $value = 1)
+    {
+        if (!parent::publish($pks, $value)) {
+            return false;
+        }
+
+        if ((new PriceIndexSyncService())->oweChainRebuild(placeIds: array_map('intval', (array) $pks))) {
+            Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_PLACE_STATE_CHANGED_REBUILD'), 'warning');
         }
 
         return true;
@@ -214,8 +310,13 @@ class PlaceModel extends AlfaAdminModel
     }
     /**
      * Delete places and every row scoped by them: the four module pivots
-     * and the price-index rows of the place axis (the ranked read falls
-     * back to the 0-place rows until the next rebuild).
+     * and the price index's contexts priced at a deleted place, dropped
+     * with their rows when the index aligns its contexts.
+     *
+     * Refused, with nothing written, while an order or a customer's address
+     * holds a place of the set ({@see AddressPlaces}): the record keeps the
+     * place it was saved with. The refusal names each such place with how
+     * many orders and addresses hold it, and says to unpublish it instead.
      *
      * Refused, with nothing written, when the set is the last place of a
      * discount or tax rule: with no place left the rule would apply in every
@@ -224,11 +325,11 @@ class PlaceModel extends AlfaAdminModel
      *
      * A product's price rows that name a deleted place are kept: they apply to
      * no buyer, the prices editor marks the place as deleted, and an edit that
-     * would widen one to every place is refused (2.2.1). The delete stands and
+     * would widen one to every place is refused. The delete stands and
      * names them, a warning per place with its rows and their products.
      *
      * Refused, with nothing written, while a place in the set has places inside
-     * it that are not deleted with it (2.2.1): they would be left without the
+     * it that are not deleted with it: they would be left without the
      * country or region above them, outside its rules and carrier zones. The
      * refusal names them; staff move them under another place or delete them
      * with it, as Joomla asks for a category.
@@ -243,24 +344,23 @@ class PlaceModel extends AlfaAdminModel
     {
         $pks = array_map('intval', (array) $pks);
 
-        // Permission first: the refusal below names rules, which a user who may
-        // not delete places must neither trigger nor read.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        // Permission first: the refusals below name rules and count a place's
+        // orders and addresses, which a user who may not delete places must
+        // neither trigger nor read.
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
-        $db = $this->getDatabase();
+        $db = $this->alfaDriver();
 
-        // ONE TRANSACTION: the rule-scope judgement, the rows and every pivot that
-        // names them. The judgement locks the rule pivots it reads, so no rule editor
-        // can empty a scope between it and the delete, and a refusal or a failure
-        // leaves every row where it was.
+        // ONE TRANSACTION: the judgements of the addresses and the rule scopes,
+        // the rows and every pivot that names them. The judgements lock what they
+        // read, so no address takes a place of the set and no rule editor can empty
+        // a scope between them and the delete, and a refusal or a failure leaves
+        // every row where it was.
         $requested = $pks;
 
-        // Every delete veto, Alfa's and Joomla's, before the transaction and its locks (2.1.4, design 0.2): no plugin code
+        // Every delete veto, Alfa's and Joomla's, before the transaction and its locks: no plugin code
         // runs under them.
         if (!$this->alfaAskBeforeDelete(pks: (array) $pks)) {
             return false;
@@ -276,11 +376,19 @@ class PlaceModel extends AlfaAdminModel
             $pks = RuleScopeGuard::lockExisting(db: $db, axis: RuleScopeGuard::AXIS_PLACE, ids: $pks);
 
             if ($pks !== []) {
+                // An order or a customer's address keeps the place it was saved with. Judged first: no change elsewhere
+                // lifts this refusal, while the ones below each name what staff change to lift theirs.
+                $holders = AddressPlaces::holdersOf(db: $db, placeIds: $pks);
+
+                if ($holders !== []) {
+                    throw $this->heldRefusal(db: $db, holders: $holders);
+                }
+
                 // The places inside the set that the set does not delete: a delete never leaves a place without the
-                // place above it (2.2.1).
+                // place above it.
                 $inside = $db->setQuery(
                     $db->getQuery(true)
-                        ->select($db->quoteName(['id', 'name', 'parent_id']))
+                        ->select($db->quoteName(['id', 'parent_id']))
                         ->from($db->quoteName('#__alfa_places'))
                         ->whereIn($db->quoteName('parent_id'), $pks)
                         ->whereNotIn($db->quoteName('id'), $pks)
@@ -324,6 +432,9 @@ class PlaceModel extends AlfaAdminModel
                             ->whereIn($db->quoteName('place_id'), $pks),
                     )->execute();
                 }
+
+                // MULTILINGUAL: the names of the deleted places, with them.
+                MultilingualHelper::deleteMultilingualData(ids: $pks, primaryColumnName: PlaceImport::LANG_PK, tableName: PlaceImport::TABLE);
             }
 
             TransactionState::commitLevel(db: $db);
@@ -351,13 +462,12 @@ class PlaceModel extends AlfaAdminModel
             return parent::delete($requested);
         }
 
-        // The index rows priced for the deleted places. Every rule they scoped
-        // kept another place, so no other row moved.
-        $db->setQuery(
-            $db->getQuery(true)
-                ->delete($db->quoteName('#__alfa_items_price_index'))
-                ->whereIn($db->quoteName('place_id'), $pks),
-        )->execute();
+        // The price index's contexts of the deleted places go with their rows, through the index's one writer.
+        // Every rule they scoped kept another place, so no other row moved.
+        (new PriceIndexSyncService())->syncGroupSets();
+
+        // Their order in every language goes with them.
+        (new PlaceOrder(db: $db))->forget(placeIds: $pks);
 
         foreach ($pricedOn as $priced) {
             $products = (int) $priced->products;
@@ -379,7 +489,7 @@ class PlaceModel extends AlfaAdminModel
     }
 
     /**
-     * The refusal of a delete that would leave places without the place above them, naming them (2.2.1).
+     * The refusal of a delete that would leave places without the place above them, naming them.
      *
      * @param DatabaseInterface $db The connection.
      * @param object[] $inside The places left behind: id, name and parent_id.
@@ -389,19 +499,15 @@ class PlaceModel extends AlfaAdminModel
     private function insideRefusal(DatabaseInterface $db, array $inside): DeleteRefusedException
     {
         $parents = array_values(array_unique(array_map(static fn (object $place): int => (int) $place->parent_id, $inside)));
-        $parentNames = $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName(['id', 'name']))
-                ->from($db->quoteName('#__alfa_places'))
-                ->whereIn($db->quoteName('id'), $parents),
-        )->loadAssocList('id', 'name') ?: [];
+        $names = PlaceTree::names(placeIds: [...$parents, ...array_map(static fn (object $place): int => (int) $place->id, $inside)]);
+        $parentNames = array_intersect_key($names, array_flip($parents));
 
         $sentences = [];
         $plain = [];
 
         foreach ($parents as $parent) {
             $children = array_values(array_filter($inside, static fn (object $place): bool => (int) $place->parent_id === $parent));
-            $named = implode(', ', array_map(static fn (object $place): string => '#' . (int) $place->id . ' ' . $place->name, $children));
+            $named = StaffWords::few(array_map(static fn (object $place): string => '#' . (int) $place->id . ' ' . ($names[(int) $place->id] ?? ''), $children));
             $label = '#' . $parent . ' ' . ($parentNames[$parent] ?? '');
             $plain[] = Text::sprintf('COM_ALFA_PLACE_DELETE_HAS_PLACES_INSIDE', $label, $named);
             $sentences[] = Text::sprintf(
@@ -415,91 +521,240 @@ class PlaceModel extends AlfaAdminModel
     }
 
     /**
-     * Add, unpublished, the places Alfa Commerce ships inside the chosen countries ({@see PlaceSeed::SUBDIVISIONS}:
-     * Greece's 13 regions and Mount Athos; the Canary Islands, Ceuta and Melilla inside Spain), each with its ISO 3166-2
-     * code and no country codes (2.2.1). A code the country already has a place for, directly inside it, is skipped;
-     * nothing is matched by name, so a place staff made without a code is not recognised. The places of one country are
-     * added together or not at all.
+     * A place that an order or a customer's address holds is never deleted: the record keeps the place it was saved
+     * with.
      *
-     * The answer, per chosen place that exists: its name; the outcome, 'added', 'present' (every code already there) or
-     * 'none' (not a country Alfa ships places inside); and the names of the places added.
+     * @param int $id The place.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        $db = $this->alfaDriver();
+        $db->transactionStart(true);
+
+        try {
+            $holders = AddressPlaces::holdersOf(db: $db, placeIds: [$id]);
+        } finally {
+            // Only read here: what it locked is given back at once.
+            TransactionState::rollBackLevel(db: $db);
+        }
+
+        return $holders === [] ? null : $this->heldRefusal(db: $db, holders: $holders);
+    }
+
+    /**
+     * The refusal of a delete of places that orders or customers' addresses hold, naming each place with how many.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param array<int, array{addresses: int, orders: int}> $holders By place ({@see AddressPlaces::holdersOf()}).
+     *
+     * @since  3.0.0
+     */
+    private function heldRefusal(DatabaseInterface $db, array $holders): DeleteRefusedException
+    {
+        $names = PlaceTree::names(placeIds: array_keys($holders));
+
+        $sentences = [];
+        $plain = [];
+
+        foreach ($holders as $place => $held) {
+            $label = '#' . $place . ' ' . ($names[$place] ?? '');
+            $addresses = Text::plural('COM_ALFA_PLACE_USED_ADDRESSES', $held['addresses']);
+            $say = static fn (string $named): string => $held['orders'] > 0
+                ? Text::sprintf('COM_ALFA_PLACE_DELETE_USED_ORDERS', $named, Text::plural('COM_ALFA_PLACE_USED_ORDERS', $held['orders']), $addresses)
+                : Text::sprintf('COM_ALFA_PLACE_DELETE_USED_ADDRESSES', $named, $addresses);
+
+            $plain[] = $say($label);
+            $sentences[] = $say(htmlspecialchars($label, ENT_QUOTES, 'UTF-8'));
+        }
+
+        return new DeleteRefusedException(
+            Text::sprintf('COM_ALFA_PLACE_DELETE_IN_USE', implode(' ', $sentences)),
+            Text::sprintf('COM_ALFA_PLACE_DELETE_IN_USE', implode(' ', $plain)),
+        );
+    }
+
+    /**
+     * Save the ordering staff dragged on the list, then bring the places' order in every content language to it: a
+     * place's ordering places it among the places of its parent, and the places inside it move with it.
+     *
+     * @param array $pks The places.
+     * @param int|null $order Their orderings, as Joomla's drag ordering sends them.
+     *
+     * @return bool True on success.
+     *
+     * @since  3.0.0
+     */
+    public function saveorder($pks = [], $order = null)
+    {
+        if (!parent::saveorder($pks, $order)) {
+            return false;
+        }
+
+        (new PlaceOrder(db: $this->alfaDriver()))->refresh(placeIds: array_map('intval', (array) $pks));
+
+        return true;
+    }
+
+    /**
+     * Load the regions of the chosen countries from the countries and regions list ({@see PlaceImport::loadRegions()}):
+     * every place of the list inside a country that the shop lacks is added, unpublished, under its parent, and the
+     * ones it has keep their ids and every name or code the shop changed. Nothing is published. Each country's regions
+     * are downloaded from cdn.alfacommerce.gr at once, through the list's one downloader; a download that fails changes
+     * nothing, and the answer says why, so the screen can say what to do.
+     *
+     * The answer, per chosen place: its name and the outcome, 'loaded' with the counts, 'none' (the list has no
+     * regions for it), 'not_country' (not a country of the list) or 'failed' with the kind of failure
+     * ({@see PlaceDataUnavailable}).
      *
      * @param int[] $pks The chosen places.
      *
-     * @return array<int, array{name: string, outcome: string, added: string[]}> The outcome per place.
+     * @return array<int, array{name: string, outcome: string, report?: array, kind?: string}> The outcome per place.
      *
      * @throws RuntimeException When the user may not create places.
      *
-     * @since  2.2.1
+     * @since  3.0.0
      */
-    public function addSubdivisions(array $pks): array
+    public function loadRegions(array $pks): array
     {
         if (!AlfaHelper::can(section: $this->alfaEntity, action: 'create', user: $this->getCurrentUser())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_CREATE_RECORD_NOT_PERMITTED'));
         }
 
-        $db = $this->alfaDriver();
+        $dataset = new PlaceDataset();
+        $import = new PlaceImport(db: $this->alfaDriver(), dataset: $dataset);
         $summary = [];
+        $unreachable = false;
+        $ids = array_values(array_unique(array_filter(array_map('intval', $pks))));
+        PlaceTree::prime(placeIds: $ids);
 
-        foreach (array_values(array_unique(array_map('intval', $pks))) as $pk) {
-            $country = $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'name', 'code2']))
-                    ->select('COALESCE(' . $db->quoteName('parent_id') . ', 0) AS ' . $db->quoteName('parent_id'))
-                    ->from($db->quoteName('#__alfa_places'))
-                    ->where($db->quoteName('id') . ' = ' . $pk),
-            )->loadObject();
+        foreach ($ids as $pk) {
+            $chain = PlaceTree::placesFor(placeId: $pk);
 
-            if ($country === null) {
+            if ($chain === []) {
                 continue;
             }
 
-            $shipped = (int) $country->parent_id === 0 ? PlaceSeed::SUBDIVISIONS[strtoupper(trim((string) $country->code2))] ?? [] : [];
+            $name = PlaceTree::name(placeId: $pk) ?? ('#' . $pk);
+            $key = $this->keyOf(placeId: $pk);
 
-            if ($shipped === []) {
-                $summary[$pk] = ['name' => (string) $country->name, 'outcome' => 'none', 'added' => []];
-
-                continue;
-            }
-
-            $present = array_map('strtoupper', $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName('subdivision_code'))
-                    ->from($db->quoteName('#__alfa_places'))
-                    ->where($db->quoteName('parent_id') . ' = ' . $pk)
-                    ->where($db->quoteName('subdivision_code') . ' IS NOT NULL'),
-            )->loadColumn() ?: []);
-            $missing = array_diff_key($shipped, array_flip($present));
-
-            if ($missing === []) {
-                $summary[$pk] = ['name' => (string) $country->name, 'outcome' => 'present', 'added' => []];
+            if (\count($chain) !== 1 || $key === null) {
+                $summary[$pk] = ['name' => $name, 'outcome' => 'not_country'];
 
                 continue;
             }
-
-            $db->transactionStart(true);
 
             try {
-                foreach ($missing as $code => $name) {
-                    $table = $this->getTable();
-                    $table->bind(['id' => 0, 'name' => $name, 'parent_id' => $pk, 'subdivision_code' => $code, 'currency_id' => 0,
-                        'state' => 0, 'ordering' => 0, 'created_by' => $this->getCurrentUser()->id, 'modified_by' => $this->getCurrentUser()->id]);
+                $listed = $dataset->regionCount(country: $key);
+            } catch (PlaceDataUnavailable $e) {
+                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'kind' => $e->kind];
 
-                    if (!$table->check() || !$table->store()) {
-                        throw new RuntimeException(Text::sprintf('COM_ALFA_PLACES_SUBDIVISION_NOT_ADDED', $name, (string) $table->getError()));
-                    }
-                }
-
-                TransactionState::commitLevel(db: $db);
-            } catch (Throwable $e) {
-                TransactionState::rollBackLevel(db: $db, failure: $e);
-
-                throw $e;
+                continue;
             }
 
-            $summary[$pk] = ['name' => (string) $country->name, 'outcome' => 'added', 'added' => array_values($missing)];
+            if ($listed === 0) {
+                $summary[$pk] = ['name' => $name, 'outcome' => 'none'];
+
+                continue;
+            }
+
+            // Once cdn.alfacommerce.gr could not be reached, the other countries are not asked: one wait for a
+            // connection that is down, not one a country.
+            if ($unreachable) {
+                $summary[$pk] = ['name' => $name, 'outcome' => 'failed', 'kind' => PlaceDataUnavailable::UNREACHABLE];
+
+                continue;
+            }
+
+            try {
+                $summary[$pk] = ['name' => $name, 'outcome' => 'loaded', 'report' => $import->loadRegions(countryId: $pk)];
+            } catch (PlaceDataUnavailable $e) {
+                $summary[$pk] = $e->kind === PlaceDataUnavailable::NOT_LISTED
+                    ? ['name' => $name, 'outcome' => 'none']
+                    : ['name' => $name, 'outcome' => 'failed', 'kind' => $e->kind];
+                $unreachable = $e->kind === PlaceDataUnavailable::UNREACHABLE;
+            }
         }
 
         return $summary;
+    }
+
+    /**
+     * What loading regions says ({@see self::loadRegions()}), the Countries/Regions screen's messages and the REST
+     * answer's: per chosen place, what was added, kept, retired and skipped, or why nothing was (a download that failed
+     * changed nothing and says to try again later or to add the regions by hand); and once, the languages the new
+     * regions get their names in, in the background, by their names as Joomla shows them.
+     *
+     * @param array<int, array{name: string, outcome: string, report?: array, kind?: string}> $summary loadRegions()'s
+     *                                                                                                 answer.
+     * @param bool $html Whether the sentences are for a page: the names are escaped.
+     *
+     * @return array{places: array<int, list<array{text: string, type: string}>>, pending: string} Each place's
+     *                                                                                             sentences with their kind (message, warning, error), and the languages' sentence ('' for none).
+     *
+     * @since  3.0.0
+     */
+    public static function regionsSaid(array $summary, bool $html): array
+    {
+        $text = static fn (string $value): string => $html ? htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : $value;
+        $places = [];
+        $languages = [];
+
+        foreach ($summary as $placeId => $country) {
+            $name = $text((string) $country['name']);
+            $said = [];
+
+            if ($country['outcome'] === 'loaded') {
+                $report = (array) ($country['report'] ?? []);
+                $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_LOADED', $name, (int) $report['added'], (int) $report['total'] - (int) $report['added'] - (int) $report['skipped']), 'type' => 'message'];
+
+                if ((int) $report['kept'] > 0) {
+                    $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_KEPT', $name, (int) $report['kept']), 'type' => 'message'];
+                }
+
+                if ((int) $report['retired'] > 0) {
+                    $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_RETIRED', $name, (int) $report['retired']), 'type' => 'warning'];
+                }
+
+                if ((int) $report['skipped'] > 0) {
+                    $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_SKIPPED', $name, (int) $report['skipped']), 'type' => 'warning'];
+                }
+
+                $languages = [...$languages, ...(array) ($report['languages'] ?? [])];
+            } elseif ($country['outcome'] === 'failed') {
+                $said[] = ['text' => Text::sprintf(PlaceDataUnavailable::regionsTextKey((string) ($country['kind'] ?? '')), $name), 'type' => 'error'];
+            } elseif ($country['outcome'] === 'none') {
+                $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_NONE', $name), 'type' => 'warning'];
+            } else {
+                $said[] = ['text' => Text::sprintf('COM_ALFA_PLACES_REGIONS_NOT_COUNTRY', $name), 'type' => 'warning'];
+            }
+
+            $places[(int) $placeId] = $said;
+        }
+
+        $titles = array_map(static fn (string $tag): string => MultilingualHelper::languageTitle(langCode: $tag), array_values(array_unique(array_map('strval', $languages))));
+
+        return ['places' => $places, 'pending' => $titles === [] ? '' : Text::sprintf('COM_ALFA_PLACES_NAMES_PENDING', $text(implode(', ', $titles)))];
+    }
+
+    /**
+     * A place's key in the countries and regions list, or null for a place the shop made.
+     *
+     * @param int $placeId The place.
+     *
+     * @since  3.0.0
+     */
+    private function keyOf(int $placeId): ?string
+    {
+        $db = $this->getDatabase();
+        $key = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('source_key'))
+                ->from($db->quoteName('#__alfa_places'))
+                ->where($db->quoteName('id') . ' = ' . $placeId),
+        )->loadResult();
+
+        return \is_string($key) && $key !== '' ? $key : null;
     }
 }

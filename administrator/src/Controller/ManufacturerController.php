@@ -14,16 +14,21 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\ManufacturerModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\FormController;
-use Joomla\Database\ParameterType;
+use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 use Throwable;
 
@@ -37,6 +42,7 @@ class ManufacturerController extends FormController
     use HasFormPermissions;
     use HasFailedCopyRedirect;
     use HasInlineEditTrait;
+    use JsonRefusalTrait;
 
     /**
      * Base table backing the inline quick-edit endpoints.
@@ -72,9 +78,9 @@ class ManufacturerController extends FormController
      */
     public function inlineLoad(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $id = RequestScalar::int($this->input, 'id');
             $field = RequestScalar::cmd($this->input, 'element');
 
@@ -93,7 +99,7 @@ class ManufacturerController extends FormController
 
             $this->sendInlineJson(true, '', ['html' => $html]);
         } catch (Throwable $e) {
-            $this->sendInlineJson(false, $e->getMessage());
+            $this->sendInlineJson(false, ErrorText::of($e));
         }
     }
 
@@ -108,9 +114,9 @@ class ManufacturerController extends FormController
      */
     public function inlineSave(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $payload = $this->readInlineJsonBody();
             $id = (int) ($payload['id'] ?? 0);
             $field = (string) ($payload['field'] ?? '');
@@ -122,6 +128,10 @@ class ManufacturerController extends FormController
 
             $this->assertRecordUnlocked(id: $id, table: self::INLINE_TABLE);
 
+            // What its products' catalogue data hold of it, before the rename: an unchanged name rebuilds nothing.
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $factsBefore = CatalogueFacts::linked(db: $db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: $id);
+
             $display = $this->saveInlineMultilingualField(
                 id:            $id,
                 table:         self::INLINE_TABLE,
@@ -130,18 +140,19 @@ class ManufacturerController extends FormController
                 values:        \is_array($values) ? $values : [],
                 // Manufacturers are flat, so their slugs dedupe globally (no ::SCOPE entry).
                 aliasFields:   MultilingualAliasConfig::FIELDS[self::INLINE_TABLE],
-                aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE] ?? [],
+                aliasScope:    MultilingualAliasConfig::SCOPE[self::INLINE_TABLE],
             );
 
-            $this->resyncLinkedItems(manufacturerId: $id);
+            $done = $factsBefore === CatalogueFacts::linked(db: $db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: $id)
+                || $this->resyncLinkedItems(manufacturerId: $id);
 
             // The inline rename bypasses ManufacturerModel::save(), so the entity
             // signal must be emitted here too, after the aux rows were written.
             EntityChangeNotifier::changed(entity: 'manufacturer', ids: [$id]);
 
-            $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED'), ['display' => $display]);
+            $this->sendInlineSaved(entity: 'manufacturer', id: $id, display: $display, note: $done ? '' : Text::_('COM_ALFA_CATALOGUE_SYNC_FOLLOWS'));
         } catch (Throwable $e) {
-            $this->sendInlineJson(false, $e->getMessage());
+            $this->sendInlineJson(false, ErrorText::of($e));
         }
     }
 
@@ -149,44 +160,41 @@ class ManufacturerController extends FormController
      * Re-sync the search documents of every item carrying this manufacturer.
      *
      * Mirrors ManufacturerModel::resyncLinkedItems(), which is private and so
-     * unreachable from here; see the hand-off note for the visibility change that
-     * collapses the two.
+     * unreachable from here; the items are named by the model's linkedCondition().
      *
      * Never fatal: a search index is downstream of the catalogue and must not be
      * able to fail a rename.
      *
      * @param int $manufacturerId The renamed manufacturer id.
      *
+     * @return bool False when the work policy left the items to the background work.
      *
      * @since  2.0.0
      */
-    private function resyncLinkedItems(int $manufacturerId): void
+    private function resyncLinkedItems(int $manufacturerId): bool
     {
         if ($manufacturerId <= 0) {
-            return;
+            return true;
         }
 
         try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-
-            $affectedItems = array_map('intval', (array) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('DISTINCT ' . $db->quoteName('item_id'))
-                    ->from($db->quoteName('#__alfa_items_manufacturers'))
-                    ->where($db->quoteName('manufacturer_id') . ' = :manufacturerId')
-                    ->bind(':manufacturerId', $manufacturerId, ParameterType::INTEGER),
-            )->loadColumn());
-
-            if ($affectedItems !== []) {
-                (new ProjectionManager())->syncItems($affectedItems, cause: PricesChangedEvent::CAUSE_MANUFACTURER, causeId: $manufacturerId);
-            }
+            // By the work policy: few enough items are rebuilt now, more are marked and left to the background work.
+            return (new ProjectionManager())->syncWhere(
+                condition: ManufacturerModel::linkedCondition(db: Factory::getContainer()->get('DatabaseDriver'), manufacturerIds: [$manufacturerId]),
+                cause:     PricesChangedEvent::CAUSE_MANUFACTURER,
+                causeId:   $manufacturerId,
+                // A brand's name is in its products' search words only when the shop's search covers brand names.
+                words:     SearchScope::fromConfig()->manufacturers,
+            );
         } catch (Throwable $e) {
             Log::add(
                 '[ManufacturerController::inlineSave] Search re-sync failed for manufacturer '
-                . $manufacturerId . ': ' . $e->getMessage(),
+                . $manufacturerId . ': ' . ErrorText::of($e),
                 Log::WARNING,
                 'com_alfa',
             );
+
+            return true;
         }
     }
 }

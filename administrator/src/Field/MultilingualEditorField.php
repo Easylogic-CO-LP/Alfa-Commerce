@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasMultilingualNamesTrait;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\EditorField;
@@ -31,6 +32,10 @@ use SimpleXMLElement;
  * Each editor posts to its own form key following the convention:
  *   jform[{fieldName}_{langCode}]
  * e.g.  jform[desc_en_gb],  jform[desc_el_gr]
+ *
+ * Without a language table bound (no multilingual_table attribute) the field is in value/JSON mode, as the
+ * MultilingualText field is: each editor posts jform[{fieldName}][{langCode}], the value is a {lang: html} map
+ * carried inline (Options, a subform row), and the field's filter attribute is applied to each language's text.
  *
  * How values are loaded
  * The submitted value wins; the stored row is the fallback.
@@ -107,6 +112,30 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
 
         $languages = LanguageHelper::getLanguages('lang_code');
 
+        if ($this->isJsonMode()) {
+            // Value/JSON mode (no language table bound): the value is a {lang: html} map carried inline, an
+            // array, a stdClass from the Registry, or a JSON string; a bare string is the default language's text.
+            $default = $this->defaultLangCode();
+
+            if (\is_string($value)) {
+                $decoded = json_decode($value, true);
+                $map = \is_array($decoded) ? $decoded : ($value !== '' ? [$default => $value] : []);
+            } else {
+                $map = (array) $value;
+            }
+
+            $arrayValue = [];
+
+            foreach ($languages as $langCode => $language) {
+                $formatted = $this->formatLangCode($langCode);
+                $arrayValue[$formatted] = (string) ($map[$formatted] ?? '');
+            }
+
+            $this->value = $arrayValue;
+
+            return $result;
+        }
+
         // Table and PK come from XML attributes: makes this field reusable across any entity
         // without any model involvement.
         $itemId = (int) $this->form->getValue('id', null);
@@ -167,8 +196,13 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
      */
     protected function getInput(): string
     {
-        Factory::getApplication()->getDocument()->getWebAssetManager()
-            ->useStyle('com_alfa.multilingual-fields');
+        $app = WebApp::of(Factory::getApplication());
+
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's assets are not registered yet.
+        $assets = $app->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.multilingual-fields');
 
         $editor = $this->getEditor();
         $languages = LanguageHelper::getLanguages('lang_code');
@@ -208,10 +242,69 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
      */
     public function validate($value, $group = null, ?\Joomla\Registry\Registry $input = null): bool|Exception
     {
-        // From the filtered data when the form carries it, else from this editor's own POST.
-        $scalarValue = $this->submittedLanguageValue($this->defaultLangCode(), $input, $group);
+        if ($this->isJsonMode()) {
+            // The value is this field's {lang: html} map; the rules judge the default language's text.
+            $map = \is_string($value) ? (json_decode($value, true) ?: []) : (array) $value;
+            $scalarValue = (string) ($map[$this->defaultLangCode()] ?? '');
+        } else {
+            // From the filtered data when the form carries it, else from this editor's own POST.
+            $scalarValue = $this->submittedLanguageValue($this->defaultLangCode(), $input, $group);
+        }
 
         return parent::validate($scalarValue, $group, $input);
+    }
+
+    /**
+     * Filter the value: in value/JSON mode each language's text through the field's filter attribute, since the
+     * text filters take one text; in column mode as the parent does.
+     *
+     * @param mixed $value The {lang: html} map in JSON mode, else the base value.
+     * @param string|null $group The optional form group path.
+     * @param \Joomla\Registry\Registry|null $input The full form data registry.
+     *
+     * @return mixed The filtered value.
+     *
+     * @since  3.0.0
+     */
+    public function filter($value, $group = null, ?\Joomla\Registry\Registry $input = null)
+    {
+        if (!$this->isJsonMode()) {
+            return parent::filter($value, $group, $input);
+        }
+
+        $filtered = [];
+
+        foreach ((array) $value as $lang => $text) {
+            $filtered[$lang] = parent::filter(\is_scalar($text) ? (string) $text : '', $group, $input);
+        }
+
+        return $filtered;
+    }
+
+    /**
+     * Value/JSON mode is active when no language table is bound: the field then carries a {lang: html} map
+     * inline (Options, a subform row) instead of reading and writing language tables.
+     *
+     * @since  3.0.0
+     */
+    private function isJsonMode(): bool
+    {
+        return (string) ($this->element['multilingual_table'] ?? '') === '';
+    }
+
+    /**
+     * One language's input name: nested under the field's own name in JSON mode (jform[body][en_gb]), the flat
+     * per-language key in column mode (jform[desc_en_gb]).
+     *
+     * @param string $formattedLangCode e.g. 'en_gb'.
+     *
+     * @since  3.0.0
+     */
+    private function inputNameFor(string $formattedLangCode): string
+    {
+        return $this->isJsonMode()
+            ? $this->name . '[' . $formattedLangCode . ']'
+            : $this->buildLanguageInputName($formattedLangCode);
     }
 
     //  Private: layout builders
@@ -235,7 +328,7 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
         return $this->buildEditorHtml(
             editor: $editor,
             id:     $this->id . '_' . $formattedLangCode,
-            name:   $this->buildLanguageInputName($formattedLangCode),
+            name:   $this->inputNameFor($formattedLangCode),
             value:  $values[$formattedLangCode] ?? '',
         );
     }
@@ -289,10 +382,11 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
             $html .= HTMLHelper::_('uitab.addTab', $tabSetId, $tabId, $label);
 
             $html .= $this->buildEditorHtml(
-                editor: $editor,
-                id:     $this->id . '_' . $entry['code'],
-                name:   $this->buildLanguageInputName($entry['code']),
-                value:  $values[$entry['code']] ?? '',
+                editor:   $editor,
+                id:       $this->id . '_' . $entry['code'],
+                name:     $this->inputNameFor($entry['code']),
+                value:    $values[$entry['code']] ?? '',
+                fallback: $this->fallbackHint($values, $entry['code']),
             );
 
             $html .= HTMLHelper::_('uitab.endTab');
@@ -315,6 +409,9 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
      * @param string $id HTML id for this editor instance.
      * @param string $name Form input name e.g. jform[desc_en_gb].
      * @param string $value Existing translation value.
+     * @param string $fallback What a visitor of its language reads while it is empty (fallbackHint()): written as the
+     *                         editor's textarea's placeholder, which the editor shows faintly while it is empty
+     *                         (TinyMCE reads it at its start; a plain textarea shows it as it is).
      *
      *
      * @since  1.0.0
@@ -324,18 +421,31 @@ class MultilingualEditorField extends EditorField implements MultilingualFieldIn
         string $id,
         string $name,
         string $value,
+        string $fallback = '',
     ): string {
         $buttons = isset($this->buttons) ? (bool) $this->buttons : true;
 
-        return $editor->display(
+        $html = $editor->display(
             $name,
             $value,
-            $this->width ?? '100%',
-            $this->height ?? '250',
+            (string) $this->width,
+            (string) $this->height,
             (int) ($this->columns ?? 80),
             (int) ($this->rows ?? 15),
             $buttons,
             $id,
+        );
+
+        if ($fallback === '') {
+            return $html;
+        }
+
+        // The placeholder on the textarea the editor is built over, the one whose id is this slot's.
+        return (string) preg_replace_callback(
+            '/<textarea\b(?=[^>]*\bid="' . preg_quote($id, '/') . '")/',
+            static fn (array $match): string => $match[0] . ' placeholder="' . htmlspecialchars($fallback, ENT_QUOTES, 'UTF-8') . '"',
+            $html,
+            1,
         );
     }
 

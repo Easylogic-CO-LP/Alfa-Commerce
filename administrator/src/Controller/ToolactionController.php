@@ -13,9 +13,12 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasToolsAjaxTrait;
-use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Throwable;
 
@@ -38,9 +41,10 @@ use Throwable;
 class ToolactionController extends BaseController
 {
     use HasToolsAjaxTrait;
+    use JsonRefusalTrait;
 
     /**
-     * Run an action that completes within one request.
+     * Run an action that completes within one request ({@see ToolRegistry::run()}).
      *
      *
      * @since  2.0.0
@@ -49,24 +53,16 @@ class ToolactionController extends BaseController
     {
         $this->ajaxGuard();
 
-        if ($this->refuseUnsafe()) {
-            return;
-        }
+        $this->refuseUnsafe();
 
         try {
-            $event = ToolRegistry::execute(
+            $result = ToolRegistry::run(
                 actionId:  RequestScalar::cmd($this->input, 'action'),
                 data:      (array) $this->input->get('data', [], 'array'),
                 ownerHint: RequestScalar::string($this->input, 'owner'),
             );
         } catch (Throwable $e) {
-            $this->ajaxRespond([], false, $e->getMessage());
-
-            return;
-        }
-
-        if ($event->getError() !== '') {
-            $this->ajaxRespond([], false, $event->getError());
+            $this->ajaxRespond([], false, ErrorText::of($e));
 
             return;
         }
@@ -75,70 +71,60 @@ class ToolactionController extends BaseController
         // reads `data.message` and falls back to a generic completion label when it is
         // absent, so an envelope-only message is silently replaced by "Backfill
         // complete." - the action appearing to succeed while saying nothing it meant.
-        $this->ajaxRespond([
-            'message' => $event->getMessage(),
-            'refresh' => $event->getRefresh(),
-        ], true, $event->getMessage());
+        $this->ajaxRespond($result, true, $result['message']);
     }
 
     /**
-     * Ask an action how much work it has, in the plan shape the client expects.
-     *
-     * An action that declares no total is reported as a single unit, so a tool that
-     * simply does not know its size still drives the progress bar to completion
-     * instead of dividing by zero.
+     * Ask an action how much work it has, in the plan shape the client expects ({@see ToolRegistry::plan()}).
      *
      *
      * @since  2.0.0
      */
     public function plan(): void
     {
+        $app = WebApp::of($this->app);
+
         $this->ajaxGuard();
 
-        if ($this->refuseUnsafe()) {
-            return;
-        }
+        $this->refuseUnsafe();
 
         $action = RequestScalar::cmd($this->input, 'action');
 
         try {
-            $event = ToolRegistry::execute(
+            $plan = ToolRegistry::plan(
                 actionId:  $action,
-                planning:  true,
                 data:      (array) $this->input->get('data', [], 'array'),
                 ownerHint: RequestScalar::string($this->input, 'owner'),
             );
         } catch (Throwable $e) {
-            $this->ajaxRespond([], false, $e->getMessage());
-
-            return;
-        }
-
-        if ($event->getError() !== '') {
-            $this->ajaxRespond([], false, $event->getError());
+            $this->ajaxRespond([], false, ErrorText::of($e));
 
             return;
         }
 
         // An action that queued a job answers the job's progress page: the screen opens it instead of the bar. A message
         // beside it (the request joined a job already waiting or running) goes to the message area of the page that
-        // opens, as Joomla carries messages to the page a redirect opens (2.2.0, entry 20, UX-85).
-        if ($event->getLocation() !== '' && $event->getMessage() !== '') {
-            $this->app->enqueueMessage($event->getMessage(), 'info');
-            $this->app->getSession()->set('application.queue', $this->app->getMessageQueue());
+        // opens, as Joomla carries messages to the page a redirect opens.
+        if ($plan['location'] !== '' && $plan['message'] !== '') {
+            $app->enqueueMessage($plan['message'], 'info');
+            $app->getSession()->set('application.queue', $app->getMessageQueue());
         }
+
+        // The job's page goes back to the page the tool was started from, which the plan names (ToolButton).
+        $location = $plan['location'];
+        $from = AlfaHelper::returnAddress(input: $this->input);
 
         $this->ajaxRespond([
             'plan' => [[
                 'table' => $action,
-                'total' => $event->getTotal() ?? 1,
+                'total' => $plan['total'],
             ]],
-            'location' => $event->getLocation(),
+            'location' => $location !== '' && $from !== '' ? $location . '&return=' . rawurlencode(base64_encode($from)) : $location,
         ]);
     }
 
     /**
-     * Advance a chunked action by one step.
+     * Advance a chunked action by one step ({@see ToolRegistry::step()}).
      *
      *
      * @since  2.0.0
@@ -147,83 +133,42 @@ class ToolactionController extends BaseController
     {
         $this->ajaxGuard();
 
-        if ($this->refuseUnsafe()) {
-            return;
-        }
-
-        $offset = RequestScalar::int($this->input, 'offset');
+        $this->refuseUnsafe();
 
         try {
-            $event = ToolRegistry::execute(
+            $step = ToolRegistry::step(
                 actionId:  RequestScalar::cmd($this->input, 'action'),
-                offset:    $offset,
+                offset:    RequestScalar::int($this->input, 'offset'),
                 data:      (array) $this->input->get('data', [], 'array'),
                 ownerHint: RequestScalar::string($this->input, 'owner'),
             );
         } catch (Throwable $e) {
-            $this->ajaxRespond([], false, $e->getMessage());
+            $this->ajaxRespond([], false, ErrorText::of($e));
 
             return;
         }
 
-        if ($event->getError() !== '') {
-            $this->ajaxRespond([], false, $event->getError());
-
-            return;
-        }
-
-        $total = $event->getTotal() ?? 0;
-        $next = $event->getNextOffset();
-
-        // No cursor back means the action considers itself finished, and ONLY that.
-        // The handler is the authority on its own completion; second-guessing it with
-        // `next >= total` ended a rebuild early whenever the catalogue grew mid-walk
-        // (the frozen total was reached while enumeration still had records), so the
-        // final reconcile-and-activate step silently never ran. The total is for the
-        // progress bar; the cursor is for control flow. Never cross them.
-        $done = $next === null;
-
-        $this->ajaxRespond([
-            'processed' => max(0, ($next ?? $total) - $offset),
-            'next' => $next ?? $total,
-            'total' => $total,
-            'done' => $done,
-            'message' => $event->getMessage(),
-            'refresh' => $event->getRefresh(),
-        ]);
+        $this->ajaxRespond($step);
     }
 
     /**
      * Refuse a state-changing action that arrives as a bare GET or without a
-     * one-time key, kept on this path exactly as the order-action dispatcher
-     * keeps it. Every action changes state unless its provider declared it
-     * read-only ({@see \Alfa\Component\Alfa\Administrator\Plugin\PluginAction::readOnly()}).
+     * one-time key ({@see ToolRegistry::refusalOf()}): 403 with the registry's
+     * sentence, in JSON (JsonRefusalTrait).
      *
-     * EVERY REQUEST OF SUCH AN ACTION IS HELD TO IT, a chunk included: the
-     * Tools script presents a fresh key each time, so a replayed URL runs
-     * nothing and a replayed submission runs nothing twice. A read-only action
-     * is not asked, and an action nobody declares is held to it as well.
-     *
-     * @return bool True when the request was refused and answered.
      *
      * @since  2.0.0
      */
-    private function refuseUnsafe(): bool
+    private function refuseUnsafe(): void
     {
-        $refusal = ActionRegistry::refuseUnsafeRequest(
-            mutating: ToolRegistry::mutates(
-                actionId: RequestScalar::cmd($this->input, 'action'),
-                ownerHint: RequestScalar::string($this->input, 'owner'),
-            ),
+        $refusal = ToolRegistry::refusalOf(
+            actionId: RequestScalar::cmd($this->input, 'action'),
+            ownerHint: RequestScalar::string($this->input, 'owner'),
             input: $this->input,
         );
 
-        if ($refusal === null) {
-            return false;
+        if ($refusal !== null) {
+            $this->refuseRequest($refusal);
         }
-
-        $this->ajaxRespond([], false, $refusal);
-
-        return true;
     }
 }

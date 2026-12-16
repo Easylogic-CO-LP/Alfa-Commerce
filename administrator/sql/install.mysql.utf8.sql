@@ -22,21 +22,21 @@
 
 CREATE TABLE IF NOT EXISTS `#__alfa_meta` (
   `name` varchar(64) NOT NULL COMMENT 'The fact, e.g. schema_version',
-  `value` text NOT NULL COMMENT 'Its value, e.g. 2.0.0, the download store path, or the store protection result as JSON',
+  `value` mediumtext NOT NULL COMMENT 'Its value, e.g. 2.0.0, the download store path, the store protection result or the price check''s stored findings as JSON',
   PRIMARY KEY (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Alfa Commerce facts it keeps beside its data: the schema version, the download store path and its protection';
 
 INSERT INTO `#__alfa_meta` (`name`, `value`)
-SELECT 'schema_version', '2.2.2' FROM DUAL
+SELECT 'schema_version', '3.0.0' FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_meta` WHERE `name` = 'schema_version');
 
--- How far the stored price periods that began are announced (onAlfaPricesChanged, cause window, 2.2.2): from the
+-- How far the stored price periods that began are announced (onAlfaPricesChanged, cause window): from the
 -- moment of install, so nothing before it is announced. The installer's update writes it where it is missing.
 INSERT INTO `#__alfa_meta` (`name`, `value`)
 SELECT 'prices.windows_announced_until', DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s') FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_meta` WHERE `name` = 'prices.windows_announced_until');
 
--- Begin of the Clear everything block, added in 2.1.0. Keep it whole and apart from other tables.
+-- Begin of the Clear everything block. Keep it whole and apart from other tables.
 --
 -- The durable state of Clear everything (Tools > Reset and clear), in one row: the run at work,
 -- paused or failed; what the last finished one left on record; and the outcome of each Alfa
@@ -90,10 +90,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_cart` (
   -- anywhere in the tree and is deliberately NOT indexed.
   KEY `idx_updated` (`updated`),
   -- Every cart load resolves the shopper: a visitor by the browser's key, a
-  -- member by their id. Nothing prunes abandoned carts, so without these the
+  -- member by their id. Without these the
   -- lookup scans the whole table on every page that shows the mini-cart.
   KEY `idx_recognize_key` (`recognize_key`),
-  KEY `idx_customer` (`id_customer`)
+  KEY `idx_customer` (`id_customer`),
+  -- Typed details are deleted once no order and no cart names them (Service\Customer\UnusedGuestDetails).
+  KEY `idx_user_info_delivery` (`id_user_info_delivery`),
+  KEY `idx_user_info_invoice` (`id_user_info_invoice`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Live shopping carts -- operational state only; deleted at placement, never an archive';
 
 --
@@ -127,6 +130,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_cart_item_fields` (
   `id_item_field` int(11) UNSIGNED DEFAULT NULL COMMENT 'FK #__alfa_item_fields.id',
   `id_item_field_value` int(11) UNSIGNED DEFAULT NULL COMMENT 'FK #__alfa_item_field_values.id: the chosen value',
   `payload` longtext DEFAULT NULL COMMENT 'Opaque plugin config (configurator); NULL for plain selections',
+  `value_text` longtext DEFAULT NULL COMMENT 'What the field''s plugin says was typed or composed, {lang:text} map; NULL = a plain selection, or it said nothing',
   PRIMARY KEY (`id`),
   KEY `idx_id_cart_item` (`id_cart_item`),
   KEY `idx_id_item_field` (`id_item_field`),
@@ -178,6 +182,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_categories` (
   `layouts` text NOT NULL DEFAULT ('{}') COMMENT 'Layout overrides JSON {layout,card,item,images,manufacturers,categories}; empty key = inherit menu/global',
   `list_options` text NOT NULL DEFAULT ('{}') COMMENT 'Listing defaults JSON {items_limit,items_ordering}; empty key = inherit menu/global',
   `state` tinyint(1) DEFAULT 1,
+  `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Categories list): shown where a module tab asks for featured categories only; 0 = not featured',
   `publish_up` datetime DEFAULT NULL,
   `publish_down` datetime DEFAULT NULL,
   `checked_out` int(11) UNSIGNED DEFAULT NULL,
@@ -191,7 +196,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_categories` (
   KEY `idx_checked_out` (`checked_out`),
   KEY `idx_created_by` (`created_by`),
   KEY `idx_modified_by` (`modified_by`),
-  KEY `idx_state` (`state`)
+  KEY `idx_state` (`state`),
+  -- The featured categories among the published (a module tab set to featured categories only).
+  KEY `idx_featured_state` (`featured`, `state`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -446,14 +453,16 @@ CREATE TABLE IF NOT EXISTS `#__alfa_discounts` (
   `modified` datetime NOT NULL,
   `modified_by` int(11) DEFAULT 0,
   `ordering` int(11) DEFAULT 0,
-  `apply_before_tax` tinyint(4) NOT NULL COMMENT '0 => discount applied before tax,\r\n1 => discount applied after tax',
-  `tag_list_show` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Show the discount name as a badge on catalogue cards',
-  `tag_list_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemListSurface slot for the card badge',
-  `tag_item_show` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Show the discount name as a badge on the product page',
-  `tag_item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot for the product-page badge',
+  `apply_before_tax` tinyint(4) NOT NULL COMMENT '1 = the discount is taken from the price before tax, 0 = from the price after tax',
+  `new_products` tinyint(1) NOT NULL DEFAULT 0 COMMENT '0 = reaches new products; 1 = leaves out products new within the shop''s days (Options > General > Products); 2 = leaves out products new within new_days',
+  `new_days` int(11) NOT NULL DEFAULT 0 COMMENT 'The rule''s own days a product counts as new for, when new_products is 2; else 0',
+  `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the shop''s filters offer the rule (the Discount section of a filters panel, the listing''s bar); 0 = not offered there, though a menu item''s preset or the REST API''s filter[discount] may still name it',
+  `tag_list_slot` varchar(50) NOT NULL DEFAULT '' COMMENT 'ItemListSurface slot of the discount name''s badge on catalogue cards; empty = no badge there',
+  `tag_item_slot` varchar(50) NOT NULL DEFAULT '' COMMENT 'ItemSurface slot of the discount name''s badge on the product page; empty = no badge there',
   `tag_bg` varchar(30) NOT NULL DEFAULT '' COMMENT 'Badge background colour (CSS colour); empty = layout default',
   `tag_color` varchar(30) NOT NULL DEFAULT '' COMMENT 'Badge text colour (CSS colour); empty = layout default',
   `tag_class` varchar(190) NOT NULL DEFAULT '' COMMENT 'Extra CSS class(es) appended to the badge element',
+  `tag_corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the badge sits in when its position is the image: top-left, top-right, bottom-left or bottom-right',
   PRIMARY KEY (`id`),
   KEY `idx_state` (`state`),
   KEY `idx_checked_out` (`checked_out`),
@@ -512,6 +521,59 @@ CREATE TABLE IF NOT EXISTS `#__alfa_discount_users` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- Table structure for table `#__alfa_discount_items`
+--
+-- The products a discount rule names, each whole (combination_id NULL) or one of its variants: the rule reaches these
+-- alone, within its other scope parts, a variant row that variant alone. No row = every product the other parts take
+-- in. Written by the discount's save; a product's delete removes its rows, refused while a rule names no other product
+-- (RuleScopeGuard); a variant's removal removes its rows, refused while a rule names nothing else (DiscountUnits).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_discount_items` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `discount_id` int(11) NOT NULL,
+  `item_id` int(11) NOT NULL,
+  `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule names; NULL for the whole product',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`),
+  KEY `idx_item_id` (`item_id`),
+  KEY `idx_combination_id` (`combination_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `#__alfa_discount_excluded_items`
+--
+-- The products a discount rule never reaches, whatever its scope takes in, each whole (combination_id NULL) or one of
+-- its variants: a variant row leaves that variant out and keeps the others. Written by the discount's save; a
+-- product's delete removes its rows, a variant's removal its variant rows.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_discount_excluded_items` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `discount_id` int(11) NOT NULL,
+  `item_id` int(11) NOT NULL,
+  `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'The product''s combination the rule leaves out; NULL for the whole product',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rule_unit` (`discount_id`, `item_id`, `combination_id`),
+  KEY `idx_item_id` (`item_id`),
+  KEY `idx_combination_id` (`combination_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `#__alfa_discount_excluded_categories`
+--
+-- The categories whose products a discount rule never reaches, whatever its scope takes in. Written by the
+-- discount's save; a category's delete is refused while a rule excludes it (RuleScopeGuard).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_discount_excluded_categories` (
+  `discount_id` int(11) NOT NULL,
+  `category_id` int(11) NOT NULL,
+  PRIMARY KEY (`discount_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
 -- Table structure for table `#__alfa_form_field_groups`
 --
 
@@ -523,6 +585,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_field_groups` (
   `created_by` int(11) NOT NULL DEFAULT 0,
   `modified_by` int(11) DEFAULT NULL,
   `checked_out` int(11) DEFAULT NULL,
+  `checked_out_time` datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -544,8 +607,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_fields` (
   -- through RoleRegistry instead of guessing by field_name. One row per role.
   -- name | email = the customer's identity (system rows, always present);
   -- phone = the customer's phone (a default row the merchant may drop).
-  -- address | city | postcode = the delivery address a new shop ships (2.2.1;
-  -- default rows, not identity: RoleRegistry::identityRoles()).
+  -- address | city | postcode = the delivery address a new shop ships
+  -- (default rows, not identity: RoleRegistry::identityRoles()).
   `role` varchar(32) DEFAULT NULL,
   -- SYSTEM ROW. The product owns the definition (type, column, role; never
   -- deleted, never unpublished); the merchant owns position, group, label and
@@ -565,6 +628,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_fields` (
   `created_by` int(11) NOT NULL,
   `modified_by` int(11) DEFAULT NULL,
   `checked_out` int(11) DEFAULT NULL,
+  `checked_out_time` datetime DEFAULT NULL COMMENT 'When the user in checked_out opened the record in its form; NULL while nobody holds it',
   `state` tinyint(4) DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `field_name` (`field_name`),
@@ -578,10 +642,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_form_fields` (
 -- account's address is used). `phone` and `country` are DEFAULT rows: shipped
 -- so a fresh store captures what couriers, gateways and shipping zones need,
 -- but the merchant may unpublish, regroup or delete them like any own field.
--- `address`, `city` and `postcode` (2.2.1) are default rows too: what a courier
+-- `address`, `city` and `postcode` are default rows too: what a courier
 -- and a sales document need, required in the delivery section, optional at
--- registration and in the invoice section. A new shop only: an update adds no
--- field. Their #__alfa_user_info columns are part of that table's CREATE below.
+-- registration and in the invoice section. Their #__alfa_user_info columns are
+-- part of that table's CREATE below. The update from 2.2.1 or earlier adds
+-- each one a shop lacks, once, as these rows and that CREATE make it
+-- (Service\Setup\AddressFieldsUpdate, held to them by
+-- tests/setup/address-fields-update-suite.php).
 INSERT INTO `#__alfa_form_fields` (`id`, `group_id`, `type`, `params`, `field_name`, `role`, `is_system`, `registration`, `billing`, `shipping`, `unique`, `ordering`, `created_by`, `state`)
 SELECT * FROM (
             SELECT 1 AS `id`, 0 AS `group_id`, 'text' AS `type`, '{"filter":"string","maxlength":"400","validation":"","sql_type":"varchar(400)"}' AS `params`, 'name' AS `field_name`, 'name' AS `role`, 1 AS `is_system`, 2 AS `registration`, 2 AS `billing`, 2 AS `shipping`, 0 AS `unique`, 1 AS `ordering`, 0 AS `created_by`, 1 AS `state`
@@ -689,13 +756,12 @@ CREATE TABLE IF NOT EXISTS `#__alfa_inventory_movements` (
   `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 = item-level unit',
   `location_id` int(11) UNSIGNED NOT NULL DEFAULT 0,
   `qty_change` float NOT NULL COMMENT 'Signed delta, same float semantics as stock',
-  `movement_type` varchar(30) NOT NULL DEFAULT '' COMMENT 'receive | deduct | restore | adjust | transfer_out | transfer_in | migration',
+  `movement_type` varchar(30) NOT NULL DEFAULT '' COMMENT 'receive | deduct | restore | adjust | migration',
   `source_type` varchar(30) NOT NULL DEFAULT '' COMMENT 'Command source domain (order, document, manual, import, migration, catalog_edit, inventory_repair, location, stock_writeoff, ...)',
   `source_id` int(11) UNSIGNED DEFAULT NULL,
   `source_line_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'Source line: per-line cumulative deduction ledger anchor',
   `counterparty_type` varchar(30) NOT NULL DEFAULT '' COMMENT 'Conceptual other side (supplier, customer, location), optional',
   `counterparty_id` int(11) UNSIGNED DEFAULT NULL,
-  `transfer_id` int(11) UNSIGNED DEFAULT NULL,
   `operation_id` varchar(40) NOT NULL DEFAULT '' COMMENT 'Domain identity of the writing command',
   `correlation_id` varchar(64) NOT NULL DEFAULT '' COMMENT 'External chain thread passed in by callers',
   `note` varchar(255) DEFAULT '',
@@ -707,7 +773,6 @@ CREATE TABLE IF NOT EXISTS `#__alfa_inventory_movements` (
   KEY `idx_location` (`location_id`),
   KEY `idx_source` (`source_type`, `source_id`),
   KEY `idx_source_line` (`source_line_id`),
-  KEY `idx_transfer` (`transfer_id`),
   KEY `idx_created` (`created`),
   -- Serves the admin movements list filtered by type: InventorymovementsModel
   -- issues `WHERE movement_type = ? ORDER BY id DESC LIMIT n`. Unindexed, that
@@ -808,24 +873,32 @@ CREATE TABLE IF NOT EXISTS `#__alfa_inventory_reservations` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Stock reservations: order lifecycle governs creation/release; documents consume';
 
 --
--- Transfer headers: v1 transfers are instantaneous (completed); the header
--- exists so an in-transit state can be added later without reshaping the ledger.
+-- Back-in-stock alerts: a visitor asks to be told by e-mail when a product, or a variant of it, can be bought
+-- again. A request waits until its e-mail is sent; the sent ones are deleted after the days the Options keep them,
+-- and the link in the e-mail deletes its own at once.
 --
 
-CREATE TABLE IF NOT EXISTS `#__alfa_inventory_transfers` (
+CREATE TABLE IF NOT EXISTS `#__alfa_stock_alerts` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
-  `source_location_id` int(11) UNSIGNED NOT NULL,
-  `destination_location_id` int(11) UNSIGNED NOT NULL,
-  `state` varchar(12) NOT NULL DEFAULT 'completed' COMMENT 'completed (v1); in_transit reserved for a later phase',
-  `operation_id` varchar(40) NOT NULL DEFAULT '',
-  `correlation_id` varchar(64) NOT NULL DEFAULT '',
-  `note` varchar(255) NOT NULL DEFAULT '',
-  `created` datetime DEFAULT NULL,
-  `created_by` int(11) DEFAULT 0,
+  `id_item` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `id_combination` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The variant (#__alfa_item_combinations); 0 for a product without variants',
+  `email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The address to tell, in lower case, compared letter by letter: an accent makes it another person''s',
+  `id_user` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The customer''s Joomla account when the request was made signed in; 0 for a guest',
+  `id_place` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The place (#__alfa_places) the product page was priced for; 0 when none was known',
+  `language` varchar(20) NOT NULL DEFAULT '' COMMENT 'The language the request was made in (el-GR): the e-mail is written in it',
+  `ip_hash` char(64) NOT NULL DEFAULT '' COMMENT 'A keyed hash of the address the request came from, for the limit per address; never the address itself',
+  `created` datetime NOT NULL COMMENT 'When it was asked (UTC)',
+  `notified` datetime DEFAULT NULL COMMENT 'When the e-mail was sent (UTC); NULL until then',
+  `waiting` tinyint(1) UNSIGNED DEFAULT 1 COMMENT '1 while it waits, NULL once its e-mail is written (one with no notified is one that did not go): one waiting request per address and product or variant',
+  `token` char(64) DEFAULT NULL COMMENT 'The SHA-256 of the secret in the e-mail''s unsubscribe link, written with the e-mail; NULL before',
   PRIMARY KEY (`id`),
-  KEY `idx_source_location` (`source_location_id`),
-  KEY `idx_destination_location` (`destination_location_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Transfer headers: each owns a movement pair (out/in)';
+  UNIQUE KEY `idx_waiting` (`id_item`, `id_combination`, `email`, `waiting`),
+  UNIQUE KEY `idx_token` (`token`),
+  KEY `idx_email_created` (`email`, `created`),
+  KEY `idx_ip_created` (`ip_hash`, `created`),
+  KEY `idx_notified` (`notified`),
+  KEY `idx_user` (`id_user`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Back-in-stock alerts: a request to be told by e-mail when a product, or a variant of it, can be bought again';
 
 --
 -- Operation registry: one row per executed inventory command, written
@@ -836,7 +909,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_inventory_transfers` (
 CREATE TABLE IF NOT EXISTS `#__alfa_inventory_operations` (
   `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
   `operation_id` varchar(40) NOT NULL,
-  `command` varchar(20) NOT NULL COMMENT 'reserve | release | commit | restore | reverse_restore | receive | adjust | transfer | expire | reconcile | retire | location_state | unit_state | track_open | track_close | write_off | resolve_line | archive | unarchive | sale_rules | prioritise',
+  `command` varchar(20) NOT NULL COMMENT 'reserve | release | commit | restore | reverse_restore | receive | adjust | expire | reconcile | retire | location_state | unit_state | track_open | track_close | write_off | resolve_line | archive | unarchive | sale_rules | prioritise',
   `source_type` varchar(30) NOT NULL DEFAULT '',
   `source_id` int(11) UNSIGNED NOT NULL DEFAULT 0,
   `correlation_id` varchar(64) NOT NULL DEFAULT '',
@@ -949,6 +1022,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_combinations` (
   `manage_stock` tinyint(1) DEFAULT NULL,
   `backorder` varchar(12) DEFAULT NULL COMMENT 'NULL = inherit item; empty string = skip the item and follow the shop default; else deny|allow|allow_notify',
   `min_qty` float DEFAULT NULL COMMENT 'Safety stock for THIS variant; NULL = inherit item. Two-level by design: no skip-the-item sentinel',
+  `discount_rules` tinyint(1) DEFAULT NULL COMMENT 'NULL = as the product; 1 = the discount rules apply; 0 = excluded from every discount rule',
   `state` tinyint(1) DEFAULT 1 COMMENT 'Catalogue state: 1 published, 0 unpublished, 2 archived (kept only as the stock identity of order history; excluded from every catalogue surface)',
   `ordering` int(11) DEFAULT 0,
   `created_by` int(11) DEFAULT 0,
@@ -1038,6 +1112,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_field_categories` (
 CREATE TABLE IF NOT EXISTS `#__alfa_item_field_values` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `item_field_id` int(11) UNSIGNED NOT NULL,
+  `code` varchar(64) DEFAULT NULL COMMENT 'The value''s machine key, unique in its field (a to z, 0 to 9, - and _); NULL = none',
   `params` longtext DEFAULT NULL,
   `state` tinyint(1) DEFAULT 1,
   `ordering` int(11) DEFAULT 0,
@@ -1045,26 +1120,27 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_field_values` (
   `modified_by` int(11) DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_item_field_id` (`item_field_id`),
+  UNIQUE KEY `uq_field_code` (`item_field_id`, `code`),
   KEY `idx_state` (`state`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Table structure for table `#__alfa_item_fields`
 --
--- Global item field definitions. An informational field (`informational` = 1)
--- is shown only: never selectable and never building variants. Translatable
--- label/description live in #__alfa_item_fields_<langtag>.
+-- Global item field definitions, each named by its id. An informational field
+-- (`informational` = 1) is shown only: never selectable and never building
+-- variants. Translatable label/description live in #__alfa_item_fields_<langtag>.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_item_fields` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
-  `field_name` varchar(255) NOT NULL COMMENT 'Machine key, unique (like form_fields.field_name)',
   `type` varchar(255) NOT NULL COMMENT 'alfa-item-fields plugin element (choice, color, ...)',
   `informational` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = spec/display only, never selectable and never builds variants',
   `required` tinyint(1) NOT NULL DEFAULT 0,
-  `filterable` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Expose in mod_alfa_filters',
+  `filterable` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Offered as a filter on the storefront',
   `searchable` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Value names+aliases join keyword search',
   `show_on_listing` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Render on category cards (onItemListPrepare)',
+  `placement` varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows an informational field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). Not read for a field the customer chooses, which is in the buy box while the shop sells online and in the Specifications section in catalogue-only mode',
   `params` longtext DEFAULT NULL COMMENT 'JSON, plugin-specific config',
   `state` tinyint(1) DEFAULT 1,
   `ordering` int(11) DEFAULT 0,
@@ -1073,7 +1149,6 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_fields` (
   `created_by` int(11) DEFAULT 0,
   `modified_by` int(11) DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_field_name` (`field_name`),
   KEY `idx_state` (`state`),
   KEY `idx_type` (`type`),
   KEY `idx_informational` (`informational`)
@@ -1145,26 +1220,64 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items` (
   `depth` decimal(24,8) NOT NULL DEFAULT 0.00000000,
   `weight` decimal(24,8) NOT NULL DEFAULT 0.00000000,
   `is_virtual` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Needs no shipping. Explicit flag, never inferred from weight/dimensions.',
+  `discount_rules` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the discount rules apply; 0 = excluded from every discount rule, whatever the rules say',
+  `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner',
+  `new_label` tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new: until new_until, else for the shop''s days, Options), 1 = always, 0 = never',
+  `new_until` datetime DEFAULT NULL COMMENT 'UTC: the product counts as new until this moment, whatever the shop''s days, while its New label is as the shop; NULL = for the shop''s days (Options)',
   `meta_data` text NOT NULL DEFAULT ('{}'),
   `layouts` text NOT NULL DEFAULT ('{}') COMMENT 'Layout overrides JSON {layout,card,images,manufacturers,categories}; empty key = inherit category/menu/global',
   `state` tinyint(1) DEFAULT 1 COMMENT 'Catalogue state: 1 published, 0 unpublished, 2 archived (removed from current commerce and kept as the stock identity of order history), -2 trashed',
+  `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Products list): shown where a menu item or a module asks for featured products only, and first under the Featured first order; 0 = not featured',
   `publish_up` datetime DEFAULT NULL,
   `publish_down` datetime DEFAULT NULL,
   `checked_out` int(11) UNSIGNED DEFAULT NULL,
   `checked_out_time` datetime DEFAULT NULL,
   `created_by` int(11) DEFAULT 0,
+  `created` datetime DEFAULT NULL COMMENT 'UTC: when the product was made; NULL on a product made before the date was kept, which is then never new',
   `modified` datetime NOT NULL,
+  `commerce_changed_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC: when the product stock, prices, a price period that began, or the product itself last changed; the REST API filter[changed_since]',
   `modified_by` int(11) DEFAULT 0,
   `ordering` int(11) DEFAULT 0,
   `projection_dirty_at` datetime(6) NULL DEFAULT NULL COMMENT 'When a rebuild of this item projections was found owed and not yet done; NULL = current',
+  `opening_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination the product''s listing card opens on (the card''s own rule over its published combinations and their stock verdicts); 0 = none. Kept by the inventory commands, the price index writer and the stock settings',
+  `price_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination whose price the listing card shows: the opening combination when it is priced apart (price rows of its own, its own discount rules switch, or a discount rule naming it), else 0 (the product''s own price). Kept with opening_combination_id; the listing reads its price index row by it',
+  `search_build` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The build of the shop''s search index (#__alfa_search_words) this product''s search words were written in; 0 = none written yet, or the product changed and its words are owed',
   PRIMARY KEY (`id`),
   KEY `idx_available_quantity` (`available_quantity`),
   KEY `idx_state` (`state`),
   KEY `idx_checked_out` (`checked_out`),
   KEY `idx_created_by` (`created_by`),
   KEY `idx_modified_by` (`modified_by`),
-  KEY `idx_projection_dirty` (`projection_dirty_at`)
+  KEY `idx_projection_dirty` (`projection_dirty_at`),
+  -- The products changed since a time (the REST API filter[changed_since]): a range read on this key.
+  KEY `idx_commerce_changed` (`commerce_changed_at`),
+  -- The products the shop's search index owes their words (the oldest build first): its job's walk and a search's
+  -- bounded read of the products it reads directly meanwhile.
+  KEY `idx_search_build` (`search_build`),
+  -- The featured products among the published (a menu item or a module set to featured products only).
+  KEY `idx_featured_state` (`featured`, `state`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `#__alfa_search_words`
+--
+-- The shop's own search index: one row per word of a product in a content language, the word folded (lower case,
+-- marks removed, the final sigma a sigma), the parts of the product it comes from (bits: 1 name, 2 alias, 4 code,
+-- 8 variant code, 16 variant name, 32 field value, 64 brand, 128 category, 256 short description, 512 full
+-- description, 1024 meta text) and the weight of the best of them. A search reads it by language and by the beginning
+-- of a word on the primary key; a product's rows are read and written again on idx_item. Every product is held,
+-- whatever its state.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_search_words` (
+  `lang` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'The content language, storage form (el_gr)',
+  `word` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The word, folded; compared exactly and by its beginning',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product (#__alfa_items)',
+  `fields` smallint(5) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The parts of the product the word comes from, as bits',
+  `weight` tinyint(3) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The weight of the best of those parts: a search lists the best first',
+  PRIMARY KEY (`lang`, `word`, `item_id`),
+  KEY `idx_item` (`item_id`, `lang`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='The shop''s search index: the words of every product in every content language';
 
 --
 -- Table structure for table `#__alfa_items_categories`
@@ -1205,6 +1318,38 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_manufacturers` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- The shipping methods a product, or one of its combinations, is shipped with (ItemMethods, the one reader).
+-- A product with no row ships with every method; one with rows ships with those only. A combination with no row
+-- ships as its product does; its wildcard row (shipment 0) means every method, whatever the product says; its
+-- method rows mean those only. A cart is offered the methods every line allows. The item delete removes the rows
+-- of a deleted product and the combination delete those of a deleted combination.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_items_shipments` (
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product',
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The product''s combination the row is for; 0 for the product itself',
+  `shipment_id` int(11) UNSIGNED NOT NULL COMMENT 'A shipping method the unit ships with; 0 on a combination row: every method, whatever the product says',
+  PRIMARY KEY (`item_id`, `combination_id`, `shipment_id`),
+  KEY `idx_shipment_id` (`shipment_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The shipping methods a product or one of its combinations ships with only; no row = every method (a combination: as its product)';
+
+--
+-- Table structure for table `#__alfa_items_payments`
+--
+-- The payment methods a product, or one of its combinations, is paid with (ItemMethods): the shipping lists' rows
+-- and meanings. A product with no row is paid with every method; one with rows with those only. A combination with
+-- no row is paid as its product is; its wildcard row (payment 0) means every method, whatever the product says.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_items_payments` (
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product',
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The product''s combination the row is for; 0 for the product itself',
+  `payment_id` int(11) UNSIGNED NOT NULL COMMENT 'A payment method the unit is paid with; 0 on a combination row: every method, whatever the product says',
+  PRIMARY KEY (`item_id`, `combination_id`, `payment_id`),
+  KEY `idx_payment_id` (`payment_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The payment methods a product or one of its combinations is paid with only; no row = every method (a combination: as its product)';
+
+--
 -- Table structure for table `#__alfa_items_links`
 --
 -- The products a product's page shows as related, in the order staff set on the product's Related tab. A link goes
@@ -1218,6 +1363,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_links` (
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product whose page shows the link',
   `linked_item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product linked to it, shown on its page; one direction only',
   `link_type` varchar(16) NOT NULL DEFAULT 'related' COMMENT 'The kind of link: related, the one kind core writes and reads; the column holds further kinds without a schema change',
+  `linked_combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination of the linked product its card opens on; 0 for none',
   `ordering` int(11) NOT NULL DEFAULT 0 COMMENT 'Position on the page, from 1, in the order staff set',
   PRIMARY KEY (`item_id`, `linked_item_id`, `link_type`),
   KEY `idx_linked_item_id` (`linked_item_id`),
@@ -1225,13 +1371,214 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_links` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Product links by kind (related: the products a product page shows), in order';
 
 --
+-- The values a link opens the linked product's card with, one a field: a value of a dimension of the linked product's
+-- combinations or the value of an option it offers. A link with values and no combination is a preselection; a
+-- combination link may carry option values. A link whose combination or value is no longer the product's is removed
+-- with its values by the save that removed it (RelatedItems::forgetVanished()).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_items_link_values` (
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The link''s product',
+  `linked_item_id` int(11) UNSIGNED NOT NULL COMMENT 'The link''s linked product',
+  `link_type` varchar(16) NOT NULL DEFAULT 'related' COMMENT 'The link''s kind',
+  `field_id` int(11) UNSIGNED NOT NULL COMMENT 'The item field of the value: a dimension of the linked product or the field of an option it offers',
+  `value_id` int(11) UNSIGNED NOT NULL COMMENT 'The value chosen for that field on the card',
+  PRIMARY KEY (`item_id`, `linked_item_id`, `link_type`, `field_id`),
+  KEY `idx_value_id` (`value_id`),
+  KEY `idx_linked_item_id` (`linked_item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The values a link preselects on the linked product''s card, one per field';
+
+--
+-- Table structure for table `#__alfa_labels`
+--
+-- The shop's labels (Labels, the Labels screen): a badge a product ticks on its Labels tab, with its name per language in
+-- the language tables, its colours, an extra class, where it shows on a card and on the product page, its corner of the
+-- image, whether the storefront filters offer it, and whether its categories (#__alfa_label_categories) reach their
+-- subcategories: a label with categories shows by itself on the products of those categories. The order of the rows is
+-- the order the labels stand in on a product. The automatic New label is set in the Options, and a product shows it as
+-- the shop, always or never (new_label); a product's own labels are kept on the product (label_settings).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  -- Translatable field (name) lives ONLY in the per-language tables #__alfa_labels_<langtag>. No main-table copy.
+  `bg` varchar(30) NOT NULL DEFAULT '' COMMENT 'Background colour (CSS colour); empty = the storefront''s label token',
+  `color` varchar(30) NOT NULL DEFAULT '' COMMENT 'Text colour (CSS colour); empty = the storefront''s label token',
+  `class` varchar(190) NOT NULL DEFAULT '' COMMENT 'Extra CSS class(es) on the badge',
+  `list_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemListSurface slot on the card; empty = not shown on cards',
+  `item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot on the product page; empty = not shown on the product page',
+  `corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the label sits in when its slot is the image: top-left, top-right, bottom-left or bottom-right',
+  `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the storefront filters offer it (the filter panel of a products page, a module that shows the filters, a menu item''s preset filters, the REST API''s filter[label])',
+  `with_subcategories` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only',
+  `state` tinyint(1) DEFAULT 1,
+  `publish_up` datetime DEFAULT NULL,
+  `publish_down` datetime DEFAULT NULL,
+  `checked_out` int(11) UNSIGNED DEFAULT NULL,
+  `checked_out_time` datetime DEFAULT NULL,
+  `created_by` int(11) DEFAULT 0,
+  `modified` datetime NOT NULL,
+  `modified_by` int(11) DEFAULT 0,
+  `ordering` int(11) DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_state` (`state`),
+  KEY `idx_checked_out` (`checked_out`),
+  KEY `idx_created_by` (`created_by`),
+  KEY `idx_modified_by` (`modified_by`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The shop''s labels: a badge a product ticks, its look, where it shows and whether the filters offer it';
+
+--
+-- Table structure for table `#__alfa_item_labels`
+--
+-- The labels a product ticks (ItemLabels): a row per label, with a corner, a place of the card and a place of the
+-- product page of its own when they were chosen; or a row marked hidden, by which the product does not show a label
+-- its categories would show it. The item delete removes a deleted product's rows (ItemModel::delete()); the label
+-- delete removes a deleted label's rows (LabelModel::delete()).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_item_labels` (
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product',
+  `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels) the product ticks',
+  `corner` varchar(12) DEFAULT NULL COMMENT 'The corner of the image this product shows the label in: top-left, top-right, bottom-left or bottom-right; NULL = the label''s own corner',
+  `list_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the catalogue card this product shows the label at: image, title, buy-form or specifications; NULL = the label''s own place',
+  `item_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place',
+  `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the product does not show the label its categories would show it; 0 = the product is given the label one by one',
+  PRIMARY KEY (`item_id`, `label_id`),
+  KEY `idx_label_id` (`label_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The labels a product ticks, each in a corner and at places of the card and the product page of its own when chosen';
+
+--
+-- Table structure for table `#__alfa_label_categories`
+--
+-- The categories a label shows on by itself: a product of one of them shows it (with the subcategories, of one below
+-- them too), besides the products given it one by one. A label with no row here shows only on those.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_label_categories` (
+  `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products show it',
+  PRIMARY KEY (`label_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories whose products show a label by themselves; none = only the products given it';
+
+--
+-- Table structure for table `#__alfa_label_excluded_categories`
+--
+-- The categories a label is not shown in by its categories: a product of one of them, or of a category below one of
+-- them, does not show it by its categories, whatever its other categories.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_label_excluded_categories` (
+  `label_id` int(11) UNSIGNED NOT NULL COMMENT 'The label (#__alfa_labels)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products, and those of the categories below it, do not show it by its categories',
+  PRIMARY KEY (`label_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a label is not shown in by its categories, with the categories below them';
+
+--
+-- Table structure for table `#__alfa_page_sections`
+--
+-- The shop's page sections (the Page sections screen): the sections the product pages show under the gallery and the
+-- buy box, after the description and the specifications, or at the place of the page their placement names, in the
+-- order of the rows. Each has a key (a label for the screen), its placement, its publishing dates, the viewing access
+-- level a visitor needs, whether its categories reach their subcategories, and its title and body per language in the
+-- language tables; the body is a text with variables ({afield 3}, {ashipping}) each product fills with its own. A
+-- product's own section replaces one by its id (#__alfa_item_sections).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_page_sections` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  -- Translatable fields (title, body) live ONLY in the per-language tables #__alfa_page_sections_<langtag>. No main-table copy.
+  `section_key` varchar(64) NOT NULL COMMENT 'The section''s key, unique: a label for the Sections screen in lower-case letters, digits and hyphens, never digits alone, which the shop may change; a text''s code may name the section by it, {asection delivery}, as by its number, {asection 164} (the product page''s element id is section-<id>)',
+  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows the section (PageSectionPlacement): sections (with the sections under the product, as the menu item presents them), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), where it is a small block of its title and its content, or manual (nowhere by itself: where a product''s text writes its code, {asection 164}, or a template override prints it)',
+  `state` tinyint(1) DEFAULT 1,
+  `publish_up` datetime DEFAULT NULL COMMENT 'UTC: the section is shown from this moment; NULL = no start',
+  `publish_down` datetime DEFAULT NULL COMMENT 'UTC: the section is shown until this moment and not after it; NULL = no end',
+  `access` int(11) UNSIGNED NOT NULL DEFAULT 1 COMMENT 'The Joomla viewing access level (#__viewlevels) a visitor needs to be shown the section; 1 = Public',
+  `with_subcategories` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = its categories reach the products of every category below them too; 0 = the products of those categories only',
+  `checked_out` int(11) UNSIGNED DEFAULT NULL,
+  `checked_out_time` datetime DEFAULT NULL,
+  `created_by` int(11) DEFAULT 0,
+  `modified` datetime NOT NULL,
+  `modified_by` int(11) DEFAULT 0,
+  `ordering` int(11) DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_section_key` (`section_key`),
+  KEY `idx_state_ordering` (`state`, `ordering`),
+  KEY `idx_checked_out` (`checked_out`),
+  KEY `idx_created_by` (`created_by`),
+  KEY `idx_modified_by` (`modified_by`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The shop''s page sections, in the order the product page shows them; title and body in #__alfa_page_sections_<langtag>';
+
+--
+-- Table structure for table `#__alfa_page_section_categories`
+--
+-- The categories a page section applies to: a product shows it when one of its categories is here, and every product
+-- shows a section with no row here.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_page_section_categories` (
+  `page_section_id` int(11) UNSIGNED NOT NULL COMMENT 'The page section (#__alfa_page_sections)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products show it',
+  PRIMARY KEY (`page_section_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a page section applies to; none = every product';
+
+--
+-- Table structure for table `#__alfa_page_section_excluded_categories`
+--
+-- The categories a page section is not shown in: a product of one of them, or of a category below one of them, does
+-- not show it, whatever its other categories.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_page_section_excluded_categories` (
+  `page_section_id` int(11) UNSIGNED NOT NULL COMMENT 'The page section (#__alfa_page_sections)',
+  `category_id` int(11) NOT NULL COMMENT 'A category whose products, and those of the categories below it, do not show it',
+  PRIMARY KEY (`page_section_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The categories a page section is not shown in, with the categories below them';
+
+--
+-- Table structure for table `#__alfa_item_sections`
+--
+-- A product's own sections of its page (the Sections tab): each replaces a page section (#__alfa_page_sections) in its
+-- place, or is a section of its own; the product's sections of their own follow the page sections in the tab's order.
+-- Title and body live in #__alfa_item_sections_<langtag>.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_item_sections` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'FK #__alfa_items.id',
+  `page_section_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The page section (#__alfa_page_sections) this one replaces on the product page, in its place; 0 for a section of its own',
+  `ordering` int(11) NOT NULL DEFAULT 0 COMMENT 'Its row on the product''s Sections tab: the product''s sections of their own follow the page sections in this order',
+  `hidden` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the page section this row replaces is not shown on the product''s page; 0 = it is, with the row''s title and body where they are written, else the page section''s own',
+  `placement` varchar(32) NOT NULL DEFAULT 'sections' COMMENT 'Where the product page shows a section of its own (PageSectionPlacement): sections (with the sections under the product, after the page sections there), or title, price, short-description, full-description, near-add-to-cart or specifications (the buy box), as a small block after the page sections placed there, or manual (nowhere by itself: where a product''s text writes its code, {asection own-5}); a row that replaces a page section is shown in that section''s place and keeps sections',
+  PRIMARY KEY (`id`),
+  KEY `idx_item_ordering` (`item_id`, `ordering`),
+  KEY `idx_page_section_id` (`page_section_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='A product page''s own sections; title and body in #__alfa_item_sections_<langtag>';
+
+--
+-- Every SKU in use, once: a product's own SKU and each combination's, archived ones included. The key is the SKU,
+-- compared without regard to letter case, so one SKU names one unit; every writer of a SKU keeps its product's rows
+-- here in its own transaction (SkuIndex::keep()), and the REST API finds a unit by its SKU through it.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_skus` (
+  `sku` varchar(255) NOT NULL COMMENT 'A SKU in use, trimmed; compared without regard to letter case',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product',
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination; 0 for the product itself',
+  PRIMARY KEY (`sku`),
+  UNIQUE KEY `uq_unit` (`item_id`, `combination_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Every SKU in use, once: products and combinations, archived ones included';
+
+--
 -- Table structure for table `#__alfa_items_prices`
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_items_prices` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
-  `value` double DEFAULT 0,
-  `override_value` double DEFAULT NULL,
+  `value` decimal(24,8) DEFAULT 0.00000000 COMMENT 'The price, or for an adjust row its amount or percent, exact to 8 decimals',
+  `override_value` decimal(24,8) DEFAULT NULL COMMENT 'The sale price; NULL = none',
   `override_type` enum('start','final') NOT NULL DEFAULT 'start' COMMENT 'Meaningful only when override_value is set: start = replaces net (taxes apply), final = gross the customer pays (tax carved out)',
   `item_id` int(11) UNSIGNED NOT NULL,
   `combination_id` int(11) UNSIGNED DEFAULT NULL COMMENT 'FK #__alfa_item_combinations.id; NULL = item-level price row. Absence of combination rows = inherit item rows.',
@@ -1263,57 +1610,105 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_prices` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- Table structure for table `#__alfa_price_contexts`
+--
+-- The pricing contexts the price index is written for: a currency class, a place class (the nearest place of a
+-- buyer's chain that a discount or a tax names, and the buyer's own place when price rows name it), a set of pricing
+-- groups and, for a customer that a price row, a discount or a tax names, that customer. One row per context and
+-- generation: a context new to the data, or the next generation of a context a context-wide change rewrites, is
+-- requested and prepared a chunk of products at a time (prepared_through is its checkpoint) and then switched live
+-- whole; readers read the live generation only, and a retired one is removed in the background.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_price_contexts` (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `currency_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Currency class: a currency a published price row names; 0 = every other currency, only while a published price row of currency 0 exists',
+  `rule_place_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Place class, first half: the nearest place of the buyer''s chain that a published discount or tax names; 0 = none',
+  `price_place_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Place class, second half: the buyer''s own place when a published price row names it; 0 = none',
+  `priced_at_place_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The member place of the class the engine prices it at; 0 = no place',
+  `group_set_id` int(10) UNSIGNED NOT NULL COMMENT '#__alfa_price_group_sets.id: the set of pricing groups',
+  `user_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'A customer named by a price row, a discount or a tax, whose own rows these are (read before the set''s); 0 = the context of a set',
+  `generation` int(10) UNSIGNED NOT NULL DEFAULT 1 COMMENT 'The generation of the context''s rows: a context-wide change writes the next one beside the live one and switches them whole',
+  `is_live` tinyint(1) DEFAULT NULL COMMENT '1 = the generation readers read; NULL = being prepared, complete and waiting for its switch, or retired and being removed. At most one live per context',
+  `requested_at` datetime DEFAULT NULL COMMENT 'When the generation was asked for; NULL once it is prepared',
+  `prepared_at` datetime DEFAULT NULL COMMENT 'When its last chunk was written, then when it went live; NULL = being prepared',
+  `prepared_through` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Checkpoint of the preparation: the last product id written',
+  `retired_at` datetime DEFAULT NULL COMMENT 'When a newer generation went live; its rows are removed in the background, then the row',
+  `left_out` text DEFAULT NULL COMMENT 'Products whose pricing threw, written with no figure, ids comma-separated; NULL or empty = none',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_generation` (`currency_id`,`rule_place_id`,`price_place_id`,`group_set_id`,`user_id`,`generation`),
+  UNIQUE KEY `idx_live` (`currency_id`,`rule_place_id`,`price_place_id`,`group_set_id`,`user_id`,`is_live`),
+  KEY `idx_group_set` (`group_set_id`),
+  KEY `idx_user` (`user_id`),
+  KEY `idx_requested` (`requested_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Pricing contexts of the price index, one row per context and generation';
+
+--
 -- Table structure for table `#__alfa_items_price_index`
+--
+-- The resolved price of every unit a product sells in every pricing context and period, at the product's opening
+-- quantity: the product itself (combination_id 0), always, and each published combination priced apart from it, by price
+-- rows of its own, its own discount rules switch or a discount rule naming it (any other combination is priced as the
+-- product is). Every unit has a row in every prepared context for every period; a unit with no valid price has NULL
+-- figures, an explicit price of 0 the figure 0. Rebuildable from #__alfa_items_prices and the rules; written by
+-- PriceIndexSyncService only.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_items_price_index` (
+  `context_id` int(10) UNSIGNED NOT NULL COMMENT '#__alfa_price_contexts.id',
   `item_id` int(11) UNSIGNED NOT NULL COMMENT 'FK to #__alfa_items.id',
-  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 = item-level/default row; else #__alfa_item_combinations.id',
-  `currency_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'FK to #__alfa_currencies.id; 0 = any currency',
-  `place_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'FK to #__alfa_places.id; 0 = any place / unknown location',
-  `group_set_id` int(10) UNSIGNED NOT NULL COMMENT 'The set of pricing groups this row is prepared for: #__alfa_price_group_sets.id',
-  `base_price` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Raw unit price: no discounts, no tax',
-  `discount_amount` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Total money saved. 0 = no discount. Filter: > 0 (on sale), >= X (save at least €X)',
-  `base_price_with_discounts` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'After discounts, before tax: B2B ex-VAT net price',
-  `tax_amount` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Tax applied to the discounted price',
-  `base_price_with_tax` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Base price + tax, WITHOUT discounts: strikethrough "was" price',
-  `final_price` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'FILTER COLUMN *: final price visitor pays (after discounts + tax). "From €X" / ranges = MIN() across an item''s rows.',
-  `discount_percent` decimal(5,2) NOT NULL DEFAULT 0.00 COMMENT 'Percentage saving 0-100. Filter: >= X (at least X% off)',
-  `valid_from` datetime NOT NULL DEFAULT '1000-01-01 00:00:00' COMMENT 'Segment start; epoch sentinel = live segment (PK column, so no NULL). The catalog query picks the segment matching NOW().',
-  `valid_until` datetime DEFAULT NULL COMMENT 'Segment end (next publish-window edge); NULL = open-ended',
-  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp() COMMENT 'When this row was last written; the price index has no ledger, so this is its only forensic record. Self-maintained by ON UPDATE; nothing reads it in code.',
-  PRIMARY KEY (`item_id`,`combination_id`,`currency_id`,`place_id`,`group_set_id`,`valid_from`),
-  KEY `idx_final_price` (`currency_id`,`place_id`,`group_set_id`,`final_price`),
-  KEY `idx_group_set_id` (`group_set_id`),
-  KEY `idx_discount_amount` (`discount_amount`),
-  KEY `idx_discount_percent` (`discount_percent`),
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The published combination priced apart (price rows of its own, its own discount rules switch, or a discount rule naming it) that the row prices; 0 = the product itself, the price of every combination without a row of its own',
+  `valid_from` datetime NOT NULL DEFAULT '1000-01-01 00:00:00' COMMENT 'Period start; the epoch sentinel for the period that is live when the row is written',
+  `valid_until` datetime DEFAULT NULL COMMENT 'Period end, the next edge; NULL = open-ended',
+  `base_price` decimal(24,8) DEFAULT NULL COMMENT 'Unit price before discounts and tax; NULL = no valid price',
+  `discount_amount` decimal(24,8) DEFAULT NULL COMMENT 'The saving, on the basis final_price is on; 0 = none; NULL = no valid price',
+  `base_price_with_discounts` decimal(24,8) DEFAULT NULL COMMENT 'After discounts, before tax; NULL = no valid price',
+  `tax_amount` decimal(24,8) DEFAULT NULL COMMENT 'Tax on the discounted price; NULL = no valid price',
+  `base_price_with_tax` decimal(24,8) DEFAULT NULL COMMENT 'Base price with tax, without discounts: the struck price; NULL = no valid price',
+  `final_price` decimal(24,8) DEFAULT NULL COMMENT 'What the customer pays for one piece: the listing''s filter and sort figure; NULL = no valid price',
+  `discount_percent` decimal(5,2) DEFAULT NULL COMMENT 'Percentage saving 0 to 100; NULL = no valid price',
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp() COMMENT 'When the row was last written',
+  PRIMARY KEY (`context_id`,`item_id`,`combination_id`,`valid_from`),
+  KEY `idx_context_price` (`context_id`,`final_price`),
+  KEY `idx_item` (`item_id`),
   KEY `idx_validity` (`valid_from`,`valid_until`),
-  KEY `idx_item_id` (`item_id`),
-  CONSTRAINT `fk_priceidx_item` FOREIGN KEY (`item_id`) REFERENCES `#__alfa_items` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Price index: one row per item x currency x place x set of pricing groups held by customers. Column names match com_alfa config fields.';
+  CONSTRAINT `fk_price_index_item` FOREIGN KEY (`item_id`) REFERENCES `#__alfa_items` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_price_index_context` FOREIGN KEY (`context_id`) REFERENCES `#__alfa_price_contexts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Price index: the resolved price of every unit per pricing context and period';
+
+--
+-- Table structure for table `#__alfa_items_price_index_discounts`
+--
+-- The discount rules that gave each price of the price index: one row per index row and rule the engine applied to
+-- that unit in that context and period (a unit whose own sale stands in for the rules has none). Written with its
+-- index row, in the same transaction, by PriceIndexSyncService only, and removed with it (the foreign key cascades
+-- every removal of an index row). The storefront's discount filter reads it beside the visitor's index row.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_items_price_index_discounts` (
+  `context_id` int(10) UNSIGNED NOT NULL COMMENT 'The index row: its context',
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The index row: its product',
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The index row: its combination, 0 for the product itself',
+  `valid_from` datetime NOT NULL COMMENT 'The index row: its period start',
+  `discount_id` int(11) UNSIGNED NOT NULL COMMENT '#__alfa_discounts.id: a rule the engine applied to the price',
+  PRIMARY KEY (`context_id`,`item_id`,`combination_id`,`valid_from`,`discount_id`),
+  KEY `idx_context_discount` (`context_id`,`discount_id`),
+  CONSTRAINT `fk_price_index_discounts_row` FOREIGN KEY (`context_id`,`item_id`,`combination_id`,`valid_from`) REFERENCES `#__alfa_items_price_index` (`context_id`,`item_id`,`combination_id`,`valid_from`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The discount rules that gave each price of the price index';
 
 --
 -- Table structure for table `#__alfa_price_group_sets`
 --
--- The sets of pricing groups customers hold, which the price index is keyed by.
--- A set nobody held before is requested by the request that brought it and
--- prepared by its price.set.prepare job, a chunk of products at a time; prepared_through
--- is its checkpoint. prepared_at is written after the last chunk, and a set
--- without it is never read, whatever rows the index holds of it.
+-- The sets of pricing groups customers hold: a part of each pricing context's key.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_price_group_sets` (
   `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
   `group_list` text NOT NULL COMMENT 'The pricing groups of the set: ids ascending, comma-separated; empty = none',
   `digest` char(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'SHA-1 of group_list: the key writer and reader find the set by',
-  `requested_at` datetime DEFAULT NULL COMMENT 'When the set was asked for; NULL once it is prepared',
-  `prepared_at` datetime DEFAULT NULL COMMENT 'When its last chunk was written; NULL = not read',
-  `prepared_through` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Checkpoint of the preparation: the last product id written',
-  `left_out` text DEFAULT NULL COMMENT 'Products whose pricing threw when the set was prepared, ids comma-separated: no row of the set until the product is saved again; NULL or empty = none',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_digest` (`digest`),
-  KEY `idx_requested` (`requested_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Sets of pricing groups customers hold: the price index is keyed by them.';
+  UNIQUE KEY `idx_digest` (`digest`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Sets of pricing groups customers hold: a part of the price index contexts';
 
 --
 -- Table structure for table `#__alfa_item_field_value_index`
@@ -1409,6 +1804,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_manufacturers` (
   `meta_data` text NOT NULL DEFAULT ('{}'),
   `website` varchar(255) DEFAULT '',
   `state` tinyint(1) DEFAULT 1,
+  `featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = featured (the star of the Manufacturers list): shown where a module tab asks for featured manufacturers only; 0 = not featured',
   `checked_out` int(11) UNSIGNED DEFAULT NULL,
   `checked_out_time` datetime DEFAULT NULL,
   `created_by` int(11) DEFAULT 0,
@@ -1419,7 +1815,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_manufacturers` (
   KEY `idx_checked_out` (`checked_out`),
   KEY `idx_created_by` (`created_by`),
   KEY `idx_modified_by` (`modified_by`),
-  KEY `idx_state` (`state`)
+  KEY `idx_state` (`state`),
+  -- The featured manufacturers among the published (a module tab set to featured manufacturers only).
+  KEY `idx_featured_state` (`featured`, `state`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -1430,16 +1828,19 @@ CREATE TABLE IF NOT EXISTS `#__alfa_media` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `item_id` int(11) NOT NULL,
   `type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `path` varchar(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `thumbnail` varchar(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `path` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'The image: its file from the site''s root (images/commerce/photo.jpg), or for type url the outside address whole',
+  `thumbnail` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'The thumbnail file from the site''s root; empty or NULL for none',
   `color` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `alt` varchar(75) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `ordering` int(11) NOT NULL DEFAULT 0,
   `origin` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `thumbnail_origin` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'What the thumbnail was made from: image (the row image) or chosen (a picture chosen on the tile); NULL before 2.2.0',
+  `thumbnail_origin` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'What the thumbnail was made from: image (the row image) or chosen (a picture chosen on the tile); NULL on a row written before the column was kept',
+  `source_url` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT 'The address the image was fetched from, as the REST API client gave it; NULL for an image uploaded or picked',
+  `source_url_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT 'sha256 of source_url: the same address is not fetched twice for one record',
   PRIMARY KEY (`id`),
   KEY `idx_alfa_media_origin_item` (`origin`, `item_id`),
-  KEY `idx_alfa_media_type` (`type`)
+  KEY `idx_alfa_media_type` (`type`),
+  KEY `idx_alfa_media_source` (`origin`, `item_id`, `source_url_hash`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -1480,7 +1881,12 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders` (
   `ip_address` varchar(255) DEFAULT NULL,
   `customer_note` text DEFAULT NULL,
   `note` text DEFAULT NULL,
-  `source` varchar(16) NOT NULL DEFAULT 'storefront' COMMENT 'Order origin: storefront | admin | renewal | api',
+  `source` varchar(32) NOT NULL DEFAULT 'storefront' COMMENT 'Order origin: storefront | admin | renewal | api, or the channel a REST API client names (lower-case letters, digits, _ and -)',
+  -- THE OTHER SYSTEM ID OF THE ORDER: the name of the system an order came from (a marketplace, an ERP, a connector)
+  -- and its id of the order there, both or neither, written once. One pair names one order (idx_external_reference),
+  -- so a connector that sends the same order again is answered with the order it made.
+  `external_source` varchar(32) DEFAULT NULL COMMENT 'The other system the order came from: lower-case letters, digits, _ and -; NULL = none. Written with external_reference, once',
+  `external_reference` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT 'The order id in the system external_source names, compared exactly; NULL = none. Unique with external_source',
   `checked_out` int(10) DEFAULT NULL,
   `state` tinyint(1) DEFAULT 1 COMMENT 'To manage trashed orders e.g. before delete',
   `checked_out_time` datetime DEFAULT NULL,
@@ -1488,14 +1894,18 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders` (
   `modified_by` int(11) DEFAULT NULL,
   `created` datetime NOT NULL,
   `created_by` int(11) DEFAULT NULL,
+  `customer_name_rest` varchar(400) GENERATED ALWAYS AS (TRIM(SUBSTRING(TRIM(`customer_name`), LOCATE(' ', TRIM(`customer_name`)) + 1))) STORED COMMENT 'The customer''s name from its second word on, kept by the database: the orders list finds an order by the beginning of a later word of the name too (a surname written second)',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_reference` (`reference`),
   KEY `checked_out` (`checked_out`),
   KEY `modified_by` (`modified_by`),
   KEY `created_by` (`created_by`),
   KEY `idx_id_user` (`id_user`),
-  -- The orders of one customer by the e-mail on the order (the REST API's filter[email], 2.2.1), a guest's included.
+  -- The orders of one customer by the e-mail on the order (the REST API's filter[email]), a guest's included.
   KEY `idx_customer_email` (`customer_email`),
+  -- The orders list's search by the beginning of the customer's name, or of a later word of it.
+  KEY `idx_customer_name` (`customer_name`(100)),
+  KEY `idx_customer_name_rest` (`customer_name_rest`(100)),
   KEY `idx_date_add` (`created`),
   -- "Waiting for you" counts every order still in the initial status, with no date
   -- bound; it is a queue, not a period. Without this it read the whole table on
@@ -1505,7 +1915,10 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders` (
   -- address on the customer screen and the cart): without these, a full read of the
   -- orders for each address.
   KEY `idx_address_delivery` (`id_address_delivery`),
-  KEY `idx_address_invoice` (`id_address_invoice`)
+  KEY `idx_address_invoice` (`id_address_invoice`),
+  -- One order per pair of the other system name and its id; a row with neither holds no place in it. Also the
+  -- lookup of the REST API filters filter[external_source] and filter[external_reference].
+  UNIQUE KEY `idx_external_reference` (`external_source`, `external_reference`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -1516,12 +1929,14 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders_statuses` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   -- Translatable field (name) lives ONLY in the per-language tables
   -- #__alfa_orders_statuses_<langtag>. No main-table copy.
-  `color` varchar(50) NOT NULL,
-  `bg_color` varchar(50) NOT NULL,
+  `color` varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it',
+  `bg_color` varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it',
   `stock_operation` tinyint(1) DEFAULT 1 COMMENT '0 removes from stock,\r\n1 keep in stock',
   `is_initial` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: brand-new-order status. Exactly one row should hold this; OrderstatusModel enforces single-row uniqueness.',
   `is_cancelled` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Multi-row family: cancellation states (Returned, Refunded, Cancelled, ...). Drives stock-release and refund logic.',
   `is_completed` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Multi-row family: terminal success states (Delivered, Picked up, Paid, ...).',
+  `is_customer_cancel` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Singleton: the status an order moves to when its customer cancels it from their account (CustomerCancel::target()). At most one row holds it, and only a row of the cancelled family; OrderstatusModel enforces both. No row holds it: customers cannot cancel their orders.',
+  `customer_can_cancel` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, a customer may cancel their own order in this status from their account; the order moves to the status that holds is_customer_cancel. Never inferred from the name or the role flags.',
   `notify_customer` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'When 1, EmailService sends the customer the status e-mail (its parts in email_positions_customer, its wrapper email_layout_customer) on transition INTO this status.',
   `email_layout_customer` varchar(190) NOT NULL DEFAULT 'emails.order.default' COMMENT 'LayoutHelper id for the customer notification wrapper (EmailService). Empty = emails.order.',
   `email_layout_admin` varchar(190) NOT NULL DEFAULT 'emails.order.default' COMMENT 'LayoutHelper id for the admin notification wrapper (EmailService). Empty = emails.order.',
@@ -1551,15 +1966,17 @@ CREATE TABLE IF NOT EXISTS `#__alfa_orders_statuses` (
 -- Shipped -> Delivered (completed), plus the cancellation family. Names seed
 -- in en-GB (always present in Joomla); every other content language gets them
 -- in its own words when its language table is made (Service\Setup\SeededNames).
-INSERT INTO `#__alfa_orders_statuses` (`id`, `color`, `bg_color`, `stock_operation`, `is_initial`, `is_cancelled`, `is_completed`, `notify_customer`, `email_layout_customer`, `email_layout_admin`, `grants_downloads`, `state`, `created_by`, `modified`, `modified_by`, `ordering`)
+-- A customer may cancel a Pending order from their account, and the order then
+-- moves to Cancelled (id 5), the status that holds the customer cancel role.
+INSERT INTO `#__alfa_orders_statuses` (`id`, `color`, `bg_color`, `stock_operation`, `is_initial`, `is_cancelled`, `is_completed`, `is_customer_cancel`, `customer_can_cancel`, `notify_customer`, `email_layout_customer`, `email_layout_admin`, `grants_downloads`, `state`, `created_by`, `modified`, `modified_by`, `ordering`)
 SELECT * FROM (
-            SELECT 1 AS `id`, '#ffffff' AS `color`, '#f0ad4e' AS `bg_color`, 0 AS `stock_operation`, 1 AS `is_initial`, 0 AS `is_cancelled`, 0 AS `is_completed`, 0 AS `notify_customer`, 'emails.order.default' AS `email_layout_customer`, 'emails.order.default' AS `email_layout_admin`, 0 AS `grants_downloads`, 1 AS `state`, 0 AS `created_by`, NOW() AS `modified`, 0 AS `modified_by`, 1 AS `ordering`
-  UNION ALL SELECT 2, '#ffffff', '#0d6efd', 0, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 2
-  UNION ALL SELECT 3, '#ffffff', '#6f42c1', 0, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 3
+            SELECT 1 AS `id`, '#ffffff' AS `color`, '#f0ad4e' AS `bg_color`, 0 AS `stock_operation`, 1 AS `is_initial`, 0 AS `is_cancelled`, 0 AS `is_completed`, 0 AS `is_customer_cancel`, 1 AS `customer_can_cancel`, 0 AS `notify_customer`, 'emails.order.default' AS `email_layout_customer`, 'emails.order.default' AS `email_layout_admin`, 0 AS `grants_downloads`, 1 AS `state`, 0 AS `created_by`, NOW() AS `modified`, 0 AS `modified_by`, 1 AS `ordering`
+  UNION ALL SELECT 2, '#ffffff', '#0d6efd', 0, 0, 0, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 2
+  UNION ALL SELECT 3, '#ffffff', '#6f42c1', 0, 0, 0, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 3
   -- Delivered hands over the goods, so it is the status that releases files.
-  UNION ALL SELECT 4, '#ffffff', '#198754', 0, 0, 0, 1, 0, 'emails.order.default', 'emails.order.default', 1, 1, 0, NOW(), 0, 4
-  UNION ALL SELECT 5, '#ffffff', '#dc3545', 1, 0, 1, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 5
-  UNION ALL SELECT 6, '#ffffff', '#6c757d', 1, 0, 1, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 6
+  UNION ALL SELECT 4, '#ffffff', '#198754', 0, 0, 0, 1, 0, 0, 0, 'emails.order.default', 'emails.order.default', 1, 1, 0, NOW(), 0, 4
+  UNION ALL SELECT 5, '#ffffff', '#dc3545', 1, 0, 1, 0, 1, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 5
+  UNION ALL SELECT 6, '#ffffff', '#6c757d', 1, 0, 1, 0, 0, 0, 0, 'emails.order.default', 'emails.order.default', 0, 1, 0, NOW(), 0, 6
 ) AS `seed`
 WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_orders_statuses`);
 
@@ -1568,10 +1985,10 @@ WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_orders_statuses`);
 -- seed ships with readable names out of the box.
 CREATE TABLE IF NOT EXISTS `#__alfa_orders_statuses_en_gb` (
   `id_orderstatus` int(11) UNSIGNED NOT NULL,
-  `name` varchar(255) DEFAULT NULL,
+  `name` varchar(255) NOT NULL DEFAULT '',
   `email_positions_customer` longtext DEFAULT NULL,
   `email_positions_admin` longtext DEFAULT NULL,
-  `name_customer` varchar(255) DEFAULT NULL,
+  `name_customer` varchar(255) NOT NULL DEFAULT '',
   PRIMARY KEY (`id_orderstatus`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1652,6 +2069,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_cart_rule` (
   `value_tax_incl` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'What the customer actually saw come off',
   `discount_class` varchar(10) NOT NULL DEFAULT 'order' COMMENT 'product | order | shipping; shipping rules reduce shipping, they are not discounts',
   `free_shipping` tinyint(1) NOT NULL DEFAULT 0,
+  `line_shares` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = the rule''s money is held as its shares of the order lines (#__alfa_order_item_cart_rule) and this row is their sum; 0 = a shipping rule, or an order placed before shares were kept',
   `deleted` tinyint(1) UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (`id_order_cart_rule`),
   KEY `idx_id_order` (`id_order`),
@@ -1685,7 +2103,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_downloads` (
   -- entitlement permits. 0 = unlimited, which is a real business meaning and not
   -- an absent value.
   --
-  -- MONOTONIC DOWNWARD ONLY (pre-v1 policy): reconciliation may REDUCE it when
+  -- MONOTONIC DOWNWARD ONLY: reconciliation may REDUCE it when
   -- eligibility shrinks, and may never raise it. An ordinary edit to a mutable
   -- order or catalogue is not proof of entitlement, so no edit, re-sync, re-grant
   -- or status flip can enlarge what was granted.
@@ -1732,7 +2150,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_item_fields` (
   `id_item_field` int(11) UNSIGNED DEFAULT NULL COMMENT 'Soft FK - definition may be deleted later',
   `id_item_field_value` int(11) UNSIGNED DEFAULT NULL,
   `field_label` longtext DEFAULT NULL COMMENT 'Frozen field label, {lang:text} map across all content languages',
-  `value_text` longtext DEFAULT NULL COMMENT 'Frozen value name, {lang:text} map across all content languages',
+  `value_text` longtext DEFAULT NULL COMMENT 'Frozen value name, {lang:text} map across all content languages; for a plugin''s field the words it said for the choice',
   `payload` longtext DEFAULT NULL,
   `operation` enum('+','-','%','-%') DEFAULT NULL COMMENT 'Frozen price-delta rule (NULL = variant/no delta); % = +%',
   `amount` decimal(24,8) DEFAULT NULL COMMENT 'Frozen rule amount (currency for +/-, percent for %)',
@@ -1785,6 +2203,11 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_items` (
   `custom_total_tax_excl` decimal(24,8) DEFAULT NULL COMMENT 'Whole-line NET of the custom price before any manual discount: as the engine applied it when the price is set (PriceResult::getExplicitPriceTotal()); after a quantity-only edit to a new quantity, and for a Set on a line whose sold configuration no longer resolves (w15-sold-configuration-changed-or-gone B), the custom gross divided out at the line''s stored tax_rate and rounded once (w19-custom-rate-quantity-edit-gross C). Written with custom_unit_price_tax_incl wherever it is set, NULL with no custom price. A manual discount on the custom price is taken off it. NULL beside a custom price = written before this column, not backfilled.',
   `custom_total_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'Whole-line GROSS of the custom price before any manual discount: the custom unit rate x quantity, rounded once at the currency scale, recomputed when the quantity changes (w15-custom-price-finer-than-scale, w19-custom-rate-quantity-edit-gross C). Set and cleared together with custom_total_tax_excl.',
   `payable_unit` decimal(24,8) DEFAULT NULL COMMENT 'The per-piece amount the customer pays before discounts, exactly as PriceResult::getPayableUnit() states it (at most 8 decimals): a quantity edit on the line''s own terms is judged by it, as a new line is. NULL = a line written before this column; its price is set again before its quantity can change.',
+  `stated_unit_tax_excl` decimal(24,8) DEFAULT NULL COMMENT 'The stored price (a price row''s own value or a sale''s own price) the line''s final net unit is, frozen at placement: the unit prints as it by the stored-price rule. NULL when that unit was computed, on a line whose quantity or money changed since, and on a line placed before this column',
+  `stated_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'The stored price the line''s final gross unit is, frozen at placement; NULL as stated_unit_tax_excl',
+  `exact_base_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'The undiscounted gross of one piece, exact to 8 decimals, that base_total_tax_incl is rounded from: what the saving percent is measured against. NULL on a line without whole-line money; a line written before this column holds base_total_tax_incl over its quantity',
+  `exact_reference_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'The gross of one piece the ordinary pricing charges, exact to 8 decimals: what a manual discount is taken off and cleared back to on a line without a custom price. NULL and filled as exact_base_unit_tax_incl, from reference_total_tax_incl',
+  `exact_final_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'The gross charged for one piece after every discount, exact to 8 decimals (a custom price of 0.125 is 0.125, where 3 pieces are charged 0.38): what the saving percent measures. NULL and filled as exact_base_unit_tax_incl, from total_price_tax_incl',
   `manual_discount_percent` decimal(5,2) NOT NULL DEFAULT 0.00 COMMENT 'Staff intent: the manual line discount, 0-100, the value the operator set (pass2::MONEY-12). Never money and never derived from it; the saving is discount_percent / discount_amount_*.',
   `manual_discount_scope` varchar(24) NOT NULL DEFAULT 'exclude_custom_price' COMMENT 'exclude_custom_price | apply_to_custom_price: the operator''s per-line choice whether THIS manual discount applies to THIS line''s custom price (w10a-q4). Never a promotion''s override policy, and never inferred from a discount being present.',
   `refunded_amount_tax_excl` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Total refunded excluding tax',
@@ -1795,7 +2218,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_items` (
   `discount_percent` decimal(5,2) NOT NULL DEFAULT 0.00 COMMENT 'Discount percentage (e.g., 20.00 = 20% off)',
   `discount_amount_tax_excl` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Discount amount excluding tax',
   `discount_amount_tax_incl` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Discount amount including tax',
-  `tax_name` text NOT NULL DEFAULT ('') COMMENT 'Applied tax name snapshot, whole: the name of combined rules joined with + can pass 255 characters; lines frozen before 2.2.0 keep what they hold',
+  `tax_name` text NOT NULL DEFAULT ('') COMMENT 'Applied tax name snapshot, whole: the name of combined rules joined with + can pass 255 characters; a line frozen before the name was kept whole holds what it was given',
   `tax_rate` decimal(10,3) NOT NULL DEFAULT 0.000 COMMENT 'Tax percentage (e.g., 24.000 = 24%)',
   `added` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
@@ -1831,6 +2254,30 @@ CREATE TABLE IF NOT EXISTS `#__alfa_inventory_line_provenance` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Stock tracking of each order line''s identity at placement, written by the inventory service';
 
 --
+-- Each cart rule's share of each order line: the money a product or order rule took off that line, as the rules engine
+-- shared the rule out, frozen at placement, or when staff add a coupon to the order. The order's rule row
+-- (#__alfa_order_cart_rule) is the sum of its shares.
+-- Documents and credits read a line's shares; a quantity change on the line rescales them. Shipping rules have none:
+-- they reduce the shipping, not a line. An order placed before these rows existed has none, and its documents share a
+-- rule out over the goods as before. Removed with its order line by the database, which is why it is created after
+-- #__alfa_order_items.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_order_item_cart_rule` (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id_order` int(11) NOT NULL COMMENT 'Its order (#__alfa_orders.id)',
+  `id_order_item` int(11) NOT NULL COMMENT 'The order line (#__alfa_order_items.id); the share is removed with it',
+  `id_order_cart_rule` int(10) UNSIGNED NOT NULL COMMENT 'The order''s rule row (#__alfa_order_cart_rule.id_order_cart_rule) the share belongs to',
+  `value_tax_excl` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'The share net of tax',
+  `value_tax_incl` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'The share as it came off the line, tax included',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_line_rule` (`id_order_item`, `id_order_cart_rule`),
+  KEY `idx_order` (`id_order`),
+  KEY `idx_order_cart_rule` (`id_order_cart_rule`),
+  CONSTRAINT `fk_rule_share_order_item` FOREIGN KEY (`id_order_item`) REFERENCES `#__alfa_order_items` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Each cart rule''s share of each order line, frozen at placement and when staff add a coupon to the order (OrderCoupons)';
+
+--
 -- Table structure for table `#__alfa_order_payments`
 --
 
@@ -1846,6 +2293,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_payments` (
   `payment_method_type` varchar(50) NOT NULL DEFAULT '' COMMENT 'Payment plugin element snapshot - which gateway took THIS money. credit = no gateway (store credit).',
   `id_refunded_payment` int(11) DEFAULT NULL COMMENT 'Refund or chargeback: the payment whose money this row takes back',
   `id_reversed_payment` int(11) DEFAULT NULL COMMENT 'Reversal: the refund or chargeback row this row reverses; written once, by PaymentLedger::recordReversal()',
+  `id_dispute` int(11) DEFAULT NULL COMMENT 'Chargeback or reversal: the dispute that booked this row; written once, by the ledger',
   `id_document` int(11) UNSIGNED DEFAULT NULL COMMENT 'Credit document this refund settles -> #__alfa_documents.id; NULL = none',
   `id_credit_transaction` int(11) UNSIGNED DEFAULT NULL COMMENT 'Wallet spend this row IS -> #__alfa_customer_credit_transactions.id; NULL = not paid from the wallet',
   `payment_type` enum('payment','refund','authorization','reversal','chargeback') NOT NULL DEFAULT 'payment' COMMENT 'payment=normal, refund=money back, authorization=held funds, reversal=a provider undid a refund or chargeback, chargeback=the customer''s bank took money back',
@@ -1869,6 +2317,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_payments` (
   KEY `idx_transaction_id_hash` (`transaction_id_hash`),
   KEY `idx_id_refunded_payment` (`id_refunded_payment`),
   KEY `idx_id_reversed_payment` (`id_reversed_payment`),
+  KEY `idx_id_dispute` (`id_dispute`),
   KEY `idx_id_document` (`id_document`),
   KEY `idx_id_credit_transaction` (`id_credit_transaction`),
   KEY `idx_payment_method_type` (`payment_method_type`),
@@ -1887,9 +2336,63 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_payments` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- Table structure for table `#__alfa_order_disputes`
+--
+-- Card disputes: one case a row, tied to the disputed payment row and its order. The record holds the case (state,
+-- the bank's last decision, round, amounts as stated and in the order's currency, deadline, fee, the provider's
+-- reference) and no money: the order's money moves only through the chargeback and reversal rows the dispute ledger
+-- books at a decision, each naming the case in `#__alfa_order_payments`.`id_dispute`. One record per payment and
+-- reference: a provider's repeated word finds its record by the unique key; records with no reference never collide,
+-- since both engines let NULLs repeat in a unique key.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_order_disputes` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `id_order` int(11) NOT NULL COMMENT 'The order of the disputed payment',
+  `id_payment` int(11) NOT NULL COMMENT 'The disputed payment: #__alfa_order_payments.id, a row of type payment',
+  `payment_method_type` varchar(50) NOT NULL DEFAULT '' COMMENT 'The plugin element of the disputed payment, copied when the record is made: the one gateway that may write it',
+  `source` enum('staff','provider','migrated') NOT NULL COMMENT 'Who made the record: staff by hand, a gateway from its provider, or the update from an older chargeback row',
+  `joined` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 once the record follows a provider word',
+  `state` enum('inquiry','open','under_review','won','lost','closed') NOT NULL,
+  `outcome` enum('won','lost') DEFAULT NULL COMMENT 'The bank''s last decision; kept by a reopen; NULL when none was made or a record by hand was closed in error. The money follows it, never the state',
+  `closed_reason` enum('inquiry_ended','merged','in_error') DEFAULT NULL COMMENT 'Only for state closed',
+  `merged_into` int(11) DEFAULT NULL COMMENT 'closed as merged: the record this one is the same case as',
+  `stage` tinyint(3) UNSIGNED NOT NULL DEFAULT 1 COMMENT 'The round: 1, then one more each time a won or lost case opens again',
+  `reference` mediumtext DEFAULT NULL COMMENT 'The provider''s dispute id or the bank''s case number, complete; NULL when none is known',
+  `reference_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (IF(OCTET_LENGTH(`reference`) > 0, SHA2(`reference`, 256), NULL)) STORED COMMENT 'Lowercase hex SHA-256 of reference; the lookup key, never the identity',
+  `id_currency` int(10) UNSIGNED NOT NULL COMMENT 'The order''s currency',
+  `currency_scale` tinyint(1) UNSIGNED NOT NULL COMMENT 'The order''s frozen scale; amount is read at it',
+  `amount` decimal(24,8) DEFAULT NULL COMMENT 'The disputed amount in the order''s currency; NULL while only another currency''s figure is known',
+  `stated_amount` decimal(24,8) NOT NULL COMMENT 'The disputed amount as the provider or the bank states it',
+  `stated_currency` char(3) NOT NULL COMMENT 'ISO 4217 code of stated_amount',
+  `reason_code` enum('fraud','not_received','not_as_described','duplicate','credit_not_processed','cancelled','unrecognised','other') NOT NULL DEFAULT 'other',
+  `reason_text` varchar(255) NOT NULL DEFAULT '' COMMENT 'The provider''s own reason, as given',
+  `evidence_due_by` datetime DEFAULT NULL COMMENT 'UTC',
+  `evidence_sent_at` datetime DEFAULT NULL COMMENT 'UTC',
+  `fee_amount` decimal(24,8) DEFAULT NULL COMMENT 'The provider''s fee, in fee_currency',
+  `fee_currency` char(3) DEFAULT NULL,
+  `fee_returned` decimal(24,8) DEFAULT NULL COMMENT 'The part of the fee given back, in fee_currency',
+  `provider_link` varchar(2048) NOT NULL DEFAULT '' COMMENT 'https address of the case at the provider',
+  `waits_for` enum('same_payment','amount_unknown') DEFAULT NULL COMMENT 'What staff must decide before the record books money',
+  `bookings` smallint(5) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Money rows booked so far; numbers the core references dispute:<id>:<n>',
+  `provider_as_of` datetime(6) DEFAULT NULL COMMENT 'UTC time of the last provider word applied; an older word is not applied',
+  `gateway_response` mediumtext DEFAULT NULL COMMENT 'The last provider payload, for staff and support',
+  `note` varchar(255) NOT NULL DEFAULT '',
+  `decided_at` datetime DEFAULT NULL COMMENT 'UTC of the last outcome',
+  `created` datetime NOT NULL,
+  `created_by` int(11) NOT NULL DEFAULT 0 COMMENT '0 for a provider word',
+  `modified` datetime NOT NULL,
+  `modified_by` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_payment_reference` (`id_payment`, `reference_hash`),
+  KEY `idx_order` (`id_order`),
+  KEY `idx_state_due` (`state`, `evidence_due_by`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Card disputes: one case a row, tied to the disputed payment; money moves only through the payment rows it books';
+
+--
 -- Table structure for table `#__alfa_refund_report_outcomes`
 --
--- The outcome of each refund a payment provider reported as made outside Alfa (2.1.0):
+-- The outcome of each refund a payment provider reported as made outside Alfa:
 -- booked by Record this refund (with the provider figures, or an amount an authorised
 -- user typed), reconciled to a refund already in the books, or resolved as a duplicate
 -- or invalid report. One row per report of a gateway and payment; every gateway answer
@@ -1936,9 +2439,11 @@ CREATE TABLE IF NOT EXISTS `#__alfa_order_shipments` (
   `weight` decimal(24,8) DEFAULT NULL,
   `shipping_cost_tax_excl` decimal(24,8) DEFAULT NULL,
   `shipping_cost_tax_incl` decimal(24,8) DEFAULT NULL,
-  `shipping_tax_rate` decimal(10,3) NOT NULL DEFAULT 0.000 COMMENT 'VAT rate the shipping charge was taxed at (24.000 = 24%); 0.000 = untaxed. Frozen with the amounts: a rate cannot be recovered from rounded amounts.',
+  `shipping_tax_rate` decimal(10,3) NOT NULL DEFAULT 0.000 COMMENT 'VAT rate the shipping charge was taxed at (24.000 = 24%); 0.000 = untaxed. Frozen with the amounts: a rate cannot be recovered from rounded amounts. For a charge split over several rates (shipping_tax_parts), the parts'' rates weighted by the goods'' net each part was split by (21.000 for goods of 10.00 at 6% and 50.00 at 24%), for display and reconciliation only.',
   `shipping_charge_basis` varchar(16) NOT NULL DEFAULT 'tax_included' COMMENT 'What the costs were derived from: tax_included (the gross was the input), tax_excluded (the net was the input) or carrier_stated (a carrier stated them; never recalculated). A staff or REST change of the charge is checked through it.',
-  `shipping_tax_chain` text NOT NULL DEFAULT ('[]') COMMENT 'The tax rates the charge was calculated with, in the order they apply, each an exact decimal text with the name of the tax rule that applied it, whole (a JSON list, e.g. [{"rate":"10","name":"VAT"},{"rate":"5","name":"Eco levy"}]; a chain frozen before 2.2.0 holds the rates alone, e.g. ["10","5"]); [] = untaxed. shipping_tax_rate is their combined rate, for display and reconciliation only.',
+  `shipping_tax_chain` text NOT NULL DEFAULT ('[]') COMMENT 'The tax rates the charge was calculated with, in the order they apply, each an exact decimal text with the name of the tax rule that applied it, whole (a JSON list, e.g. [{"rate":"10","name":"VAT"},{"rate":"5","name":"Eco levy"}]; a chain frozen before rule names were kept holds the rates alone, e.g. ["10","5"]); [] = untaxed, or split over several rates (shipping_tax_parts). shipping_tax_rate is their combined rate, for display and reconciliation only.',
+  `shipping_tax_mode` varchar(16) NOT NULL DEFAULT 'fixed' COMMENT 'How the charge''s tax was decided, frozen with it: fixed (one chain: the method''s own tax rules, or the one rate a carrier stated), proportional (the value of the order''s shipped goods at each tax rate) or highest (the highest rate of those goods). A later change of the method''s setting changes no parcel',
+  `shipping_tax_parts` text NOT NULL DEFAULT ('[]') COMMENT 'The charge at each rate when it is split over several (proportional, goods at more than one rate), frozen with it: a JSON list, each entry {"rate":"6","name":"VAT 6%","items_net":"10.00","net":"0.83","tax":"0.05"}, items_net the goods'' net the charge was split by. The nets add up to shipping_cost_tax_excl and the taxes to its tax; shipping_tax_chain is then []. A change of the charge is split again by items_net. [] = the charge is at one rate (shipping_tax_chain) or untaxed',
   `tracking_number` varchar(64) DEFAULT NULL,
   `carrier_name` varchar(255) DEFAULT NULL COMMENT 'Actual carrier name (the courier company handling the parcel)',
   `added` datetime NOT NULL,
@@ -2011,10 +2516,17 @@ CREATE TABLE IF NOT EXISTS `#__alfa_payment_references` (
 CREATE TABLE IF NOT EXISTS `#__alfa_payments` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `type` varchar(50) NOT NULL DEFAULT 'standard',
-  `color` varchar(50) NOT NULL,
-  `bg_color` varchar(50) NOT NULL,
+  `color` varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it',
+  `bg_color` varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it',
   `params` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT ('{}'),
-  `show_on_product` tinyint(4) NOT NULL,
+  `show_on_product` tinyint(4) NOT NULL DEFAULT 1 COMMENT '1 = the product page lists it; 0 = not',
+  -- THE METHOD'S FEE: a fixed amount and a percentage of the order total before
+  -- the fee, summed, both 0 for none; read through fee_entry_mode and taxed with
+  -- the rules #__alfa_payment_fee_taxes names. Charged on the order as a frozen
+  -- contribution (code payment_fee).
+  `fee_amount` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Fixed fee in the order currency; 0 = none',
+  `fee_percent` decimal(10,4) NOT NULL DEFAULT 0.0000 COMMENT 'Fee as a percentage of the order total before the fee; 0 = none',
+  `fee_entry_mode` enum('tax_included','tax_excluded') NOT NULL DEFAULT 'tax_included' COMMENT 'What the fee figures mean: tax_included (the customer pays them, the tax is inside, and the percentage is of the gross total) or tax_excluded (the tax is added on top, and the percentage is of the net total)',
   -- Translatable fields (name, description) live ONLY in the per-language
   -- tables #__alfa_payments_<langtag>. No main-table copy.
   `ordering` int(11) DEFAULT 0,
@@ -2063,6 +2575,22 @@ CREATE TABLE IF NOT EXISTS `#__alfa_payment_categories` (
   `payment_id` int(11) NOT NULL,
   `category_id` int(11) NOT NULL,
   PRIMARY KEY (`payment_id`, `category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `#__alfa_payment_fee_taxes`
+--
+-- The tax rules a payment method's fee is taxed with, several allowed. No row =
+-- the fee is untaxed (there is no shop default). Each rule's places, user
+-- groups, users and publish window decide whether it applies, against the
+-- delivery destination, as a shipping method's taxes are read.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_payment_fee_taxes` (
+  `payment_id` int(11) NOT NULL,
+  `tax_id` int(11) NOT NULL,
+  PRIMARY KEY (`payment_id`, `tax_id`),
+  KEY `idx_tax_id` (`tax_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -2119,14 +2647,19 @@ CREATE TABLE IF NOT EXISTS `#__alfa_payment_users` (
 --
 -- Table structure for table `#__alfa_places`
 --
+-- The countries and their regions, at any depth. A place's name is per language, in #__alfa_places_<language>
+-- (id_place, name), as every translated name of the shop, and its order per language in #__alfa_places_tree. The
+-- installation fills the table from the countries list the package carries (files/places): every country, unpublished
+-- but the one a new shop starts with, and no region; a country's regions come when staff load them. A place of the list
+-- carries its key, the day the list dropped it and what the list last gave it; a place staff made carries none of them.
+--
 
 CREATE TABLE IF NOT EXISTS `#__alfa_places` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
-  `name` varchar(255) NOT NULL,
   `code2` varchar(2) NOT NULL,
   `code3` varchar(3) NOT NULL,
   `subdivision_code` varchar(6) DEFAULT NULL COMMENT 'The ISO 3166-2 code of a place below a country (GR-I, ES-CN); NULL for a country (its codes are code2 and code3) and for a place without one',
-  `currency_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'FK to #__alfa_currencies.id; 0 = none. The default currency this country uses.',
+  `currency_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'FK to #__alfa_currencies.id: the currency normally used in this place; 0 = none of its own, the place takes the currency of the nearest place above it that has one (PlaceTree::currencyOf())',
   `parent_id` int(11) DEFAULT 0,
   `state` tinyint(1) NOT NULL DEFAULT 1,
   `ordering` int(11) DEFAULT 0,
@@ -2134,8 +2667,12 @@ CREATE TABLE IF NOT EXISTS `#__alfa_places` (
   `checked_out_time` datetime DEFAULT NULL,
   `created_by` int(11) DEFAULT 0,
   `modified_by` int(11) DEFAULT 0,
+  `source_key` varchar(40) DEFAULT NULL COMMENT 'The place''s key in the countries and regions list (GR, GR-I), never changed; NULL for a place the shop made',
+  `source_retired` date DEFAULT NULL COMMENT 'The day the shop learned the list no longer has the place; NULL while the list has it',
+  `source_record` mediumtext DEFAULT NULL COMMENT 'JSON: what the list last gave the place (its English and Greek names, its codes, the name written in each content language), so a name or a code the shop changed is never written over',
   PRIMARY KEY (`id`),
-  KEY `idx_parent_id` (`parent_id`),
+  UNIQUE KEY `uq_source_key` (`source_key`),
+  KEY `idx_parent_state` (`parent_id`, `state`),
   KEY `idx_checked_out` (`checked_out`),
   KEY `idx_created_by` (`created_by`),
   KEY `idx_modified_by` (`modified_by`),
@@ -2143,529 +2680,23 @@ CREATE TABLE IF NOT EXISTS `#__alfa_places` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `#__alfa_places`
+-- Table structure for table `#__alfa_places_tree`
 --
--- The countries of ISO 3166-1 (249, by their English short names; Greece published, the others unpublished) and,
--- below Greece and Spain, the ISO 3166-2 places a shop may scope a tax or a carrier to: Greece's 13 regions and Mount
--- Athos, and the Canary Islands, Ceuta and Melilla. They are unpublished, so they change nothing until the shop
--- publishes them. A place below a country carries no country codes (code2 and code3 are empty): its country's codes
--- are read through the place above it.
+-- The order of the places in each content language (PlaceOrder): one row a place and language, its depth and its path,
+-- a sort key that orders every country by its name in that language, each followed by the places inside it, at every
+-- depth, the places of one parent by their ordering, then their name. The Countries/Regions list pages through it by
+-- the index on language and path; the places inside a place are one range of that index.
+--
 
-INSERT INTO `#__alfa_places` (`id`, `name`, `code2`, `code3`, `subdivision_code`, `currency_id`, `parent_id`, `state`, `ordering`, `checked_out`, `checked_out_time`, `created_by`, `modified_by`)
-SELECT `seed`.`id`, `seed`.`name`, `seed`.`code2`, `seed`.`code3`, `seed`.`subdivision_code`, COALESCE(`c`.`id`, `seed`.`currency_id`), `seed`.`parent_id`, `seed`.`state`, `seed`.`ordering`, `seed`.`checked_out`, `seed`.`checked_out_time`, `seed`.`created_by`, `seed`.`modified_by`
-FROM (
-            SELECT 1 AS `id`, 'Afghanistan' AS `name`, 'AF' AS `code2`, 'AFG' AS `code3`, NULL AS `subdivision_code`, 0 AS `currency_id`, 0 AS `parent_id`, 0 AS `state`, 0 AS `ordering`, NULL AS `checked_out`, NULL AS `checked_out_time`, 42 AS `created_by`, 0 AS `modified_by`
-  UNION ALL SELECT 2, 'Albania', 'AL', 'ALB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 3, 'Algeria', 'DZ', 'DZA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 4, 'American Samoa', 'AS', 'ASM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 5, 'Andorra', 'AD', 'AND', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 6, 'Angola', 'AO', 'AGO', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 7, 'Anguilla', 'AI', 'AIA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 8, 'Antarctica', 'AQ', 'ATA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 9, 'Antigua and Barbuda', 'AG', 'ATG', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 10, 'Argentina', 'AR', 'ARG', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 11, 'Armenia', 'AM', 'ARM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 12, 'Aruba', 'AW', 'ABW', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 13, 'Australia', 'AU', 'AUS', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 14, 'Austria', 'AT', 'AUT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 15, 'Azerbaijan', 'AZ', 'AZE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 16, 'Bahamas', 'BS', 'BHS', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 17, 'Bahrain', 'BH', 'BHR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 18, 'Bangladesh', 'BD', 'BGD', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 19, 'Barbados', 'BB', 'BRB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 20, 'Belarus', 'BY', 'BLR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 21, 'Belgium', 'BE', 'BEL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 22, 'Belize', 'BZ', 'BLZ', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 23, 'Benin', 'BJ', 'BEN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 24, 'Bermuda', 'BM', 'BMU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 25, 'Bhutan', 'BT', 'BTN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 26, 'Bolivia', 'BO', 'BOL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 27, 'Bosnia and Herzegovina', 'BA', 'BIH', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 28, 'Botswana', 'BW', 'BWA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 29, 'Bouvet Island', 'BV', 'BVT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 30, 'Brazil', 'BR', 'BRA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 31, 'British Indian Ocean Territory', 'IO', 'IOT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 32, 'Brunei Darussalam', 'BN', 'BRN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 33, 'Bulgaria', 'BG', 'BGR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 34, 'Burkina Faso', 'BF', 'BFA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 35, 'Burundi', 'BI', 'BDI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 36, 'Cambodia', 'KH', 'KHM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 37, 'Cameroon', 'CM', 'CMR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 38, 'Canada', 'CA', 'CAN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 39, 'Cabo Verde', 'CV', 'CPV', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 40, 'Cayman Islands', 'KY', 'CYM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 41, 'Central African Republic', 'CF', 'CAF', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 42, 'Chad', 'TD', 'TCD', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 43, 'Chile', 'CL', 'CHL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 44, 'China', 'CN', 'CHN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 45, 'Christmas Island', 'CX', 'CXR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 46, 'Cocos (Keeling) Islands', 'CC', 'CCK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 47, 'Colombia', 'CO', 'COL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 48, 'Comoros', 'KM', 'COM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 49, 'Congo', 'CG', 'COG', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 50, 'Cook Islands', 'CK', 'COK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 51, 'Costa Rica', 'CR', 'CRI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 52, 'Côte d\'Ivoire', 'CI', 'CIV', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 53, 'Croatia', 'HR', 'HRV', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 54, 'Cuba', 'CU', 'CUB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 55, 'Cyprus', 'CY', 'CYP', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 56, 'Czechia', 'CZ', 'CZE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 57, 'Denmark', 'DK', 'DNK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 58, 'Djibouti', 'DJ', 'DJI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 59, 'Dominica', 'DM', 'DMA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 60, 'Dominican Republic', 'DO', 'DOM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 61, 'Timor-Leste', 'TL', 'TLS', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 62, 'Ecuador', 'EC', 'ECU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 63, 'Egypt', 'EG', 'EGY', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 64, 'El Salvador', 'SV', 'SLV', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 65, 'Equatorial Guinea', 'GQ', 'GNQ', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 66, 'Eritrea', 'ER', 'ERI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 67, 'Estonia', 'EE', 'EST', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 68, 'Ethiopia', 'ET', 'ETH', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 69, 'Falkland Islands (Malvinas)', 'FK', 'FLK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 70, 'Faroe Islands', 'FO', 'FRO', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 71, 'Fiji', 'FJ', 'FJI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 72, 'Finland', 'FI', 'FIN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 73, 'France', 'FR', 'FRA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 75, 'French Guiana', 'GF', 'GUF', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 76, 'French Polynesia', 'PF', 'PYF', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 77, 'French Southern Territories', 'TF', 'ATF', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 78, 'Gabon', 'GA', 'GAB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 79, 'Gambia', 'GM', 'GMB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 80, 'Georgia', 'GE', 'GEO', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 81, 'Germany', 'DE', 'DEU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 82, 'Ghana', 'GH', 'GHA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 83, 'Gibraltar', 'GI', 'GIB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 84, 'Greece', 'GR', 'GRC', NULL, 0, 0, 1, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 85, 'Greenland', 'GL', 'GRL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 86, 'Grenada', 'GD', 'GRD', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 87, 'Guadeloupe', 'GP', 'GLP', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 88, 'Guam', 'GU', 'GUM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 89, 'Guatemala', 'GT', 'GTM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 90, 'Guinea', 'GN', 'GIN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 91, 'Guinea-Bissau', 'GW', 'GNB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 92, 'Guyana', 'GY', 'GUY', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 93, 'Haiti', 'HT', 'HTI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 94, 'Heard Island and McDonald Islands', 'HM', 'HMD', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 95, 'Honduras', 'HN', 'HND', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 96, 'Hong Kong', 'HK', 'HKG', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 97, 'Hungary', 'HU', 'HUN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 98, 'Iceland', 'IS', 'ISL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 99, 'India', 'IN', 'IND', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 100, 'Indonesia', 'ID', 'IDN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 101, 'Iran (Islamic Republic of)', 'IR', 'IRN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 102, 'Iraq', 'IQ', 'IRQ', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 103, 'Ireland', 'IE', 'IRL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 104, 'Israel', 'IL', 'ISR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 105, 'Italy', 'IT', 'ITA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 106, 'Jamaica', 'JM', 'JAM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 107, 'Japan', 'JP', 'JPN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 108, 'Jordan', 'JO', 'JOR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 109, 'Kazakhstan', 'KZ', 'KAZ', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 110, 'Kenya', 'KE', 'KEN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 111, 'Kiribati', 'KI', 'KIR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 112, 'Korea, Democratic People\'s Republic of', 'KP', 'PRK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 113, 'Korea, Republic of', 'KR', 'KOR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 114, 'Kuwait', 'KW', 'KWT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 115, 'Kyrgyzstan', 'KG', 'KGZ', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 116, 'Lao People\'s Democratic Republic', 'LA', 'LAO', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 117, 'Latvia', 'LV', 'LVA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 118, 'Lebanon', 'LB', 'LBN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 119, 'Lesotho', 'LS', 'LSO', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 120, 'Liberia', 'LR', 'LBR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 121, 'Libya', 'LY', 'LBY', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 122, 'Liechtenstein', 'LI', 'LIE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 123, 'Lithuania', 'LT', 'LTU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 124, 'Luxembourg', 'LU', 'LUX', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 125, 'Macao', 'MO', 'MAC', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 126, 'North Macedonia', 'MK', 'MKD', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 127, 'Madagascar', 'MG', 'MDG', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 128, 'Malawi', 'MW', 'MWI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 129, 'Malaysia', 'MY', 'MYS', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 130, 'Maldives', 'MV', 'MDV', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 131, 'Mali', 'ML', 'MLI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 132, 'Malta', 'MT', 'MLT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 133, 'Marshall Islands', 'MH', 'MHL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 134, 'Martinique', 'MQ', 'MTQ', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 135, 'Mauritania', 'MR', 'MRT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 136, 'Mauritius', 'MU', 'MUS', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 137, 'Mayotte', 'YT', 'MYT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 138, 'Mexico', 'MX', 'MEX', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 139, 'Micronesia, Federated States of', 'FM', 'FSM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 140, 'Moldova, Republic of', 'MD', 'MDA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 141, 'Monaco', 'MC', 'MCO', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 142, 'Mongolia', 'MN', 'MNG', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 143, 'Montserrat', 'MS', 'MSR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 144, 'Morocco', 'MA', 'MAR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 145, 'Mozambique', 'MZ', 'MOZ', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 146, 'Myanmar', 'MM', 'MMR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 147, 'Namibia', 'NA', 'NAM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 148, 'Nauru', 'NR', 'NRU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 149, 'Nepal', 'NP', 'NPL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 150, 'Netherlands', 'NL', 'NLD', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 152, 'New Caledonia', 'NC', 'NCL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 153, 'New Zealand', 'NZ', 'NZL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 154, 'Nicaragua', 'NI', 'NIC', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 155, 'Niger', 'NE', 'NER', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 156, 'Nigeria', 'NG', 'NGA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 157, 'Niue', 'NU', 'NIU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 158, 'Norfolk Island', 'NF', 'NFK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 159, 'Northern Mariana Islands', 'MP', 'MNP', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 160, 'Norway', 'NO', 'NOR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 161, 'Oman', 'OM', 'OMN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 162, 'Pakistan', 'PK', 'PAK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 163, 'Palau', 'PW', 'PLW', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 164, 'Panama', 'PA', 'PAN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 165, 'Papua New Guinea', 'PG', 'PNG', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 166, 'Paraguay', 'PY', 'PRY', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 167, 'Peru', 'PE', 'PER', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 168, 'Philippines', 'PH', 'PHL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 169, 'Pitcairn', 'PN', 'PCN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 170, 'Poland', 'PL', 'POL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 171, 'Portugal', 'PT', 'PRT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 172, 'Puerto Rico', 'PR', 'PRI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 173, 'Qatar', 'QA', 'QAT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 174, 'Réunion', 'RE', 'REU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 175, 'Romania', 'RO', 'ROU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 176, 'Russian Federation', 'RU', 'RUS', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 177, 'Rwanda', 'RW', 'RWA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 178, 'Saint Kitts and Nevis', 'KN', 'KNA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 179, 'Saint Lucia', 'LC', 'LCA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 180, 'Saint Vincent and the Grenadines', 'VC', 'VCT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 181, 'Samoa', 'WS', 'WSM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 182, 'San Marino', 'SM', 'SMR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 183, 'Sao Tome and Principe', 'ST', 'STP', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 184, 'Saudi Arabia', 'SA', 'SAU', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 185, 'Senegal', 'SN', 'SEN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 186, 'Seychelles', 'SC', 'SYC', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 187, 'Sierra Leone', 'SL', 'SLE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 188, 'Singapore', 'SG', 'SGP', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 189, 'Slovakia', 'SK', 'SVK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 190, 'Slovenia', 'SI', 'SVN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 191, 'Solomon Islands', 'SB', 'SLB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 192, 'Somalia', 'SO', 'SOM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 193, 'South Africa', 'ZA', 'ZAF', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 194, 'South Georgia and the South Sandwich Islands', 'GS', 'SGS', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 195, 'Spain', 'ES', 'ESP', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 196, 'Sri Lanka', 'LK', 'LKA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 197, 'Saint Helena, Ascension and Tristan da Cunha', 'SH', 'SHN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 198, 'Saint Pierre and Miquelon', 'PM', 'SPM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 199, 'Sudan', 'SD', 'SDN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 200, 'Suriname', 'SR', 'SUR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 201, 'Svalbard and Jan Mayen', 'SJ', 'SJM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 202, 'Eswatini', 'SZ', 'SWZ', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 203, 'Sweden', 'SE', 'SWE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 204, 'Switzerland', 'CH', 'CHE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 205, 'Syrian Arab Republic', 'SY', 'SYR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 206, 'Taiwan', 'TW', 'TWN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 207, 'Tajikistan', 'TJ', 'TJK', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 208, 'Tanzania, United Republic of', 'TZ', 'TZA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 209, 'Thailand', 'TH', 'THA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 210, 'Togo', 'TG', 'TGO', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 211, 'Tokelau', 'TK', 'TKL', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 212, 'Tonga', 'TO', 'TON', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 213, 'Trinidad and Tobago', 'TT', 'TTO', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 214, 'Tunisia', 'TN', 'TUN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 215, 'Türkiye', 'TR', 'TUR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 216, 'Turkmenistan', 'TM', 'TKM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 217, 'Turks and Caicos Islands', 'TC', 'TCA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 218, 'Tuvalu', 'TV', 'TUV', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 219, 'Uganda', 'UG', 'UGA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 220, 'Ukraine', 'UA', 'UKR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 221, 'United Arab Emirates', 'AE', 'ARE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 222, 'United Kingdom', 'GB', 'GBR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 223, 'United States', 'US', 'USA', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 224, 'United States Minor Outlying Islands', 'UM', 'UMI', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 225, 'Uruguay', 'UY', 'URY', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 226, 'Uzbekistan', 'UZ', 'UZB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 227, 'Vanuatu', 'VU', 'VUT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 228, 'Holy See', 'VA', 'VAT', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 229, 'Venezuela', 'VE', 'VEN', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 230, 'Viet Nam', 'VN', 'VNM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 231, 'Virgin Islands (British)', 'VG', 'VGB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 232, 'Virgin Islands (U.S.)', 'VI', 'VIR', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 233, 'Wallis and Futuna', 'WF', 'WLF', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 234, 'Western Sahara', 'EH', 'ESH', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 235, 'Yemen', 'YE', 'YEM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 237, 'Congo, Democratic Republic of the', 'CD', 'COD', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 238, 'Zambia', 'ZM', 'ZMB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 239, 'Zimbabwe', 'ZW', 'ZWE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 241, 'Jersey', 'JE', 'JEY', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 242, 'Saint Barthélemy', 'BL', 'BLM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 245, 'Serbia', 'RS', 'SRB', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 246, 'Saint Martin (French part)', 'MF', 'MAF', NULL, 0, 0, 0, 0, NULL, NULL, 42, 0
-  UNION ALL SELECT 247, 'Sint Maarten (Dutch part)', 'SX', 'SXM', NULL, 0, 0, 0, 0, NULL, NULL, 42, 923
-  UNION ALL SELECT 248, 'Palestine, State of', 'PS', 'PSE', NULL, 0, 0, 0, 0, NULL, NULL, 42, 923
-  UNION ALL SELECT 250, 'Åland Islands', 'AX', 'ALA', NULL, 0, 0, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 251, 'Bonaire, Sint Eustatius and Saba', 'BQ', 'BES', NULL, 0, 0, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 252, 'Curaçao', 'CW', 'CUW', NULL, 0, 0, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 253, 'Guernsey', 'GG', 'GGY', NULL, 0, 0, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 254, 'Isle of Man', 'IM', 'IMN', NULL, 0, 0, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 255, 'Montenegro', 'ME', 'MNE', NULL, 0, 0, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 256, 'South Sudan', 'SS', 'SSD', NULL, 0, 0, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 257, 'East Macedonia and Thrace', '', '', 'GR-A', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 258, 'Central Macedonia', '', '', 'GR-B', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 259, 'West Macedonia', '', '', 'GR-C', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 260, 'Epirus', '', '', 'GR-D', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 261, 'Thessaly', '', '', 'GR-E', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 262, 'Ionian Islands', '', '', 'GR-F', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 263, 'West Greece', '', '', 'GR-G', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 264, 'Central Greece', '', '', 'GR-H', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 265, 'Attica', '', '', 'GR-I', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 266, 'Peloponnese', '', '', 'GR-J', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 267, 'North Aegean', '', '', 'GR-K', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 268, 'South Aegean', '', '', 'GR-L', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 269, 'Crete', '', '', 'GR-M', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 270, 'Mount Athos', '', '', 'GR-69', 0, 84, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 271, 'Canary Islands', '', '', 'ES-CN', 0, 195, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 272, 'Ceuta', '', '', 'ES-CE', 0, 195, 0, 0, NULL, NULL, 0, 0
-  UNION ALL SELECT 273, 'Melilla', '', '', 'ES-ML', 0, 195, 0, 0, NULL, NULL, 0, 0
-) AS `seed`
--- Each country takes the default currency of its ISO code, joined on the
--- currency code (id-agnostic). A country whose currency is not seeded keeps 0.
-LEFT JOIN `#__alfa_currencies` `c` ON `c`.`code` = CASE `seed`.`code2`
-    WHEN 'AD' THEN 'EUR'
-    WHEN 'AE' THEN 'AED'
-    WHEN 'AF' THEN 'AFN'
-    WHEN 'AG' THEN 'XCD'
-    WHEN 'AI' THEN 'XCD'
-    WHEN 'AL' THEN 'ALL'
-    WHEN 'AM' THEN 'AMD'
-    WHEN 'AO' THEN 'AOA'
-    WHEN 'AR' THEN 'ARS'
-    WHEN 'AS' THEN 'USD'
-    WHEN 'AT' THEN 'EUR'
-    WHEN 'AU' THEN 'AUD'
-    WHEN 'AW' THEN 'AWG'
-    WHEN 'AX' THEN 'EUR'
-    WHEN 'AZ' THEN 'AZN'
-    WHEN 'BA' THEN 'BAM'
-    WHEN 'BB' THEN 'BBD'
-    WHEN 'BD' THEN 'BDT'
-    WHEN 'BE' THEN 'EUR'
-    WHEN 'BF' THEN 'XOF'
-    WHEN 'BG' THEN 'EUR'
-    WHEN 'BH' THEN 'BHD'
-    WHEN 'BI' THEN 'BIF'
-    WHEN 'BJ' THEN 'XOF'
-    WHEN 'BL' THEN 'EUR'
-    WHEN 'BM' THEN 'BMD'
-    WHEN 'BN' THEN 'BND'
-    WHEN 'BO' THEN 'BOB'
-    WHEN 'BQ' THEN 'USD'
-    WHEN 'BR' THEN 'BRL'
-    WHEN 'BS' THEN 'BSD'
-    WHEN 'BT' THEN 'BTN'
-    WHEN 'BW' THEN 'BWP'
-    WHEN 'BY' THEN 'BYN'
-    WHEN 'BZ' THEN 'BZD'
-    WHEN 'CA' THEN 'CAD'
-    WHEN 'CC' THEN 'AUD'
-    WHEN 'CD' THEN 'CDF'
-    WHEN 'CF' THEN 'XAF'
-    WHEN 'CG' THEN 'XAF'
-    WHEN 'CH' THEN 'CHF'
-    WHEN 'CI' THEN 'XOF'
-    WHEN 'CK' THEN 'NZD'
-    WHEN 'CL' THEN 'CLP'
-    WHEN 'CM' THEN 'XAF'
-    WHEN 'CN' THEN 'CNY'
-    WHEN 'CO' THEN 'COP'
-    WHEN 'CR' THEN 'CRC'
-    WHEN 'CU' THEN 'CUP'
-    WHEN 'CV' THEN 'CVE'
-    WHEN 'CW' THEN 'XCG'
-    WHEN 'CX' THEN 'AUD'
-    WHEN 'CY' THEN 'EUR'
-    WHEN 'CZ' THEN 'CZK'
-    WHEN 'DE' THEN 'EUR'
-    WHEN 'DJ' THEN 'DJF'
-    WHEN 'DK' THEN 'DKK'
-    WHEN 'DM' THEN 'XCD'
-    WHEN 'DO' THEN 'DOP'
-    WHEN 'DZ' THEN 'DZD'
-    WHEN 'EC' THEN 'USD'
-    WHEN 'EE' THEN 'EUR'
-    WHEN 'EG' THEN 'EGP'
-    WHEN 'ER' THEN 'ERN'
-    WHEN 'ES' THEN 'EUR'
-    WHEN 'ET' THEN 'ETB'
-    WHEN 'FI' THEN 'EUR'
-    WHEN 'FJ' THEN 'FJD'
-    WHEN 'FK' THEN 'FKP'
-    WHEN 'FM' THEN 'USD'
-    WHEN 'FO' THEN 'DKK'
-    WHEN 'FR' THEN 'EUR'
-    WHEN 'GA' THEN 'XAF'
-    WHEN 'GB' THEN 'GBP'
-    WHEN 'GD' THEN 'XCD'
-    WHEN 'GE' THEN 'GEL'
-    WHEN 'GF' THEN 'EUR'
-    WHEN 'GG' THEN 'GBP'
-    WHEN 'GH' THEN 'GHS'
-    WHEN 'GI' THEN 'GIP'
-    WHEN 'GL' THEN 'DKK'
-    WHEN 'GM' THEN 'GMD'
-    WHEN 'GN' THEN 'GNF'
-    WHEN 'GP' THEN 'EUR'
-    WHEN 'GQ' THEN 'XAF'
-    WHEN 'GR' THEN 'EUR'
-    WHEN 'GT' THEN 'GTQ'
-    WHEN 'GU' THEN 'USD'
-    WHEN 'GW' THEN 'XOF'
-    WHEN 'GY' THEN 'GYD'
-    WHEN 'HK' THEN 'HKD'
-    WHEN 'HN' THEN 'HNL'
-    WHEN 'HR' THEN 'EUR'
-    WHEN 'HT' THEN 'HTG'
-    WHEN 'HU' THEN 'HUF'
-    WHEN 'ID' THEN 'IDR'
-    WHEN 'IE' THEN 'EUR'
-    WHEN 'IL' THEN 'ILS'
-    WHEN 'IM' THEN 'GBP'
-    WHEN 'IN' THEN 'INR'
-    WHEN 'IO' THEN 'USD'
-    WHEN 'IQ' THEN 'IQD'
-    WHEN 'IR' THEN 'IRR'
-    WHEN 'IS' THEN 'ISK'
-    WHEN 'IT' THEN 'EUR'
-    WHEN 'JE' THEN 'GBP'
-    WHEN 'JM' THEN 'JMD'
-    WHEN 'JO' THEN 'JOD'
-    WHEN 'JP' THEN 'JPY'
-    WHEN 'KE' THEN 'KES'
-    WHEN 'KG' THEN 'KGS'
-    WHEN 'KH' THEN 'KHR'
-    WHEN 'KI' THEN 'AUD'
-    WHEN 'KM' THEN 'KMF'
-    WHEN 'KN' THEN 'XCD'
-    WHEN 'KP' THEN 'KPW'
-    WHEN 'KR' THEN 'KRW'
-    WHEN 'KW' THEN 'KWD'
-    WHEN 'KY' THEN 'KYD'
-    WHEN 'KZ' THEN 'KZT'
-    WHEN 'LA' THEN 'LAK'
-    WHEN 'LB' THEN 'LBP'
-    WHEN 'LC' THEN 'XCD'
-    WHEN 'LI' THEN 'CHF'
-    WHEN 'LK' THEN 'LKR'
-    WHEN 'LR' THEN 'LRD'
-    WHEN 'LS' THEN 'LSL'
-    WHEN 'LT' THEN 'EUR'
-    WHEN 'LU' THEN 'EUR'
-    WHEN 'LV' THEN 'EUR'
-    WHEN 'LY' THEN 'LYD'
-    WHEN 'MA' THEN 'MAD'
-    WHEN 'MC' THEN 'EUR'
-    WHEN 'MD' THEN 'MDL'
-    WHEN 'ME' THEN 'EUR'
-    WHEN 'MF' THEN 'EUR'
-    WHEN 'MG' THEN 'MGA'
-    WHEN 'MH' THEN 'USD'
-    WHEN 'MK' THEN 'MKD'
-    WHEN 'ML' THEN 'XOF'
-    WHEN 'MM' THEN 'MMK'
-    WHEN 'MN' THEN 'MNT'
-    WHEN 'MO' THEN 'MOP'
-    WHEN 'MQ' THEN 'EUR'
-    WHEN 'MR' THEN 'MRU'
-    WHEN 'MS' THEN 'XCD'
-    WHEN 'MT' THEN 'EUR'
-    WHEN 'MU' THEN 'MUR'
-    WHEN 'MV' THEN 'MVR'
-    WHEN 'MW' THEN 'MWK'
-    WHEN 'MX' THEN 'MXN'
-    WHEN 'MY' THEN 'MYR'
-    WHEN 'MZ' THEN 'MZN'
-    WHEN 'NA' THEN 'NAD'
-    WHEN 'NC' THEN 'XPF'
-    WHEN 'NE' THEN 'XOF'
-    WHEN 'NG' THEN 'NGN'
-    WHEN 'NI' THEN 'NIO'
-    WHEN 'NL' THEN 'EUR'
-    WHEN 'NO' THEN 'NOK'
-    WHEN 'NP' THEN 'NPR'
-    WHEN 'NR' THEN 'AUD'
-    WHEN 'NU' THEN 'NZD'
-    WHEN 'NZ' THEN 'NZD'
-    WHEN 'OM' THEN 'OMR'
-    WHEN 'PA' THEN 'PAB'
-    WHEN 'PE' THEN 'PEN'
-    WHEN 'PF' THEN 'XPF'
-    WHEN 'PG' THEN 'PGK'
-    WHEN 'PH' THEN 'PHP'
-    WHEN 'PK' THEN 'PKR'
-    WHEN 'PL' THEN 'PLN'
-    WHEN 'PM' THEN 'EUR'
-    WHEN 'PN' THEN 'NZD'
-    WHEN 'PR' THEN 'USD'
-    WHEN 'PS' THEN 'ILS'
-    WHEN 'PT' THEN 'EUR'
-    WHEN 'PW' THEN 'USD'
-    WHEN 'PY' THEN 'PYG'
-    WHEN 'QA' THEN 'QAR'
-    WHEN 'RE' THEN 'EUR'
-    WHEN 'RO' THEN 'RON'
-    WHEN 'RS' THEN 'RSD'
-    WHEN 'RU' THEN 'RUB'
-    WHEN 'RW' THEN 'RWF'
-    WHEN 'SA' THEN 'SAR'
-    WHEN 'SB' THEN 'SBD'
-    WHEN 'SC' THEN 'SCR'
-    WHEN 'SD' THEN 'SDG'
-    WHEN 'SE' THEN 'SEK'
-    WHEN 'SG' THEN 'SGD'
-    WHEN 'SH' THEN 'SHP'
-    WHEN 'SI' THEN 'EUR'
-    WHEN 'SJ' THEN 'NOK'
-    WHEN 'SK' THEN 'EUR'
-    WHEN 'SL' THEN 'SLE'
-    WHEN 'SM' THEN 'EUR'
-    WHEN 'SN' THEN 'XOF'
-    WHEN 'SO' THEN 'SOS'
-    WHEN 'SR' THEN 'SRD'
-    WHEN 'SS' THEN 'SSP'
-    WHEN 'ST' THEN 'STN'
-    WHEN 'SV' THEN 'USD'
-    WHEN 'SX' THEN 'XCG'
-    WHEN 'SY' THEN 'SYP'
-    WHEN 'SZ' THEN 'SZL'
-    WHEN 'TC' THEN 'USD'
-    WHEN 'TD' THEN 'XAF'
-    WHEN 'TG' THEN 'XOF'
-    WHEN 'TH' THEN 'THB'
-    WHEN 'TJ' THEN 'TJS'
-    WHEN 'TL' THEN 'USD'
-    WHEN 'TM' THEN 'TMT'
-    WHEN 'TN' THEN 'TND'
-    WHEN 'TO' THEN 'TOP'
-    WHEN 'TR' THEN 'TRY'
-    WHEN 'TT' THEN 'TTD'
-    WHEN 'TV' THEN 'AUD'
-    WHEN 'TW' THEN 'TWD'
-    WHEN 'TZ' THEN 'TZS'
-    WHEN 'UA' THEN 'UAH'
-    WHEN 'UG' THEN 'UGX'
-    WHEN 'UM' THEN 'USD'
-    WHEN 'US' THEN 'USD'
-    WHEN 'UY' THEN 'UYU'
-    WHEN 'UZ' THEN 'UZS'
-    WHEN 'VA' THEN 'EUR'
-    WHEN 'VC' THEN 'XCD'
-    WHEN 'VE' THEN 'VES'
-    WHEN 'VG' THEN 'USD'
-    WHEN 'VI' THEN 'USD'
-    WHEN 'VN' THEN 'VND'
-    WHEN 'VU' THEN 'VUV'
-    WHEN 'WF' THEN 'XPF'
-    WHEN 'WS' THEN 'WST'
-    WHEN 'YE' THEN 'YER'
-    WHEN 'YT' THEN 'EUR'
-    WHEN 'ZA' THEN 'ZAR'
-    WHEN 'ZM' THEN 'ZMW'
-    WHEN 'ZW' THEN 'ZWG'
-END
-WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_places`);
+CREATE TABLE IF NOT EXISTS `#__alfa_places_tree` (
+  `language` varchar(20) NOT NULL COMMENT 'The content language''s table suffix (el_gr)',
+  `id_place` int(11) UNSIGNED NOT NULL COMMENT 'FK to #__alfa_places.id',
+  `path` varbinary(1024) NOT NULL COMMENT 'The sort key: the parent''s path, a zero byte, then the place''s ordering, the sort key of its name in this language and its id',
+  `depth` tinyint(3) UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 for a country, 1 for a place inside one, and so on',
+  PRIMARY KEY (`language`, `id_place`),
+  KEY `idx_language_path` (`language`, `path`),
+  KEY `idx_place` (`id_place`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Table structure for table `#__alfa_shipments`
@@ -2674,11 +2705,12 @@ WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_places`);
 CREATE TABLE IF NOT EXISTS `#__alfa_shipments` (
   `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `type` text NOT NULL,
-  `color` varchar(50) NOT NULL,
-  `bg_color` varchar(50) NOT NULL,
-  `params` longtext NOT NULL,
-  `show_on_product` tinyint(4) NOT NULL,
+  `color` varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it',
+  `bg_color` varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it',
+  `params` longtext NOT NULL DEFAULT ('{}'),
+  `show_on_product` tinyint(4) NOT NULL DEFAULT 1 COMMENT '1 = the product page lists it; 0 = not',
   `price_entry_mode` enum('tax_included','tax_excluded') NOT NULL DEFAULT 'tax_included' COMMENT 'What a price entered for this method means: tax_included (the customer pays it, the tax is inside) or tax_excluded (the tax is added on top). Set on each method; there is no shop default',
+  `shipping_tax_mode` enum('fixed','proportional','highest') NOT NULL DEFAULT 'proportional' COMMENT 'How the method''s charge is taxed: fixed (its own tax rules, #__alfa_shipment_taxes), proportional (split by the value of the order''s shipped goods at each tax rate, each part taxed at its rate) or highest (the highest rate of those goods). Set on each method; there is no shop default. A parcel freezes how its charge was taxed',
   -- Translatable fields (name, description) live ONLY in the per-language
   -- tables #__alfa_shipments_<langtag>. No main-table copy.
   `ordering` int(11) DEFAULT 0,
@@ -2702,6 +2734,22 @@ CREATE TABLE IF NOT EXISTS `#__alfa_shipment_categories` (
   `shipment_id` int(11) NOT NULL,
   `category_id` int(11) NOT NULL,
   PRIMARY KEY (`shipment_id`, `category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `#__alfa_shipment_excluded_categories`
+--
+-- The categories a shipping method does not deliver: a cart holding a product in
+-- one of them, or anywhere below one, is not offered the method. No row = none.
+-- There is no wildcard row; the categories it serves only are
+-- #__alfa_shipment_categories.
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_shipment_excluded_categories` (
+  `shipment_id` int(11) NOT NULL,
+  `category_id` int(11) NOT NULL,
+  PRIMARY KEY (`shipment_id`, `category_id`),
+  KEY `idx_category_id` (`category_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -2747,11 +2795,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_shipment_users` (
 --
 -- Table structure for table `#__alfa_shipment_taxes`
 --
--- The tax rules a shipping method's charge is taxed with, several allowed. No
--- row = the method names none: its charge carries no shipping tax (there is no
--- shop default). Each rule's places, user groups, users and publish window
--- decide whether it applies to a shipment; its category and manufacturer
--- scopes describe goods and are not read for shipping.
+-- The tax rules a shipping method's charge is taxed with, several allowed, read
+-- when the method's shipping tax is fixed (#__alfa_shipments.shipping_tax_mode);
+-- proportional and highest follow the goods instead. No row = the method names
+-- none: under fixed its charge carries no shipping tax (there is no shop
+-- default). Each rule's places, user groups, users and publish window decide
+-- whether it applies to a shipment; its category and manufacturer scopes
+-- describe goods and are not read for shipping.
 --
 
 CREATE TABLE IF NOT EXISTS `#__alfa_shipment_taxes` (
@@ -2838,6 +2888,21 @@ CREATE TABLE IF NOT EXISTS `#__alfa_tax_users` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- Table structure for table `#__alfa_tax_items`
+--
+-- The products a tax rule names: the rule reaches these alone, within its other scope parts. No row = every product
+-- the other parts take in. Written by the tax's save; a product's delete removes its rows, refused while a rule names
+-- no other product (RuleScopeGuard).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_tax_items` (
+  `tax_id` int(11) NOT NULL,
+  `item_id` int(11) NOT NULL,
+  PRIMARY KEY (`tax_id`, `item_id`),
+  KEY `idx_item_id` (`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
 -- Table structure for table `#__alfa_usergroups`
 --
 
@@ -2881,7 +2946,11 @@ CREATE TABLE IF NOT EXISTS `#__alfa_user_info` (
   `city` varchar(100) DEFAULT NULL,
   `postcode` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_email` (`email`)
+  KEY `idx_email` (`email`),
+  -- The column of every place field has a key: deleting a place looks up the addresses that hold it there
+  -- (Service\Place\AddressPlaces). A place field added later gets its key with its column, and the installation
+  -- adds the key to such a column that lacks one.
+  KEY `idx_country` (`country`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
@@ -3046,7 +3115,6 @@ CREATE TABLE IF NOT EXISTS `#__alfa_document_types` (
   `quantity_pool` varchar(16) NOT NULL COMMENT 'Counting semantics (closed engine axis): sales (shared pool) | credit (draws on issued sales) | independent (per-type counter) | none (uncounted)',
   `shows_prices` tinyint(1) NOT NULL DEFAULT 1 COMMENT 'Money columns and tax/total blocks render',
   `movement_mode` varchar(10) NOT NULL DEFAULT 'none' COMMENT 'none | optional | required: movement-block applicability and requirement',
-  `requires_original` varchar(10) NOT NULL DEFAULT 'no' COMMENT 'no | optional | required: corrective association strictness',
   `corrects` varchar(1000) NOT NULL DEFAULT '' COMMENT 'Credit types: comma set of the sales type aliases this type corrects; an automatic correction of such a document is issued as this type. Empty = corrects none',
   `requires_buyer_tax_id` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Issuance requires a buyer tax/VAT number (jurisdiction packages enable)',
   `stock_effect` varchar(10) NOT NULL DEFAULT 'none' COMMENT 'Semantic axis: none | deduct | restore; what issuing this type does to physical stock',
@@ -3067,13 +3135,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_document_types` (
   UNIQUE KEY `uq_alias` (`alias`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Document type registry: protected semantic core, extended by packages';
 
-INSERT INTO `#__alfa_document_types` (`id`, `alias`, `family`, `quantity_pool`, `shows_prices`, `movement_mode`, `requires_original`, `corrects`, `requires_buyer_tax_id`, `stock_effect`, `ordering`, `state`, `is_core`)
+INSERT INTO `#__alfa_document_types` (`id`, `alias`, `family`, `quantity_pool`, `shows_prices`, `movement_mode`, `corrects`, `requires_buyer_tax_id`, `stock_effect`, `ordering`, `state`, `is_core`)
 SELECT * FROM (
-            SELECT 1 AS `id`, 'core.invoice' AS `alias`, 'sales' AS `family`, 'sales' AS `quantity_pool`, 1 AS `shows_prices`, 'optional' AS `movement_mode`, 'no' AS `requires_original`, '' AS `corrects`, 0 AS `requires_buyer_tax_id`, 'none' AS `stock_effect`, 1 AS `ordering`, 1 AS `state`, 1 AS `is_core`
-  UNION ALL SELECT 2, 'core.retail_receipt', 'sales', 'sales', 1, 'optional', 'no', '', 0, 'none', 2, 1, 1
-  UNION ALL SELECT 3, 'core.credit_invoice', 'credit', 'credit', 1, 'none', 'optional', 'core.invoice', 0, 'restore', 3, 1, 1
-  UNION ALL SELECT 4, 'core.credit_receipt', 'credit', 'credit', 1, 'none', 'optional', 'core.retail_receipt', 0, 'restore', 4, 1, 1
-  UNION ALL SELECT 5, 'core.delivery_note', 'logistics', 'independent', 0, 'optional', 'no', '', 0, 'deduct', 5, 1, 1
+            SELECT 1 AS `id`, 'core.invoice' AS `alias`, 'sales' AS `family`, 'sales' AS `quantity_pool`, 1 AS `shows_prices`, 'optional' AS `movement_mode`, '' AS `corrects`, 0 AS `requires_buyer_tax_id`, 'none' AS `stock_effect`, 1 AS `ordering`, 1 AS `state`, 1 AS `is_core`
+  UNION ALL SELECT 2, 'core.retail_receipt', 'sales', 'sales', 1, 'optional', '', 0, 'none', 2, 1, 1
+  UNION ALL SELECT 3, 'core.credit_invoice', 'credit', 'credit', 1, 'none', 'core.invoice', 0, 'restore', 3, 1, 1
+  UNION ALL SELECT 4, 'core.credit_receipt', 'credit', 'credit', 1, 'none', 'core.retail_receipt', 0, 'restore', 4, 1, 1
+  UNION ALL SELECT 5, 'core.delivery_note', 'logistics', 'independent', 0, 'optional', '', 0, 'deduct', 5, 1, 1
 ) AS `seed`
 WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_document_types`);
 
@@ -3180,7 +3248,13 @@ CREATE TABLE IF NOT EXISTS `#__alfa_documents` (
   KEY `idx_corrects` (`id_corrects`),
   KEY `idx_replaces` (`id_replaces`),
   KEY `idx_issue_local` (`issue_date_local`),
-  KEY `idx_shipment` (`id_shipment`)
+  KEY `idx_shipment` (`id_shipment`),
+  -- The documents list's search: the number as counted and as printed, the buyer's VAT number and the beginning of the
+  -- buyer's name.
+  KEY `idx_number` (`number`),
+  KEY `idx_number_formatted` (`number_formatted`),
+  KEY `idx_buyer_vat` (`buyer_vat_number`),
+  KEY `idx_buyer_name` (`buyer_name`(100))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Sales documents: unified fiscal + delivery family; issued rows immutable';
 
 -- Document lines: typed frozen snapshots. Totals are FROZEN at issue and
@@ -3204,6 +3278,8 @@ CREATE TABLE IF NOT EXISTS `#__alfa_document_items` (
   `unit_price_tax_incl` decimal(24,8) NOT NULL DEFAULT 0.00000000,
   `original_unit_price_tax_excl` decimal(24,8) DEFAULT NULL COMMENT 'Pre-discount unit price for display',
   `custom_unit_price_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'FROZEN AT ISSUE: the explicit custom unit rate, tax incl, the order line was agreed at (a credit copies the corrected line''s). NULL = the line had no custom rate, and on every charge line and every line of a document without money. Never re-read from the order line, which stays editable',
+  `stated_unit_tax_excl` decimal(24,8) DEFAULT NULL COMMENT 'FROZEN AT ISSUE: the stored price the line''s net unit prints as, from the order line when the document carries the whole of it (on a credit, from the corrected line when it credits the whole of that). NULL on a partial line, on every line without money and on every document issued before this column: the unit prints by the line rule',
+  `stated_unit_tax_incl` decimal(24,8) DEFAULT NULL COMMENT 'FROZEN AT ISSUE: the stored price the line''s gross unit prints as; NULL as stated_unit_tax_excl',
   `discount_tax_excl` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'Per-line discount amount as printed',
   `tax_rate` decimal(10,3) NOT NULL DEFAULT 0.000,
   `vat_category` tinyint(3) UNSIGNED DEFAULT NULL COMMENT 'Tax-authority VAT category code (transmission plugins)',
@@ -3213,7 +3289,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_document_items` (
   `total_tax_incl` decimal(24,8) NOT NULL DEFAULT 0.00000000,
   `authority_classification` text DEFAULT NULL COMMENT 'JSON income classification slot (transmission plugin)',
   `sort_order` int(11) NOT NULL DEFAULT 0,
-  `tax_name` text NOT NULL DEFAULT ('') COMMENT 'The applied tax rule name frozen at issue, whole: from the order line or the shipping tax chain, on a credit from the corrected document line; empty on documents issued before 2.2.0',
+  `tax_name` text NOT NULL DEFAULT ('') COMMENT 'The applied tax rule name frozen at issue, whole: from the order line or the shipping tax chain, on a credit from the corrected document line; empty on a document issued before names were frozen',
   PRIMARY KEY (`id`),
   KEY `idx_document` (`id_document`),
   KEY `idx_order_item` (`id_order_item`)
@@ -3248,6 +3324,9 @@ CREATE TABLE IF NOT EXISTS `#__alfa_customer_credit_accounts` (
   `balance` decimal(24,8) NOT NULL DEFAULT 0.00000000 COMMENT 'CACHE of SUM(transactions.amount), refreshed under the row lock, never authoritative',
   `created` datetime NOT NULL,
   `modified` datetime DEFAULT NULL,
+  `customer_name` varchar(400) NOT NULL DEFAULT '' COMMENT 'The holder''s name when the holder''s account was deleted, as an order keeps its customer; empty while the account exists',
+  `customer_email` varchar(254) NOT NULL DEFAULT '' COMMENT 'The holder''s e-mail address when the holder''s account was deleted; empty while the account exists',
+  `holder_deleted` datetime DEFAULT NULL COMMENT 'When the holder''s Joomla account was deleted (UTC); NULL while it exists. The account and its entries stay for the books',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_user` (`id_user`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Customer credit: per-user lock anchor + balance cache';
@@ -3284,11 +3363,27 @@ CREATE TABLE IF NOT EXISTS `#__alfa_action_once` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='One-time action keys already used, per user';
 
 --
--- The tasks table (2.1.4): a single is one thing a change owes after its commit (an e-mail, a
+-- The Idempotency-Keys of the REST API's writes: a write sent again with the same key is answered with what the first
+-- one stored and applies nothing; the same key with another body is refused. Claimed in the write's transaction, so a
+-- refused write keeps no key. Kept 30 days (IdempotencyKeys).
+--
+
+CREATE TABLE IF NOT EXISTS `#__alfa_api_keys` (
+  `created_by` int(11) NOT NULL COMMENT 'The API user whose key it is',
+  `scope` varchar(32) NOT NULL COMMENT 'The write the key names, such as inventory.adjustments',
+  `key_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'sha256 hex of the key the client sent',
+  `request_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'sha256 hex of the request body in its canonical form',
+  `result` text DEFAULT NULL COMMENT 'JSON: what the write answered (the ids and operation ids it wrote), to answer a replay',
+  `created` datetime NOT NULL,
+  PRIMARY KEY (`created_by`, `scope`, `key_hash`),
+  KEY `idx_created` (`created`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Idempotency keys of REST API writes, kept 30 days';
+
+--
+-- The tasks table: a single is one thing a change owes after its commit (an e-mail, a
 -- plugin's reaction, a notice), written in the change's own transaction and run once the outermost
 -- transaction has committed and Alfa's named locks are released; a job is long work with steps and a
--- checkpoint (from 2.2.0, whose columns are here already). The slots table holds the concurrency
--- classes of jobs (one heavy job at a time), used from 2.2.0.
+-- checkpoint. The slots table holds the concurrency classes of jobs (one heavy job at a time).
 --
 CREATE TABLE IF NOT EXISTS `#__alfa_tasks` (
   `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -3322,25 +3417,32 @@ CREATE TABLE IF NOT EXISTS `#__alfa_tasks` (
   `updated_at` datetime(3) NOT NULL,
   `started_at` datetime(3) DEFAULT NULL,
   `finished_at` datetime(3) DEFAULT NULL,
+  `owner` varchar(100) NOT NULL DEFAULT '' COMMENT 'Whose work it is: com_alfa, or the plugin that declared it as group.element; never empty once written',
+  `result` mediumtext DEFAULT NULL COMMENT 'JSON written with the done settle of an extension task or job, at most 16 KiB; NULL otherwise',
+  `cancel_requested` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'job: cancelled while running; the row stays running until its step has ended, then cancelled',
+  `background` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: 1 = the request that wrote it left it to the background instead of running it (an order''s e-mails at its placement): due for the runner at once, not after the grace',
+  `rank` tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'running' THEN 0 WHEN 'pending' THEN 1 WHEN 'failed' THEN 2 WHEN 'held' THEN 2 ELSE 3 END) STORED COMMENT 'The Background screen''s order: running, waiting, needs attention, finished; indexed with id',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_active_key` (`active_key`),
+  UNIQUE KEY `idx_owner_active_key` (`owner`, `active_key`),
+  KEY `idx_owner_state` (`owner`, `state`),
   KEY `idx_due` (`type`, `state`, `run_after`),
   KEY `idx_lease` (`type`, `state`, `lease_until`),
   KEY `idx_batch` (`batch`),
   KEY `idx_subject` (`subject_type`, `subject_id`, `id`),
   KEY `idx_handler_state_finished` (`handler`, `state`, `finished_at`),
-  KEY `idx_finished` (`finished_at`)
+  KEY `idx_finished` (`finished_at`),
+  KEY `idx_rank_id` (`rank`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Alfa tasks: singles a change owes after its commit, and jobs with steps';
 
 CREATE TABLE IF NOT EXISTS `#__alfa_task_slots` (
-  `name` varchar(32) NOT NULL COMMENT 'heavy, and any later concurrency class (used from 2.2.0)',
+  `name` varchar(32) NOT NULL COMMENT 'heavy, and any later concurrency class',
   `owner` char(32) DEFAULT NULL,
   `lease_until` datetime(3) DEFAULT NULL,
   PRIMARY KEY (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Concurrency slots of jobs: one heavy job at a time';
 
--- The slot rows are data (2.2.0): the heavy class of jobs and the three trigger gates, written into the empty table
--- (an update writes the same rows with INSERT IGNORE, 2.2.0.sql); a second run changes nothing.
+-- The slot rows are data: the heavy class of jobs and the three trigger gates, written into the empty table
+-- (an update writes the same rows with INSERT IGNORE); a second run changes nothing.
 INSERT INTO `#__alfa_task_slots` (`name`)
 SELECT * FROM (
             SELECT 'heavy' AS `name`
@@ -3349,3 +3451,84 @@ SELECT * FROM (
   UNION ALL SELECT 'gate.api'
 ) AS `seed`
 WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_task_slots`);
+
+-- The background work each owner declares, as core last read it: core's own rows from its handler classes, written
+-- by the installer and every update, and each alfa plugin's from its onAlfaDeclareWork answer, read when the plugin is
+-- installed, updated, saved or enabled. The runner's due read, its schedules and Tools > Tasks read this copy and never
+-- boot a plugin for it.
+CREATE TABLE IF NOT EXISTS `#__alfa_work_declarations` (
+  `owner` varchar(100) NOT NULL COMMENT 'com_alfa, or a plugin as group.element',
+  `name` varchar(64) NOT NULL COMMENT 'The work, unique within its owner',
+  `kind` varchar(8) NOT NULL COMMENT 'single or job',
+  `label` varchar(255) NOT NULL COMMENT 'A language key of the owner',
+  `covers` varchar(255) NOT NULL DEFAULT '' COMMENT 'job: a language key, %s the scope; empty: the scope as given',
+  `heavy` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'job: shares the one heavy slot',
+  `calls_out` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'job: steps outside the runner transaction, the long ladder',
+  `repeatable` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'single: a second run duplicates nothing',
+  `urgent` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'a failure shows as danger',
+  `every_minutes` int UNSIGNED NOT NULL DEFAULT 0 COMMENT 'job: owed when none is active and none was created within; 0 none',
+  `tells_settled` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'the plugin has onAlfaWorkSettled',
+  `enabled` tinyint(1) NOT NULL DEFAULT 1 COMMENT '0 while the owner is disabled: its work waits; corrected at a refused boot and hourly against the extensions',
+  `declared_at` datetime(6) NOT NULL COMMENT 'UTC, when core last read the declaration',
+  PRIMARY KEY (`owner`, `name`),
+  KEY `idx_every` (`enabled`, `every_minutes`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The work each owner declares, as core last read it';
+
+-- Outgoing notifications: who the shop tells of its changes (a webhook address, or an alfa plugin that delivers
+-- through its own client), and what it owes each of them. A delivery row is written in the transaction of the change
+-- it tells, so a rolled back change owes nothing; the outbound.deliver job of the task runner sends it, retries a
+-- failure on its backoff and gives up after the sixth retry (state dead, shown in Tools, Tasks). A stock or price row
+-- waits once per unit and topic (pending 1); its values are read when it is sent, so the newest figure goes out.
+CREATE TABLE IF NOT EXISTS `#__alfa_outbound_consumers` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `kind` varchar(16) NOT NULL COMMENT 'webhook: core posts signed JSON to url; plugin: an alfa plugin delivers through its own client',
+  `plugin` varchar(100) NULL DEFAULT NULL COMMENT 'kind plugin: the delivering plugin as group.element; NULL for a webhook',
+  `name` varchar(255) NOT NULL DEFAULT '' COMMENT 'What staff read on the Webhooks screen and in Tools, Tasks',
+  `url` varchar(2048) NOT NULL DEFAULT '' COMMENT 'kind webhook: the https address the changes are posted to',
+  `secret` varchar(255) NOT NULL DEFAULT '' COMMENT 'kind webhook: the signing key; shown once when made, never read back or written to a log',
+  `previous_secret` varchar(255) NOT NULL DEFAULT '' COMMENT 'kind webhook: the secret it replaced, sealed, while it still signs alongside it; empty when none',
+  `previous_until` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the replaced secret stops signing: the rotation''s overlap; NULL when none',
+  `topics` varchar(255) NOT NULL DEFAULT '' COMMENT 'Comma list of stock, price, order.created, order.status',
+  `batch_size` smallint(5) UNSIGNED NOT NULL DEFAULT 100 COMMENT 'The most changes one batch carries, 1 to 100: set on the webhook''s screen, halved by a webhook''s 413 answer',
+  `state` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 delivering; 0 paused: nothing new is queued and nothing waiting is sent or lost',
+  `last_attempt_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, the last delivery attempt or test',
+  `last_ok` tinyint(1) NULL DEFAULT NULL COMMENT '1 when the last attempt was taken, 0 when it failed, NULL before the first',
+  `last_result` varchar(500) NOT NULL DEFAULT '' COMMENT 'What the last attempt answered: the HTTP status, or why it failed',
+  `last_duration_ms` int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds the last attempt or test took; NULL before the first, or when nothing was sent',
+  `fault_status` smallint(5) UNSIGNED NULL DEFAULT NULL COMMENT 'kind webhook: the 3xx its address answered; nothing is sent until staff save it or a test is taken; NULL when none',
+  `fault_location` varchar(2048) NOT NULL DEFAULT '' COMMENT 'The Location that 3xx named, shown to staff and never followed',
+  `created` datetime NOT NULL,
+  `created_by` int(11) UNSIGNED NOT NULL DEFAULT 0,
+  `modified` datetime NOT NULL,
+  `modified_by` int(11) UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_plugin` (`plugin`),
+  KEY `idx_kind_state` (`kind`, `state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Who the shop tells of its changes: a webhook address or an alfa plugin';
+
+CREATE TABLE IF NOT EXISTS `#__alfa_outbound_deliveries` (
+  `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `consumer_id` int(11) UNSIGNED NOT NULL COMMENT 'The consumer told',
+  `topic` varchar(32) NOT NULL COMMENT 'stock, price, order.created or order.status',
+  `subject_id` int(11) UNSIGNED NOT NULL COMMENT 'The product (stock, price) or the order (order.created, order.status)',
+  `unit_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The combination for stock and price; 0 for a product without combinations, and for an order',
+  `payload` varchar(255) NOT NULL DEFAULT '' COMMENT 'order.status: the status left and the status entered as from:to; empty otherwise, values are read when sent',
+  `pending` tinyint(1) NULL DEFAULT NULL COMMENT '1 while a stock or price row waits, NULL otherwise: one waiting row a consumer, topic and unit',
+  `state` varchar(12) NOT NULL DEFAULT 'pending' COMMENT 'pending, sent, no_consumer (its plugin takes none), dead or discarded',
+  `attempts` smallint(5) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Delivery attempts that failed',
+  `next_attempt_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, not before this; NULL: due now',
+  `last_error` varchar(500) NOT NULL DEFAULT '' COMMENT 'Why the last attempt failed, for staff',
+  `last_attempt_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the change was last handed to its consumer; NULL before the first',
+  `last_duration_ms` int(11) UNSIGNED NULL DEFAULT NULL COMMENT 'Milliseconds that hand-over took: the request of its whole batch',
+  `sent_json` text NULL DEFAULT NULL COMMENT 'The change as it was told on that hand-over, JSON: what staff read as sent',
+  `created` datetime(6) NOT NULL COMMENT 'UTC, written with the change it tells',
+  `sent_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the consumer took it',
+  `dead_at` datetime(6) NULL DEFAULT NULL COMMENT 'UTC, when the shop gave up on it or staff discarded it',
+  `rank` tinyint UNSIGNED GENERATED ALWAYS AS (CASE `state` WHEN 'pending' THEN 0 WHEN 'dead' THEN 1 ELSE 2 END) STORED COMMENT 'The Background screen''s order: waiting (running while its job runs), given up, finished; indexed with id',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_waiting` (`consumer_id`, `topic`, `subject_id`, `unit_id`, `pending`),
+  KEY `idx_due` (`consumer_id`, `state`, `next_attempt_at`, `id`),
+  KEY `idx_state_due` (`state`, `next_attempt_at`),
+  KEY `idx_subject` (`consumer_id`, `subject_id`, `state`),
+  KEY `idx_rank_id` (`rank`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='What the shop owes each consumer, written in the transaction of the change';

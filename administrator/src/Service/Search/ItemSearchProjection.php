@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Search;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -89,12 +90,12 @@ class ItemSearchProjection implements ProjectionInterface
                 $this->report($result, 'syncItem(' . $itemId . ')');
             }
         } catch (Throwable $e) {
-            $this->logWarning('syncItem(' . $itemId . ') failed: ' . $e->getMessage());
+            $this->logWarning('syncItem(' . $itemId . ') failed: ' . ErrorText::of($e));
         }
     }
 
     /**
-     * Write the search entries of several items and let a failure reach the caller (2.2.0, the manager's rebuilds):
+     * Write the search entries of several items and let a failure reach the caller (the manager's rebuilds):
      * an engine that throws, or that refuses a document, fails the call, so the manager keeps the item marked and owes
      * its rebuild to the catalogue job instead of clearing a mark the engine never matched. A shop with no engine, or
      * an engine with no writable generation, has nothing to write an item into: logged, never a failure.
@@ -201,7 +202,7 @@ class ItemSearchProjection implements ProjectionInterface
                 'deleteForItem(' . $itemId . ')',
             );
         } catch (Throwable $e) {
-            $this->logWarning('deleteForItem(' . $itemId . ') failed: ' . $e->getMessage());
+            $this->logWarning('deleteForItem(' . $itemId . ') failed: ' . ErrorText::of($e));
         }
     }
 
@@ -251,7 +252,7 @@ class ItemSearchProjection implements ProjectionInterface
                 'deleteForItems(' . \count($itemIds) . ' items)',
             );
         } catch (Throwable $e) {
-            $this->logWarning('deleteForItems(' . \count($itemIds) . ' items) failed: ' . $e->getMessage());
+            $this->logWarning('deleteForItems(' . \count($itemIds) . ' items) failed: ' . ErrorText::of($e));
         }
     }
 

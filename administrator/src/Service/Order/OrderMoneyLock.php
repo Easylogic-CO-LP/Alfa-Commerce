@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -28,10 +29,9 @@ use Throwable;
  * form, is refused while the first holds the lock, and once it is released
  * it finds the first operation recorded, so it cannot pass the checks the
  * first passed. The record set under the lock closes that window, not the
- * lock: the lock is never held across a call to the provider (2.2.1: this
- * paragraph described a lock held around the provider's call).
+ * lock: the lock is never held across a call to the provider.
  *
- * NOT for a refund (since 2.1.0). A refund start is decided and reserved in
+ * NOT for a refund. A refund start is decided and reserved in
  * the books before the provider is asked (PaymentLedger::reserveRefund(),
  * under the order's short row lock), so every other start counts it at once,
  * and no lock is held across the provider's call. The core never takes this
@@ -101,7 +101,7 @@ final class OrderMoneyLock
                 $released = $db->setQuery('SELECT RELEASE_LOCK(' . $name . ')')->loadResult();
             } catch (Throwable $e) {
                 // The lock still ends with the connection, at the end of the request.
-                Log::add('The money lock of order #' . $orderId . ' could not be released: ' . $e->getMessage(), Log::WARNING, 'com_alfa.payments');
+                Log::add('The money lock of order #' . $orderId . ' could not be released: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.payments');
             }
 
             if (!PostCommit::leaveLock($db, name: $name, stillHeld: self::stillHeld($db, $name))) {

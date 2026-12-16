@@ -102,7 +102,7 @@ class DocumentLinesField extends FormField
             // Each unit by the one unit rule, at the order's frozen scale.
             $lineCurrency = OrderItemLines::orderCurrency(orderId: $orderId);
 
-            $html[] = '<table class="table table-sm align-middle issue-lines-group" id="' . $this->id . '" data-corrects="0"'
+            $html[] = '<div class="table-responsive"><table class="table table-sm align-middle issue-lines-group" id="' . $this->id . '" data-corrects="0"'
                 . ' data-remaining="' . $escape(json_encode($remaining, JSON_THROW_ON_ERROR)) . '"'
                 . ($keptSales !== null ? ' data-kept="1"' : '')
                 . ($isCredit ? ' hidden' : '') . '>';
@@ -122,8 +122,9 @@ class DocumentLinesField extends FormField
                         : '')
                     . '</td>';
                 $html[] = '<td class="text-end">'
-                    . $escape($lineCurrency->formatUnit(
+                    . $escape($lineCurrency->formatLineUnit(
                         unit: $line->unit_price_tax_incl,
+                        stored: $line->stated_unit_tax_incl,
                         lineTotal: $line->total_price_tax_incl,
                         quantity: $line->quantity,
                         rate: $line->custom_unit_price_tax_incl,
@@ -137,7 +138,7 @@ class DocumentLinesField extends FormField
                 $html[] = '</tr>';
             }
 
-            $html[] = '</tbody></table>';
+            $html[] = '</tbody></table></div>';
         }
 
         // An order on which a credit note carries a charge line nothing active
@@ -175,7 +176,7 @@ class DocumentLinesField extends FormField
         $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
         $unitOf = DocumentMoney::unitFormatter(document: $doc);
 
-        $html = ['<table class="table table-sm align-middle issue-lines-group" data-corrects="' . (int) $doc->id . '"'
+        $html = ['<div class="table-responsive"><table class="table table-sm align-middle issue-lines-group" data-corrects="' . (int) $doc->id . '"'
             . ($kept !== null ? ' data-kept="1"' : '') . ' hidden>'];
         $html[] = $this->tableHead();
 
@@ -198,6 +199,7 @@ class DocumentLinesField extends FormField
                 $entry->row->total_tax_incl,
                 $entry->row->quantity,
                 $entry->row->custom_unit_price_tax_incl,
+                $entry->row->stated_unit_tax_incl ?? null,
             )) . '</td>';
             $html[] = '<td class="text-center"><input class="form-control form-control-sm issue-line-qty"'
                 . ' type="number" min="0" step="any" max="' . $left . '"'
@@ -208,7 +210,7 @@ class DocumentLinesField extends FormField
             $html[] = '</tr>';
         }
 
-        $html[] = '</tbody></table>';
+        $html[] = '</tbody></table></div>';
 
         return implode('', $html);
     }
@@ -265,7 +267,7 @@ class DocumentLinesField extends FormField
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'name', 'sku', 'quantity', 'unit_price_tax_incl', 'total_price_tax_incl', 'custom_unit_price_tax_incl']))
+            ->select($db->quoteName(['id', 'name', 'sku', 'quantity', 'unit_price_tax_incl', 'total_price_tax_incl', 'custom_unit_price_tax_incl', 'stated_unit_tax_incl']))
             ->from($db->quoteName('#__alfa_order_items'))
             ->where($db->quoteName('id_order') . ' = :order')
             ->order($db->quoteName('id') . ' ASC')

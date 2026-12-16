@@ -7,16 +7,20 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
+use Alfa\Component\Alfa\Site\Helper\GetForm;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
 
-// to keep the functionallity do not change the ids search-container-input , search-container-popup , search-container-loading-img
+// The module's script finds its parts by class, inside .alfasearch-wrapper: .searchbar in a form, .searchbar-popup,
+// .loading-img, and the status line by data-search-status. It reads the form's data-minchars, data-action, data-error
+// and data-too-long.
 
 // $formAction and $ajaxAction are provided by the module Dispatcher
 // (getLayoutData) and extracted into this layout, built there once with Route::_
 // so the com_ajax URL is rooted + SEF/language-aware (no duplicate build here).
+// $ajaxAction names the module, whose settings the answer follows.
 
 // SAME FLOOR THE HELPER ENFORCES: the client gate and the server gate must agree, or
 // the module fires a request its own validator is guaranteed to reject: below two
@@ -28,27 +32,35 @@ $loadingImageFile = $params->get('loadingImageFile', '');
 $loadingImageInline = $params->get('loadingImageInline', '');
 ?>
 
-<div class="alfasearch-wrapper alfasearch-wrapper-<?php echo (int) $module->id; ?>">
+<div class="alfa-app alfasearch-wrapper alfasearch-wrapper-<?php echo (int) $module->id; ?>">
     <form
             method="get"
-            action="<?php echo $formAction; ?>"
+            action="<?php echo htmlspecialchars($formAction, ENT_QUOTES, 'UTF-8'); ?>"
             data-minchars="<?php echo $min_characters ?>"
-            data-action="<?php echo $ajaxAction; ?>">
+            data-action="<?php echo htmlspecialchars($ajaxAction, ENT_QUOTES, 'UTF-8'); ?>"
+            data-error="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_GENERAL'), ENT_QUOTES, 'UTF-8'); ?>"
+            data-too-long="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_TOO_LONG'), ENT_QUOTES, 'UTF-8'); ?>">
+
+        <?php // What the address's query says, which a GET form's address loses.?>
+        <?php echo GetForm::addressFields($formAction); ?>
 
         <div class="search-container">
 
             <input type="search"
                    name="filter[search]"
                    class="searchbar"
-                   id="search-container-input"
+                   id="search-container-input-<?php echo (int) $module->id; ?>"
                    autocomplete="off"
+                   aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_SEARCHBAR_PLACEHOLDER'), ENT_QUOTES, 'UTF-8'); ?>"
+                   aria-controls="search-container-popup-<?php echo (int) $module->id; ?>"
                    value="<?php echo htmlspecialchars($currentSearch, ENT_COMPAT, 'UTF-8'); ?>"
                    placeholder="<?php echo Text::_('MOD_ALFA_SEARCH_SEARCHBAR_PLACEHOLDER'); ?>">
 
 
-            <div class="loading-img" id="search-container-loading-img">
+            <?php // A picture while the search runs; the status line below says the outcome.?>
+            <div class="loading-img" id="search-container-loading-img-<?php echo (int) $module->id; ?>" aria-hidden="true">
                 <?php if ($loadingImageType == '0' && !empty($loadingImageFile)) {
-                    echo HtmlHelper::image($loadingImageFile, 'loading-img');
+                    echo HtmlHelper::image($loadingImageFile, '');
                 } elseif ($loadingImageType == '1' && !empty($loadingImageInline)) {
                     echo $loadingImageInline;
                 } elseif ($loadingImageType == '3') { ?>
@@ -70,6 +82,9 @@ $loadingImageInline = $params->get('loadingImageInline', '');
             </button>
         </div>
     </form>
-    <div class="searchbar-popup" id="search-container-popup" tabindex="-1">
+    <div class="searchbar-popup" id="search-container-popup-<?php echo (int) $module->id; ?>" tabindex="-1" role="region"
+         aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_RESULTS_LABEL'), ENT_QUOTES, 'UTF-8'); ?>">
     </div>
+    <?php // What a search found, in words a screen reader says: the count, or that nothing matched.?>
+    <p class="search-status" role="status" data-search-status></p>
 </div>

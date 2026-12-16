@@ -32,12 +32,16 @@ use Joomla\CMS\Event\AbstractEvent;
  * outcomes, and no new vocabulary: {@see \Alfa\Component\Alfa\Administrator\Plugin\PluginAction}
  * already carries metadata, ordering, icon, styling, confirmation and modals.
  *
- * EVERY ACTION NAMES ITS PLUGIN (2.2.0). The event reaches every listener on the
+ * A TOOL THAT IS A PAGE OF ITS OWN (a report its job keeps) names the page with `meta('link', ...)`: its card links
+ * there and runs nothing. `meta('status', ...)` gives a card one line of where its tool stands, a finished text read
+ * from what is stored, never worked out for the card.
+ *
+ * EVERY ACTION NAMES ITS PLUGIN. The event reaches every listener on the
  * shared dispatcher, and each action is added with its contributor, group.element,
  * first (core's own tools as core.com_alfa): attribution, never an authorisation.
  * That is what lets {@see \Alfa\Component\Alfa\Administrator\Helper\ToolRegistry}
  * run the action on exactly ONE plugin, the one that listed it, through that
- * plugin's own declaration of onExecuteToolAction.
+ * plugin's own onExecuteToolAction() method.
  *
  * CORE'S OWN TOOLS COME THROUGH HERE TOO. An extension point the host does not use
  * itself becomes second-class and rots: the admin column builder says it serves
@@ -59,7 +63,7 @@ class GetToolActionsEvent extends AbstractEvent
     /**
      * Add an action using the fluent API, owned by the plugin that names itself.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param string $id Action id, unique within the contributor.
      * @param string $label Button label (a language key).
      *
@@ -80,7 +84,7 @@ class GetToolActionsEvent extends AbstractEvent
     /**
      * Add a pre-built action, owned by the plugin that names itself.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param PluginAction $action The action.
      *
      * @throws InvalidArgumentException When the contributor is not group.element.

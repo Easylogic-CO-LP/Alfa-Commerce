@@ -8,14 +8,14 @@
  */
 
 /**
- * The builder's Customer & addresses tab.
+ * The builder's Customer & addresses section.
  *
  * Three things live here, and each belongs to somebody else:
  *
  *  - WHO the cart is for. Read from the cart ROW and shown, never edited. A
  *    cart's customer is the axis its prices, rules, coupons, credit and offered
  *    methods were all computed on, and there is no operation in this component
- *    that moves a cart between customers, so this tab does not pretend there
+ *    that moves a cart between customers, so this section does not pretend there
  *    is one. Selling to somebody else means starting that customer's own cart.
  *
  *  - The customer's ADDRESS BOOK, owned by UserInfo. Rows are listed, labelled,
@@ -34,6 +34,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -67,15 +68,15 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
                     <?php // A guest's cart is priced and decided by the guest group
                           // and the groups above it. ?>
                     <?php foreach ($customer->groups as $groupTitle) : ?>
-                        <span class="badge bg-info text-dark"><?php echo $this->escape($groupTitle); ?></span>
+                        <span class="badge text-bg-info"><?php echo $this->escape($groupTitle); ?></span>
                     <?php endforeach; ?>
                 <?php else : ?>
                     <div class="fs-5 fw-semibold"><?php echo $this->escape($customer->name); ?></div>
-                    <div class="text-muted"><?php echo $this->escape($customer->email); ?></div>
+                    <div class="text-muted"><?php echo EmailAddress::markup((string) $customer->email); ?></div>
 
                     <?php if ($customer->username !== '') : ?>
                         <div class="small text-muted">
-                            <?php echo Text::_('JGLOBAL_USERNAME'); ?>: <?php echo $this->escape($customer->username); ?>
+                            <?php echo Text::_('JGLOBAL_USERNAME'); ?>: <?php echo EmailAddress::markup((string) $customer->username); ?>
                         </div>
                     <?php endif; ?>
 
@@ -84,16 +85,17 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
                         <?php // The groups are the PRICING axis, so they are worth
                               // seeing beside the cart they priced. ?>
                         <?php foreach ($customer->groups as $groupTitle) : ?>
-                            <span class="badge bg-info text-dark"><?php echo $this->escape($groupTitle); ?></span>
+                            <span class="badge text-bg-info"><?php echo $this->escape($groupTitle); ?></span>
                         <?php endforeach; ?>
                     </div>
 
                     <?php // The User screen opens only with users edit, the same decision
-                          // the address buttons use; the task opens it through the edit session. ?>
-                    <?php if ($this->canEditAddresses) : ?>
+                          // the address buttons use; the task opens it through the edit session,
+                          // by the customer's profile row (an account without one has no screen). ?>
+                    <?php if ($this->canEditAddresses && (int) $customer->profileId > 0) : ?>
                         <div class="mt-3">
                             <a class="btn btn-sm btn-outline-secondary"
-                               href="<?php echo Route::_('index.php?option=com_alfa&task=user.edit&id=' . (int) $customer->customerId); ?>"
+                               href="<?php echo Route::_('index.php?option=com_alfa&task=user.edit&id=' . (int) $customer->profileId); ?>"
                                target="_blank" rel="noopener">
                                 <span class="icon-user" aria-hidden="true"></span>
                                 <?php echo Text::_('COM_ALFA_CART_BUILDER_CUSTOMER_OPEN'); ?>
@@ -147,7 +149,9 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
                           // ids together, so both are posted together and neither
                           // can be left behind by the other. ?>
                     <form action="<?php echo Route::_('index.php?option=com_alfa'); ?>" method="post">
-                        <table class="table align-middle mb-3">
+                        <?php // Below 480 px the row folds (fold): the two choices and the action wrap under the address. ?>
+                        <div class="table-responsive">
+                        <table class="table align-middle mb-3 fold">
                             <thead>
                                 <tr>
                                     <th><?php echo Text::_('COM_ALFA_CART_BUILDER_ADDRESS'); ?></th>
@@ -172,19 +176,19 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
                                         <?php endif; ?>
                                     </td>
 
-                                    <td class="text-center">
+                                    <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_CART_BUILDER_DELIVERY')); ?>">
                                         <input class="form-check-input" type="radio" name="delivery_id"
                                                value="<?php echo $addressId; ?>"
                                                <?php echo $addressId === (int) $customer->deliveryId ? 'checked' : ''; ?>>
                                     </td>
 
-                                    <td class="text-center">
+                                    <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_CART_BUILDER_INVOICE')); ?>">
                                         <input class="form-check-input" type="radio" name="invoice_id"
                                                value="<?php echo $addressId; ?>"
                                                <?php echo $addressId === (int) $customer->invoiceId ? 'checked' : ''; ?>>
                                     </td>
 
-                                    <td class="text-end">
+                                    <td class="text-end fold-line">
                                         <?php if ($this->canEditAddresses) : ?>
                                             <a href="#<?php echo $modalId; ?>" data-bs-toggle="modal"
                                                class="btn btn-sm btn-outline-secondary">
@@ -203,15 +207,16 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
                             <?php endforeach; ?>
                             </tbody>
                         </table>
+                        </div>
 
                         <?php // Leaving the invoice unchosen means "invoice to the
                               // delivery address", the same meaning the order
                               // screen and placement give it. ?>
                         <div class="form-check mb-3">
                             <input class="form-check-input" type="radio" name="invoice_id" value="0"
-                                   id="alfa-builder-invoice-same"
+                                   id="builder-invoice-same"
                                    <?php echo $customer->sameAddress ? 'checked' : ''; ?>>
-                            <label class="form-check-label" for="alfa-builder-invoice-same">
+                            <label class="form-check-label" for="builder-invoice-same">
                                 <?php echo Text::_('COM_ALFA_CART_BUILDER_INVOICE_SAME'); ?>
                             </label>
                         </div>
@@ -226,6 +231,7 @@ $editorUrl = static fn (int $infoId): string => Route::_(sprintf(
 
                         <input type="hidden" name="task" value="cart.pointAddress">
                         <input type="hidden" name="form" value="page">
+                        <input type="hidden" name="section" value="customer">
                         <input type="hidden" name="cart_id" value="<?php echo $cartId; ?>">
                         <?php echo HTMLHelper::_('form.token'); ?>
                     </form>

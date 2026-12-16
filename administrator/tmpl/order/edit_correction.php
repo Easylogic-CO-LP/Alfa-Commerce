@@ -8,9 +8,8 @@
  * The proposed incremental correction, previewed: rendered inside a modal
  * iframe, the same shell every other order popup uses.
  *
- * The document reconciliation contract, section 6: "Before
- * committing any document reconciliation, show the exact proposed result...
- * No client-side financial approximation." Every figure on this page came from
+ * Before any document reconciliation is committed, the exact proposed result is
+ * shown, with no client-side financial approximation. Every figure on this page came from
  * DocumentIssuer::preview(), which is the issuer's own calculator; this
  * template performs no arithmetic of any kind.
  *
@@ -65,7 +64,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
                 class="form-validate">
 
 			<?php if (!$proposal->available) : ?>
-				<?php // section 5: the operator is told WHY, in the words of whatever
+				<?php // The operator is told WHY, in the words of whatever
 				      // refused it: the strategy engine, the issuer, or the
 				      // fact that there is simply nothing to correct. ?>
                 <div class="alert alert-info">
@@ -98,7 +97,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 				$seriesLabel = $series === null ? '' : (string) $series->code
 					. ((string) $series->title !== '' ? ' (' . $series->title . ')' : '');
 				?>
-                <p data-alfa-correction-type="<?php echo $this->escape($issuedAs); ?>">
+                <p data-correction-type="<?php echo $this->escape($issuedAs); ?>">
 					<?php echo Text::sprintf(
 						'COM_ALFA_CORRECTION_ISSUED_AS',
 						'<strong>' . $this->escape(DocumentHelper::typeLabel($issuedAs)) . '</strong>',
@@ -106,7 +105,8 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 					); ?>
                 </p>
 
-                <table class="table table-striped table-bordered">
+                <div class="table-responsive">
+                <table class="table table-striped table-bordered fold">
                     <thead>
                     <tr>
                         <th><?php echo Text::_('COM_ALFA_DOCUMENTS_MODAL_PRODUCT'); ?></th>
@@ -120,10 +120,10 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 					<?php foreach ($preview->lines as $line) : ?>
                         <tr>
                             <td><?php echo $this->escape((string) $line->name); ?></td>
-                            <td class="text-center"><?php echo $this->escape((string) $line->quantity); ?></td>
-                            <td class="text-end"><?php echo $money($line->total_tax_excl); ?></td>
-                            <td class="text-end"><?php echo $money($line->tax_amount); ?></td>
-                            <td class="text-end"><?php echo $money($line->total_tax_incl); ?></td>
+                            <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_DOCUMENTS_MODAL_QTY')); ?>"><?php echo $this->escape((string) $line->quantity); ?></td>
+                            <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_COST_TAX_EXCL')); ?>"><?php echo $money($line->total_tax_excl); ?></td>
+                            <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_TAX_AMOUNT')); ?>"><?php echo $money($line->tax_amount); ?></td>
+                            <td class="text-end" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_COST_TAX_INCL')); ?>"><?php echo $money($line->total_tax_incl); ?></td>
                         </tr>
 					<?php endforeach; ?>
                     </tbody>
@@ -139,10 +139,12 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
                     </tr>
                     </tfoot>
                 </table>
+                </div>
 
 				<?php // The per-rate VAT summary, because a correction that
 				      // spans two rates is not one number. ?>
 				<?php if (!empty($preview->tax_summary)) : ?>
+                    <div class="table-responsive">
                     <table class="table table-sm w-auto">
                         <tbody>
 						<?php foreach ($preview->tax_summary as $taxRow) : ?>
@@ -154,6 +156,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 						<?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
 				<?php endif; ?>
 
 				<?php // Who it is made out to: read-only on this path, and the
@@ -177,7 +180,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 				], static fn (string $value): bool => $value !== '');
 				?>
                 <h4 class="h6 mt-3"><?php echo Text::_('COM_ALFA_CORRECTION_BUYER_HEADING'); ?></h4>
-                <dl class="row small mb-1" data-alfa-correction-buyer>
+                <dl class="row small mb-1" data-correction-buyer>
 					<?php foreach ($buyerRows as $label => $value) : ?>
                         <dt class="col-sm-3"><?php echo Text::_($label); ?></dt>
                         <dd class="col-sm-9"><?php echo $this->escape($value); ?></dd>
@@ -197,10 +200,11 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 			<?php endif; ?>
 
 			<?php if (!empty($this->strategies)) : ?>
-				<?php // section 5: every strategy for this document, available or not, and
+				<?php // Every strategy for this document, available or not, and
 				      // why; the operator is never left to wonder where one went. ?>
                 <h4 class="h6 mt-4"><?php echo Text::_('COM_ALFA_CORRECTION_STRATEGIES_HEADING'); ?></h4>
-                <table class="table table-sm w-auto" data-alfa-strategies>
+                <div class="table-responsive">
+                <table class="table table-sm w-auto" data-strategies>
                     <tbody>
 					<?php foreach ([
 						CorrectionStrategies::INCREMENTAL      => 'COM_ALFA_STRATEGY_INCREMENTAL',
@@ -208,7 +212,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 						CorrectionStrategies::VOID             => 'COM_ALFA_STRATEGY_VOID',
 					] as $strategyKey => $strategyLabel) : ?>
 						<?php $verdict = $this->strategies[$strategyKey]; ?>
-                        <tr data-alfa-strategy="<?php echo $strategyKey; ?>">
+                        <tr data-strategy="<?php echo $strategyKey; ?>">
                             <td><?php echo Text::_($strategyLabel); ?></td>
                             <td>
 								<?php if ($verdict->available) : ?>
@@ -218,7 +222,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 									<?php // Its sentence speaks of the credit notes named below it,
 									      // so they are named: voiding them is the way out. ?>
 									<?php if (\in_array($verdict->reason, [CorrectionStrategies::REASON_CREDIT_UNAVAILABLE, CorrectionStrategies::REASON_CREDIT_STILL_ACCOUNTS, CorrectionStrategies::REASON_REPLACEMENT_UNAVAILABLE], true)) : ?>
-                                        <div class="small text-muted mt-1" data-alfa-strategy-notes><?php echo $this->escape($verdict->detail); ?></div>
+                                        <div class="small text-muted mt-1" data-strategy-notes><?php echo $this->escape($verdict->detail); ?></div>
 									<?php endif; ?>
 								<?php endif; ?>
                             </td>
@@ -226,6 +230,7 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 					<?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 			<?php endif; ?>
 
 			<?php // Charge drift this document cannot give back, named with its
@@ -250,12 +255,8 @@ $money = static fn ($value): string => number_format((float) $value, (int) $prev
 			<?php // A discount that drifted in a way no amount corrects on its
 			      // own is named with its cause, never corrected with money. ?>
 			<?php if (!empty($proposal->blocked_discounts)) : ?>
-                <p class="small text-warning" data-alfa-correction-blocked-discounts>
-					<?php echo Text::sprintf('COM_ALFA_CORRECTION_BLOCKED_DISCOUNTS', implode(', ', array_map(
-						fn (object $discount): string => $this->escape($discount->label) . ' - '
-							. Text::_('COM_ALFA_CORRECTION_DISCOUNT_' . strtoupper($discount->reason)),
-						$proposal->blocked_discounts,
-					))); ?>
+                <p class="small text-warning" data-correction-blocked-discounts>
+					<?php echo Text::sprintf('COM_ALFA_CORRECTION_BLOCKED_DISCOUNTS', $this->escape(IncrementalCorrection::blockedDiscounts($proposal->blocked_discounts))); ?>
                 </p>
 			<?php endif; ?>
 
