@@ -11,15 +11,18 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\FormfieldModel;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use RuntimeException;
+use Throwable;
 
 /**
  * The Formfields controller
@@ -185,7 +188,7 @@ class FormfieldsController extends ApiController
      * @return static
      *
      * @throws ResourceNotFound When the field does not exist (404).
-     * @throws Save When another user has the field open (409).
+     * @throws Save When it could not be set (500), logged.
      *
      * @since  3.0.0
      */
@@ -223,9 +226,13 @@ class FormfieldsController extends ApiController
 
         try {
             $applied = $model->setVisibility(id: $id, section: $section, level: $level);
-        } catch (RuntimeException $e) {
-            // The field and the section were judged above: the one refusal left is another user's open form.
-            throw new Save(self::plain(text: $e->getMessage()) . '. Nothing was changed.', 409, $e);
+        } catch (RefusedException $e) {
+            return $this->refuse(refusals: [$e->refusal]);
+        } catch (Throwable $e) {
+            // Its words are the server's, a failed query's among them: they go to the log, never to the answer.
+            Log::add('Form field #' . $id . ': its visibility could not be set over REST: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
+
+            throw new Save(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_FAILED'), 500, $e);
         }
 
         $this->displayItem($id);

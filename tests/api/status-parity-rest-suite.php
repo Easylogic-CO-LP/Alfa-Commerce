@@ -43,6 +43,7 @@
  *         level (as it was), the field answered with meta.visibility and the list's sentence; refused at their
  *         pointers: a section and a level the chips do not offer, a level sent as text; a field another user has open
  *         409, in the words of the lists' other locked cells; a field that does not exist 404
+ *         a write the database refuses 500, in plain words with none of the database's
  *   [SP9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
  *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
  *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
@@ -378,20 +379,33 @@ try {
 
     // Another user has the field open. The request answers in the language its own application loads, so the sentence
     // is matched against every one installed.
-    $locked = [];
+    $inWords = static function (string $key, string $after = ''): array {
+        $sentences = [];
 
-    foreach (glob(JPATH_ADMINISTRATOR . '/language/*/com_alfa.ini') ?: [] as $file) {
-        $locked[] = (LanguageHelper::parseIniFile($file)['COM_ALFA_INLINE_LOCKED'] ?? '') . '. Nothing was changed.';
-    }
+        foreach (glob(JPATH_ADMINISTRATOR . '/language/*/com_alfa.ini') ?: [] as $file) {
+            $sentences[] = html_entity_decode(LanguageHelper::parseIniFile($file)[$key] ?? $key, ENT_QUOTES) . $after;
+        }
+
+        return $sentences;
+    };
 
     $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_form_fields') . ' SET checked_out = ' . ((int) $api->userId + 1000000) . ' WHERE id = ' . $fieldId)->execute();
     $open = $ask('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => 'registration', 'level' => 0]);
     $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_form_fields') . ' SET checked_out = NULL WHERE id = ' . $fieldId)->execute();
     $check('[SP6] ★ a field another user has open: 409, in the words of the lists\' other locked cells, nothing changed', [
-        (int) $open['status'], \in_array(ApiCall::errorTitle($open), $locked, true), $stored('#__alfa_form_fields', $fieldId, 'registration'),
+        (int) $open['status'], \in_array(ApiCall::errorTitle($open), $inWords('COM_ALFA_INLINE_LOCKED', '. Nothing was saved.'), true), $stored('#__alfa_form_fields', $fieldId, 'registration'),
     ], [409, true, $kept]);
 
     $check('[SP6] ★ a field that does not exist: 404', (int) $ask('POST', 'v1/alfa/formfields/' . $missing('#__alfa_form_fields') . '/visibility', ['section' => 'registration', 'level' => 1])['status'], 404);
+
+    // The database refuses the write, as the run's table is told to: its words name the constraint and the schema.
+    $db->setQuery('ALTER TABLE ' . $db->quoteName('#__alfa_form_fields') . ' ADD CONSTRAINT sp_keeps_out CHECK (field_name <> ' . $db->quote($fieldRow->field_name) . ' OR billing = 0)')->execute();
+    $failed = $api->request('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => 'billing', 'level' => 2], raw: true);
+    $db->setQuery('ALTER TABLE ' . $db->quoteName('#__alfa_form_fields') . ' DROP CONSTRAINT sp_keeps_out')->execute();
+    $check('[SP6] ★ a write the database refuses: 500 in plain words, with none of the database\'s, nothing changed', [
+        (int) $failed['status'], \in_array(ApiCall::errorTitle($failed), $inWords('COM_ALFA_FORMFIELD_VISIBILITY_FAILED'), true),
+        preg_match('/sp_keeps_out|constraint|' . preg_quote((string) $app->get('db'), '/') . '/i', $failed['body']), $stored('#__alfa_form_fields', $fieldId, 'billing'),
+    ], [500, true, 0, 0]);
 } catch (\Throwable $e) {
     $check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }

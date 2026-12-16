@@ -16,7 +16,9 @@ use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\AdminController;
 use Joomla\CMS\Router\Route;
 use Throwable;
@@ -28,9 +30,9 @@ use Throwable;
  */
 class FormfieldsController extends AdminController
 {
+    use AnswersListTasks;
     use UnlocksRows;
 
-    use AnswersListTasks;
     /**
      * Set where a field shows in ONE section, straight from the list.
      *
@@ -61,8 +63,11 @@ class FormfieldsController extends AdminController
             $model = $this->getModel();
             $applied = $model->setVisibility(id: $id, section: $section, level: $level);
             $this->setMessage($model->visibilitySentence(id: $id, section: $section, level: $applied));
+        } catch (RefusedException $e) {
+            $this->setMessage($e->refusal->markup(), 'error');
         } catch (Throwable $e) {
-            $this->setMessage(ErrorText::of($e), 'error');
+            Log::add('Form field #' . $id . ': its visibility could not be set: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
+            $this->setMessage(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_FAILED'), 'error');
         }
 
         $this->setRedirect(Route::_('index.php?option=com_alfa&view=formfields' . $this->getRedirectToListAppend(), false));

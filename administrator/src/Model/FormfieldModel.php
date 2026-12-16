@@ -1005,14 +1005,14 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return int The level actually stored.
      *
-     * @throws RuntimeException When the field, the section or the level is not one we know.
+     * @throws RefusedException When the section or the field is not one we know, or another user has the field open.
      *
      * @since  2.0.0
      */
     public function setVisibility(int $id, string $section, int $level): int
     {
         if (!\in_array($section, self::VISIBILITY_SECTIONS, true)) {
-            throw new RuntimeException(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
+            throw RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
         }
 
         $level = max(FieldsHelper::LEVEL_HIDDEN, min(FieldsHelper::LEVEL_REQUIRED, $level));
@@ -1020,12 +1020,12 @@ class FormfieldModel extends AlfaAdminModel
         $table = $this->getTable();
 
         if ($id <= 0 || !$table->load($id)) {
-            throw new RuntimeException(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
+            throw RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
         }
 
         // Someone else is editing this row; their save would overwrite this.
         if (!empty($table->checked_out) && (int) $table->checked_out !== (int) $this->getCurrentUser()->id) {
-            throw new RuntimeException(Text::_('COM_ALFA_INLINE_LOCKED'));
+            throw RefusedException::conflict(code: 'locked', sentence: Text::_('COM_ALFA_INLINE_LOCKED'));
         }
 
         if ((int) $table->is_system === 1) {
