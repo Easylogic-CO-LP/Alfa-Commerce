@@ -749,6 +749,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 const resetPrice = !this.isPriceActive();
                 const formData = new FormData(this.filterForm);
 
+                // The fields that carry the form's own address are left out: each request has an address of its own.
+                for (const name of new URL(this.filterForm.action).searchParams.keys()) {
+                    formData.delete(name);
+                }
+
                 if (resetPrice) {
                     formData.delete('filter[price_min]');
                     formData.delete('filter[price_max]');
@@ -963,7 +968,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
                 this.wrapper.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant', block: 'start' });
-                qs('.af-group-toggle, input, select, button', this.filterForm)?.focus({ preventScroll: true });
+                qs('.af-group-toggle, input:not([type="hidden"]), select, button', this.filterForm)?.focus({ preventScroll: true });
 
                 return;
             }

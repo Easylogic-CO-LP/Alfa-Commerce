@@ -30,6 +30,9 @@
  *         screens; a From screen follows All screens and may have more columns and cards; a row that cannot be used
  *         is left out; two modules of different lists name their own rules alone; the dispatcher puts the rules on
  *         the page; the form draws the list and gives a new row its key. No Alfa class is asked for.
+ *   [EA9] ★ the help of the Custom CSS is true, in headless Chrome: a rule of the form it shows, for the card or a part
+ *         of it, shows over whatever the card settings set; and every card setting still shows over the module's
+ *         stylesheet, on every screen, as if it were written on the card itself.
  *
  * Joomla's site application, with a database that holds nothing: the module and com_content load from the docroot.
  *
@@ -497,9 +500,9 @@ $beforeSet = [
     'grid' => '.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-gap:16px;--mod-easy-articles-columns:5}'
         . '@media (max-width:1023px){.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-columns:3}}'
         . '@media (max-width:767px){.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-gap:8px;--mod-easy-articles-columns:1}}',
-    'cards' => '.mod-easy-articles .teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"]){--easy-articles-card-radius:8px 8px 8px 8px}'
-        . '@media (max-width:1023px){.mod-easy-articles .teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"]){--easy-articles-card-shadow:none}.mod-easy-articles .slider:has(.teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"])) .track{padding-block:12px}}'
-        . '@media (max-width:767px){.mod-easy-articles .teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"]) .teaser-intro{display:none}}',
+    'cards' => '.mod-easy-articles .teaser:where(:is([data-look="42-tab-0"],[data-look="42-tab-1"])){--easy-articles-card-radius:8px 8px 8px 8px}'
+        . '@media (max-width:1023px){.mod-easy-articles .teaser:where(:is([data-look="42-tab-0"],[data-look="42-tab-1"])){--easy-articles-card-shadow:none}.mod-easy-articles .slider:where(:has(.teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"]))) .track{padding-block:12px}}'
+        . '@media (max-width:767px){.mod-easy-articles :where(.teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"])) .teaser-intro{display:none}}',
     'markup' => '<div class="slider" data-slider data-no-arrows="desktop tablet" data-no-dots="desktop mobile" data-state="idle" data-bands="[{"max":0,"perView":3,"spacing":16,"autoplay":0,"loop":false},{"max":1023,"perView":2,"spacing":16,"autoplay":0,"loop":false},{"max":767,"perView":2,"spacing":16,"autoplay":0,"loop":false}]">',
 ];
 $without = static fn (array $output): array => array_diff_key($output, ['slider' => 1]);
@@ -558,8 +561,42 @@ $check('[EA8] the form draws its two default rows and gives a new row a key of i
 ], [2, 1]);
 $check('[EA8] and no Alfa class was asked for', $askedAlfa, []);
 
+// [EA9] The Custom CSS over the card settings, and the card settings over the stylesheet.
+echo "EA9 the custom CSS and the card settings\n";
+require_once \dirname(__DIR__) . '/harness/CardLooks.php';
 require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+$unmeasured = [];
+
+if (HeadlessChrome::binary() === '') {
+    $unmeasured[] = '[EA9]';
+} else {
+    $all = ['category' => '1', 'author' => '1'];
+    $looks = [
+        'set' => ['base' => $all + ['titleSize' => '30px', 'titleWeight' => '800', 'titleLines' => 1, 'metaSize' => '20px', 'introSize' => '21px', 'introLines' => 2, 'moreSize' => '22px', 'bodyPadding' => 9, 'border' => 3, 'radius' => 11, 'imageRadius' => 5, 'shadow' => '0 1px 2px red', 'fit' => 'contain', 'ratio' => '1-1'],
+            'bp' => ['mobile' => ['titleSize' => '19px', 'titleLines' => 0, 'showIntro' => '0', 'date' => '0', 'image' => 'none']]],
+        'overlay' => ['base' => $all + ['style' => 'overlay', 'textPosition' => 'middle', 'overlayBackground' => 'rgb(1 2 3 / 0.5)'], 'bp' => ['mobile' => ['style' => 'standard', 'readmore' => '0']]],
+        'beside' => ['base' => $all + ['imagePosition' => 'left', 'imageWidth' => 30, 'fit' => 'natural', 'imageHeight' => 60], 'bp' => ['mobile' => ['imagePosition' => 'bottom', 'fit' => 'cover', 'focus' => 'left']]],
+    ];
+    $screens = Screens::of(new Registry());
+    $places = array_map(static fn (array $look): array => CardLook::resolve(levels: [CardLook::fromValue($look)], screens: $screens), $looks);
+    $drawn = new CardLooks(
+        css: file_get_contents($docroot . '/media/mod_easy_articles/css/articles.min.css') . CardLook::css(places: $places, screens: $screens),
+        root: 'mod-easy-articles',
+        card: '.teaser',
+        draw: static fn (string $place): string => '<div class="slider"><div class="track"><article class="teaser" data-look="' . $place . '"><div class="teaser-image"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="300" alt="">'
+            . '</div><div class="teaser-body"><h3 class="teaser-title"><a href="#">A title of some words</a></h3><p class="teaser-meta"><time class="teaser-date">1 May</time><span class="teaser-category">News</span><span class="teaser-author">Ann</span></p>'
+            . '<p class="teaser-intro">' . str_repeat('Words of the text. ', 20) . '</p><span class="teaser-more">Read more</span></div></article></div></div>',
+    );
+    $check('[EA9] ★ every card setting shows over the stylesheet, on a wide screen and on a phone: as it would if it were written on the card itself', $drawn->differences(
+        array_map(static fn (array $card): array => array_combine(CardLooks::WIDTHS, [CardLook::declarations($card['']), CardLook::declarations($card['mobile'])]), $places),
+    ), []);
+    $check('[EA9] ★ a rule of the form the help of the Custom CSS shows, for the card and each part of it, shows over the card settings', $drawn->outweighed(
+        places: array_keys($places),
+        parts: ['.teaser-image', '.teaser-image img', '.teaser-body', '.teaser-title', '.teaser-meta', '.teaser-date', '.teaser-intro', '.teaser-more'],
+    ), []);
+}
+
 ProcessEnd::removeTree($logs);
 
 echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
-exit($fail ? 1 : 0);
+exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

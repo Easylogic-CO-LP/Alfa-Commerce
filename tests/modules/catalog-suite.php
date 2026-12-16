@@ -58,6 +58,10 @@
  *         used is left out and the page still draws; the rules of two modules of different lists name their own
  *         module alone; a tab fetched later lists the screens the page's rules name; a name is in no rule and no
  *         markup; what the module cache holds is apart from the list.
+ *   [CT14] ★ the help of the Custom CSS is true, in headless Chrome: a rule of the form it shows, for the card or a part
+ *         of it, shows over whatever the card settings set; every card setting still shows over the module's
+ *         stylesheet, on every screen, as if it were written on the card itself; a manufacturer's logo keeps the
+ *         height the stylesheet gives it until the card's image settings give another.
  *   [CT9] the source: every rule of the stylesheet is scoped with :where(.mod-alfa-catalog), none is forced, no
  *         class, data attribute or id in a layout or a script carries the alfa- prefix (the root's shared class
  *         alfa-app aside, which brings the shop's rules to the cards), nothing names another module, every language
@@ -1260,7 +1264,7 @@ namespace {
     is_true('[CT8] a grid tab gets its columns per width', str_contains($css, '.mod-alfa-catalog-42 > [data-panel="tab-0"]') && str_contains($css, '--mod-alfa-catalog-columns:4'));
     is_true('[CT8] a list tab gets none', !str_contains($css, 'tab-1'));
     $css = AlfaCatalogHelper::lookCss(42, new Registry(), AlfaCatalogHelper::definitions(module_params(['kind' => 'manufacturers', 'card' => json_encode(['base' => ['display' => 'grid', 'radius' => 8]])])));
-    is_true('[CT8] a card rule is scoped with :where and names its place', str_starts_with($css, ':where(.mod-alfa-catalog) .item-card[data-look="42-tab-0"]{'));
+    is_true('[CT8] a card rule is scoped with :where and names its place', str_starts_with($css, ':where(.mod-alfa-catalog) .item-card:where([data-look="42-tab-0"]){'));
 
     // [CT10] Best sellers: the tab's filters first, then the ranking.
     // The shop's best sellers by far are the products of manufacturer 1 alone; the others sold a little, and
@@ -1461,8 +1465,8 @@ namespace {
         'grid' => '.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-gap:16px;--mod-alfa-catalog-columns:5}'
             . '@media (max-width:1023px){.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-columns:3}}'
             . '@media (max-width:767px){.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-gap:8px;--mod-alfa-catalog-columns:1}}',
-        'cards' => ':where(.mod-alfa-catalog) .item-card:is([data-look="42-tab-0"],[data-look="42-tab-1"]){--mod-alfa-catalog-card-radius:8px 8px 8px 8px}'
-            . '@media (max-width:1023px){:where(.mod-alfa-catalog) .item-card:is([data-look="42-tab-0"],[data-look="42-tab-1"]){--mod-alfa-catalog-card-shadow:none}:where(.mod-alfa-catalog) .slider:has(.item-card:is([data-look="42-tab-0"],[data-look="42-tab-1"])) .track{padding-block:12px}}',
+        'cards' => ':where(.mod-alfa-catalog) .item-card:where(:is([data-look="42-tab-0"],[data-look="42-tab-1"])){--mod-alfa-catalog-card-radius:8px 8px 8px 8px}'
+            . '@media (max-width:1023px){:where(.mod-alfa-catalog) .item-card:where(:is([data-look="42-tab-0"],[data-look="42-tab-1"])){--mod-alfa-catalog-card-shadow:none}:where(.mod-alfa-catalog) .slider:where(:has(.item-card:is([data-look="42-tab-0"],[data-look="42-tab-1"]))) .track{padding-block:12px}}',
         'markup' => '<div class="slider" data-slider data-no-arrows="desktop tablet" data-no-dots="desktop mobile" data-state="idle" data-bands="[{"max":0,"perView":3,"spacing":16,"autoplay":0,"loop":false},{"max":1023,"perView":2,"spacing":16,"autoplay":0,"loop":false},{"max":767,"perView":2,"spacing":16,"autoplay":0,"loop":false}]">',
     ];
     $hidden = static fn (string $name, int $id = 42): string => ':where(.mod-alfa-catalog-' . $id . ') .slider[data-no-arrows~="' . $name . '"]:where(:has([data-look^="' . $id . '-"])) > .arrow,'
@@ -1655,7 +1659,39 @@ namespace {
 
     is_same('[CT9] every registered file and its gzip exist', $missing, []);
 
+    // [CT14] The Custom CSS over the card settings, and the card settings over the stylesheet.
+    require_once \dirname(__DIR__) . '/harness/CardLooks.php';
+    $unmeasured = [];
+
+    if (HeadlessChrome::binary() === '') {
+        $unmeasured[] = '[CT14]';
+    } else {
+        $looks = [
+            'set' => ['base' => ['titleSize' => '30px', 'titleWeight' => '800', 'titleLines' => 1, 'padding' => 9, 'border' => 3, 'radius' => 11, 'imageRadius' => 5, 'shadow' => '0 1px 2px red', 'fit' => 'contain', 'ratio' => '4-3', 'imageHeight' => 90],
+                'bp' => ['mobile' => ['titleSize' => '19px', 'titleLines' => 0, 'fit' => 'natural']]],
+            'overlay' => ['base' => ['style' => 'overlay', 'textPosition' => 'middle', 'overlayBackground' => 'rgb(1 2 3 / 0.5)'], 'bp' => ['mobile' => ['textPosition' => 'top', 'titleSize' => '21px']]],
+            'beside' => ['base' => ['imagePosition' => 'left', 'imageWidth' => 30, 'imageHeight' => 60], 'bp' => ['mobile' => ['imagePosition' => 'bottom', 'fit' => 'cover', 'focus' => 'left']]],
+        ];
+        $screens = Screens::of(new Registry());
+        $places = array_map(static fn (array $look): array => CardLook::resolve(levels: [CardLook::fromValue($look)], screens: $screens), $looks + ['logo' => [], 'logo-set' => ['base' => ['imageHeight' => 60]]]);
+        $css = file_get_contents(catalog_path('media/css/catalog.min.css')) . CardLook::css(places: $places, screens: $screens);
+        $card = static fn (string $place, string $kind = 'product'): string => '<div class="slider"><div class="track"><article class="item-card" data-kind="' . $kind . '" data-look="' . $place . '"><div class="item-card-image"><a href="#"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="300" alt=""></a></div>'
+            . '<div class="item-card-body"><div class="item-card-title"><a href="#">A name of some words</a></div><p class="item-card-text">Words of the text.</p></div></article></div></div>';
+        $drawn = new CardLooks(css: $css, root: 'mod-alfa-catalog', card: '.item-card', draw: $card);
+        is_same('[CT14] every card setting shows over the stylesheet, on a wide screen and on a phone: as it would if it were written on the card itself', $drawn->differences(
+            array_map(static fn (array $one): array => array_combine(CardLooks::WIDTHS, [CardLook::declarations($one['']), CardLook::declarations($one['mobile'])]), array_intersect_key($places, $looks)),
+        ), []);
+        $parts = ['.item-card-image', '.item-card-image img', '.item-card-body', '.item-card-title', '.item-card-text'];
+        is_same('[CT14] a rule of the form the help of the Custom CSS shows, for the card and each part of it, shows over the card settings', $drawn->outweighed(places: array_keys($looks), parts: $parts), []);
+        $logos = new CardLooks(css: $css, root: 'mod-alfa-catalog', card: '.item-card', draw: static fn (string $place): string => $card($place, 'manufacturer'));
+        is_same('[CT14] on a manufacturer\'s card too', $logos->outweighed(places: ['set', 'logo', 'logo-set'], parts: $parts), []);
+        is_same('[CT14] a manufacturer\'s logo: the stylesheet\'s height, and the image height a card setting gives', HeadlessChrome::session(
+            '<!doctype html><style>' . $css . '</style><div class="mod-alfa-catalog" style="--mod-alfa-catalog-logo-height: 77px">' . $card('logo', 'manufacturer') . $card('logo-set', 'manufacturer') . $card('logo') . '</div>',
+            static fn (HeadlessChromeTab $tab): mixed => $tab->evaluate('[...document.querySelectorAll("img")].map((image) => getComputedStyle(image).maxHeight)'),
+        ), ['77px', '60px', 'none']);
+    }
+
     echo (Tally::$fail ? '  ' . Tally::$fail . ' FAILED, ' : '  ') . Tally::$pass . '/' . (Tally::$pass + Tally::$fail) . " passed\n";
 
-    exit(Tally::$fail ? 1 : 0);
+    exit(HeadlessChrome::exitCode(fail: Tally::$fail, unmeasured: $unmeasured));
 }

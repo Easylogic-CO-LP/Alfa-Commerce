@@ -12,20 +12,23 @@
  * filters module replacing this markup, which an inline script could not.
  *
  * Expected $displayData keys:
- *   - view   : the current HtmlView instance (must expose $filterForm)
+ *   - view   : the current HtmlView instance (must expose $filterForm, and the list's own model by getModel():
+ *              the form opens the address the list's page links are built on)
  */
 
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Search\SearchInputLayoutEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
+use Alfa\Component\Alfa\Site\Helper\GetForm;
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Model\UrlListModel;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Uri\Uri;
 
 $view       = $displayData['view'];
 $filterForm = $view->filterForm ?? null;
@@ -73,12 +76,18 @@ if ($searchField && $searchField->getAttribute('data-search-enhance')) {
 	// Every translated string lives in the enhance_templates layout below, already
 	// rendered; the script only clones what the layout authored.
 }
+
+// The list's own address, not the page's: a filters module draws this form again in a request of its own.
+$address = Models::of($view->getModel(), UrlListModel::class)->getAddress();
 ?>
 
-    <form action="<?php echo htmlspecialchars(Uri::getInstance()->toString()); ?>"
+    <form action="<?php echo htmlspecialchars($address, ENT_QUOTES, 'UTF-8'); ?>"
           method="get"
           name="adminForm"
           id="adminForm">
+
+		<?php // What the address's query says, which a GET form's address loses.?>
+		<?php echo GetForm::addressFields($address); ?>
 
 		<?php
 		// THE CONFIGURED ENGINE MAY TAKE OVER THE INPUT: an engine's input rendering ships with

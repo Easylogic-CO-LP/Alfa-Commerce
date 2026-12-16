@@ -282,8 +282,8 @@
 }
 
 /* A logo keeps its own shape within a height, until the card's image settings say otherwise
-   (their rules come later in the page). */
-:where(.mod-alfa-catalog) .item-card[data-kind="manufacturer"] .item-card-image img {
+   (their rules come later in the page, at the same weight: the kind adds none). */
+:where(.mod-alfa-catalog) .item-card:where([data-kind="manufacturer"]) .item-card-image img {
     width: auto;
     max-width: 100%;
     max-height: var(--mod-alfa-catalog-logo-height);

@@ -22,6 +22,7 @@ use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\MVC\Model\ListModel;
+use Joomla\CMS\Router\Route;
 
 /**
  * URL-based List Model
@@ -649,6 +650,22 @@ abstract class UrlListModel extends ListModel
         }
 
         return $base;
+    }
+
+    /**
+     * The listing's own address, with none of its state (filters, ordering, page): the one its page links are built on,
+     * for a form that sends the state as its fields.
+     *
+     * @return string The address from the site's root, its ampersands plain.
+     *
+     * @since  3.0.0
+     */
+    public function getAddress(): string
+    {
+        // What names the listing is read with the state.
+        $this->getState();
+
+        return Route::_('index.php?' . http_build_query($this->getLinkBase()), false);
     }
 
     /**

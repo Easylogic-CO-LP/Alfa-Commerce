@@ -124,8 +124,9 @@ class Dispatcher extends AbstractModuleDispatcher
         // root, and nothing at all on one at the root, which is why it went unseen.
         $data['formAction'] = Route::_('index.php?option=com_alfa&view=items&category_id=0', false);
         // Route::_ (clean "&") so the com_ajax URL is rooted + SEF/language-aware,
-        // not a relative "index.php?..." that the router can't parse (404).
-        $data['ajaxAction'] = Route::_('index.php?option=com_ajax&module=alfa_search&method=get&format=json', false);
+        // not a relative "index.php?..." that the router can't parse (404). It names the
+        // module, so the answer follows this module's settings and not another's.
+        $data['ajaxAction'] = Route::_('index.php?option=com_ajax&module=alfa_search&method=get&format=json&module_id=' . (int) $data['module']->id, false);
 
         $filters = $this->input->get('filter', [], 'array');
         $data['currentSearch'] = $filters['search'] ?? '';
