@@ -51,7 +51,8 @@ final class ItemDownloadFiles
      *
      * @return object The row written, its id with it.
      *
-     * @throws RuntimeException When the store refuses the file; nothing is written.
+     * @throws RuntimeException When the store refuses the file, or the database the row: nothing is written, and the
+     *                          file does not stay in the store.
      *
      * @since  3.0.0
      */
@@ -67,8 +68,8 @@ final class ItemDownloadFiles
         int $state,
         int $userId,
     ): object {
+        $ordering = self::nextOrdering(itemId: $itemId);
         $stored = Storage::put(sourcePath: $sourcePath, isUpload: $isUpload);
-        $db = Factory::getContainer()->get(DatabaseInterface::class);
         $row = (object) [
             'item_id' => $itemId,
             'combination_id' => $combinationId > 0 ? $combinationId : null,
@@ -83,26 +84,19 @@ final class ItemDownloadFiles
             'max_downloads' => max(0, $maxDownloads),
             'days_valid' => max(0, $daysValid),
             'state' => $state === 0 ? 0 : 1,
-            'ordering' => self::nextOrdering(itemId: $itemId),
+            'ordering' => $ordering,
             'created_by' => $userId,
             'modified_by' => $userId,
         ];
 
-        try {
-            $db->insertObject(self::TABLE, $row, 'id');
-        } catch (Throwable $e) {
-            // The row was not written: the object stored for it goes, unless something else holds it.
-            Storage::deleteIfOrphaned(disk: (string) $stored->storage_disk, key: (string) $stored->storage_key);
-
-            throw $e;
-        }
+        self::write(stored: $stored, write: static fn (DatabaseInterface $db): bool => $db->insertObject(self::TABLE, $row, 'id'));
 
         return $row;
     }
 
     /**
      * Replace: the row's stored object swapped for a new file. The downloads already sold then serve the new file; the
-     * object it held goes once no sold download holds it.
+     * object it held goes once the row holds the new one and no sold download holds it.
      *
      * @param object $row The file's row.
      * @param string $sourcePath The new file.
@@ -112,7 +106,8 @@ final class ItemDownloadFiles
      *
      * @return object The columns written, the row's id with them.
      *
-     * @throws RuntimeException When the store refuses the file; nothing is written.
+     * @throws RuntimeException When the store refuses the file, or the database the row: nothing is written, and the
+     *                          file does not stay in the store.
      *
      * @since  3.0.0
      */
@@ -130,12 +125,34 @@ final class ItemDownloadFiles
             'display_filename' => $fileName,
             'modified_by' => $userId,
         ];
-        Factory::getContainer()->get(DatabaseInterface::class)->updateObject(self::TABLE, $update, 'id');
+        self::write(stored: $stored, write: static fn (DatabaseInterface $db): bool => $db->updateObject(self::TABLE, $update, 'id'));
 
         // GC invariant: kept automatically while any snapshot needs it.
         Storage::deleteIfOrphaned(disk: (string) $row->storage_disk, key: (string) $row->storage_key);
 
         return $update;
+    }
+
+    /**
+     * Write the row of an object just stored. A row the database does not take leaves no file behind: the object goes,
+     * unless a row holds it all the same or the database cannot say ({@see Storage::deleteIfOrphaned()}).
+     *
+     * @param object $stored The object, as {@see Storage::put()} gave it.
+     * @param callable(DatabaseInterface): bool $write The row's write.
+     *
+     * @throws Throwable What the write threw.
+     *
+     * @since  3.0.0
+     */
+    private static function write(object $stored, callable $write): void
+    {
+        try {
+            $write(Factory::getContainer()->get(DatabaseInterface::class));
+        } catch (Throwable $e) {
+            Storage::deleteIfOrphaned(disk: (string) $stored->storage_disk, key: (string) $stored->storage_key);
+
+            throw $e;
+        }
     }
 
     /**

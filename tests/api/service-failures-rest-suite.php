@@ -23,7 +23,8 @@
  *   [SF1] ★ at each route, the database failing: 500, the route's own plain sentence, nothing of the database's in the
  *         answer (no table, no schema, no SQL), and the reason, the table's name in it, in the log
  *   [SF2] ★ what failed was not done, read back with the table there again: no document issued or voided, no credit
- *         moved, no payment, no rule saved, no file kept, the Options as they were
+ *         moved, no payment, no rule saved, no file kept in the store of an upload or a replace, the file of a replace
+ *         still there, the Options as they were
  *   [SF3] ★ the same requests with the table there are answered 200 or 201: the refusal and the failure were the
  *         table's, not the request's. Reset to default is left out: it would name the shop's own folders again
  *   [SF4] ★ a field's plugin that throws while it runs an action: 500 in plain words, the reason in the log and not in
@@ -251,19 +252,20 @@ try {
         $location > 0, $stocked > 0, \count(array_filter($valueIds)), $checkoutField > 0, \count($editedLines),
     ], [true, true, 3, true, 2]);
 
-    // What the screens' buttons need: a task held for staff, a record locked, a webhook, a status with an
-    // e-mail of its own.
+    // What the screens' buttons need: a task held for staff, a record locked, a file to download, a webhook, a status
+    // with an e-mail of its own.
     $task = (object) ['type' => 'single', 'handler' => 'order.status_event', 'owner' => 'com_alfa', 'batch' => md5($run), 'state' => 'held', 'origin' => 'admin',
         'subject_type' => 'order', 'subject_id' => $plain, 'payload' => '{}', 'history' => '[]', 'last_error' => $run, 'run_after' => gmdate('Y-m-d H:i:s'), 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')];
     $db->insertObject('#__alfa_tasks', $task, 'id');
     $held = (int) $task->id;
     $db->setQuery("UPDATE `{$p}alfa_categories` SET checked_out = {$api->userId}, checked_out_time = UTC_TIMESTAMP(), ordering = 990001 WHERE id = {$category}")->execute();
+    $download = (int) ($ask('POST', "v1/alfa/items/{$product}/downloads", ['title' => $run . ' first', 'file' => ['name' => 'first.txt', 'content' => base64_encode($run . ' first')]])['json']['data']['id'] ?? 0);
     $hook = (object) ['kind' => 'webhook', 'name' => $run . ' hook', 'url' => 'https://example.com/' . strtolower($run), 'secret' => 'sf', 'topics' => 'stock', 'state' => 0,
         'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0];
     $db->insertObject('#__alfa_outbound_consumers', $hook, 'id');
     $hookId = (int) $hook->id;
     $status = $count("SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$plain}");
-    $k->check('[SF0] the fixtures of the buttons: a task held, a webhook, the order\'s status', [$held > 0, $hookId > 0, $status > 0], [true, true, true]);
+    $k->check('[SF0] the fixtures of the buttons: a task held, a file to download, a webhook, the order\'s status', [$held > 0, $download > 0, $hookId > 0, $status > 0], [true, true, true, true]);
     $k->check('[SF0] the fixtures: a category, a product, two fields, a discount, the customer\'s credit, three documents, a replacement and a correction offered', [
         $category > 0, $product > 0, \count(array_filter($fieldIds)), $discountId > 0, $count("SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions`"),
         \count(array_filter([$toVoid, $toReplace, $toCorrect])), $added['status'], $replacement['available'] ?? null, $correction['available'] ?? null,
@@ -272,6 +274,12 @@ try {
     // What the requests below must leave as it stands when they fail.
     $options = "SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'";
     $objects = static fn (): array => array_map(strval(...), iterator_to_array(new RecursiveIteratorIterator(new RecursiveDirectoryIterator((string) IsolatedRun::downloadStore(), FilesystemIterator::SKIP_DOTS)), false));
+    $fileNames = static function (array $paths): array {
+        $names = array_map(basename(...), array_values($paths));
+        sort($names);
+
+        return $names;
+    };
     $stored = static fn (): array => [
         'documents' => $db->setQuery("SELECT id, status, number, id_order FROM `{$p}alfa_documents` ORDER BY id")->loadAssocList(),
         'numbers' => $count("SELECT next_number FROM `{$p}alfa_document_series` WHERE id = {$series}"),
@@ -280,7 +288,7 @@ try {
         'rules' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_field_overrides`"),
         'downloads' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_downloads`"),
         // The objects of the run's store, each named by its 64 letters and digits, not the files that close it.
-        'files' => \count(preg_grep('~/[0-9a-f]{64}$~', $objects()) ?: []),
+        'files' => $fileNames(preg_grep('~/[0-9a-f]{64}$~', $objects()) ?: []),
         'options' => md5((string) $db->setQuery($options)->loadResult()),
         'records' => array_map(static fn (string $table): int => $count("SELECT COUNT(*) FROM `{$p}{$table}`"), [
             'alfa_categories', 'alfa_items', 'alfa_items_prices', 'alfa_item_combinations', 'alfa_inventory_movements', 'alfa_order_items',
@@ -296,6 +304,7 @@ try {
     $notFinished = 'COM_ALFA_API_NOT_FINISHED';
     $documents = 'COM_ALFA_DOCUMENTS_FAILED_DATABASE';
     $upload = ['title' => $run . ' manual', 'file' => ['name' => 'manual.txt', 'content' => base64_encode($run)]];
+    $newFile = ['file' => ['name' => 'second.txt', 'content' => base64_encode($run . ' second')]];
     $routes = [
         'a price row previewed' => ['POST', "v1/alfa/items/{$product}/prices/preview", ['currency_id' => $currency, 'quantity_start' => 1], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
         'the prices of a product not saved yet' => ['POST', 'v1/alfa/items/prices/preview', ['currency_id' => $currency, 'id_category_default' => $category, 'categories' => [$category]], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
@@ -305,7 +314,8 @@ try {
         'an order served first' => ['POST', 'v1/alfa/inventoryaudit/serve-first', ['order_id' => $unpaid, 'reason' => $run], 'alfa_inventory_reservations', '', $notFinished, null],
         'Reset to default' => ['POST', 'v1/alfa/reset-defaults', ['confirm' => true], 'alfa_usergroups', '', $notFinished, null],
         'a tool' => ['POST', 'v1/alfa/tools/run', ['action' => 'pricing.check'], 'alfa_items_price_index', '', $notFinished, 200],
-        'a download\'s file' => ['POST', "v1/alfa/items/{$product}/downloads", $upload, 'alfa_item_downloads', 'item_id = 0', 'COM_ALFA_DOWNLOADS_NOT_STORED', 201],
+        'a download\'s file' => ['POST', "v1/alfa/items/{$product}/downloads", $upload, 'alfa_item_downloads', "title <> '{$run} manual'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 201],
+        'a download\'s file replaced' => ['POST', "v1/alfa/items/{$product}/downloads/{$download}/file", $newFile, 'alfa_item_downloads', "original_filename <> 'second.txt'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 200],
         'a credit entry' => ['POST', $credit, ['amount' => '5.00', 'reason' => $run . ' more'], 'alfa_customer_credit_transactions', '', 'COM_ALFA_USER_CREDIT_NOT_RECORDED', 200],
         'a discount\'s reach' => ['POST', "v1/alfa/discounts/{$discountId}/reach", null, 'alfa_items_categories', '', 'COM_ALFA_DISCOUNT_REACH_FAILED', 200],
         'a document issued' => ['POST', "v1/alfa/orders/{$plain}/documents", $issueBody($plain), 'alfa_document_items', '', $documents, 200],
@@ -366,7 +376,9 @@ try {
         }
     }
 
-    $k->check('[SF3] the file of the download sent with the table there is in the store, so [SF2] counted what a kept file would add', $stored()['files'], 1);
+    $k->check('[SF3] ★ with the table there the download\'s file is in the store and the one replaced has its new file, the old one gone, so [SF2] saw what a kept or a lost file would change', [
+        \count($asItWas['files']), \count($stored()['files']), array_intersect($asItWas['files'], $stored()['files']),
+    ], [1, 2, []]);
     $k->check('[SF3] ★ the same requests with the table there are answered', array_filter($answers, static fn (string $answer): bool => $answer !== 'answered'), []);
 
     // [SF11] The product's combinations are the first field's by now.
