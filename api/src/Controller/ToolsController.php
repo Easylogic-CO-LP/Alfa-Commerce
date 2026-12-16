@@ -18,10 +18,11 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginAction;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
+use Alfa\Component\Alfa\Administrator\Service\Tools\ToolRefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use RuntimeException;
+use Throwable;
 
 /**
  * The tools of the Tools screen and of the Background screen's toolbar, core's and the extensions', over the REST API,
@@ -139,7 +140,8 @@ class ToolsController extends ApiController
 
     /**
      * One tool request: the body read and refused at its pointers, the one-time key asked of a tool that changes the
-     * shop, the tool run, and its answer; a refusal of the registry or of the tool answered with its sentence.
+     * shop, the tool run, and its answer; a refusal of the registry or of the tool answered with its sentence, a failure
+     * 500 ({@see self::attempt()}).
      *
      * @param list<string> $keys The body's keys beyond action, owner, once and data.
      * @param callable(string, string, array<string, mixed>, array<string, mixed>): array<string, mixed> $call The run:
@@ -221,15 +223,15 @@ class ToolsController extends ApiController
             )]);
         }
 
-        try {
-            $answer = $call($action, $owner, $data, $body);
-        } catch (RuntimeException $e) {
-            // The registry's refusal (a tool that cannot run now, 403, is a conflict with its state) or the tool's own
-            // failure, in its words: a tool may have done part of its work, so nothing here says nothing was done.
-            $code = (int) $e->getCode();
-
-            throw new Save(self::plain(text: ErrorText::of($e)), $code === 403 ? Refusal::CONFLICT : ($code >= 400 && $code < 600 ? $code : 500), $e);
-        }
+        // The registry's refusal (a tool that cannot run now) is one of the request; the tool's own answer that it did
+        // not finish is 409 in its words, with nothing added: it may have done part of its work.
+        $answer = $this->attempt(
+            work: static fn (): array => $call($action, $owner, $data, $body),
+            what: 'The tool ' . $action . ' failed over REST',
+            refusal: static fn (Throwable $e): ?Save => $e instanceof ToolRefusedException
+                ? new Save(self::plain(text: ErrorText::of($e)), Refusal::CONFLICT, $e) : null,
+            category: 'com_alfa.tools',
+        );
 
         $owner = self::ownerOf(tool: $tool);
 

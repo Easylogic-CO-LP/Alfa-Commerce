@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryWords;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Joomla\CMS\Log\Log;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -75,6 +76,34 @@ final class DocumentWords
         StaffWords::load();
 
         return $sentence === null ? $own : NotificationText::readParameter($sentence);
+    }
+
+    /**
+     * The words of a refusal, '' for a failure: the one way the two are told apart where they are answered differently
+     * (the REST API's 409 and 500).
+     *
+     * A refusal is one the issuer or the stock service states ({@see self::refusal()}), or a plain RuntimeException at
+     * the root of what was thrown: the issuer's own statement of what a draft lacks, and what a plugin throws in
+     * onDocumentBeforeIssue and the stock events to say no, in words staff read. Any other exception at the root (the
+     * database's, the file system's, PHP's) is a failure.
+     *
+     * @param Throwable $failure What was thrown.
+     *
+     * @since  3.0.0
+     */
+    public static function refused(Throwable $failure): string
+    {
+        $sentence = self::refusal($failure);
+
+        if ($sentence !== null) {
+            StaffWords::load();
+
+            return NotificationText::readParameter($sentence);
+        }
+
+        for ($root = $failure; ($cause = $root->getPrevious()) !== null; $root = $cause);
+
+        return $root::class === RuntimeException::class && !MysqlError::stopped($failure) ? self::own($failure) : '';
     }
 
     /**

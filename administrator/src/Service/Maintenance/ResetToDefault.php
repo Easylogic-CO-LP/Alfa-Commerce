@@ -15,6 +15,8 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -193,18 +195,19 @@ final class ResetToDefault
      *
      * @return array{options: int, groups: int, keys: string[], audit: string|null}
      *
-     * @throws RuntimeException When the user may not, or Joomla's Options save refuses.
+     * @throws RefusedException When the user may not (403), or the shop is in maintenance (409); nothing was changed.
+     * @throws RuntimeException When Joomla's Options save or the write of the groups' price display fails.
      *
      * @since  2.1.0
      */
     public function apply(User $user): array
     {
         if (!self::permitted(user: $user)) {
-            throw new RuntimeException(Text::_('COM_ALFA_RESET_ERROR_NOT_PERMITTED'), 403);
+            throw new RefusedException(new Refusal(code: 'forbidden', sentence: Text::_('COM_ALFA_RESET_ERROR_NOT_PERMITTED'), status: 403));
         }
 
         if (MaintenanceState::active()) {
-            throw new RuntimeException(Text::_('COM_ALFA_CLEAR_ERROR_IN_MAINTENANCE'), 409);
+            throw RefusedException::conflict(code: 'maintenance', sentence: Text::_('COM_ALFA_CLEAR_ERROR_IN_MAINTENANCE'));
         }
 
         $before = $this->preview();

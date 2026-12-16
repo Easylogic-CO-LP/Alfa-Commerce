@@ -35,6 +35,8 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoneyRefusal;
@@ -475,7 +477,10 @@ class ActionRegistry
      *
      * @return array{group: string, type: string, event: object}
      *
-     * @throws RuntimeException
+     * @throws RefusedException When the row or the field is not there (404), no plugin can act on it (409), or the
+     *                          group is not one (400): nothing ran.
+     * @throws RuntimeException When the plugin of an item field cannot be loaded; what a plugin's action throws is the
+     *                          action's failure.
      *
      * @since  2.0.0
      */
@@ -493,7 +498,7 @@ class ActionRegistry
                 $field = $db->loadObject();
 
                 if (!$field) {
-                    throw new RuntimeException('Item field not found.', 404);
+                    throw RefusedException::notFound(code: 'not_found', sentence: 'Item field not found.');
                 }
 
                 $scope = in_array(RequestScalar::cmd($input, 'scope', 'item'), ['item', 'combination', 'option', 'order'], true)
@@ -548,7 +553,7 @@ class ActionRegistry
                 $payment = self::orderModel()->getPaymentData(RequestScalar::int($input, 'payment_id'));
 
                 if (!$payment) {
-                    throw new RuntimeException('Payment not found.', 404);
+                    throw RefusedException::notFound(code: 'not_found', sentence: 'Payment not found.');
                 }
 
                 // FAIL CLOSED. A payment that records no type has no plugin to
@@ -563,10 +568,7 @@ class ActionRegistry
                 $actionId = RequestScalar::cmd($input, 'action');
 
                 if ($type === '' && !self::isReportAction(actionId: $actionId)) {
-                    throw new RuntimeException(
-                        'Payment #' . (int) $payment->id . ' records no payment method type: no plugin can act on it.',
-                        409,
-                    );
+                    throw RefusedException::conflict(code: 'refused', sentence: 'Payment #' . (int) $payment->id . ' records no payment method type: no plugin can act on it.');
                 }
 
                 // Store credit moved this money, not a gateway. The COMPONENT
@@ -663,7 +665,7 @@ class ActionRegistry
                 }
 
                 if (!$gateway instanceof LoadedPlugin) {
-                    throw new RuntimeException('Payment #' . (int) $payment->id . ' has no plugin of record to act for it.', 409);
+                    throw RefusedException::conflict(code: 'refused', sentence: 'Payment #' . (int) $payment->id . ' has no plugin of record to act for it.');
                 }
 
                 AlfaPluginHelper::get()->dispatchTo($gateway, $event);
@@ -674,17 +676,14 @@ class ActionRegistry
                 $shipment = self::orderModel()->getShipmentData(RequestScalar::int($input, 'shipment_id'));
 
                 if (!$shipment) {
-                    throw new RuntimeException('Shipment not found.', 404);
+                    throw RefusedException::notFound(code: 'not_found', sentence: 'Shipment not found.');
                 }
 
                 // Fail closed, same reasoning as the payment arm above.
                 $type = self::methodType($shipment, 'shipment_method_type');
 
                 if ($type === '') {
-                    throw new RuntimeException(
-                        'Shipment #' . (int) $shipment->id . ' records no shipment method type: no plugin can act on it.',
-                        409,
-                    );
+                    throw RefusedException::conflict(code: 'refused', sentence: 'Shipment #' . (int) $shipment->id . ' records no shipment method type: no plugin can act on it.');
                 }
 
                 // THE SAME TWO GUARDS THE PAYMENT ARM APPLIES, for the same
@@ -729,7 +728,7 @@ class ActionRegistry
                 return ['group' => $group, 'type' => (string) $type, 'event' => $event];
 
             default:
-                throw new RuntimeException('Unsupported action group: ' . $group, 400);
+                throw new RefusedException(new Refusal(code: 'invalid', sentence: 'Unsupported action group: ' . $group, status: 400));
         }
     }
 

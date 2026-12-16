@@ -24,8 +24,8 @@ use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Rule\DecimalRule;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
+use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
@@ -61,6 +61,7 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\ParameterType;
 use RuntimeException;
+use Throwable;
 
 /**
  * Operations on a placed order: lines, payments, shipments, card disputes and coupons.
@@ -1411,11 +1412,14 @@ class OrderopsController extends OrdersController
                 $this->refuseField(field: 'amount', sentence: 'an amount greater than zero');
             }
 
-            try {
-                $result = CustomerCreditLedger::payOrder(orderId: $orderId, amount: $amount);
-            } catch (RuntimeException $e) {
-                throw new Save(CustomerCreditLedger::notSpent(orderId: $orderId, failure: $e), 409, $e);
-            }
+            $result = $this->attempt(
+                work: static fn (): object => CustomerCreditLedger::payOrder(orderId: $orderId, amount: $amount),
+                what: 'Order #' . $orderId . ' was not paid from customer credit over REST',
+                failed: 'COM_ALFA_ORDER_CREDIT_NOT_SPENT',
+                refusal: static fn (Throwable $e): ?Save => $e instanceof CreditNoteRefusedException
+                    ? new Save(StaffWords::alone($e->reason()), Refusal::CONFLICT, $e) : null,
+                category: 'com_alfa.credit',
+            );
 
             $this->displayItem($orderId);
             ApiDocument::of($this->app->getDocument())->addMeta('credit_payment', [
@@ -1506,8 +1510,8 @@ class OrderopsController extends OrdersController
                 $buyer = array_intersect_key($body, array_flip(VoidAndReplace::EDITABLE_BUYER)) + $this->orderModel()->documentBuyer(orderId: $orderId);
             }
 
-            try {
-                $issued = OrderDocumentIssue::issue(
+            $issued = $this->attemptDocument(
+                work: fn (): object => OrderDocumentIssue::issue(
                     orderId:    $orderId,
                     docType:    $docType,
                     seriesId:   (int) ($body['id_series'] ?? 0),
@@ -1520,10 +1524,9 @@ class OrderopsController extends OrdersController
                     toCredit:   ($body['credit_destination'] ?? '') === 'credit_account',
                     buyer:      $buyer,
                     actorId:    (int) $this->app->getIdentity()->id,
-                );
-            } catch (RuntimeException $e) {
-                throw new Save(DocumentWords::said($e), 409, $e);
-            }
+                ),
+                what: 'A ' . $docType . ' of order #' . $orderId . ' was not issued over REST',
+            );
 
             $this->answerIssued(orderId: $orderId, document: $issued->document, payIn: $issued->toCredit);
 
@@ -1597,11 +1600,10 @@ class OrderopsController extends OrdersController
                 $this->refuseField(field: 'id_source', sentence: 'an id, a whole number');
             }
 
-            try {
-                $result = IncrementalCorrection::issue($orderId, (int) ($body['id_source'] ?? 0), $body['fingerprint'], $this->app->getIdentity());
-            } catch (RuntimeException $e) {
-                throw new Save(DocumentWords::said($e), 409, $e);
-            }
+            $result = $this->attemptDocument(
+                work: fn (): object => IncrementalCorrection::issue($orderId, (int) ($body['id_source'] ?? 0), $body['fingerprint'], $this->app->getIdentity()),
+                what: 'The correction of order #' . $orderId . ' was not issued over REST',
+            );
 
             if ($result->issued === null) {
                 $this->answerCodedRefusal(code: (string) $result->proposal->reason, sentence: IncrementalCorrection::refusalSentence(proposal: $result->proposal));
@@ -2313,8 +2315,9 @@ class OrderopsController extends OrdersController
      * 200 with the outcome in data: id (the order), payment_id or shipment_id (the row), action, success, message (in
      * plain words), refresh, redirect_url and layout (a plugin that answers with a page of its own names its layout,
      * whose form runs the action's _do; null otherwise). A refusal, the plugin's or the registry's (an action not
-     * offered, a key used before, a refund held back), answers 422 with its sentence; a failure the registry throws
-     * answers its status when it is one of 4xx (a payment or shipment it cannot find, 404), 409 otherwise.
+     * offered, a key used before, a refund held back), answers 422 with its sentence; a row no plugin can act on answers
+     * 409 with the registry's. What a plugin throws is a failure ({@see self::attempt()}): 500, saying that part of the
+     * work may have been done, for money may have moved at the provider.
      *
      * @param string $group The plugin group: alfa-payments or alfa-shipments.
      * @param string $rowKey The request key the page reads the row by: payment_id or shipment_id.
@@ -2372,13 +2375,11 @@ class OrderopsController extends OrdersController
             }
         }
 
-        try {
-            $event = ActionRegistry::resolveActionPage($input)['event'];
-        } catch (RuntimeException $e) {
-            $code = $e->getCode();
-
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), status: $code >= 400 && $code < 500 ? $code : Refusal::CONFLICT)]);
-        }
+        $event = $this->attempt(
+            work: static fn (): object => ActionRegistry::resolveActionPage($input)['event'],
+            what: 'Order #' . $orderId . ': the action ' . $actionId . ' of ' . $rowKey . ' ' . $rowId . ' failed over REST',
+            category: $group === 'alfa-payments' ? 'com_alfa.payments' : 'com_alfa.orders',
+        );
 
         if (!$event->isSuccess()) {
             $sentence = self::plain(text: $event->getMessage());
@@ -2737,24 +2738,29 @@ class OrderopsController extends OrdersController
 
     /**
      * Answer the dry run of a line's add or change: the order model's preview, a refusal of the model 409 with its
-     * sentence.
+     * sentence, a preview that could not be calculated 500.
      *
      * @param array $data The line data.
      * @param array $body The decoded request body.
      *
      * @return static
      *
-     * @throws Save 409 when the order model refuses the line.
+     * @throws Save 409 when the order model refuses the line, 500 when the preview could not be calculated.
      *
      * @since  3.0.0
      */
     private function answerLinePreview(array $data, array $body)
     {
-        try {
-            $preview = $this->orderModel()->previewOrderItemLine(...['data' => $data] + $this->lineInstructions(body: $body));
-        } catch (RuntimeException $e) {
-            throw new Save(ErrorText::of($e), 409, $e);
-        }
+        $instructions = $this->lineInstructions(body: $body);
+        $preview = $this->attempt(
+            work: fn (): array => $this->orderModel()->previewOrderItemLine(...['data' => $data] + $instructions),
+            what: 'Order #' . (int) $data['id_order'] . ': a line was not previewed over REST',
+            failed: 'COM_ALFA_ORDER_ITEM_PREVIEW_FAILED',
+            // The sentence alone, as the add and the change answer it: a preview saves nothing.
+            refusal: static fn (Throwable $e): ?Save => $e instanceof RefusedException
+                ? new Save($e->refusal->sentence, Refusal::CONFLICT, $e) : null,
+            category: 'com_alfa.orders',
+        );
 
         return $this->answer(data: [
             'id' => (int) $data['id_order'],

@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
@@ -19,9 +18,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
-use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\DatabaseInterface;
-use RuntimeException;
 
 /**
  * The Discounts controller
@@ -110,7 +107,8 @@ class DiscountsController extends ApiController
      * POST v1/alfa/discounts/:id/reach: the Reach card's Check again, through the code the card asks
      * (DiscountReach::checkAgain()): 200 with the check when it is done now; 202 Accepted while the rule's background
      * job works on it, with Location (the job, v1/alfa/tasks/{id}) and Retry-After, meta.reach {job_id, percent}; asked
-     * again, the job is stepped once more, and the answer is 200 once it is done.
+     * again, the job is stepped once more, and the answer is 200 once it is done. A check that could not be done is a
+     * failure, 500.
      *
      * @return static
      *
@@ -120,13 +118,11 @@ class DiscountsController extends ApiController
     {
         [$id, $reach] = $this->requireRule();
 
-        try {
-            $answer = $reach->checkAgain(discountId: $id);
-        } catch (RuntimeException $e) {
-            \Joomla\CMS\Log\Log::add('Discount #' . $id . ': the reach check could not be done: ' . $e::class . ': ' . ErrorText::of($e), \Joomla\CMS\Log\Log::WARNING, 'com_alfa');
-
-            throw new Save(Text::_('COM_ALFA_DISCOUNT_REACH_FAILED'), 409, $e);
-        }
+        $answer = $this->attempt(
+            work: static fn (): array => $reach->checkAgain(discountId: $id),
+            what: 'Discount #' . $id . ': its reach was not checked over REST',
+            failed: 'COM_ALFA_DISCOUNT_REACH_FAILED',
+        );
 
         if ($answer['state'] === 'done') {
             return $this->answer(data: ['id' => $id, 'reached' => ['count' => $reach->count(discountId: $id)], 'standing' => $reach->standing(discountId: $id), 'check' => self::shownCheck(check: $answer['reach'])]);

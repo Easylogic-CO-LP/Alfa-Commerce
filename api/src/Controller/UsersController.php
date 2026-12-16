@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
@@ -19,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
@@ -27,13 +27,12 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
-use RuntimeException;
+use Throwable;
 
 /**
  * The Users controller
@@ -270,8 +269,8 @@ class UsersController extends ApiController
      *
      * The amount is in the account's money (the shop's currency), a number or a decimal string at most that money's
      * scale, never rounded; its sign is the route's. The ledger's refusals (no linked account, no amount, above the
-     * ceiling, no reason, a deduction of more than the account holds) answer 409 with its sentence, nothing written.
-     * Answers the account, with meta.entry.
+     * ceiling, no reason, a deduction of more than the account holds) answer 409 with its sentence, nothing written; an
+     * entry that could not be recorded is a failure, 500. Answers the account, with meta.entry.
      *
      * @param bool $add True to add, false to deduct.
      *
@@ -310,16 +309,14 @@ class UsersController extends ApiController
             return $this->refuse(refusals: $refusals);
         }
 
-        try {
-            $entry = CustomerCreditLedger::manualEntry(userId: $userId, add: $add, amount: $amount, reason: $body['reason']);
-        } catch (CreditNoteRefusedException $e) {
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: StaffWords::alone($e->reason()), status: Refusal::CONFLICT)]);
-        } catch (RuntimeException $e) {
-            CustomerCreditLedger::ensureLogger();
-            Log::add(entry: sprintf('Customer profile %d: a manual entry over REST could not be recorded: %s', $profileId, ErrorText::of($e)), priority: Log::WARNING, category: 'com_alfa.credit');
-
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: Text::_('COM_ALFA_USER_CREDIT_NOT_RECORDED'), status: Refusal::CONFLICT)]);
-        }
+        $entry = $this->attempt(
+            work: static fn (): object => CustomerCreditLedger::manualEntry(userId: $userId, add: $add, amount: $amount, reason: $body['reason']),
+            what: 'Customer profile #' . $profileId . ': a manual credit entry was not recorded over REST',
+            failed: 'COM_ALFA_USER_CREDIT_NOT_RECORDED',
+            refusal: static fn (Throwable $e): ?RefusedException => $e instanceof CreditNoteRefusedException
+                ? RefusedException::conflict(code: 'refused', sentence: StaffWords::alone($e->reason())) : null,
+            category: 'com_alfa.credit',
+        );
 
         $this->answer(data: $this->creditOf(id: $profileId, userId: $userId), warnings: $warnings);
         ApiDocument::of($this->app->getDocument())->addMeta('entry', [

@@ -11,24 +11,37 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
+use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
+use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Router\ApiRouter;
 use Joomla\CMS\Serializer\JoomlaSerializer;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Input\Input;
+use Throwable;
 use Tobscure\JsonApi\Collection;
 use Tobscure\JsonApi\Resource;
 
 /**
  * The answers of a REST controller that writes through a core service: the record or the list as a JSON:API document,
- * the service's refusals as errors (each with its JSON pointer, the first refusal's status), the keys a body does not
- * take as meta.warnings (code not_a_field), the ids the route names, a 202 naming the task it queued, and a page's text
- * as plain words.
+ * the service's refusals as errors (each with its JSON pointer, the first refusal's status), its failures as a 500 in
+ * plain words with the reason in the log ({@see self::attempt()}), the keys a body does not take as meta.warnings
+ * (code not_a_field), the ids the route names, a 202 naming the task it queued, and a page's text as plain words.
  *
  * @since  3.0.0
  */
@@ -103,6 +116,106 @@ trait AnswersFromServices
         $this->app->setHeader('status', (string) ($refusals[0]->status ?? Refusal::INVALID), true);
 
         return $this;
+    }
+
+    /**
+     * Do a service's work, and tell its refusal from its failure: the one way a route answers what a service throws.
+     *
+     * A refusal is the service's answer to the request, and the caller reads it: it is known by its type
+     * ({@see RefusedException}, {@see DeleteRefusedException}, {@see OrderCurrencyException}, Joomla's own 403, 404 and
+     * refused save) or by the domain's own reading ($refusal), and keeps its words and its 4xx. Everything else is a
+     * failure: a 500 in plain words, its reason in the log ({@see self::failed()}), because the text of a failure is
+     * the database's or the server's.
+     *
+     * @param callable(): mixed $work The work.
+     * @param string $what What was not done, for the log ("Discount #5: its reach was not checked over REST").
+     * @param (callable(Throwable): string)|string $failed The failure's sentence, as a language key: one that says
+     *                                                     nothing was done only where that is so.
+     * @param (callable(Throwable): ?Throwable)|null $refusal The domain's own reading of what was thrown: the refusal
+     *                                                        to answer, or null for a failure.
+     * @param string $category The log's category.
+     *
+     * @return mixed What the work answers.
+     *
+     * @throws Throwable The refusal, or the failure as a {@see Save} of status 500.
+     *
+     * @since  3.0.0
+     */
+    protected function attempt(callable $work, string $what, callable|string $failed = 'COM_ALFA_API_NOT_FINISHED', ?callable $refusal = null, string $category = 'com_alfa'): mixed
+    {
+        try {
+            return $work();
+        } catch (Throwable $e) {
+            throw ($refusal === null ? null : $refusal($e)) ?? match (true) {
+                $e instanceof Save, $e instanceof RefusedException, $e instanceof OrderCurrencyException, $e instanceof NotAllowed, $e instanceof ResourceNotFound => $e,
+                $e instanceof DeleteRefusedException => new Save($e->plain, Refusal::CONFLICT, $e),
+                default => $this->failed(failure: $e, what: $what, sentence: StaffWords::of(\is_string($failed) ? $failed : $failed($e)), category: $category),
+            };
+        }
+    }
+
+    /**
+     * Do a document's work ({@see self::attempt()}): a refusal of the issuer, of the stock or of a plugin that answers
+     * onDocumentBeforeIssue is 409 in its own words; a failure is 500 in a sentence that sends the caller to the
+     * order's documents, since the document may be there.
+     *
+     * @param callable(): mixed $work The work.
+     * @param string $what What was not done, for the log.
+     *
+     * @return mixed What the work answers.
+     *
+     * @throws Throwable The refusal, or the failure as a {@see Save} of status 500.
+     *
+     * @since  3.0.0
+     */
+    protected function attemptDocument(callable $work, string $what): mixed
+    {
+        return $this->attempt(
+            work: $work,
+            what: $what,
+            failed: static fn (Throwable $e): string => match (true) {
+                MysqlError::stopped($e) => 'COM_ALFA_DOCUMENTS_FAILED_DATABASE',
+                DocumentWords::own($e) === '' => 'COM_ALFA_DOCUMENTS_FAILED_UNKNOWN',
+                default => 'COM_ALFA_API_NOT_FINISHED',
+            },
+            refusal: static function (Throwable $e): ?Save {
+                $words = DocumentWords::refused($e);
+
+                return $words === '' ? null : new Save($words, Refusal::CONFLICT, $e);
+            },
+            category: 'com_alfa.documents',
+        );
+    }
+
+    /**
+     * A failure as the answer says it: 500 with a plain sentence, the reason in the log. A failure that brings its own
+     * sentence ({@see FailedException}) is answered with that one, its reason being in the log already.
+     *
+     * @param Throwable $failure What was thrown, or what a model gave as its error.
+     * @param string $what What was not done, for the log.
+     * @param string $sentence What the answer says.
+     * @param string $category The log's category.
+     *
+     * @since  3.0.0
+     */
+    protected function failed(Throwable $failure, string $what, string $sentence, string $category = 'com_alfa'): Save
+    {
+        if ($failure instanceof FailedException) {
+            return new Save($failure->getMessage(), 500, $failure);
+        }
+
+        try {
+            AlfaLog::register();
+            Log::add(
+                $what . ': ' . $failure::class . ' at ' . basename($failure->getFile()) . ':' . $failure->getLine() . ': ' . ErrorText::of($failure),
+                Log::ERROR,
+                $category,
+            );
+        } catch (Throwable) {
+            // A log that cannot be written leaves the answer as it is.
+        }
+
+        return new Save($sentence, 500, $failure);
     }
 
     /**

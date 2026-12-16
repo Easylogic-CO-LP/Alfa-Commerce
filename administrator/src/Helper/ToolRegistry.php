@@ -19,7 +19,9 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginAction;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Tools\CoreToolProvider;
+use Alfa\Component\Alfa\Administrator\Service\Tools\ToolRefusedException;
 use InvalidArgumentException;
 use Joomla\CMS\Log\Log;
 use Joomla\Input\Input;
@@ -93,7 +95,7 @@ final class ToolRegistry
      * the owner named did not confirm it (unlisted, unavailable, or its own listing failed), so a run asked under that
      * name is refused for the true reason.
      *
-     * @var array<string, array{why: string, code: int, text: string}>
+     * @var array<string, array{why: string, text: string}>
      *
      * @since  2.2.0
      */
@@ -193,7 +195,7 @@ final class ToolRegistry
             }
 
             [$why, $text] = [$answer['why'], $answer['text']];
-            self::$dropped[$key] = ['why' => $why, 'code' => self::refusalCode(why: $why), 'text' => $text];
+            self::$dropped[$key] = ['why' => $why, 'text' => $text];
             Log::add(
                 entry:    'ToolRegistry: a claim of the tool ' . $claim->id . ' in the name of ' . $owner . ' is dropped: '
                     . match ($why) {
@@ -286,8 +288,10 @@ final class ToolRegistry
      *
      * @return ExecuteToolActionEvent The answered event.
      *
-     * @throws RuntimeException When the action is unknown, disabled, or its provider
-     *                          cannot be booted.
+     * @throws RefusedException When the action is unknown (404), or disabled or not listed by its provider (409):
+     *                          nothing ran.
+     * @throws RuntimeException When its provider cannot be booted or asked; what its handler throws is the
+     *                          operation's failure.
      *
      * @since  2.0.0
      */
@@ -309,28 +313,28 @@ final class ToolRegistry
             if ($hint !== '') {
                 $refusal = self::$dropped[$hint . ':' . $actionId] ?? self::refusalFor(owner: $hint, actionId: $actionId);
 
-                throw new RuntimeException(match ($refusal['why']) {
-                    'failed' => 'Tool provider failed to list its tools: ' . $hint . ' (' . $refusal['text'] . ')',
-                    'unavailable' => 'Tool provider unavailable: ' . $hint . ' (' . $refusal['text'] . ')',
-                    'nohandler' => 'Provider cannot execute tool actions: ' . $hint,
-                    default => 'Tool action is not listed by its provider: ' . $hint . ':' . $actionId,
-                }, $refusal['code']);
+                throw match ($refusal['why']) {
+                    'failed' => new RuntimeException('Tool provider failed to list its tools: ' . $hint . ' (' . $refusal['text'] . ')'),
+                    'unavailable' => new RuntimeException('Tool provider unavailable: ' . $hint . ' (' . $refusal['text'] . ')'),
+                    'nohandler' => new RuntimeException('Provider cannot execute tool actions: ' . $hint),
+                    default => RefusedException::conflict(code: 'refused', sentence: 'Tool action is not listed by its provider: ' . $hint . ':' . $actionId),
+                };
             }
 
-            throw new RuntimeException('Unknown or unavailable tool action: ' . $actionId, 404);
+            throw RefusedException::notFound(code: 'not_found', sentence: 'Unknown or unavailable tool action: ' . $actionId);
         }
 
         // Disabled actions are COLLECTED (the card renders greyed out, explaining
         // itself) but never RUN: visibility is a UI decision, runnability is not.
         if (!$action->enabled) {
-            throw new RuntimeException('Tool action is disabled: ' . $actionId, 403);
+            throw RefusedException::conflict(code: 'disabled', sentence: 'Tool action is disabled: ' . $actionId);
         }
 
         $group = (string) ($action->metadata['owner_group'] ?? '');
         $name = (string) ($action->metadata['owner_name'] ?? '');
 
         if ($group === '' || $name === '') {
-            throw new RuntimeException('Tool action has no provider: ' . $actionId, 500);
+            throw new RuntimeException('Tool action has no provider: ' . $actionId);
         }
 
         $event = new ExecuteToolActionEvent('onExecuteToolAction', [
@@ -351,11 +355,11 @@ final class ToolRegistry
             try {
                 $owner = $plugins->bootSingle(PluginId::from($group, $name));
             } catch (PluginUnavailable|InvalidArgumentException $e) {
-                throw new RuntimeException('Tool provider unavailable: ' . $group . '/' . $name . ' (' . $e->getMessage() . ')', 503, $e);
+                throw new RuntimeException('Tool provider unavailable: ' . $group . '/' . $name . ' (' . $e->getMessage() . ')', 0, $e);
             }
 
             if (!$plugins->declares($owner, 'onExecuteToolAction')) {
-                throw new RuntimeException('Provider cannot execute tool actions: ' . $group . '/' . $name, 500);
+                throw new RuntimeException('Provider cannot execute tool actions: ' . $group . '/' . $name);
             }
 
             // The entry is the owner's own (actions() keeps nothing else), so the tool it runs is one it listed itself.
@@ -425,7 +429,8 @@ final class ToolRegistry
      *
      * @return array{message: string, refresh: bool} What it said, and whether the page showing it should reload.
      *
-     * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
+     * @throws ToolRefusedException When it answers that it did not finish, in its words.
+     * @throws RuntimeException When it cannot run ({@see self::execute()}).
      *
      * @since  3.0.0
      */
@@ -449,7 +454,8 @@ final class ToolRegistry
      *                                                                        joined (0 for none), its progress page
      *                                                                        ('' for none) and what the action said.
      *
-     * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
+     * @throws ToolRefusedException When it answers that it did not finish, in its words.
+     * @throws RuntimeException When it cannot run ({@see self::execute()}).
      *
      * @since  3.0.0
      */
@@ -477,7 +483,8 @@ final class ToolRegistry
      *                                                                                                  step processed, where the next starts, the total, whether the action is finished, what it said, and
      *                                                                                                  whether the page showing it should reload.
      *
-     * @throws RuntimeException When it cannot run ({@see self::execute()}), or it answers a failure (409).
+     * @throws ToolRefusedException When it answers that it did not finish, in its words.
+     * @throws RuntimeException When it cannot run ({@see self::execute()}).
      *
      * @since  3.0.0
      */
@@ -499,19 +506,19 @@ final class ToolRegistry
     }
 
     /**
-     * The answered event, or its failure as a refusal: a tool reporting "could not reach the search server" is a normal
-     * outcome its caller reads, said by the tool itself.
+     * The answered event, or what the tool answers of a run it did not finish: a tool reporting "could not reach the
+     * search server" is a normal outcome its caller reads, said by the tool itself.
      *
      * @param ExecuteToolActionEvent $event The answered event.
      *
-     * @throws RuntimeException When the action answered a failure (409).
+     * @throws ToolRefusedException When the action answered that it did not finish.
      *
      * @since  3.0.0
      */
     private static function answered(ExecuteToolActionEvent $event): ExecuteToolActionEvent
     {
         if ($event->getError() !== '') {
-            throw new RuntimeException($event->getError(), 409);
+            throw new ToolRefusedException($event->getError());
         }
 
         return $event;
@@ -632,7 +639,7 @@ final class ToolRegistry
      * @param string $owner The hinted owner, `group/name`.
      * @param string $actionId The action.
      *
-     * @return array{why: string, code: int, text: string}
+     * @return array{why: string, text: string}
      *
      * @since  2.2.0
      */
@@ -644,20 +651,7 @@ final class ToolRegistry
         $why = $answer['why'] === 'unlisted' && isset($answer['actions'][$actionId]) ? 'failed' : $answer['why'];
         $text = $why === 'failed' && $answer['text'] === '' ? 'its listing in this request failed' : $answer['text'];
 
-        return ['why' => $why, 'code' => self::refusalCode(why: $why), 'text' => $text];
-    }
-
-    /**
-     * The answer a refused run gives, by why: 403 not listed, 503 its owner unavailable, 500 its owner's listing
-     * failed or it has no handler.
-     *
-     * @param string $why unlisted, unavailable, failed or nohandler.
-     *
-     * @since  2.2.0
-     */
-    private static function refusalCode(string $why): int
-    {
-        return ['failed' => 500, 'nohandler' => 500, 'unavailable' => 503][$why] ?? 403;
+        return ['why' => $why, 'text' => $text];
     }
 
     /**

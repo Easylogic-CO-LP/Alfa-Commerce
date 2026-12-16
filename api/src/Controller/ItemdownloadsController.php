@@ -11,22 +11,17 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Download\ItemDownloadFiles;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
-use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\DatabaseInterface;
-use Joomla\Database\Exception\ConnectionFailureException;
-use Joomla\Database\Exception\ExecutionFailureException;
 use Throwable;
 
 /**
@@ -409,7 +404,7 @@ class ItemdownloadsController extends ApiController
         $path = tempnam((string) $this->app->get('tmp_path', sys_get_temp_dir()), 'alfa-download-');
 
         if ($path === false || file_put_contents($path, $bytes) !== \strlen($bytes)) {
-            throw new Save(Text::_('COM_ALFA_DOWNLOADS_ERROR_UPLOAD'), 500);
+            throw new Save(Text::_('COM_ALFA_DOWNLOADS_NOT_STORED'), 500);
         }
 
         return [$body, ['path' => $path, 'name' => $name, 'upload' => false]];
@@ -436,25 +431,18 @@ class ItemdownloadsController extends ApiController
      *
      * @return object What the write answers.
      *
-     * @throws Save When the store refuses it (500).
+     * @throws Save When it could not be stored (500, {@see self::attempt()}).
      *
      * @since  3.0.0
      */
     private function stored(array $file, callable $write): object
     {
         try {
-            return $write();
-        } catch (ExecutionFailureException | ConnectionFailureException $e) {
-            // The database's own words (a query's text, its tables) never leave: the sentence alone, the detail logged.
-            $this->forget(file: $file);
-            AlfaLog::register();
-            Log::add('A download file over REST was not written: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
-
-            throw new Save(Text::_('COM_ALFA_DOWNLOADS_ERROR_UPLOAD'), 500, $e);
+            return $this->attempt(work: $write, what: 'A download file was not stored over REST', failed: 'COM_ALFA_DOWNLOADS_NOT_STORED', category: 'com_alfa.downloads');
         } catch (Throwable $e) {
             $this->forget(file: $file);
 
-            throw new Save(Text::_('COM_ALFA_DOWNLOADS_ERROR_UPLOAD') . ' ' . ErrorText::of($e), 500, $e);
+            throw $e;
         }
     }
 

@@ -3046,7 +3046,7 @@ class OrderModel extends AlfaAdminModel
      *               oldRow: ?object, currency: Currency, command: string, reconfigured: bool,
      *               combinationChanged: bool, snapshot: ?array, name: string}
      *
-     * @throws RuntimeException When the edit is refused; the message is for the operator.
+     * @throws RefusedException When the edit is refused (409); the sentence is for the operator.
      *
      * @since  2.0.0
      */
@@ -3064,7 +3064,7 @@ class OrderModel extends AlfaAdminModel
         $itemId = (int) ($data['id_item'] ?? 0);
 
         if ($orderId <= 0 || $itemId <= 0) {
-            throw new RuntimeException(Text::_('COM_ALFA_ERROR_INVALID_ORDER_OR_PRODUCT'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ERROR_INVALID_ORDER_OR_PRODUCT'));
         }
 
         // A QUANTITY IS REFUSED, NEVER COERCED: max(1, (int) "abc")
@@ -3072,11 +3072,11 @@ class OrderModel extends AlfaAdminModel
         $quantity = self::positiveQuantity($data['quantity'] ?? null);
 
         if ($quantity === null) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_QUANTITY_INVALID'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_QUANTITY_INVALID'));
         }
 
         if ($manualDiscountPercent !== null && self::manualDiscountPercent($manualDiscountPercent) === null) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_DISCOUNT_FORMAT'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_DISCOUNT_FORMAT'));
         }
 
         $oldRow = null;
@@ -3088,18 +3088,18 @@ class OrderModel extends AlfaAdminModel
             // refused: it used to be inserted as a new line, or edited across
             // orders.
             if ($oldRow === null) {
-                throw new RuntimeException(Text::_('COM_ALFA_ERROR_ORDER_ITEM_NOT_FOUND'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ERROR_ORDER_ITEM_NOT_FOUND'));
             }
 
             if ((int) $oldRow->id_order !== $orderId) {
-                throw new RuntimeException(Text::_('COM_ALFA_ERROR_ORDER_ITEM_NOT_IN_ORDER'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ERROR_ORDER_ITEM_NOT_IN_ORDER'));
             }
 
             // The line carries a frozen snapshot of what was sold. To sell
             // something else, delete it and add the new product: stock, refunds
             // and documents stay attached to the right line.
             if ((int) $oldRow->id_item !== $itemId) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_PRODUCT_CHANGE'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_PRODUCT_CHANGE'));
             }
         }
 
@@ -3151,7 +3151,7 @@ class OrderModel extends AlfaAdminModel
             $item = $this->loadConfiguredItem(itemId: $itemId);
 
             if (!$item) {
-                throw new RuntimeException(Text::sprintf('COM_ALFA_ERROR_PRODUCT_NOT_FOUND', $itemId));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::sprintf('COM_ALFA_ERROR_PRODUCT_NOT_FOUND', $itemId));
             }
         }
 
@@ -3212,11 +3212,11 @@ class OrderModel extends AlfaAdminModel
             // no configuration, so a
             // posted configuration that differs is a real change.
             if ($plan['reconfigured']) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_RECONFIGURE_NEEDS_PRICE'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_RECONFIGURE_NEEDS_PRICE'));
             }
 
             if ((int) $oldRow->quantity <= 0) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_ZERO_QUANTITY'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_ZERO_QUANTITY'));
             }
 
             // NOTHING SAID, NOTHING CHANGED: opening and saving a line writes
@@ -3230,8 +3230,8 @@ class OrderModel extends AlfaAdminModel
 
             try {
                 $money = OrderLineMoney::rescaledForQuantity(row: $oldRow, newQuantity: $quantity, currency: $currency);
-            } catch (DomainException $e) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_NO_PRICE_AUTHORITY'), 0, $e);
+            } catch (DomainException) {
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_NO_PRICE_AUTHORITY'));
             }
 
             // THE MONEY MOVES ONLY WHEN THE PART OF THE MANUAL DISCOUNT THAT
@@ -3281,7 +3281,7 @@ class OrderModel extends AlfaAdminModel
             $combinationId = ($variant !== null && $variant->combinationId > 0) ? $variant->combinationId : null;
 
             if (!empty($item->combinations) && $combinationId === null) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'));
             }
 
             $error = ItemConfigurationHelper::validate(
@@ -3292,7 +3292,7 @@ class OrderModel extends AlfaAdminModel
             );
 
             if ($error !== null) {
-                throw new RuntimeException(ItemConfigurationHelper::refusalText(refusal: $error, wording: self::OPERATOR_CONFIGURATION_WORDING));
+                throw RefusedException::conflict(code: 'refused', sentence: ItemConfigurationHelper::refusalText(refusal: $error, wording: self::OPERATOR_CONFIGURATION_WORDING));
             }
 
             $breakdown = null;
@@ -3325,7 +3325,7 @@ class OrderModel extends AlfaAdminModel
             }
 
             if (!$sold['resolves']) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_CONFIGURATION_UNRESOLVED'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_CONFIGURATION_UNRESOLVED'));
             }
 
             $variant = $sold['variant'];
@@ -3339,12 +3339,12 @@ class OrderModel extends AlfaAdminModel
                 $ownIds = array_map(static fn (object $combo): int => (int) $combo->id, (array) ($item->combinations ?? []));
 
                 if (!\in_array($combinationId, $ownIds, true)) {
-                    throw new RuntimeException(Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_COMBINATION_NOT_OF_ITEM', $combinationId));
+                    throw RefusedException::conflict(code: 'refused', sentence: Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_COMBINATION_NOT_OF_ITEM', $combinationId));
                 }
 
                 $variant = new VariantSelection(combinationId: $combinationId);
             } elseif (!empty($item->combinations)) {
-                throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'));
+                throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'));
             }
 
             // A NEW LINE IS CHECKED AS ADD-TO-CART CHECKS IT:
@@ -3359,7 +3359,7 @@ class OrderModel extends AlfaAdminModel
             );
 
             if ($missing !== null) {
-                throw new RuntimeException(ItemConfigurationHelper::refusalText(refusal: $missing, wording: self::OPERATOR_CONFIGURATION_WORDING));
+                throw RefusedException::conflict(code: 'refused', sentence: ItemConfigurationHelper::refusalText(refusal: $missing, wording: self::OPERATOR_CONFIGURATION_WORDING));
             }
         }
 
@@ -3372,7 +3372,7 @@ class OrderModel extends AlfaAdminModel
         );
 
         if (!$result instanceof PriceResult) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_PRICE_UNAVAILABLE'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_PRICE_UNAVAILABLE'));
         }
 
         // A product with no price applying for this order is added only with a custom price, never at zero by
@@ -3381,7 +3381,7 @@ class OrderModel extends AlfaAdminModel
             // Named as the line would be (the catalogue row carries no name; the names are per language).
             $name = trim(MultilingualHelper::resolveLangMap(ItemFieldsSnapshot::freezeItemName($itemId, $combinationId)));
 
-            throw new RuntimeException(Text::sprintf('COM_ALFA_ORDER_LINE_NOT_PRICED', $name !== '' ? $name : '#' . $itemId));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::sprintf('COM_ALFA_ORDER_LINE_NOT_PRICED', $name !== '' ? $name : '#' . $itemId));
         }
 
         // The explicit reprice IS the line's pre-manual amount; the manual
@@ -3446,7 +3446,7 @@ class OrderModel extends AlfaAdminModel
      *                                                                                   write (money and units as their exact texts, a rate or a percentage as its decimal text) and the
      *                                                                                   figures the line would show, formatted ({@see self::describeOrderItemPlan()}).
      *
-     * @throws RuntimeException When the edit is refused; the message is for the operator.
+     * @throws RefusedException When the edit is refused (409); the sentence is for the operator.
      *
      * @since  3.0.0
      */
@@ -3586,7 +3586,7 @@ class OrderModel extends AlfaAdminModel
      * @return array{columns: array{manual_discount_percent: float, manual_discount_scope: string},
      *               changed: bool, effective: int, effectiveBefore: int} The effective parts in hundredths.
      *
-     * @throws RuntimeException When the stored scope is unknown, or the tick is asked for without a custom price.
+     * @throws RefusedException When the stored scope is unknown, or the tick is asked for without a custom price.
      *
      * @since  2.0.0
      */
@@ -3598,11 +3598,11 @@ class OrderModel extends AlfaAdminModel
             : ManualDiscountScope::ExcludeCustomPrice;
 
         if ($storedScope === null) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_SCOPE_UNKNOWN'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_SCOPE_UNKNOWN'));
         }
 
         if (!$hasCustomPrice && $scope === ManualDiscountScope::ApplyToCustomPrice) {
-            throw new RuntimeException(Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_SCOPE_WITHOUT_CUSTOM_PRICE'));
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_('COM_ALFA_ORDER_ITEM_ERROR_MANUAL_SCOPE_WITHOUT_CUSTOM_PRICE'));
         }
 
         $hundredths = $percent !== null ? (int) round($percent * 100) : $storedHundredths;
@@ -3912,7 +3912,7 @@ class OrderModel extends AlfaAdminModel
      *
      * @return array The plan, with its columns.
      *
-     * @throws RuntimeException When the line has no quantity or only part of its authority.
+     * @throws RefusedException When the line has no quantity or only part of its authority.
      *
      * @since  2.0.0
      */
@@ -3920,8 +3920,8 @@ class OrderModel extends AlfaAdminModel
     {
         try {
             $money = OrderLineMoney::customPriceOnStoredTerms(row: $row, rate: ExplicitPriceInstruction::canonicalRate(value: (float) $price->amount), quantity: $quantity, currency: $currency);
-        } catch (DomainException $e) {
-            throw new RuntimeException(Text::_((int) $row->quantity <= 0 ? 'COM_ALFA_ORDER_ITEM_ERROR_ZERO_QUANTITY' : 'COM_ALFA_ORDER_ITEM_ERROR_NO_PRICE_AUTHORITY'), 0, $e);
+        } catch (DomainException) {
+            throw RefusedException::conflict(code: 'refused', sentence: Text::_((int) $row->quantity <= 0 ? 'COM_ALFA_ORDER_ITEM_ERROR_ZERO_QUANTITY' : 'COM_ALFA_ORDER_ITEM_ERROR_NO_PRICE_AUTHORITY'));
         }
 
         $money = $this->withManualDiscount(preManual: $money, hundredths: $intent['effective'], currency: $currency, quantity: $quantity);

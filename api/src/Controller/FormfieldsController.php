@@ -11,18 +11,14 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\FormfieldModel;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
-use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use Throwable;
 
 /**
  * The Formfields controller
@@ -224,16 +220,11 @@ class FormfieldsController extends ApiController
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
         }
 
-        try {
-            $applied = $model->setVisibility(id: $id, section: $section, level: $level);
-        } catch (RefusedException $e) {
-            return $this->refuse(refusals: [$e->refusal]);
-        } catch (Throwable $e) {
-            // Its words are the server's, a failed query's among them: they go to the log, never to the answer.
-            Log::add('Form field #' . $id . ': its visibility could not be set over REST: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
-
-            throw new Save(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_FAILED'), 500, $e);
-        }
+        $applied = $this->attempt(
+            work: static fn () => $model->setVisibility(id: $id, section: $section, level: $level),
+            what: 'Form field #' . $id . ': its visibility could not be set over REST',
+            failed: 'COM_ALFA_FORMFIELD_VISIBILITY_FAILED',
+        );
 
         $this->displayItem($id);
         $document = $this->app->getDocument();
