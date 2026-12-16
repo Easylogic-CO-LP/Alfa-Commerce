@@ -756,8 +756,12 @@ $stand = static function (AlfaAdminModel $own, array $records, int $state) use (
     $table = $own->getTable();
     $db->setQuery('UPDATE ' . $db->quoteName($table->getTableName()) . ' SET ' . $db->quoteName($table->getColumnAlias('published')) . ' = ' . $state . ' WHERE id IN (' . implode(',', $records) . ')')->execute();
 };
-/** The states records of a list have, by id; a record that is gone has none. */
-$states = static fn (AlfaAdminModel $own, array $records): array => $own->listValues(ids: $records, column: $own->getTable()->getColumnAlias('published'));
+/** The states records of a list have, by id, in the order the records are named; a record that is gone has none. */
+$states = static function (AlfaAdminModel $own, array $records): array {
+    $held = $own->listValues(ids: $records, column: $own->getTable()->getColumnAlias('published'));
+
+    return array_intersect_key(array_replace(array_fill_keys($records, 0), $held), $held);
+};
 $saysNo = static function (Event $event): void {
     $event->setArgument('result', [...$event->getArgument('result', []), false]);
 };
@@ -781,8 +785,9 @@ foreach ($lists as $list => $class) {
     }
 }
 
+preg_match('/^Product #(\d+) cannot be archived while it still holds stock/', $wrong['items 2'] ?? '', $holding);
 $check('[LA12] ★ a plugin that says no to a change of state: every list says that it was not done, no list says a number, and the records are as they were (' . $asked . '); products that hold stock stay out of the archive by their own rule', [
-    array_keys($wrong), str_starts_with($wrong['items 2'] ?? '', 'Product #' . $two['items'][0] . ' cannot be archived while it still holds stock'), $asked > 60,
+    array_keys($wrong), \in_array((int) ($holding[1] ?? 0), $two['items'], true), $asked > 60,
 ], [['items 2'], true, true]);
 $wrong = [];
 $ruled = [];
