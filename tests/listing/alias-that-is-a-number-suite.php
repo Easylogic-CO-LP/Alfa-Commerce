@@ -11,9 +11,11 @@
  *   [AN1] ★ a category, a product and a manufacturer whose alias is another's number, beside that one, of the same kind
  *         and of another: the link of each opens it, without a language in the address and with one; a product's opens
  *         it on the path of a category it is not in too, as any alias of a product does.
- *   [AN2] an address by number, no alias being that number there, opens the record of that number as it did: with an
- *         alias of its own or without; the link of a category or a product with none also where its number is the alias
- *         of one elsewhere in the shop.
+ *   [AN2] an address by number, no alias being that number there, opens the record of that number: with an alias of its
+ *         own or without; the link of a category or a product with none also where its number is the alias of one
+ *         elsewhere in the shop.
+ *         ★ A product with no alias whose number a category with an alias has too: the address is the product's, on a
+ *         path and at the top. Where the category has none either, the address is the category's at its place alone.
  *   [AN3] ★ of two categories with one alias, at the top and in another one, the address at the top opens the one there.
  *   [AN4] ★ a record with no alias whose number is another's alias at the same place: the address is the other's.
  *   [AN5] an address of aliases asks the catalogue once for each category of its path, and once more for a product.
@@ -63,6 +65,9 @@ const CATEGORIES = [
     13 => [10, '11'],
     14 => [0, '12'],
     15 => [11, '20'],
+    // The numbers of products with no alias.
+    42 => [10, 'sandals'],
+    41 => [0, 'hats'],
     // With no alias: their links name them by their number.
     16 => [10, ''],
     17 => [10, ''],
@@ -74,6 +79,7 @@ const CATEGORIES = [
 
 /** The products: number => the category it is in, its alias. */
 const ITEMS = [
+    16 => [10, ''],
     30 => [10, 'laces'],
     31 => [10, '10'],
     32 => [11, '30'],
@@ -85,6 +91,8 @@ const ITEMS = [
     38 => [10, '37'],
     39 => [12, '21'],
     40 => [12, '36'],
+    41 => [10, ''],
+    42 => [10, ''],
 ];
 
 /** The manufacturers: number => its alias. */
@@ -189,6 +197,12 @@ $check('[AN2] a category by its number: with an alias, also in another one, and 
 $check('[AN2] a product by its number: with an alias, in a category and in none; with none', array_map(static fn (string $address): string => $opens($address), [
     '/shop/shoes/31', '/shop/31', '/shop/shoes/36',
 ]), ['item 31', 'item 31', 'item 36']);
+$check('[AN2] ★ the link of a product with no alias, the number also of a category with one, beside it or at the top: on a path and with none', [
+    $request(['do' => 'link', 'to' => [$item(42, 10), $item(41, 10)]]), $opens('/shop/shoes/42'), $opens('/shop/shoes/41'), $opens('/shop/42'), $opens('/shop/41'), $opens('/shop/shoes/sandals'), $opens('/shop/hats'),
+], [['/shop/shoes/42', '/shop/shoes/41'], 'item 42', 'item 41', 'item 42', 'item 41', 'items 42', 'items 41']);
+$check('[AN2] ★ neither the category nor the product of that number has an alias: at the category\'s place it is the category, elsewhere the product', [
+    $opens('/shop/shoes/16'), $opens('/shop/16'), $opens('/shop/boots/16'),
+], ['items 16', 'item 16', 'item 16']);
 $check('[AN2] a manufacturer by its number: with an alias, and with none', [$opens('/brands/51'), $opens('/brands/52')], ['manufacturer 51', 'manufacturer 52']);
 
 // AN3
