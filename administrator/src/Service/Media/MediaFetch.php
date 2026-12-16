@@ -19,17 +19,19 @@ use Joomla\CMS\Factory;
 
 /**
  * An image fetched from the address a REST API client gives (a media row {"type": "image", "url": "https://..."}),
- * into a file of this server's temporary folder, for the media upload path to store as it stores an upload.
+ * into a file of this server's temporary folder, for the media upload path to store as it stores an upload. A link the
+ * shop only shows from its address (a media row of type url) is asked for its status by the same requests, and nothing
+ * of it is kept.
  *
  * The guards, each before a byte is kept: http and https only; the host resolved and every address it resolves to
  * public, the connection made to the address vetted and no other, through no proxy whatever the environment names, so
  * a DNS answer that changes in between cannot point inside (OutboundAddressGuard); a redirect followed only to an
  * address vetted the same way, at most MAX_REDIRECTS of them; the body cut off past Joomla's Media limit
- * (MediaLimits::fetch()), and the whole fetch past its seconds (DEFAULT_SECONDS); the file then judged by its content, never by its name or the type the server
- * states: an image of a type the shop takes, or nothing.
+ * (MediaLimits::fetch()), and the whole fetch past its seconds (DEFAULT_SECONDS); the file then judged by its content,
+ * never by its name or the type the server states: an image of a type the shop takes, or nothing.
  *
  * @api READ ONLY: fetch an image from an outside address with the guards above; the answer is a temporary file the
- *      caller stores and removes.
+ *      caller stores and removes. Or ask the status an outside address answers with, under the same guards.
  *
  * @since  3.0.0
  */
@@ -99,39 +101,17 @@ final class MediaFetch
      */
     public function fetch(string $url, array $allowedMimes): array
     {
-        if (!\function_exists('curl_init')) {
-            throw new MediaFetchRefused(MediaFetchRefused::UNAVAILABLE);
-        }
-
-        $deadline = microtime(true) + (int) $this->seconds;
         $file = (string) tempnam((string) Factory::getApplication()->get('tmp_path', sys_get_temp_dir()), 'fetch-');
-        $current = $url;
 
         try {
-            for ($hop = 0; ; $hop++) {
-                $left = $deadline - microtime(true);
+            ['status' => $status, 'address' => $address, 'redirects' => $redirects] = $this->follow(url: $url, file: $file);
 
-                if ($left <= 0) {
-                    throw new MediaFetchRefused(MediaFetchRefused::TIMEOUT, (int) $this->seconds);
-                }
+            if ($redirects) {
+                throw new MediaFetchRefused(MediaFetchRefused::REDIRECTS, self::MAX_REDIRECTS);
+            }
 
-                [$status, $location] = $this->get(url: $current, file: $file, seconds: $left);
-
-                if ($status >= 300 && $status < 400 && $location !== '') {
-                    if ($hop >= self::MAX_REDIRECTS) {
-                        throw new MediaFetchRefused(MediaFetchRefused::REDIRECTS, self::MAX_REDIRECTS);
-                    }
-
-                    $current = self::resolved(base: $current, location: $location);
-
-                    continue;
-                }
-
-                if ($status < 200 || $status >= 300) {
-                    throw new MediaFetchRefused(MediaFetchRefused::STATUS, $status);
-                }
-
-                break;
+            if ($status < 200 || $status >= 300) {
+                throw new MediaFetchRefused(MediaFetchRefused::STATUS, $status);
             }
 
             $mime = strtolower((string) (new finfo(FILEINFO_MIME_TYPE))->file($file));
@@ -140,7 +120,7 @@ final class MediaFetch
                 throw new MediaFetchRefused(MediaFetchRefused::TYPE, $mime);
             }
 
-            return ['file' => $file, 'name' => self::nameOf(url: $current), 'mime' => $mime];
+            return ['file' => $file, 'name' => self::nameOf(url: $address), 'mime' => $mime];
         } catch (MediaFetchRefused $refused) {
             @unlink($file);
 
@@ -149,12 +129,82 @@ final class MediaFetch
     }
 
     /**
-     * One request: the address vetted, the connection pinned to the vetted address, the body written to the file and
-     * cut off past the size allowed, no redirect followed by the transport.
+     * The status an address answers with, its headers alone asked for: where a redirect leads when it redirects, and
+     * the redirect's own status when it still redirects after MAX_REDIRECTS of them. For a link the shop shows from
+     * its address and never fetches, so neither the size nor the type of what is there is judged.
      *
      * @param string $url The address.
-     * @param string $file The temporary file, emptied first.
+     *
+     * @throws MediaFetchRefused When the address or a redirect is refused, or nothing answers.
+     *
+     * @since  3.0.0
+     */
+    public function status(string $url): int
+    {
+        return $this->follow(url: $url)['status'];
+    }
+
+    /**
+     * Ask an address and follow its redirects, each vetted as a new address, at most MAX_REDIRECTS of them and within
+     * the seconds allowed.
+     *
+     * @param string $url The address.
+     * @param string|null $file The temporary file the body is written to; null for the headers alone.
+     *
+     * @return array{status: int, address: string, redirects: bool} The last answer's status, the address that gave it,
+     *                                                              and whether it redirects still.
+     *
+     * @throws MediaFetchRefused When an address is refused, a transfer fails or takes too long, or a body is too large.
+     *
+     * @since  3.0.0
+     */
+    private function follow(string $url, ?string $file = null): array
+    {
+        if (!\function_exists('curl_init')) {
+            throw new MediaFetchRefused(MediaFetchRefused::UNAVAILABLE);
+        }
+
+        $deadline = microtime(true) + (int) $this->seconds;
+        $current = $url;
+        $method = $file === null ? 'HEAD' : 'GET';
+        $hop = 0;
+
+        while (true) {
+            $left = $deadline - microtime(true);
+
+            if ($left <= 0) {
+                throw new MediaFetchRefused(MediaFetchRefused::TIMEOUT, (int) $this->seconds);
+            }
+
+            [$status, $location] = $this->request(url: $current, method: $method, seconds: $left, file: $file);
+
+            // A server that does not answer HEAD (405, 501) is asked as a fetch asks, and what follows with it.
+            if ($method === 'HEAD' && \in_array($status, [405, 501], true)) {
+                $method = 'GET';
+
+                continue;
+            }
+
+            $redirects = $status >= 300 && $status < 400 && $location !== '';
+
+            if (!$redirects || $hop >= self::MAX_REDIRECTS) {
+                return ['status' => $status, 'address' => $current, 'redirects' => $redirects];
+            }
+
+            $current = self::resolved(base: $current, location: $location);
+            $hop++;
+        }
+    }
+
+    /**
+     * One request: the address vetted, the connection pinned to the vetted address, no redirect followed by the
+     * transport. The body is written to the file and cut off past the size allowed; with no file, the request ends
+     * with the headers.
+     *
+     * @param string $url The address.
+     * @param string $method GET, or HEAD when no body is wanted.
      * @param float $seconds The seconds left.
+     * @param string|null $file The temporary file, emptied first; null for the headers alone.
      *
      * @return array{0: int, 1: string} The status and, for a redirect, its Location.
      *
@@ -162,7 +212,7 @@ final class MediaFetch
      *
      * @since  3.0.0
      */
-    private function get(string $url, string $file, float $seconds): array
+    private function request(string $url, string $method, float $seconds, ?string $file): array
     {
         try {
             $vetted = ($this->vet)($url);
@@ -174,7 +224,7 @@ final class MediaFetch
             });
         }
 
-        $out = fopen($file, 'wb');
+        $out = $file === null ? null : fopen($file, 'wb');
 
         if ($out === false) {
             throw new MediaFetchRefused(MediaFetchRefused::UNAVAILABLE);
@@ -183,11 +233,12 @@ final class MediaFetch
         $location = '';
         $limit = (int) $this->maxBytes;
         $tooLarge = false;
+        $answered = false;
         $https = str_starts_with(strtolower($url), 'https:');
         $handle = curl_init($url);
 
         curl_setopt_array($handle, [
-            CURLOPT_FILE => $out,
+            CURLOPT_NOBODY => $method === 'HEAD',
             CURLOPT_FOLLOWLOCATION => false,
             // An empty proxy is curl's word for none: a proxy named in the environment would carry the request past
             // the pinned address.
@@ -205,6 +256,15 @@ final class MediaFetch
 
                 return \strlen($line);
             },
+        ] + ($out === null ? [
+            // The headers are all that is asked for: a body is stopped at its first bytes.
+            CURLOPT_WRITEFUNCTION => static function () use (&$answered): int {
+                $answered = true;
+
+                return 0;
+            },
+        ] : [
+            CURLOPT_FILE => $out,
             CURLOPT_NOPROGRESS => false,
             CURLOPT_PROGRESSFUNCTION => static function ($curl, $expected, $received) use ($limit, &$tooLarge): int {
                 // A body larger than allowed is cut off as it arrives, whatever size the server announced.
@@ -216,7 +276,7 @@ final class MediaFetch
 
                 return 0;
             },
-        ]);
+        ]));
 
         // A host name is pinned to the address vetted for it; an address given as the host needs no name resolved.
         if (filter_var($vetted['host'], FILTER_VALIDATE_IP) === false) {
@@ -226,24 +286,27 @@ final class MediaFetch
         $done = curl_exec($handle);
         $errno = curl_errno($handle);
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-        fclose($out);
+
+        if ($out !== null) {
+            fclose($out);
+        }
 
         if ($tooLarge) {
             throw new MediaFetchRefused(MediaFetchRefused::TOO_LARGE, (int) round($limit / 1048576));
         }
 
-        if ($done === false) {
+        if ($done === false && !$answered) {
             throw $errno === CURLE_OPERATION_TIMEDOUT
                 ? new MediaFetchRefused(MediaFetchRefused::TIMEOUT, (int) $this->seconds)
-                : new MediaFetchRefused(MediaFetchRefused::TRANSFER);
+                : new MediaFetchRefused(MediaFetchRefused::TRANSFER, (string) curl_strerror($errno));
         }
 
         return [$status, $location];
     }
 
     /**
-     * A redirect's Location as an absolute address: an absolute one as it is, a path against the address that
-     * answered.
+     * A redirect's Location as an absolute address: an absolute one as it is, a path or a query against the address
+     * that answered.
      *
      * @param string $base The address that answered.
      * @param string $location Its Location.
@@ -268,6 +331,10 @@ final class MediaFetch
         }
 
         $path = (string) ($parts['path'] ?? '/');
+
+        if (str_starts_with($location, '?')) {
+            return $origin . $path . $location;
+        }
 
         return $origin . substr($path, 0, (int) strrpos($path, '/') + 1) . $location;
     }

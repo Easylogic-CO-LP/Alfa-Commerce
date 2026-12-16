@@ -42,8 +42,8 @@ final class MediaFetchRefused extends RuntimeException
     /** A fetch that took longer than allowed. @since 3.0.0 */
     public const TIMEOUT = 'it did not arrive within %d seconds';
 
-    /** A transfer that failed (the connection, TLS). @since 3.0.0 */
-    public const TRANSFER = 'the connection to it failed';
+    /** A transfer that failed (the connection, TLS), with curl's words for it. @since 3.0.0 */
+    public const TRANSFER = 'the connection to it failed (%s)';
 
     /** A file that is not an image of a type the shop takes. @since 3.0.0 */
     public const TYPE = 'its content is %s, not an image of a type the shop takes (Options, Images, Allowed Image Types)';
