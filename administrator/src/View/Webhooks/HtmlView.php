@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\WebhooksModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -135,9 +136,7 @@ class HtmlView extends BaseHtmlView
         }
 
         if (AlfaHelper::can(section: 'webhooks', action: 'delete', user: $user)) {
-            $toolbar->delete('webhooks.delete')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::add(toolbar: $toolbar, task: 'webhooks.delete', asks: 'COM_ALFA_DELETE_ASKS_WEBHOOKS', says: 'COM_ALFA_DELETE_SAYS_WEBHOOKS');
         }
 
         // The endpoints a webhook's consumer calls back, and who may call them: the API routes page, for whoever may

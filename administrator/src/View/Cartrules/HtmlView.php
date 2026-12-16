@@ -17,6 +17,8 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\CartrulesModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Language\Text;
@@ -121,21 +123,18 @@ class HtmlView extends BaseHtmlView
 
                 // A rule in the trash applies to no cart; orders placed with it keep the shares it gave them.
                 if (!$isTrashed) {
-                    $childBar->trash('cartrules.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'cartrules.trash');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('cartrules.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'cartrules.checkin');
             }
         }
 
         // A rule is deleted from the trash only: emptying it is a delete and needs the delete permission alone.
         if ($isTrashed && AlfaHelper::can(section: 'cartrules', action: 'delete', user: $user)) {
-            $toolbar->delete('cartrules.delete')
-                ->text('JTOOLBAR_EMPTY_TRASH')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'cartrules.delete', asks: 'COM_ALFA_DELETE_ASKS_CARTRULES', says: 'COM_ALFA_DELETE_SAYS_CARTRULES');
         }
 
         // Options opens com_config, which itself requires core.admin.

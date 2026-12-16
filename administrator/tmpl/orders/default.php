@@ -25,6 +25,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
@@ -216,7 +217,7 @@ $colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                 <!-- Order ID + reference + Quick view -->
                                 <td class="text-center">
 									<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-										<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'orders.', AlfaHelper::canCheckin(section: 'orders', holder: (int) $item->checked_out, user: $user)); ?>
+										<?php echo RowLock::icon(index: $i, row: $item, list: 'orders', user: $user); ?>
 									<?php endif; ?>
 
 									<?php if ($canEdit) : ?>

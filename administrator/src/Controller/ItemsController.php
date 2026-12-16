@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFeaturedTasks;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Exception;
 use Joomla\CMS\Access\Exception\NotAllowed;
@@ -28,6 +29,7 @@ use Joomla\CMS\User\User;
 class ItemsController extends AdminController
 {
     use HasFeaturedTasks;
+    use UnlocksRows;
 
     /**
      * The state each of the list's state tasks sets, as the platform maps them.

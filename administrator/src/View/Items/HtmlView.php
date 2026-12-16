@@ -24,6 +24,8 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -273,7 +275,7 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('items.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('items.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'items.trash');
                 }
             }
 
@@ -290,16 +292,13 @@ class HtmlView extends BaseHtmlView
                     ->modalHeight('fit-content')
                     ->listCheck(true);
 
-                $childBar->checkin('items.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'items.checkin');
             }
         }
 
         // Emptying the trash is a delete, whatever the user may do to states.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            $toolbar->delete('items.delete')
-                ->text('JTOOLBAR_EMPTY_TRASH')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'items.delete', asks: 'COM_ALFA_DELETE_ASKS_ITEMS', says: 'COM_ALFA_DELETE_SAYS_ITEMS');
         }
 
         // Options are com_config's screen, which asks core.admin itself.

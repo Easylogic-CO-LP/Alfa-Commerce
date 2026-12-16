@@ -18,6 +18,8 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\CategoriesModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
@@ -128,7 +130,7 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('categories.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('categories.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'categories.trash');
                 }
             }
 
@@ -141,16 +143,13 @@ class HtmlView extends BaseHtmlView
                     ->modalHeight('fit-content')
                     ->listCheck(true);
 
-                $childBar->checkin('categories.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'categories.checkin');
             }
         }
 
         // Emptying the trash is a delete, whatever the user may do to states.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            $toolbar->delete('categories.delete')
-                ->text('JTOOLBAR_EMPTY_TRASH')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'categories.delete', asks: 'COM_ALFA_DELETE_ASKS_CATEGORIES', says: 'COM_ALFA_DELETE_SAYS_CATEGORIES');
         }
 
         // Options are com_config's screen, which asks core.admin itself.

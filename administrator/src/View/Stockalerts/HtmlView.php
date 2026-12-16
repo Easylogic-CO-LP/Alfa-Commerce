@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\StockalertsModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -102,9 +103,7 @@ class HtmlView extends BaseHtmlView
         ToolbarHelper::title(Text::_('COM_ALFA_STOCKALERTS_TITLE'), 'generic');
 
         if ($this->canDelete) {
-            $toolbar->delete('stockalerts.delete')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::add(toolbar: $toolbar, task: 'stockalerts.delete', asks: 'COM_ALFA_DELETE_ASKS_STOCKALERTS', says: 'COM_ALFA_DELETE_SAYS_STOCKALERTS');
         }
 
         // Options opens com_config, which itself requires core.admin.

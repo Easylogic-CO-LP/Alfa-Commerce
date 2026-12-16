@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
@@ -29,6 +30,18 @@ use Throwable;
  */
 class OrdersController extends AdminController
 {
+    use UnlocksRows;
+
+    /**
+     * The messages after the list's tasks speak of orders, in the words of its buttons: an order that comes back from
+     * the trash is restored, not published.
+     *
+     * @var string
+     *
+     * @since  3.0.0
+     */
+    protected $text_prefix = 'COM_ALFA_ORDERS';
+
     /**
      * Proxy for getModel.
      *

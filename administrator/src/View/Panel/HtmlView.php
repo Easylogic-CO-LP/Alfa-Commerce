@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Panel\PanelForm;
 use Alfa\Component\Alfa\Administrator\Panel\PanelIdentity;
 use Alfa\Component\Alfa\Administrator\Panel\PanelResolver;
 use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\Toolbar\PanelToolbar;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Factory;
@@ -296,9 +297,9 @@ class HtmlView extends BaseHtmlView
             }
 
             if (!$toolbar->isSuppressed(PanelToolbar::NATIVE_DELETE)) {
-                // Same confirmation as PanelToolbar::delete() and as every core list: a
+                // The same popup as PanelToolbar::delete() and as every core list: a
                 // permanent delete must never be one stray click away.
-                ToolbarHelper::deleteList('JGLOBAL_CONFIRM_DELETE', 'panel.delete');
+                DeleteButton::add(toolbar: $bar, task: 'panel.delete', asks: 'COM_ALFA_DELETE_ASKS_ENTRIES');
             }
         }
 

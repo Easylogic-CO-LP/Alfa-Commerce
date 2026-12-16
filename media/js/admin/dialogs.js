@@ -1,9 +1,9 @@
 /**
- * Alfa Commerce - the administrator's own popup, in place of the browser's confirm(), alert() and prompt(): the
- * layout and buttons of the form fields list's Delete popup. Joomla's dialog element (its header names the question,
- * once: the body never repeats it), the warning mark beside the words, then under a line Cancel on the left and the
- * action, red, on the right. Built of Bootstrap's own classes, so it looks the same wherever Joomla places the dialog
- * in the page.
+ * Alfa Commerce - the administrator's own popup, in place of the browser's confirm(), alert() and prompt() and of
+ * Joomla's plain one: every toolbar Delete asks in it too (delete-button.js). Joomla's dialog element (its header names
+ * the question, once: the body never repeats it), the warning mark beside the words, then under a line Cancel on the
+ * left and the action, red, on the right. Built of Bootstrap's own classes, so it looks the same wherever Joomla places
+ * the dialog in the page.
  *
  *   Alfa.confirm(message, options) -> Promise<boolean>        true when the action is chosen
  *   Alfa.alert(message, options)   -> Promise<void>           one button, Close, in Cancel's place
@@ -14,6 +14,7 @@
  *   title    the header (else "Please confirm", or "Please note" for an alert); the message says only what follows;
  *   confirm  the action's label (else "Continue"); icon, its icon class (none by default);
  *   list     texts listed under the words; html: true when message is markup the caller escaped;
+ *   width    the popup's width (else 600px), for a message that is a list of records;
  *   value, type   a prompt's starting value and input type;
  *   fields   a prompt's boxes when it asks more than one thing, each {key, label}, labelled above its box, all of the
  *            prompt's type: [{key: '1', label: 'Default location'}, {key: '2', label: 'Store A'}] answers
@@ -53,10 +54,13 @@
         return element;
     };
 
+    // Joomla's dialog reads its header as markup: the header is words here, so they are escaped.
+    const escaped = (words) => node('span', '', String(words)).innerHTML;
+
     const open = (kind, message, options) => dialogElement().then((Dialog) => new Promise((resolve) => {
-        const title = options.title || (kind === 'alert'
+        const title = escaped(options.title || (kind === 'alert'
             ? text('COM_ALFA_DIALOG_ALERT_TITLE', 'Please note')
-            : text('COM_ALFA_DIALOG_CONFIRM_TITLE', 'Please confirm'));
+            : text('COM_ALFA_DIALOG_CONFIRM_TITLE', 'Please confirm')));
         const content = node('div');
         const body = node('div', 'p-4');
         const row = node('div', 'd-flex align-items-start gap-3');
@@ -75,15 +79,16 @@
         mark.appendChild(markIcon);
 
         paragraphs.forEach((part, index) => {
-            const paragraph = node('p', index === paragraphs.length - 1 && list.length === 0 && kind !== 'prompt' ? 'mb-0' : 'mb-2');
+            // Markup brings its own paragraphs and lists; a text keeps its line breaks.
+            const paragraph = node(options.html ? 'div' : 'p', index === paragraphs.length - 1 && list.length === 0 && kind !== 'prompt' ? 'mb-0' : 'mb-2');
 
-            paragraph.style.whiteSpace = 'pre-line';
             paragraph.style.maxBlockSize = '60vh';
             paragraph.style.overflow = 'auto';
 
             if (options.html) {
                 paragraph.innerHTML = String(part);
             } else {
+                paragraph.style.whiteSpace = 'pre-line';
                 paragraph.textContent = String(part);
             }
 
@@ -169,7 +174,7 @@
         dialog.popupType = 'inline';
         dialog.textHeader = title;
         dialog.popupContent = content;
-        dialog.width = '600px';
+        dialog.width = options.width || '600px';
         dialog.height = 'fit-content';
         dialog.classList.add('alfa-dialog');
 

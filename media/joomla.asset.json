@@ -161,6 +161,19 @@
       ]
     },
     {
+      "name": "com_alfa.admin.delete-button",
+      "type": "script",
+      "uri": "com_alfa/admin/delete-button.min.js",
+      "dependencies": [
+        "core",
+        "com_alfa.dialogs",
+        "com_alfa.admin.refusal"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.admin.refusal",
       "type": "script",
       "uri": "com_alfa/admin/refusal.min.js",

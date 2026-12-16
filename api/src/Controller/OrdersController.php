@@ -592,9 +592,9 @@ class OrdersController extends ApiController
     }
 
     /**
-     * An order is deleted from the trash only, as the administrator's Orders list deletes it (Empty trash): a DELETE of
-     * an order that is not in the trash answers 409; the list's Trash, POST v1/alfa/orders/state with state -2, moves it
-     * there first.
+     * An order is deleted from the trash only, as the administrator's Orders list deletes it (Delete Permanently): a
+     * DELETE of an order that is not in the trash answers 409; the list's Move to trash, POST v1/alfa/orders/state
+     * with state -2, moves it there first.
      *
      * @since  3.0.0
      */

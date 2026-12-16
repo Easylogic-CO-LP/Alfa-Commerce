@@ -16,8 +16,8 @@ use Joomla\CMS\Language\Text;
 use Throwable;
 
 /**
- * The administrator's own popup in place of the browser's confirm(), alert() and prompt(): the layout and buttons of
- * the form fields list's Delete popup (media/js/admin/dialogs.js: Alfa.confirm(), Alfa.alert(), Alfa.prompt()). Its
+ * The administrator's own popup in place of the browser's confirm(), alert() and prompt(), one layout for all of them
+ * (media/js/admin/dialogs.js: Alfa.confirm(), Alfa.alert(), Alfa.prompt()). Its
  * script, its words, and the handler an inline onclick takes to ask first.
  *
  * @since  3.0.0

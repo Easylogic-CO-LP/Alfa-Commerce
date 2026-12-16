@@ -14,8 +14,7 @@ use Joomla\CMS\Language\Text;
 
 /**
  * Why variants of the grid cannot be deleted now, said the moment their delete is pressed: item.combinationDeleteCheck
- * answers with it and combinations.js shows it in the administrator's own popup (Alfa.alert), which keeps the line
- * breaks of what it shows: the answer is sent without the blank space between the tags. First what holds every
+ * answers with it and combinations.js shows it in the administrator's own popup (Alfa.alert). First what holds every
  * deletion back (the product's own stock, its stock figures), then each variant held back with its reason and a
  * button that opens its Edit window on its Stock tab (data-delete-open-stock), then what to do. The reasons are the item
  * save's own sentences, as markup: the names in them escaped, their order lines linked.

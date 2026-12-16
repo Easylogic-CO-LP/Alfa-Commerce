@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Joomla\CMS\MVC\Controller\AdminController;
 
 /**
@@ -20,6 +21,8 @@ use Joomla\CMS\MVC\Controller\AdminController;
  */
 class ItemfieldsController extends AdminController
 {
+    use UnlocksRows;
+
     /**
      * Proxy for getModel: list actions (publish, delete, ordering) run through
      * the single-record model so cascading cleanup stays in one place.

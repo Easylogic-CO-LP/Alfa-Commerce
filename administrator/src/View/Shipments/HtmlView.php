@@ -17,6 +17,8 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ShipmentsModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -109,22 +111,19 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('shipments.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('shipments.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'shipments.trash');
                 }
             }
 
             // Releasing edit locks is part of editing.
             if ($canEdit) {
-                $childBar->checkin('shipments.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'shipments.checkin');
             }
         }
 
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
             // If this component does not use state then show a direct delete button as we can not trash
-            $toolbar->delete('shipments.delete')
-            ->text('JTOOLBAR_EMPTY_TRASH')
-            ->message('JGLOBAL_CONFIRM_DELETE')
-            ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'shipments.delete', asks: 'COM_ALFA_DELETE_ASKS_SHIPMENTS');
         }
 
         // Options opens com_config, which itself requires core.admin.

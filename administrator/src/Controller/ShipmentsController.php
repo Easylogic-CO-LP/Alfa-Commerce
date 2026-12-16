@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\ConfirmsMethodListsTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Joomla\CMS\MVC\Controller\AdminController;
 
 /**
@@ -22,6 +23,7 @@ use Joomla\CMS\MVC\Controller\AdminController;
 class ShipmentsController extends AdminController
 {
     use ConfirmsMethodListsTrait;
+    use UnlocksRows;
 
     /**
      * Proxy for getModel.

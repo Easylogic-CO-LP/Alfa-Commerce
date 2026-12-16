@@ -16,6 +16,8 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrdersModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -150,24 +152,21 @@ class HtmlView extends BaseHtmlView
 
             if ($canEditState) {
                 if (!$isTrashed) {
-                    $childBar->trash('orders.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'orders.trash');
                 } else {
-                    // Restore a trashed order back to active (state -2 -> published).
-                    $childBar->publish('orders.publish')->text('JTOOLBAR_UNTRASH')->listCheck(true);
+                    // A trashed order back to active (state -2 -> published).
+                    ListActions::restoreFromTrash(menu: $childBar, task: 'orders.publish');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('orders.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'orders.checkin');
             }
         }
 
         // Emptying the trash is a delete and needs nothing else.
         if ($isTrashed && $canDelete) {
-            $toolbar->delete('orders.delete')
-                ->text('JTOOLBAR_EMPTY_TRASH')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'orders.delete', asks: 'COM_ALFA_DELETE_ASKS_ENTRIES');
         }
 
         // Options opens com_config, which itself requires core.admin.

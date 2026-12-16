@@ -17,6 +17,8 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\PaymentsModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -109,22 +111,19 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('payments.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('payments.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'payments.trash');
                 }
             }
 
             // Releasing edit locks is part of editing.
             if ($canEdit) {
-                $childBar->checkin('payments.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'payments.checkin');
             }
         }
 
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
             // If this component does not use state then show a direct delete button as we can not trash
-            $toolbar->delete('payments.delete')
-            ->text('JTOOLBAR_EMPTY_TRASH')
-            ->message('JGLOBAL_CONFIRM_DELETE')
-            ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'payments.delete', asks: 'COM_ALFA_DELETE_ASKS_PAYMENTS');
         }
 
         // Options opens com_config, which itself requires core.admin.

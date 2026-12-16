@@ -10,6 +10,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -130,7 +131,7 @@ $canChange = AlfaHelper::can(section: 'labels', action: 'edit.state', user: $use
                             </td>
                             <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'labels.', AlfaHelper::canCheckin(section: 'labels', holder: (int) $item->checked_out, user: $user)); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'labels', user: $user); ?>
                                 <?php endif; ?>
                                 <span class="badge rounded-0<?php echo $swatch === '' ? ' text-bg-dark' : ''; ?>"<?php echo $swatch !== '' ? ' style="' . $this->escape($swatch) . '"' : ''; ?>><?php echo $this->escape((string) $item->name); ?></span>
                                 <?php if ($canEdit) : ?>

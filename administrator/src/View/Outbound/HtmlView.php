@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\OutboundModel;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
@@ -202,9 +203,7 @@ class HtmlView extends BaseHtmlView
                 ->icon('icon-share-alt');
         }
 
-        $toolbar->delete('outbound.delete')
-            ->message('COM_ALFA_TASKS_DELETE_CONFIRM')
-            ->listCheck(true);
+        DeleteButton::add(toolbar: $toolbar, task: 'outbound.delete', asks: 'COM_ALFA_DELETE_ASKS_ENTRIES', says: 'COM_ALFA_TASKS_DELETE_CONFIRM');
 
         if ($user->authorise('core.admin', 'com_alfa')) {
             $toolbar->preferences('com_alfa');

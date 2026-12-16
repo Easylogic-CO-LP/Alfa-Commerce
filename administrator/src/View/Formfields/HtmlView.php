@@ -18,6 +18,8 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\ShowonSummary;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\FormfieldsModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -131,7 +133,7 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('formfields.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('formfields.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'formfields.trash');
                 }
             }
 
@@ -145,23 +147,12 @@ class HtmlView extends BaseHtmlView
                     ->modalHeight('fit-content')
                     ->listCheck(true);
 
-                $childBar->checkin('formfields.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'formfields.checkin');
             }
         }
 
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            // Permanent delete: drops matching #__alfa_user_info columns.
-            // Use a popup (instead of the default confirm dialog) so we can show
-            // a properly styled warning with a red "Delete Permanently" button.
-            $toolbar->popupButton('delete-confirm', 'COM_ALFA_FORMFIELD_DELETE_PERMANENT')
-                ->popupType('inline')
-                ->icon('icon-warning')
-                ->buttonClass('btn btn-danger')
-                ->textHeader(Text::_('COM_ALFA_FORMFIELD_DELETE_PERMANENT_HEADER'))
-                ->url('#joomla-dialog-delete')
-                ->modalWidth('600px')
-                ->modalHeight('fit-content')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'formfields.delete', asks: 'COM_ALFA_DELETE_ASKS_FORMFIELDS', says: 'COM_ALFA_FORMFIELD_DELETE_CONFIRM');
         }
 
         // Options opens com_config, which itself requires core.admin.
