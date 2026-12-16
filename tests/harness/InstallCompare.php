@@ -272,6 +272,37 @@ final class InstallCompare
     }
 
     /**
+     * The folders of the package's own plugins, its modules or both ({@see self::ownExtensions()}), for a suite that
+     * reads their code. A manifest that lists none, or a listed one without its folder, is refused: the suite would
+     * read less than it says and stay green.
+     *
+     * @param string $root The repository's root, or the site's root.
+     * @param bool $repository Whether $root is the repository.
+     * @param string $kind plugins or modules; empty for both.
+     *
+     * @return list<string> The folders.
+     */
+    public static function ownFolders(string $root, bool $repository, string $kind = ''): array
+    {
+        $own = array_filter(
+            self::ownExtensions(root: $root, repository: $repository),
+            static fn (array $extension): bool => str_starts_with($extension['name'], $kind),
+        );
+
+        if ($own === []) {
+            throw new \RuntimeException('The component\'s manifest lists no ' . ($kind === '' ? 'plugins or modules' : $kind) . ' of the package.');
+        }
+
+        $absent = array_column(array_filter($own, static fn (array $extension): bool => !is_dir($extension['folder'])), 'name');
+
+        if ($absent !== []) {
+            throw new \RuntimeException('The component\'s manifest lists what this copy has no folder of: ' . implode(', ', $absent) . '.');
+        }
+
+        return array_column($own, 'folder');
+    }
+
+    /**
      * The language files of one language the package's manifests list, the component's and each of its own
      * extensions' ({@see self::ownExtensions()}), where this copy holds them: in the repository beside each manifest,
      * in its languages folder; on a site where Joomla installs them, the language folder of the side they belong to.
