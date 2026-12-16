@@ -258,6 +258,26 @@ try {
         $location > 0, $stocked > 0, \count(array_filter($valueIds)), $checkoutField > 0, \count($editedLines),
     ], [true, true, 3, true, 2]);
 
+    // What the writes of an order's payments and parcels need: an order of 100.00 with 40.00 paid, a payment waiting
+    // for each request, its amount its own, and two parcels. The order's payment and shipping method follow its latest
+    // live payment and parcel, whose methods are others than the first ones'.
+    [$paying, $paid, $byHand] = $k->paidOrder(amount: 40.0);
+    [$otherMethod, $newMethod] = [$k->method(), $k->method()];
+    [$carrier, $otherCarrier, $newCarrier] = array_map(static fn (string $name): int => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' ' . $name, 'params' => OwnMethods::charging('0.00')]), ['carrier', 'second', 'third']);
+    [$toChange, $toSettle, $toMark] = [$k->pay($paying, 5.0, $byHand, 'pending'), $k->pay($paying, 6.0, $byHand, 'pending'), $k->pay($paying, 7.0, $byHand, 'pending')];
+    $toDrop = $k->pay($paying, 4.0, $otherMethod, 'pending');
+    $ask('POST', "v1/alfa/orders/{$paying}/lines", $line);
+    $unsent = $count("SELECT MAX(id) FROM `{$p}alfa_order_items` WHERE id_order = {$paying}");
+    $goods = [['id_order_item' => $lineOf($paying), 'quantity' => 1]];
+    $moreGoods = [['id_order_item' => $unsent, 'quantity' => 1]];
+    $ask('POST', "v1/alfa/orders/{$paying}/shipments", ['id_shipment_method' => $carrier, 'tracking_number' => $run . '-1', 'items' => $goods]);
+    $ask('POST', "v1/alfa/orders/{$paying}/shipments", ['id_shipment_method' => $otherCarrier, 'tracking_number' => $run . '-2']);
+    [$parcel, $spare] = array_pad(array_map(intval(...), $db->setQuery("SELECT id FROM `{$p}alfa_order_shipments` WHERE id_order = {$paying} ORDER BY id")->loadColumn()), 2, 0);
+    $k->check('[SF0] the fixtures of the payments and the parcels: four payments that wait, two parcels, one with the order\'s product, and the methods the order follows', [
+        \count(array_filter([$paid, $toChange, $toSettle, $toMark, $toDrop])), $unsent > $lineOf($paying), $parcel > 0, $spare > 0, $count("SELECT COUNT(*) FROM `{$p}alfa_order_shipment_items` WHERE id_order_shipment = {$parcel}"),
+        array_map(intval(...), (array) $db->setQuery("SELECT id_payment_method, id_shipment_method FROM `{$p}alfa_orders` WHERE id = {$paying}")->loadRow()),
+    ], [5, true, true, true, 1, [$otherMethod, $otherCarrier]]);
+
     // What the screens' buttons need: a task held for staff, a record locked, a file to download, a webhook, a status
     // with an e-mail of its own.
     $task = (object) ['type' => 'single', 'handler' => 'order.status_event', 'owner' => 'com_alfa', 'batch' => md5($run), 'state' => 'held', 'origin' => 'admin',
@@ -299,14 +319,16 @@ try {
         'documents' => $db->setQuery("SELECT id, status, number, id_order FROM `{$p}alfa_documents` ORDER BY id")->loadAssocList(),
         'numbers' => $count("SELECT next_number FROM `{$p}alfa_document_series` WHERE id = {$series}"),
         'credit' => $db->setQuery("SELECT id, amount FROM `{$p}alfa_customer_credit_transactions` ORDER BY id")->loadAssocList(),
-        'payments' => $db->setQuery("SELECT id, id_order, amount FROM `{$p}alfa_order_payments` ORDER BY id")->loadAssocList(),
+        'payments' => $db->setQuery("SELECT id, id_order, payment_type, transaction_status, amount, note FROM `{$p}alfa_order_payments` ORDER BY id")->loadAssocList(),
+        'parcels' => $db->setQuery("SELECT id, id_order, status, tracking_number FROM `{$p}alfa_order_shipments` ORDER BY id")->loadAssocList(),
+        'parcelled' => $db->setQuery("SELECT id_order_shipment, id_order_item, quantity FROM `{$p}alfa_order_shipment_items` ORDER BY id")->loadAssocList(),
         'rules' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_field_overrides`"),
         'downloads' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_downloads`"),
         // The objects of the run's store, each named by its 64 letters and digits, not the files that close it.
         'files' => $fileNames(preg_grep('~/[0-9a-f]{64}$~', $objects()) ?: []),
         'options' => md5((string) $db->setQuery($options)->loadResult()),
         'records' => array_map(static fn (string $table): int => $count("SELECT COUNT(*) FROM `{$p}{$table}`"), [
-            'alfa_categories', 'alfa_items', 'alfa_items_prices', 'alfa_item_combinations', 'alfa_inventory_movements', 'alfa_order_items',
+            'alfa_categories', 'alfa_items', 'alfa_items_prices', 'alfa_item_combinations', 'alfa_inventory_movements', 'alfa_orders', 'alfa_order_items',
         ]),
         'saved' => $db->setQuery("SELECT c.name AS currency, f.field_name AS field, o.note AS note, SUM(l.quantity) AS quantity FROM `{$p}alfa_currencies` AS c, `{$p}alfa_form_fields` AS f, `{$p}alfa_orders` AS o, `{$p}alfa_order_items` AS l"
             . " WHERE c.id = {$currency} AND f.id = {$checkoutField} AND o.id = {$edited} AND l.id_order = o.id GROUP BY c.name, f.field_name, o.note")->loadAssoc(),
@@ -319,6 +341,11 @@ try {
     $notFinished = 'COM_ALFA_API_NOT_FINISHED';
     $documents = 'COM_ALFA_DOCUMENTS_FAILED_DATABASE';
     $upload = ['title' => $run . ' manual', 'file' => ['name' => 'manual.txt', 'content' => base64_encode($run)]];
+    $money = "v1/alfa/orders/{$paying}/payments";
+    $parcels = "v1/alfa/orders/{$paying}/shipments";
+    $onPaying = "id_order <> {$paying} OR ";
+    $newParcel = ['id_shipment_method' => $newCarrier, 'tracking_number' => $run . '-3'];
+    $notSaved = 'COM_ALFA_ERROR_ORDER_SAVE_FAILED';
     $newFile = ['file' => ['name' => 'second.txt', 'content' => base64_encode($run . ' second')]];
     $routes = [
         'a price row previewed' => ['POST', "v1/alfa/items/{$product}/prices/preview", ['currency_id' => $currency, 'quantity_start' => 1], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
@@ -351,6 +378,29 @@ try {
         'an order\'s product changed' => ['PATCH', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[0] ?? 0), ['quantity' => 8], 'alfa_order_items', "id_order <> {$edited} OR quantity < 8", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
         'an order\'s product removed' => ['DELETE', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[1] ?? 0), null, 'alfa_order_activity_log', '', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
         'an order changed' => ['PATCH', "v1/alfa/orders/{$edited}", ['note' => $run], 'alfa_orders', "note <> '{$run}'", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        // Of each write, the row itself kept out, and where the write owes more than its row, what it owes: the ledgers
+        // answer the first and throw the other.
+        'a payment added' => ['POST', $money, ['id_payment_method' => $newMethod, 'amount' => '3.00'], 'alfa_order_payments', $onPaying . 'amount <> 3', $notSaved, 200],
+        'a payment added, the order\'s method' => ['POST', $money, ['id_payment_method' => $newMethod, 'amount' => '3.00'], 'alfa_orders', "id_payment_method <> {$newMethod}", $notSaved, null],
+        'a payment changed' => ['PATCH', "{$money}/{$toChange}", ['note' => $run], 'alfa_order_payments', "note <> '{$run}'", $notSaved, 200],
+        'a payment changed, the order\'s method' => ['PATCH', "{$money}/{$toDrop}", ['id_payment_method' => $newMethod], 'alfa_orders', "id_payment_method <> {$newMethod}", $notSaved, null],
+        'a payment removed, the order\'s method' => ['DELETE', "{$money}/{$toDrop}", null, 'alfa_orders', "id_payment_method <> {$byHand}", $notSaved, 200],
+        'a payment settled' => ['POST', "{$money}/{$toSettle}/settle", ['to_status' => 'completed'], 'alfa_order_payments', $onPaying . "amount <> 6 OR transaction_status <> 'completed'", $notSaved, 200],
+        'a payment settled, the order\'s method' => ['POST', "{$money}/{$toDrop}/settle", ['to_status' => 'failed'], 'alfa_orders', "id_payment_method <> {$byHand}", $notSaved, null],
+        'a payment refunded' => ['POST', "{$money}/{$paid}/refund", ['amount' => '9.00'], 'alfa_order_payments', $onPaying . "payment_type <> 'refund'", $notSaved, 200],
+        'a payment refunded, its task' => ['POST', "{$money}/{$paid}/refund", ['amount' => '9.00'], 'alfa_tasks', "handler <> 'payment.refund_flip'", $notSaved, null],
+        'a payment marked paid by its action' => ['POST', "{$money}/{$toMark}/actions/mark_paid", ['once' => $run . '-mark'], 'alfa_order_payments', $onPaying . "amount <> 7 OR transaction_status <> 'completed'", $notFinished, null],
+        'a parcel added' => ['POST', $parcels, $newParcel, 'alfa_order_shipments', "tracking_number <> '{$run}-3'", $notSaved, 200],
+        'a parcel added, its products' => ['POST', $parcels, ['items' => $moreGoods] + $newParcel, 'alfa_order_shipment_items', "id_order_item <> {$unsent}", $notSaved, null],
+        'a parcel added, the order\'s method' => ['POST', $parcels, $newParcel, 'alfa_orders', "id_shipment_method <> {$newCarrier}", $notSaved, null],
+        'a parcel changed' => ['PATCH', "{$parcels}/{$parcel}", ['tracking_number' => $run . '-4'], 'alfa_order_shipments', "tracking_number <> '{$run}-4'", $notSaved, 200],
+        'a parcel changed, its products' => ['PATCH', "{$parcels}/{$parcel}", ['tracking_number' => $run . '-5', 'items' => [...$goods, ...$moreGoods]], 'alfa_order_shipment_items', "id_order_item <> {$unsent}", $notSaved, null],
+        'a parcel changed, the order\'s method' => ['PATCH', "{$parcels}/{$spare}", ['id_shipment_method' => $newCarrier], 'alfa_orders', "id_shipment_method <> {$newCarrier}", $notSaved, null],
+        'a parcel removed, the order\'s method' => ['DELETE', "{$parcels}/{$spare}", null, 'alfa_orders', "id_shipment_method <> {$carrier}", $notSaved, 200],
+        'a parcel shipped by its action' => ['POST', "{$parcels}/{$parcel}/actions/mark_shipped", ['once' => $run . '-ship'], 'alfa_order_shipments', $onPaying . "status <> 'shipped'", $notFinished, null],
+        'an order moved to another status' => ['POST', "v1/alfa/orders/{$paying}/status", ['id_order_status' => $count("SELECT MAX(id) FROM `{$p}alfa_orders_statuses` WHERE id <> {$status}"), 'silent' => true],
+            'alfa_orders', "id_payment_method <> {$otherMethod} OR id_order_status = {$status}", $notSaved, null],
+        'a coupon added to an order' => ['POST', "v1/alfa/orders/{$paying}/coupons", ['code' => $run], 'alfa_cart_rules', '', $notSaved, null],
         'a step of the setup fixed' => ['POST', 'v1/alfa/setup/provision', ['check' => 'storefront.menu'], 'menu_types', "menutype <> 'alfa-storefront'", $notFinished, null],
         'a check of the Dashboard started' => ['POST', 'v1/alfa/dashboard/tiles/core.com_alfa:stock/recheck', null, 'alfa_tasks', "handler <> 'stock.audit'", 'COM_ALFA_DASHBOARD_RECHECK_FAILED', 202],
         'a task resolved' => ['POST', "v1/alfa/tasks/{$held}/resolve", ['reason' => $run], 'alfa_tasks', "batch <> '" . md5($run) . "' OR state = 'held'", 'COM_ALFA_TASKS_ACTION_ERROR', 200],
@@ -359,6 +409,7 @@ try {
         'a status e-mail sent again' => ['POST', "v1/alfa/orders/{$plain}/status-email", null, 'alfa_tasks', "handler <> 'order.status_email'", $notFinished, 201],
         'a test e-mail' => ['POST', "v1/alfa/orderstatuses/{$status}/test-email", ['order_id' => $plain, 'destination' => 'test@easylogic.gr'], 'alfa_order_items', '',
             static fn (callable $text): string => $text('COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED') . ': ' . $text('COM_ALFA_LOG_SAYS_WHY') . '.', null],
+        'an order paid from credit, its payment' => ['POST', "v1/alfa/orders/{$paying}/credit-payments", ['amount' => '5.00'], 'alfa_order_payments', "payment_method_type <> 'credit'", 'COM_ALFA_ORDER_CREDIT_NOT_SPENT', null],
         'an order paid from credit' => ['POST', "v1/alfa/orders/{$unpaid}/credit-payments", ['amount' => '5.00'], 'alfa_customer_credit_transactions', '', 'COM_ALFA_ORDER_CREDIT_NOT_SPENT', 200],
     ];
     $schema = (string) $app->get('db');

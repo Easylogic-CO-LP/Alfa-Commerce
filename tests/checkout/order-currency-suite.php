@@ -1060,6 +1060,23 @@ try {
 // ═══ [OC5] an order that names no currency refuses every command ════════════
 echo "\nAn order that names no currency refuses every command\n";
 
+/** A write of the order model: its answer, the model's error and the last message queued for the page. */
+$write = static function (\Closure $call) use ($orderModel, $app): array {
+    $model = $orderModel();
+    $app->getMessageQueue(true);
+
+    try {
+        $ok = $call($model);
+    } catch (\Throwable $e) {
+        return ['threw ' . \get_class($e) . ': ' . $e->getMessage()];
+    }
+
+    $queue = $app->getMessageQueue(true);
+
+    return [$ok, (string) $model->getError(), (string) (end($queue)['message'] ?? '')];
+};
+$said = [false, $sentence, htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8')];
+
 // ── a line: preview, add, edit, remove ──────────────────────────────────────
 try {
     $zLine  = $malformed('line');
@@ -1068,21 +1085,6 @@ try {
     $app->getMessageQueue(true);
 
     $plan = $outcome(static fn () => $orderModel()->planOrderItemLine(data: ['id' => $lineId, 'id_order' => $zLine, 'id_item' => $ghostItem, 'quantity' => 2]));
-
-    $write = static function (\Closure $call) use ($orderModel, $app): array {
-        $model = $orderModel();
-        $app->getMessageQueue(true);
-
-        try {
-            $ok = $call($model);
-        } catch (\Throwable $e) {
-            return ['threw ' . \get_class($e) . ': ' . $e->getMessage()];
-        }
-
-        $queue = $app->getMessageQueue(true);
-
-        return [$ok, (string) $model->getError(), (string) (end($queue)['message'] ?? '')];
-    };
 
     $edit = $write(static function ($model) use ($lineId, $zLine, $ghostItem) {
         $data = ['id' => $lineId, 'id_order' => $zLine, 'id_item' => $ghostItem, 'quantity' => 3];
@@ -1095,7 +1097,6 @@ try {
         return $model->saveOrderItem($data);
     });
     $remove = $write(static fn ($model) => $model->deleteOrderItem($lineId, $zLine));
-    $said   = [false, $sentence, htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8')];
 
     $check('[OC5] ★ a line: the preview of an edit is refused with the sentence, and saving an edit, adding a line and removing one each answer false with the sentence on the model and, escaped, in the message queue; the order and its line are as they were',
         ['preview' => $plan, 'edit' => $edit, 'add' => $add, 'remove' => $remove, 'unchanged' => $footprint($zLine) === $was],
@@ -1130,7 +1131,7 @@ try {
             'update'     => $outcome(static fn () => PaymentLedger::update(id: $paidId, data: ['id_order' => $zPay, 'note' => 'changed ' . $run])),
             'settle'     => $outcome(static fn () => PaymentLedger::updateIfStatus(id: $paidId, data: ['id_order' => $zPay, 'transaction_status' => 'cancelled'], expectedStatus: 'completed')),
             'delete'     => $outcome(static fn () => PaymentLedger::delete($paidId, $zPay)),
-            'popup'      => $outcome(static fn () => $orderModel()->saveOrderPayment($post)),
+            'popup'      => $write(static fn ($model) => $model->saveOrderPayment($post)),
             'refund'     => $outcome(static fn () => $verdict(PaymentLedger::refundPayment(paymentId: $paidId, amount: null, options: ['reason' => 'OC' . $run]))),
             'reversal'   => $outcome(static fn () => $verdict(PaymentLedger::recordReversal(rowId: $paidId, amount: null, options: []))),
             'chargeback' => $outcome(static fn () => $verdict(PaymentLedger::recordChargeback(paymentId: $paidId, amount: Money::of(5.0, $default), options: []))),
@@ -1141,7 +1142,7 @@ try {
             'update'     => $refusal,
             'settle'     => $refusal,
             'delete'     => $refusal,
-            'popup'      => $refusal,
+            'popup'      => $said,
             'refund'     => ['returned' => [PaymentLedger::OUTCOME_NOT_REFUNDABLE, $reason]],
             'reversal'   => ['returned' => [PaymentLedger::OUTCOME_REFUSED, $reason]],
             'chargeback' => ['returned' => [PaymentLedger::OUTCOME_REFUSED, $reason]],
@@ -1330,10 +1331,10 @@ try {
             'update'    => $outcome(static fn () => ShipmentLedger::update(id: $parcelId, data: ['id_order' => $zShip, 'tracking_number' => 'OC' . $run])),
             'status'    => $outcome(static fn () => ShipmentLedger::updateIfStatus(id: $parcelId, data: ['id_order' => $zShip, 'status' => 'shipped'], expectedStatus: 'pending')),
             'delete'    => $outcome(static fn () => ShipmentLedger::delete($parcelId, $zShip)),
-            'popup'     => $outcome(static fn () => $orderModel()->saveOrderShipment($post)),
+            'popup'     => $write(static fn ($model) => $model->saveOrderShipment($post)),
             'unchanged' => $footprint($zShip) === $was,
         ],
-        ['create' => $refusal, 'update' => $refusal, 'status' => $refusal, 'delete' => $refusal, 'popup' => $refusal, 'unchanged' => true]);
+        ['create' => $refusal, 'update' => $refusal, 'status' => $refusal, 'delete' => $refusal, 'popup' => $said, 'unchanged' => true]);
 } catch (\Throwable $e) {
     $raised('[OC5] shipment', $e);
 }

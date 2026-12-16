@@ -13,8 +13,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 /**
  * What a payment's settle by staff came to ({@see PaymentLedger::staffSettle()}): moved (or already in the
- * status asked), or refused, with the outcome that says why and the sentence the caller reads. Each door words the
- * outcome in its own terms: the REST settle verb answers 400, 409 or 422.
+ * status asked), refused, or failed, with the outcome that says why and the sentence the caller reads. Each door words
+ * the outcome in its own terms: the REST settle verb answers a refusal 409 or 422 and a failure 500.
  *
  * @since  3.0.0
  */
@@ -75,6 +75,13 @@ final class StaffSettleResult
      * @since  3.0.0
      */
     public const REFUSED = 'refused';
+
+    /**
+     * The write failed: nothing was written, and the log says why.
+     *
+     * @since  3.0.0
+     */
+    public const FAILED = 'failed';
 
     /**
      * @param string $outcome One of the constants.

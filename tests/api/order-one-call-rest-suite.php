@@ -39,8 +39,8 @@
  *   [OC3]  ★ (changelog: an order is created in one call; the order's methods follow its payments and parcels) a part
  *          not in its shape 422 (/lines/0/quantity), a part refused 409 (a combination that is not the product's at
  *          /lines/0, a payment beyond what the order owes at /payment), the top-level method keys and the read's lists
- *          422 naming them; a line the database does not take 500, with none of its words; no order is left. On an
- *          update, lines, shipment and payment are refused 422
+ *          422 naming them; a line, a parcel or a payment the database does not take 500, with none of its words; no
+ *          order is left. On an update, lines, shipment and payment are refused 422
  *   [OC4]  ★ (changelog: an order is created in one call; an order placed in the currency its id_currency names; the
  *          client names where an order comes from) a create sent twice makes two orders; an id_currency the shop
  *          publishes places the order in it at the rate the checkout uses (1); no source reads api
@@ -523,20 +523,30 @@ try {
         'a payment beyond what the order owes' => [409, true, 0],
     ]);
 
-    $note = $run . ' database';
-    $table = $db->quoteName($db->replacePrefix('#__alfa_order_items'));
-    $db->setQuery("ALTER TABLE {$table} ADD CONSTRAINT `oc_keeps_out` CHECK (quantity <> 7)")->execute();
+    $line = ['lines' => [['id_item' => $one, 'quantity' => 1]]];
+    $got = [];
 
-    try {
-        // Not through $ask(): the failure is raised here, and the API writes it to PHP's log as it should.
-        $failed = $api->request('POST', 'v1/alfa/orders', $order($note, ['lines' => [['id_item' => $one, 'quantity' => 7]]]), raw: true);
-    } finally {
-        $db->setQuery("ALTER TABLE {$table} DROP CONSTRAINT `oc_keeps_out`")->execute();
+    foreach ([
+        'a line' => ['alfa_order_items', 'quantity <> 7', ['lines' => [['id_item' => $one, 'quantity' => 7]]]],
+        'a parcel' => ['alfa_order_shipments', "tracking_number <> '{$run}-out'", $line + ['shipment' => ['id_shipment_method' => $methodA, 'tracking_number' => $run . '-out']]],
+        'a payment' => ['alfa_order_payments', "transaction_id <> '{$run}-out'", $line + ['payment' => ['id_payment_method' => $payOne, 'amount' => '1.00', 'transaction_id' => $run . '-out']]],
+        'a payment whose method the order follows' => ['alfa_orders', "id_payment_method <> {$payTwo}", $line + ['payment' => ['id_payment_method' => $payTwo, 'amount' => '1.00']]],
+    ] as $what => [$name, $keepsOut, $more]) {
+        $note = $run . ' database ' . $what;
+        $table = $db->quoteName($db->replacePrefix('#__' . $name));
+        $db->setQuery("ALTER TABLE {$table} ADD CONSTRAINT `oc_keeps_out` CHECK ({$keepsOut})")->execute();
+
+        try {
+            // Not through $ask(): the failure is raised here, and the API writes it to PHP's log as it should.
+            $failed = $api->request('POST', 'v1/alfa/orders', $order($note, $more), raw: true);
+        } finally {
+            $db->setQuery("ALTER TABLE {$table} DROP CONSTRAINT `oc_keeps_out`")->execute();
+        }
+
+        $got[$what] = [$failed['status'], str_starts_with($title($failed), '/') ? $title($failed) : '', $title($failed) !== '', preg_match('/oc_keeps_out|' . $name . '|SQLSTATE|Internal server/', $failed['body']), $madeWith($note)];
     }
 
-    $check('[OC3] ★ a line the database does not take: 500 in plain words, none of the database\'s; no order left', [
-        $failed['status'], $title($failed) !== '', preg_match('/oc_keeps_out|alfa_order_items|SQLSTATE/', $failed['body']), $madeWith($note),
-    ], [500, true, 0, 0]);
+    $check('[OC3] ★ a line, a parcel or a payment the database does not take: 500 in plain words, none of the database\'s; no order left', $got, array_fill_keys(array_keys($got), [500, '', true, 0, 0]));
 
     $keys = [];
 

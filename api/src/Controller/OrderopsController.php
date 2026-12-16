@@ -32,6 +32,7 @@ use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
 use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
+use Alfa\Component\Alfa\Administrator\Service\Order\LedgerFailures;
 use Alfa\Component\Alfa\Administrator\Service\Order\LinePricing;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
@@ -849,22 +850,29 @@ class OrderopsController extends OrdersController
             }
         }
 
-        $result = PaymentLedger::refundPayment(
-            (int) $payment->id,
-            $amount,
-            [
-                // varchar(255); a longer reason is a strict-mode INSERT failure
-                // that unwinds the parent flip with it.
-                'reason' => mb_substr(trim((string) ($body['reason'] ?? '')), 0, 255),
-                'document' => (int) ($body['id_document'] ?? 0),
+        $failures = LedgerFailures::count();
 
-                // False: this verb books, it never moves money. True would
-                // suppress the compensating rollback.
-                'gateway_moved' => false,
-            ],
+        // What is thrown past the ledger's answer comes after the refund's row: its payment was not marked refunded.
+        $result = $this->attempt(
+            work: static fn (): array => PaymentLedger::refundPayment(
+                (int) $payment->id,
+                $amount,
+                [
+                    // varchar(255); a longer reason is a strict-mode INSERT failure
+                    // that unwinds the parent flip with it.
+                    'reason' => mb_substr(trim((string) ($body['reason'] ?? '')), 0, 255),
+                    'document' => (int) ($body['id_document'] ?? 0),
+
+                    // False: this verb books, it never moves money. True would
+                    // suppress the compensating rollback.
+                    'gateway_moved' => false,
+                ],
+            ),
+            what: 'Order #' . $orderId . ': the refund of payment #' . (int) $payment->id . ' did not finish over REST',
+            category: 'com_alfa.payments',
         );
 
-        $this->assertRefundOutcome($result);
+        $this->assertRefundOutcome(result: $result, failed: LedgerFailures::count() > $failures);
 
         return $this->displayItem($orderId);
     }
@@ -901,6 +909,8 @@ class OrderopsController extends OrdersController
      * order may still refund once its pending provider refunds are reserved:
      * 409 naming them (PaymentLedger::staffRefundReservedRefusal()).
      *
+     * A write that failed answers 500, its reason in the log.
+     *
      * @return static
      *
      * @since  2.0.0
@@ -922,11 +932,12 @@ class OrderopsController extends OrdersController
         );
 
         if (!$result->settled()) {
-            throw new Save($result->sentence, match ($result->outcome) {
-                StaffSettleResult::UNKNOWN_STATUS => 400,
-                StaffSettleResult::REFUSED => 422,
-                default => 409,
-            });
+            throw match ($result->outcome) {
+                StaffSettleResult::UNKNOWN_STATUS => new Save($result->sentence, 400),
+                StaffSettleResult::REFUSED => new Save($result->sentence, 422),
+                StaffSettleResult::FAILED => new Save(Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), 500),
+                default => new Save($result->sentence, 409),
+            };
         }
 
         return $this->displayItem($orderId);
@@ -1035,7 +1046,14 @@ class OrderopsController extends OrdersController
             $transition->force();
         }
 
-        if (!$transition->save()) {
+        $moved = $this->attempt(
+            work: static fn (): bool => $transition->save(),
+            what: 'Order #' . $orderId . ' was not moved to status ' . $toStatusId . ' over REST',
+            failed: 'COM_ALFA_ERROR_ORDER_SAVE_FAILED',
+            category: 'com_alfa.orders',
+        );
+
+        if (!$moved) {
             $refusal = $transition->refusal();
 
             // Moved there by someone else between the read above and the transition's lock: as asked.
@@ -1325,7 +1343,12 @@ class OrderopsController extends OrdersController
             }
 
             $this->couponLanguage();
-            $result = OrderCoupons::add(orderId: $orderId, code: $body['code'], replaces: (int) ($body['replaces'] ?? 0));
+            $result = $this->attempt(
+                work: static fn (): object => OrderCoupons::add(orderId: $orderId, code: $body['code'], replaces: (int) ($body['replaces'] ?? 0)),
+                what: 'Order #' . $orderId . ': a coupon was not added over REST',
+                failed: 'COM_ALFA_ERROR_ORDER_SAVE_FAILED',
+                category: 'com_alfa.orders',
+            );
 
             if ($result->outcome !== CouponOutcome::APPLIED) {
                 $this->answerCodedRefusal(code: $result->outcome, sentence: Text::_(OrderCoupons::refusalKey($result->outcome)));
@@ -1355,7 +1378,12 @@ class OrderopsController extends OrdersController
         $orderId = $this->requireOrderId();
         $couponId = $this->requireSubId('couponId');
         $this->couponLanguage();
-        $outcome = OrderCoupons::remove(orderId: $orderId, orderRuleId: $couponId);
+        $outcome = $this->attempt(
+            work: static fn (): string => OrderCoupons::remove(orderId: $orderId, orderRuleId: $couponId),
+            what: 'Order #' . $orderId . ': coupon #' . $couponId . ' was not removed over REST',
+            failed: 'COM_ALFA_ERROR_ORDER_SAVE_FAILED',
+            category: 'com_alfa.orders',
+        );
 
         if ($outcome === OrderCoupons::GONE) {
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
@@ -2090,16 +2118,20 @@ class OrderopsController extends OrdersController
      * never be presented as retryable.
      *
      * @param array $result The verdict from PaymentLedger::refundPayment().
-     *
+     * @param bool $failed Whether a write of the ledger failed while it ran ({@see LedgerFailures}).
      *
      * @since  2.0.0
      */
-    private function assertRefundOutcome(array $result): void
+    private function assertRefundOutcome(array $result, bool $failed): void
     {
         $outcome = (string) $result['outcome'];
 
         if (\in_array($outcome, [PaymentLedger::OUTCOME_OK, PaymentLedger::OUTCOME_ALREADY_REFUNDED], true)) {
             return;
+        }
+
+        if ($outcome === PaymentLedger::OUTCOME_FAILED && $failed) {
+            throw new Save(Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), 500);
         }
 
         throw new Save(StaffWords::alone((string) $result['reason']), match ($outcome) {
@@ -2321,8 +2353,9 @@ class OrderopsController extends OrdersController
      * plain words), refresh, redirect_url and layout (a plugin that answers with a page of its own names its layout,
      * whose form runs the action's _do; null otherwise). A refusal, the plugin's or the registry's (an action not
      * offered, a key used before, a refund held back), answers 422 with its sentence; a row no plugin can act on is
-     * answered 409 with the registry's. What a plugin throws is a failure ({@see self::attempt()}): 500, saying that
-     * part of the work may have been done, for money may have moved at the provider.
+     * answered 409 with the registry's. What a plugin throws is a failure ({@see self::attempt()}), and so is an action
+     * not done because its payment or parcel could not be written: 500, saying that part of the work may have been
+     * done, for money may have moved at the provider.
      *
      * @param string $group The plugin group: alfa-payments or alfa-shipments.
      * @param string $rowKey The request key the page reads the row by: payment_id or shipment_id.
@@ -2380,6 +2413,7 @@ class OrderopsController extends OrdersController
             }
         }
 
+        $failures = LedgerFailures::count();
         $event = $this->attempt(
             work: static fn (): object => ActionRegistry::resolveActionPage($input)['event'],
             what: 'Order #' . $orderId . ': the action ' . $actionId . ' of ' . $rowKey . ' ' . $rowId . ' failed over REST',
@@ -2387,6 +2421,11 @@ class OrderopsController extends OrdersController
         );
 
         if (!$event->isSuccess()) {
+            // The plugin was told that its write was not made; a write that failed is no refusal of the plugin's.
+            if (LedgerFailures::count() > $failures) {
+                throw new Save(StaffWords::of('COM_ALFA_API_NOT_FINISHED'), 500);
+            }
+
             $sentence = self::plain(text: $event->getMessage());
 
             return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $sentence !== '' ? $sentence : StaffWords::of('COM_ALFA_ACTION_REFUSED_NO_REASON'))]);
