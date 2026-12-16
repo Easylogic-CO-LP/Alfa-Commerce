@@ -226,7 +226,7 @@ if (!class_exists(SubscriptionEngine::class)) {
     skip('the subscriptions plugin is not installed on this install');
     echo "\nrenewal chain: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 
-    exit(0);
+    exit(2);
 }
 
 /**

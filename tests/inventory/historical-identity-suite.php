@@ -1147,18 +1147,16 @@ $defaultEnabled = (int) $db->setQuery(
 )->loadResult() === 1;
 
 if (!$defaultEnabled) {
-    $skip('the default stock location is disabled on this install; no arm can receive stock there, so none is run');
+    echo "\nskipped: the default stock location is disabled on this install, so no arm can receive stock there\n";
+
+    exit(2);
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H1', 'a line sold on the product itself before it had combinations is fulfilled, returned and cancelled there, and nothing current moves', static function () use ($check, 
     $fx, $pin, $shop, $published, $listed, $reload, $page, $counts, $salable, $figures, $held, $movesOn, $kernelCeiling,
-    $fulfil, $cancel, $returnLine, $audit, $keysOf, $newCart, $add, $defaultEnabled, $db, $p,
+    $fulfil, $cancel, $returnLine, $audit, $keysOf, $newCart, $add, $db, $p,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1229,12 +1227,8 @@ $arm('H1', 'a line sold on the product itself before it had combinations is fulf
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H2', 'the product\'s own stock is never reopened for sale', static function () use ($check, 
     $fx, $pin, $shop, $published, $listed, $page, $counts, $salable, $newCart, $add, $storedLine, $cartLineCount, $hydrated, $outOfStockText,
-    $kernel, $kernelCeiling, $threw, $short, $refusedLines, $held, $ledger, $defaultEnabled,
+    $kernel, $kernelCeiling, $threw, $short, $refusedLines, $held, $ledger,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1280,12 +1274,8 @@ $arm('H2', 'the product\'s own stock is never reopened for sale', static functio
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H3', 'a line on a combination that no longer exists refuses fulfilment whole; a cancellation with nothing to bring back moves nothing', static function () use ($check, 
-    $fx, $pin, $shop, $fulfil, $cancel, $threw, $short, $refusedLines, $ledger, $held, $defaultEnabled,
+    $fx, $pin, $shop, $fulfil, $cancel, $threw, $short, $refusedLines, $ledger, $held,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1330,12 +1320,8 @@ $arm('H3', 'a line on a combination that no longer exists refuses fulfilment who
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H4', 'an operator binds the line on the audit page: one complete record; the line then moves on the bound combination only', static function () use ($check, 
     $fx, $pin, $shop, $generate, $combinationIdsOf, $fulfil, $cancel, $returnLine, $runTask, $threw, $short, $ledger, $held,
-    $lineMoves, $lineRowMd5, $reasonFor, $superId, $db, $p, $defaultEnabled,
+    $lineMoves, $lineRowMd5, $reasonFor, $superId, $db, $p,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1392,12 +1378,8 @@ $arm('H4', 'an operator binds the line on the audit page: one complete record; t
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H5', 'a vanished-combination line recorded as the product itself moves only the product\'s own stock', static function () use ($check, 
-    $fx, $pin, $shop, $kernel, $operator, $fulfil, $cancel, $lineMoves, $held, $figures, $reasonFor, $defaultEnabled,
+    $fx, $pin, $shop, $kernel, $operator, $fulfil, $cancel, $lineMoves, $held, $figures, $reasonFor,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1434,12 +1416,8 @@ $arm('H5', 'a vanished-combination line recorded as the product itself moves onl
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H6', 'the unresolved line\'s stock effect stays refused across retries until the resolution is recorded, then applies', static function () use ($check, 
-    $fx, $pin, $shop, $kernel, $operator, $lineMoves, $held, $reasonFor, $db, $p, $defaultEnabled, $completedStatus,
+    $fx, $pin, $shop, $kernel, $operator, $lineMoves, $held, $reasonFor, $db, $p, $completedStatus,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1490,12 +1468,8 @@ $arm('H6', 'the unresolved line\'s stock effect stays refused across retries unt
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H7', 'deleting a combination that order history names archives it: gone from every current surface, still the line\'s identity', static function () use ($check, 
     $fx, $pin, $shop, $published, $generate, $combinationIdsOf, $combinationOfValue, $saveGrid, $labelOf, $warnings, $stateOf,
-    $listed, $page, $apiItem, $newCart, $add, $cartLineCount, $selection, $fulfil, $returnLine, $held, $lineMoves, $defaultEnabled,
+    $listed, $page, $apiItem, $newCart, $add, $cartLineCount, $selection, $fulfil, $returnLine, $held, $lineMoves,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1566,12 +1540,8 @@ $arm('H7', 'deleting a combination that order history names archives it: gone fr
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H8', 'stock comes first: a combination holding stock with order history is refused, not archived', static function () use ($check, 
-    $fx, $pin, $shop, $saveGrid, $labelOf, $threw, $stateOf, $ledger, $defaultEnabled,
+    $fx, $pin, $shop, $saveGrid, $labelOf, $threw, $stateOf, $ledger,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1591,12 +1561,8 @@ $arm('H8', 'stock comes first: a combination holding stock with order history is
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H9', 'a product with order history is archived, not deleted, once its stock is clear; stock on it is not written off while an open line still needs it', static function () use ($check, 
     $fx, $pin, $shop, $deleteItem, $refusedDelete, $itemState, $archiveCommands, $warnings, $ledger, $runTask, $held, $writeOffs,
-    $pageLabel, $reasonFor, $superId, $defaultEnabled, $openStatus, $completedStatus,
+    $pageLabel, $reasonFor, $superId, $openStatus, $completedStatus,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $pin(values: $shop(overrides: []));
 
     // Committed (the item model's delete commits): an unpublished product holding 2,
@@ -1687,12 +1653,8 @@ $arm('H9', 'a product with order history is archived, not deleted, once its stoc
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H10', 'an open line still to deduct from a combination keeps it from being deleted or archived; once its order is completed it is archived, the cart and the reservation refuse a new sale, and a line placed on it anyway finds no stock to fulfil from', static function () use ($check, 
     $fx, $pin, $shop, $published, $generate, $combinationOfValue, $saveGrid, $labelOf, $warnings, $stateOf, $threw, $short, $refusedLines,
-    $ledger, $held, $placement, $openLinesSentence, $kernel, $fulfil, $newCart, $add, $cartLineCount, $selection, $defaultEnabled, $db, $p, $openStatus, $completedStatus,
+    $ledger, $held, $placement, $openLinesSentence, $kernel, $fulfil, $newCart, $add, $cartLineCount, $selection, $db, $p, $openStatus, $completedStatus,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1783,12 +1745,8 @@ $arm('H10', 'an open line still to deduct from a combination keeps it from being
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H11', 'a shelf that cannot supply the smallest sale is out of stock everywhere; under backorders it sells; the order step counts too', static function () use ($skip, $check, 
     $fx, $pin, $shop, $published, $listed, $reload, $page, $filtered, $counts, $apiItem, $verdict, $lineMaximum, $searchScores,
-    $newCart, $add, $cartLineQuantity, $cartLineCount, $defaultEnabled,
+    $newCart, $add, $cartLineQuantity, $cartLineCount,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1890,12 +1848,8 @@ $arm('H11', 'a shelf that cannot supply the smallest sale is out of stock everyw
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H12', 'a variant product opens on its configured default only while that can be bought, else on the first buyable combination in its own order', static function () use ($check, 
-    $fx, $pin, $shop, $published, $listed, $reload, $page, $defaultEnabled,
+    $fx, $pin, $shop, $published, $listed, $reload, $page,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -1949,12 +1903,8 @@ $arm('H12', 'a variant product opens on its configured default only while that c
 $arm('H13', 'a return onto a unit whose records went missing is recorded and holds the unit off sale until the audited repair', static function () use ($skip, $check, 
     $fx, $pin, $shop, $published, $fulfil, $returnLine, $lineMoves, $held, $figures, $holdsOf, $pendingNotices, $listed, $reload, $page,
     $filtered, $counts, $apiItem, $verdict, $kernelCeiling, $searchScores, $newCart, $add, $cartLineCount, $threw, $short, $ledger,
-    $kernel, $runTask, $superId, $defaultEnabled, $db, $p,
+    $kernel, $runTask, $superId, $db, $p,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -2103,12 +2053,8 @@ $arm('H13', 'a return onto a unit whose records went missing is recorded and hol
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H14', 'whether a sale deducts stock is fixed when it is placed, whatever the variant tracks later; under an open order the variant cannot stop tracking', static function () use ($check, 
-    $fx, $pin, $shop, $kernel, $operator, $fulfil, $placement, $lineMoves, $held, $ledger, $threw, $short, $defaultLocation, $defaultEnabled, $db, $p, $openStatus,
+    $fx, $pin, $shop, $kernel, $operator, $fulfil, $placement, $lineMoves, $held, $ledger, $threw, $short, $defaultLocation, $db, $p, $openStatus,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -2284,13 +2230,9 @@ $arm('H14', 'whether a sale deducts stock is fixed when it is placed, whatever t
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H15', 'deleting a product with order history archives it: it leaves every storefront surface, the order-line picker and the carts, takes nothing new, and its lines still move its stock', static function () use ($check, 
     $fx, $pin, $shop, $superGroup, $fulfil, $returnLine, $deleteItem, $itemState, $archiveCommands, $warnings, $listed, $page, $apiItem, $verdict,
-    $picked, $newCart, $storedLine, $add, $cartLineCount, $kernel, $threw, $short, $refusedLines, $lineMoves, $held, $ledger, $defaultEnabled,
+    $picked, $newCart, $storedLine, $add, $cartLineCount, $kernel, $threw, $short, $refusedLines, $lineMoves, $held, $ledger,
     $db, $p,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $pin(values: $shop(overrides: []));
 
     // Committed (the item model's delete commits): a published product taking
@@ -2388,12 +2330,8 @@ $arm('H15', 'deleting a product with order history archives it: it leaves every 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H16', 'stock a return brings back onto an archived combination or product is written off with its reason, operator, movement type and time; not while an open line relies on it', static function () use ($check, 
     $fx, $pin, $shop, $fulfil, $returnLine, $saveGrid, $stateOf, $itemState, $held, $figures, $writeOffs, $runTask, $reasonFor, $superId,
-    $pageLabel, $defaultEnabled, $openStatus, $completedStatus,
+    $pageLabel, $openStatus, $completedStatus,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -2487,12 +2425,7 @@ $arm('H16', 'stock a return brings back onto an archived combination or product 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H17', 'a recorded resolution is corrected, before stock has moved on it, by a new one that keeps it; afterwards it cannot be', static function () use ($check, 
     $fx, $pin, $shop, $fulfil, $runTask, $resolutionsOf, $effectiveOf, $resolutionRowMd5, $lineRowMd5, $lineMoves, $held, $reasonFor,
-    $defaultEnabled,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -2570,12 +2503,8 @@ $arm('H17', 'a recorded resolution is corrected, before stock has moved on it, b
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H18', 'a line whose whole product no longer exists stays refused: never settled without stock, never recorded against another product', static function () use ($check, 
     $fx, $pin, $shop, $fulfil, $cancel, $runTask, $threw, $short, $refusedLines, $ledger, $held, $lineMoves, $placement, $figures,
-    $audit, $reasonFor, $defaultEnabled, $db, $p, $completedStatus,
+    $audit, $reasonFor, $db, $p, $completedStatus,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -2700,12 +2629,8 @@ $arm('H18', 'a line whose whole product no longer exists stays refused: never se
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H19', 'a line on a vanished combination whose stock already moved there is never bound elsewhere: its history stays where it happened and its stock operations stay refused', static function () use ($check, 
     $fx, $pin, $shop, $generate, $combinationIdsOf, $fulfil, $cancel, $returnLine, $runTask, $threw, $short, $refusedLines, $ledger, $held,
-    $lineMoves, $movesOn, $resolutionsOf, $audit, $keysOf, $reasonFor, $defaultEnabled,
+    $lineMoves, $movesOn, $resolutionsOf, $audit, $keysOf, $reasonFor,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -2804,12 +2729,8 @@ $arm('H19', 'a line on a vanished combination whose stock already moved there is
 // ═════════════════════════════════════════════════════════════════════════════
 $arm(id: 'H20', title: 'a return settles the delivery it brought back: an open order never keeps returned stock, and a re-shipment is a new claim that answers to the stock floor, is counted against removing its combination and is a floor under its stock', body: static function () use ($check, 
     $fx, $pin, $shop, $kernel, $fulfil, $returnLine, $saveGrid, $labelOf, $warnings, $stateOf, $held, $ledger, $lineMoves, $movesOn, $threw, $short,
-    $openLinesOf, $blockersOf, $audit, $runTask, $writeOffs, $pageLabel, $reasonFor, $superId, $defaultLocation, $defaultEnabled, $db, $p, $openStatus,
+    $openLinesOf, $blockersOf, $audit, $runTask, $writeOffs, $pageLabel, $reasonFor, $superId, $defaultLocation, $db, $p, $openStatus,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -3022,12 +2943,8 @@ $arm(id: 'H20', title: 'a return settles the delivery it brought back: an open o
 $arm('H21', 'an archived product is frozen until it is restored to the active catalogue; the restore runs the inventory checks, rewrites no history, and leaves an ordinary product', static function () use ($check, 
     $fx, $pin, $shop, $published, $kernel, $operator, $generate, $combinationIdsOf, $publishItems, $restoreTask, $runTask, $itemState, $archiveCommands,
     $stateOf, $held, $ledger, $returnLine, $fulfil, $reasonFor, $historyOf, $pageLabel, $writeOffs, $listed, $salable, $threw, $short, $warnings,
-    $superId, $defaultEnabled, $db, $p,
+    $superId, $db, $p,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     $fx->begin();
     $pin(values: $shop(overrides: []));
 
@@ -3180,12 +3097,8 @@ $arm('H21', 'an archived product is frozen until it is restored to the active ca
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm(id: 'H22', title: 'a line keeps the stock tracking it was placed with: once that tracking changes a larger quantity is refused, a lower quantity and removal are saved, and the extra quantity is a new line', body: static function () use ($check, 
-    $fx, $pin, $shop, $app, $placement, $lineMoves, $token, $defaultEnabled, $db, $p, $ownReserving,
+    $fx, $pin, $shop, $app, $placement, $lineMoves, $token, $db, $p, $ownReserving,
 ): void {
-    if (!$defaultEnabled) {
-        return;
-    }
-
     // The run's own status, as the order service answers it: published, its stock claim a reservation, a new order
     // may be created into it.
     $reserving = $ownReserving;

@@ -551,11 +551,9 @@ try {
     }
 
     if (!DocumentHelper::isIssuerEnabled()) {
-        $skip++;
-        echo "  skip [R0] documents_issuer is not com_alfa on this site\n";
-        echo "\nvoid replace: {$pass} passed, {$fail} failed, {$skip} skipped\n";
+        echo "\nskipped: documents_issuer is not com_alfa on this site, so no document is issued here\n";
 
-        exit(0);
+        exit(2);
     }
 
     // The series the shop has before this run makes any: [R41] reads that
