@@ -85,12 +85,13 @@
  * NOTHING HERE TOUCHES A MERCHANT ROW. The suite runs whole on tables of its
  * own (harness IsolatedRun, word zole): the shop's configuration and catalogue
  * under the run's prefix with their rows, people's and orders' data empty. Every
- * category, product, field, combination, price, discount, series, order and line
- * is the run's, created below, and so is the blocked, passwordless account each
- * cold-pricing drive is run under; the run's tables are dropped at its end. It
- * asks nothing of the shop's catalogue, so it runs whole on a shop that holds no
- * category and no product, and the run's default currency counts two decimals,
- * the scale the arms state their amounts at, whatever the shop's counts. The
+ * category, product, field, combination, price, tax, discount, series, order and
+ * line is the run's, created below, and so is the blocked, passwordless account
+ * each cold-pricing drive is run under; the run's tables are dropped at its end.
+ * It asks nothing of the shop, so it runs whole on one that holds no category, no
+ * product and no tax: the shop's taxes and discounts are off in the run's tables,
+ * its one tax is the run's, 24% of everything, and its default currency counts two
+ * decimals, the scale the arms state their amounts at. The
  * status is the run's own too (harness/OwnStatuses.php), and the staff verbs act
  * as the run's own Super User (harness/OwnShop.php). The status notifies nobody
  * and the series is this run's, so no mail is sent and no real document number
@@ -131,6 +132,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnTaxes.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
@@ -735,6 +738,15 @@ try {
     // after the shop's in their order. It RESERVES (stock_operation 1): an edit
     // converges holds, and nothing is physically deducted.
     $statusId = OwnStatuses::make($db, 'order-line-edit reserving ' . $tag, ['stock_operation' => 1, 'ordering' => 9000]);
+
+    // THE RULES: the shop's are off in the run's tables, and one tax of the run's own, on everything and alone, gives
+    // the 24% the arms state; the run's one discount is made below.
+    foreach (['tax', 'discount'] as $kind) {
+        HeldRules::engage($db, $kind);
+        HeldRules::quiet($kind);
+    }
+
+    OwnTaxes::make($db, name: 'VAT 24 ' . $tag, value: 24.0, behavior: 0);
 
     /** A category of this run's own, published or not, named in every language. */
     $makeCategory = static function (string $key, int $state) use ($db, $tag, $now, $langTables, &$created): int {
@@ -4364,8 +4376,8 @@ try {
 
     // ══ [CX] A SEQUENTIAL TAX CHAIN (lane A2 fix pass, F2) ═══════════════════
     // The reviewer's cases: 17.5% then 1.5%, compounding (effective 19.2625%,
-    // stored as 19.263 in the 3-decimal tax_rate). The demo's own taxes are one
-    // 24% rule that says "only this tax", which pre-empts any chain, so the
+    // stored as 19.263 in the 3-decimal tax_rate). The run's own tax is one 24%
+    // rule that says "only this tax", which pre-empts any chain, so the
     // chain is priced by the engine's own compute() with in-memory tax rows (the
     // shape pricing/explicit-price-suite.php drives), frozen by the checkout's
     // own freeze and inserted by OrderCreator. From there every Leave edit runs
