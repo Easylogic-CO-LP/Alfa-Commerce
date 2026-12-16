@@ -77,8 +77,8 @@
 }
 
 /* A panel being fetched holds the previous panel's height (set by the script)
-   and shimmers until the cards arrive. Scoped by the root marker: the Pro
-   edition may share the page and draws its own skeleton instead. */
+   and shimmers until the cards arrive. Scoped by the root's marker: only the
+   panels this module's script fills, not others on the page with these classes. */
 .mod-easy-articles[data-mod-easy-articles] .panel[data-state="loading"] {
     position: relative;
     min-height: 6rem;

@@ -113,7 +113,7 @@
     "modules/mod_alfa_filters/media/js/sections-admin.js": ["1aa34b822c7e406851fd1f04f92685036978aa3abdc2ad973ab4b6165d4413f7", "d04278662c49b3cdc5016311e86124d6774f4b5df543ad1e65ac92fd578d4579"],
     "modules/mod_alfa_search/media/css/searchbar.css": ["1c4cf5edd7ea4c1d338a2b65cde157b7699c2f6d1d8d2d7e9505079d7dc5fed9", "35a40d9d1d5561ef6fc68503b6098eef3580816d22988e801ac534c8076ecec8"],
     "modules/mod_alfa_search/media/js/searchbar.js": ["2a0a7b5f85e2f7acd26a65051312901db2aa432bd282b07c8b0c05a03b0adbb0", "a9264375ad4a8298cd7e515d36a4da4dec8849afdebfc68b7e7a6bf9d0c5005c"],
-    "modules/mod_easy_articles/media/css/articles.css": ["f7ce67b1931d44eebeb99c4c40e787d84718eef3f1bb1a9b156fb6bbce7ef18e", "0be33e89d8c77c71c48e650d960221ac091e92b0f8aaf1e80f2d63d44cbc5062"],
+    "modules/mod_easy_articles/media/css/articles.css": ["748521262e845190196edb25de1817ca848338d1beb0867488fb90dca6317de7", "0be33e89d8c77c71c48e650d960221ac091e92b0f8aaf1e80f2d63d44cbc5062"],
     "modules/mod_easy_articles/media/css/look-editor.css": ["76876453bd06576b63d1dbbb0d7cbaca5a4134cf92c1c73b02979325da0fc8be", "1d98defbe542405d55888fdf0939994ff42811236e77a123d2d8a766e6a45693"],
     "modules/mod_easy_articles/media/js/articles.js": ["ef5e29cb8c67824aedae3ba14b5032afe38e395670287338e568397da5e930c0", "bc40c8c7a82b7998498c531d669b3a988d932308fd0ac4230eaacad0abef6df2"],
     "modules/mod_easy_articles/media/js/look-editor.js": ["ed6e6edbcaaab30e92d80cc66b7abf2499e9358dcc4ecf65abd724f74982c098", "35504d0c2658ce8062d5608320cb381e3bc9a8a74b901c512d9b64cf3afd039b"],
