@@ -6,7 +6,7 @@
 	<author>Agamemnon Fakas</author>
 	<creationDate>2026-12-14</creationDate>
 	<authorEmail>info@easylogic.gr</authorEmail>
-	<authorUrl>http://easylogic.gr</authorUrl>
+	<authorUrl>https://easylogic.gr</authorUrl>
 	<version>3.0.0</version>
 	<!-- The Alfa Commerce lines this build is made for: the line it ships with. -->
 	<alfacore min="3.0" max="3.0"/>
