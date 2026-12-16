@@ -85,9 +85,12 @@
  * NOTHING HERE TOUCHES A MERCHANT ROW. The suite runs whole on tables of its
  * own (harness IsolatedRun, word zole): the shop's configuration and catalogue
  * under the run's prefix with their rows, people's and orders' data empty. Every
- * product, field, combination, price, discount, series, order and line is the
- * run's, created below, and so is the blocked, passwordless account each
- * cold-pricing drive is run under; the run's tables are dropped at its end. The
+ * category, product, field, combination, price, discount, series, order and line
+ * is the run's, created below, and so is the blocked, passwordless account each
+ * cold-pricing drive is run under; the run's tables are dropped at its end. It
+ * asks nothing of the shop's catalogue, so it runs whole on a shop that holds no
+ * category and no product, and the run's default currency counts two decimals,
+ * the scale the arms state their amounts at, whatever the shop's counts. The
  * status is the run's own too (harness/OwnStatuses.php), and the staff verbs act
  * as the run's own Super User (harness/OwnShop.php). The status notifies nobody
  * and the series is this run's, so no mail is sent and no real document number
@@ -126,6 +129,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
@@ -363,9 +367,9 @@ $created = [
 ];
 
 // ── the translation tables the fixtures write names into ─────────────────────
-$langTables = ['items' => [], 'combos' => [], 'fields' => [], 'values' => []];
+$langTables = ['categories' => [], 'items' => [], 'combos' => [], 'fields' => [], 'values' => []];
 
-foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item%'")->loadColumn() ?: [] as $table) {
+foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_%'")->loadColumn() ?: [] as $table) {
     if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', (string) $table)) {
         continue;
     }
@@ -376,7 +380,9 @@ foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item%'")->loadColumn() ?: [
         continue;
     }
 
-    if (\in_array('id_item', $columns, true) && str_starts_with((string) $table, $p . 'alfa_items_')) {
+    if (\in_array('id_category', $columns, true) && str_starts_with((string) $table, $p . 'alfa_categories_')) {
+        $langTables['categories'][] = (string) $table;
+    } elseif (\in_array('id_item', $columns, true) && str_starts_with((string) $table, $p . 'alfa_items_')) {
         $langTables['items'][] = (string) $table;
     } elseif (\in_array('id_item_combination', $columns, true)) {
         $langTables['combos'][] = (string) $table;
@@ -442,6 +448,9 @@ $snapshot = static fn (int $lineId): array => (array) ($other->setQuery(
        FROM `{$p}alfa_order_item_fields` WHERE id_order_item = " . $lineId . ' ORDER BY id',
 )->loadAssocList() ?: []);
 
+// The arms state their amounts in minor units of two decimals: the run's default currency, the shop's row in the run's
+// own table, counts two, whatever the shop's counts.
+OwnRows::update($db, 'alfa_currencies', ['decimal_place' => 2], ['number' => (int) \Joomla\CMS\Component\ComponentHelper::getParams('com_alfa')->get('default_currency', 978)]);
 $currency = Currency::getDefault();
 $minor = static fn ($value): int => Money::of((float) $value, $currency)->getMinorUnits();
 
@@ -482,15 +491,6 @@ $superId = OwnShop::superUser($db, 'order-line-edit');
 $shopReader = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $shopReader, prefix: $sitePrefix);
 $censusBefore = $census();
-
-$servedCategory = (int) $db->setQuery(
-    "SELECT i.id_category_default FROM `{$p}alfa_items` i
-      WHERE i.state = 1 AND i.id_category_default > 0
-        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id AND pr.state = 1)
-      ORDER BY i.id ASC",
-    0,
-    1,
-)->loadResult();
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 
@@ -727,12 +727,6 @@ $coldPricing = static function (int $orderId, callable $run) use ($db, $p, $tag,
 };
 
 try {
-    if ($superId <= 0 || $servedCategory <= 0 || $currency->getDecimalPlaces() !== 2) {
-        $skipped('the whole suite', 'this install lacks a Super User, a served category, or a two-decimal default currency');
-
-        throw new \RuntimeException('preconditions');
-    }
-
     $now = gmdate('Y-m-d H:i:s');
 
     // ══ FIXTURES ═════════════════════════════════════════════════════════════
@@ -742,13 +736,27 @@ try {
     // converges holds, and nothing is physically deducted.
     $statusId = OwnStatuses::make($db, 'order-line-edit reserving ' . $tag, ['stock_operation' => 1, 'ordering' => 9000]);
 
-    $category = (object) [
-        'parent_id' => 0, 'meta_data' => '{}', 'layouts' => '{}', 'list_options' => '{}',
-        'state' => 0, 'created_by' => 0, 'modified' => $now, 'modified_by' => 0, 'ordering' => 0,
-    ];
-    $db->insertObject('#__alfa_categories', $category, 'id');
-    $created['categories'][] = FixtureIds::id('alfa_categories', (int) $category->id);
-    $fixtureCategory = (int) $category->id;
+    /** A category of this run's own, published or not, named in every language. */
+    $makeCategory = static function (string $key, int $state) use ($db, $tag, $now, $langTables, &$created): int {
+        $category = (object) [
+            'parent_id' => 0, 'meta_data' => '{}', 'layouts' => '{}', 'list_options' => '{}',
+            'state' => $state, 'created_by' => 0, 'modified' => $now, 'modified_by' => 0, 'ordering' => 0,
+        ];
+        $db->insertObject('#__alfa_categories', $category, 'id');
+        $categoryId = (int) $category->id;
+        $created['categories'][] = FixtureIds::id('alfa_categories', $categoryId);
+
+        foreach ($langTables['categories'] as $table) {
+            $name = (object) ['id_category' => $categoryId, 'name' => 'Category ' . $key . ' ' . $tag, 'alias' => strtolower($tag . '-' . $key)];
+            $db->insertObject($table, $name);
+        }
+
+        return $categoryId;
+    };
+
+    // The category the run's products are in, and an unpublished one the run's discount is scoped to.
+    $servedCategory = $makeCategory('SERVED', 1);
+    $fixtureCategory = $makeCategory('SCOPE', 0);
 
     /** A product of this run's own, named in every language. */
     $makeItem = static function (string $key, int $manageStock, array $categories) use ($db, $servedCategory, $tag, $now, $langTables, &$created): int {
@@ -6360,11 +6368,9 @@ try {
             ],
         ]);
 } catch (\Throwable $unexpected) {
-    if ($unexpected->getMessage() !== 'preconditions') {
-        $fail++;
-        echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),
-            "\n       at ", $unexpected->getFile(), ':', $unexpected->getLine(), "\n";
-    }
+    $fail++;
+    echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),
+        "\n       at ", $unexpected->getFile(), ':', $unexpected->getLine(), "\n";
 } finally {
     $app->loadIdentity(new User(0));
 }
