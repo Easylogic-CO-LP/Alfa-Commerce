@@ -25,6 +25,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Menu\AbstractMenu;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\QueryInterface;
 use RuntimeException;
 
 /**
@@ -285,12 +286,11 @@ class Router extends RouterView
     }
 
     /**
-     * Get the category ID from a URL segment
+     * The category a segment names in the category the path has reached: by its alias, else by its number, as the link
+     * of one with no alias has it. A number that is a product's alias there names the product, so it is no category.
      *
-     * Resolves category alias to ID, verifying parent-child relationship
-     *
-     * @param string $segment The alias of the category
-     * @param array $query An associative array of URL arguments
+     * @param string $segment The alias of the category, or its number.
+     * @param array $query An associative array of URL arguments; category_id is the category the path has reached.
      *
      * @return int|false Category ID, or false if not found (the router rules stop on a false segment)
      *
@@ -298,48 +298,43 @@ class Router extends RouterView
      */
     public function getItemsId($segment, $query)
     {
-        // Numeric-slug fallback: the builder emits a bare id when a row
-        // has no translated alias; resolve it directly.
-        if (is_numeric($segment)) {
-            $exists = (int) $this->db->setQuery(
-                $this->db->getQuery(true)
-                    ->select('1')->from($this->db->quoteName('#__alfa_categories'))
-                    ->where($this->db->quoteName('id') . ' = ' . (int) $segment)
-                    ->setLimit(1),
-            )->loadResult();
-
-            if ($exists) {
-                return (int) $segment;
-            }
-        }
-
+        $parentId = (int) ($query['category_id'] ?? 0);
         $dbquery = $this->db->getQuery(true)
-            ->select($this->db->quoteName('a.id'))
+            ->select($this->db->quoteName(['a.id', 'a.parent_id']))
             ->from($this->db->quoteName('#__alfa_categories', 'a'));
 
-        // Resolve the alias in the active language (current -> default) from the
-        // per-language tables. HAVING filters on the resulting alias expression.
-        MultilingualHelper::addMultilingualJoinToQuery(
-            query:             $dbquery,
-            mainAlias:         'a',
-            mainPrimaryColumn: 'id',
-            langTableBase:     '#__alfa_categories',
-            langPrimaryColumn: 'id_category',
-            fields:            ['alias'],
-        );
-
-        $dbquery->having($this->db->quoteName('alias') . ' = ' . $this->db->quote($segment));
-
-        // Verify this segment is actually a child of the parent to prevent infinite nesting
-        if (!empty($query['category_id'])) {
-            $dbquery->where($this->db->quoteName('a.parent_id') . ' = ' . (int) $query['category_id']);
+        if ($parentId > 0) {
+            // Verify this segment is actually a child of the parent to prevent infinite nesting
+            $dbquery->where($this->db->quoteName('a.parent_id') . ' = ' . $parentId);
+        } else {
+            // At the top a category of any level is found, one of the top level first: an alias is unique in its
+            // parent alone.
+            $dbquery->order($this->db->quoteName('a.parent_id') . ' ASC');
         }
 
-        $this->db->setQuery($dbquery);
-        $result = $this->db->loadResult();
+        $this->whereNamed(query: $dbquery, table: '#__alfa_categories', key: 'id_category', segment: $segment);
+        $category = $this->db->setQuery($dbquery)->loadObject();
 
-        // False when no matching child category is found, as Joomla's own category lookup answers
-        return $result ? (int) $result : false;
+        if (!is_numeric($segment)) {
+            // False when no matching child category is found, as Joomla's own category lookup answers
+            return $category === null ? false : (int) $category->id;
+        }
+
+        $here = $category !== null && (int) $category->parent_id === $parentId;
+
+        if ($here && $category->alias !== '') {
+            return (int) $category->id;
+        }
+
+        $product = $this->itemNamed(segment: $segment, categoryId: $here ? $parentId : 0);
+
+        if ($product !== null && $product->alias !== '') {
+            return false;
+        }
+
+        return $here
+            ? (int) $category->id
+            : ($this->idByNumber(table: '#__alfa_categories', segment: $segment) ?: (int) $category?->id ?: false);
     }
 
     /**
@@ -389,9 +384,7 @@ class Router extends RouterView
     }
 
     /**
-     * Get the item ID from a URL segment
-     *
-     * Resolves item alias or numeric ID to database ID
+     * The product a segment names: by its alias, else by its number, as the link of one with no alias has it.
      *
      * @param string $segment Segment of the item to retrieve the ID for
      * @param array $query The request that is parsed right now
@@ -402,80 +395,54 @@ class Router extends RouterView
      */
     public function getItemId($segment, $query)
     {
-        // Numeric-slug fallback: the builder emits a bare id when a row
-        // has no translated alias; resolve it directly.
-        if (is_numeric($segment)) {
-            $exists = (int) $this->db->setQuery(
-                $this->db->getQuery(true)
-                    ->select('1')->from($this->db->quoteName('#__alfa_items'))
-                    ->where($this->db->quoteName('id') . ' = ' . (int) $segment)
-                    ->setLimit(1),
-            )->loadResult();
+        $categoryId = (int) ($query['category_id'] ?? 0);
 
-            if ($exists) {
-                return (int) $segment;
-            }
-        }
-
-        if (!empty($query['category_id'])) {
+        if ($categoryId > 0) {
             // Explicitly set so it exists downstream even on SEF URLs.
             $this->app->getInput()->set('category_id', $query['category_id']);
 
-            // Prefer the item within the path's category SUBTREE: its own category
-            // OR any descendant. A subcategory item is routinely listed on a parent
-            // category's page (include_subcategories), so its URL can carry the
-            // parent's path (e.g. /test/test2 for an item that lives in /test/testsub).
-            // Matching only the DIRECT category 404s such links.
-            $catId = (int) $query['category_id'];
-            $catIds = array_map('intval', array_merge([$catId], CategoryHelper::getDescendantIds($catId)));
+            $product = $this->itemNamed(segment: $segment, categoryId: $categoryId);
 
-            $scoped = $this->buildItemAliasQuery($segment)
-                ->join('INNER', $this->db->quoteName('#__alfa_items_categories', 'ic') . ' ON ic.item_id = i.id')
-                ->whereIn('ic.category_id', $catIds);
-
-            $result = $this->db->setQuery($scoped)->loadResult();
-
-            if ($result) {
-                return (int) $result;
+            if ($product !== null) {
+                return (int) $product->id;
             }
 
             // Fall through: a valid item alias must never 404 just because the URL
             // used an unrelated category path.
         }
 
-        $result = $this->db->setQuery($this->buildItemAliasQuery($segment))->loadResult();
-
-        return (int) $result;
+        return (int) $this->itemNamed(segment: $segment)?->id ?: $this->idByNumber(table: '#__alfa_items', segment: $segment);
     }
 
     /**
-     * Build the base query that resolves an item by its active-language alias
-     * (current -> default), shared by the scoped and alias-only lookups.
+     * The product a segment names as the links do ({@see self::whereNamed()}), in a category's SUBTREE or in the whole
+     * shop.
      *
-     * @param string $segment The item alias from the URL.
+     * The subtree, the category OR any descendant: a subcategory item is routinely listed on a parent category's page
+     * (include_subcategories), so its URL can carry the parent's path (e.g. /test/test2 for an item that lives in
+     * /test/testsub). Matching only the DIRECT category 404s such links.
      *
-     * @return \Joomla\Database\QueryInterface
+     * @param string $segment The segment.
+     * @param int $categoryId The category, 0 for the whole shop.
      *
-     * @since  2.0.0
+     * @return object|null Its id and its alias, '' for one with none.
+     *
+     * @since  3.0.0
      */
-    private function buildItemAliasQuery(string $segment)
+    private function itemNamed(string $segment, int $categoryId = 0): ?object
     {
         $dbquery = $this->db->getQuery(true)
-            ->select('i.id')
+            ->select($this->db->quoteName('i.id'))
             ->from($this->db->quoteName('#__alfa_items', 'i'));
 
-        MultilingualHelper::addMultilingualJoinToQuery(
-            query:             $dbquery,
-            mainAlias:         'i',
-            mainPrimaryColumn: 'id',
-            langTableBase:     '#__alfa_items',
-            langPrimaryColumn: 'id_item',
-            fields:            ['alias'],
-        );
+        if ($categoryId > 0) {
+            $dbquery->join('INNER', $this->db->quoteName('#__alfa_items_categories', 'ic') . ' ON ic.item_id = i.id')
+                ->whereIn('ic.category_id', array_map('intval', array_merge([$categoryId], CategoryHelper::getDescendantIds($categoryId))));
+        }
 
-        $dbquery->having($this->db->quoteName('alias') . ' = ' . $this->db->quote($segment));
+        $this->whereNamed(query: $dbquery, table: '#__alfa_items', key: 'id_item', segment: $segment, mainAlias: 'i');
 
-        return $dbquery;
+        return $this->db->setQuery($dbquery)->loadObject();
     }
 
     /**
@@ -524,9 +491,7 @@ class Router extends RouterView
     }
 
     /**
-     * Get the manufacturer ID from a URL segment
-     *
-     * Resolves manufacturer alias or numeric ID to database ID
+     * The manufacturer a segment names: by its alias, else by its number, as the link of one with no alias has it.
      *
      * @param string $segment Segment of the manufacturer to retrieve the ID for
      * @param array $query The request that is parsed right now
@@ -537,40 +502,77 @@ class Router extends RouterView
      */
     public function getManufacturerId($segment, $query)
     {
-        // Numeric-slug fallback: the builder emits a bare id when a row
-        // has no translated alias; resolve it directly.
-        if (is_numeric($segment)) {
-            $exists = (int) $this->db->setQuery(
-                $this->db->getQuery(true)
-                    ->select('1')->from($this->db->quoteName('#__alfa_manufacturers'))
-                    ->where($this->db->quoteName('id') . ' = ' . (int) $segment)
-                    ->setLimit(1),
-            )->loadResult();
-
-            if ($exists) {
-                return (int) $segment;
-            }
-        }
-
         $dbquery = $this->db->getQuery(true)
             ->select($this->db->quoteName('a.id'))
             ->from($this->db->quoteName('#__alfa_manufacturers', 'a'));
 
-        // Resolve the alias in the active language (current -> default); HAVING
-        // filters on the resulting alias expression.
+        $this->whereNamed(query: $dbquery, table: '#__alfa_manufacturers', key: 'id_manufacturer', segment: $segment);
+
+        return (int) $this->db->setQuery($dbquery)->loadResult() ?: $this->idByNumber(table: '#__alfa_manufacturers', segment: $segment);
+    }
+
+    /**
+     * Keep the records a segment names as their own links do: by the alias in the page's language, else the default
+     * one's, or by the number of a record with none. An alias may be a number too: the record whose alias it is goes
+     * before the one whose number it is.
+     *
+     * @param QueryInterface $query The query, with the records' table in it; the alias is added to what it selects.
+     * @param string $table The records' table.
+     * @param string $key The records' column in their language tables.
+     * @param string $segment The segment.
+     * @param string $mainAlias The records' table's name in the query.
+     *
+     * @since  3.0.0
+     */
+    private function whereNamed(QueryInterface $query, string $table, string $key, string $segment, string $mainAlias = 'a'): void
+    {
         MultilingualHelper::addMultilingualJoinToQuery(
-            query:             $dbquery,
-            mainAlias:         'a',
+            query:             $query,
+            mainAlias:         $mainAlias,
             mainPrimaryColumn: 'id',
-            langTableBase:     '#__alfa_manufacturers',
-            langPrimaryColumn: 'id_manufacturer',
+            langTableBase:     $table,
+            langPrimaryColumn: $key,
             fields:            ['alias'],
         );
 
-        $dbquery->having($this->db->quoteName('alias') . ' = ' . $this->db->quote($segment));
-        $this->db->setQuery($dbquery);
+        // The alias is an expression, so it is compared in HAVING.
+        $alias = $this->db->quoteName('alias');
+        $named = $alias . ' = ' . $this->db->quote($segment);
 
-        return (int) $this->db->loadResult();
+        if (!is_numeric($segment)) {
+            $query->having($named);
+
+            return;
+        }
+
+        // The alias found goes before the empty one.
+        $query->having('(' . $named . ' OR (' . $alias . " = '' AND " . $this->db->quoteName($mainAlias . '.id') . ' = ' . (int) $segment . '))')
+            ->order($alias . ' DESC');
+    }
+
+    /**
+     * The record whose number a segment is, whatever its alias: an address kept from when it had none, or written by
+     * hand. Asked once no record is named by the segment.
+     *
+     * @param string $table The records' table.
+     * @param string $segment The segment.
+     *
+     * @return int Its id, 0 when the segment is no number or no record has it.
+     *
+     * @since  3.0.0
+     */
+    private function idByNumber(string $table, string $segment): int
+    {
+        if (!is_numeric($segment)) {
+            return 0;
+        }
+
+        return (int) $this->db->setQuery(
+            $this->db->getQuery(true)
+                ->select($this->db->quoteName('id'))
+                ->from($this->db->quoteName($table))
+                ->where($this->db->quoteName('id') . ' = ' . (int) $segment),
+        )->loadResult();
     }
 
     /**
