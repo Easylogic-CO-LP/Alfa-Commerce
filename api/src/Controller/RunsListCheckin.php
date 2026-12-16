@@ -20,17 +20,18 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
- * A list's Check-in over the REST API, the one check-in of every resource whose list has one (ApiListActions): the
- * records left checked out by someone, their edit locks released by the resource's model's checkin(), the one the
- * list's Check-in button runs (AlfaAdminModel::checkin()).
+ * A list's Unlock over the REST API, the one check-in of every resource whose list has one (ApiListActions): the
+ * records left checked out by someone, their edit locks released by the method the list's Unlock button runs
+ * (AlfaAdminModel::unlock()).
  *
  * POST v1/alfa/<resource>/checkin takes the ticked records as JSON, {"cid": [12, 14]}. The task asks the resource's
- * Edit permission, as the list shows its Check-in button ({@see HasApiGuards::taskActions()}); a record locked by
+ * Edit permission, as the list shows its Unlock button ({@see HasApiGuards::taskActions()}); a record locked by
  * someone else is released only for a user who may use Global Check-in, as on the list. The answer is 200 with
- * meta.checkin (the records named and how many of them were locked and are released now) and meta.message, the
- * list's sentence; an id that is not one answers 422 at its pointer, a record that does not exist 422 at its pointer,
- * nothing released; a check-in the model refuses (a record locked by someone else) answers 409 with the list's
- * sentence. Uses {@see AnswersFromServices} and {@see RunsListBatch::listRecords()}.
+ * meta.checkin (the records named, how many of them were locked and are released now, and the ones another user keeps
+ * locked) and meta.message, the list's sentence; an id that is not one answers 422 at its pointer, a record that does
+ * not exist 422 at its pointer, nothing released; when nothing was released and something stood in the way (every
+ * locked record is another user's) it answers 409 with the list's sentence. Uses {@see AnswersFromServices} and
+ * {@see RunsListBatch::listRecords()}.
  *
  * @since  3.0.0
  */
@@ -41,7 +42,7 @@ trait RunsListCheckin
      *
      * @return static
      *
-     * @throws ResourceNotFound When the resource's list has no Check-in (404).
+     * @throws ResourceNotFound When the resource's list has no Unlock (404).
      *
      * @since  3.0.0
      */
@@ -65,25 +66,20 @@ trait RunsListCheckin
             return $this->refuse(refusals: $refusals);
         }
 
-        $told = \count($this->app->getMessageQueue());
-        $released = $model->checkin($ids);
+        $unlock = $model->unlock(ids: $ids);
+        $said = self::plain(text: $unlock->sentence(textPrefix: $this->listTextPrefix()));
 
-        if ($released === false) {
+        if ($unlock->failed()) {
             $error = $model->getError(null, false);
 
-            if ($error instanceof RefusedException) {
-                return $this->refuse(refusals: [$error->refusal]);
-            }
-
-            // The model's error, else the refusal it queued as its list shows one.
-            $said = self::listRefusal(error: $error, otherwise: $this->queuedRefusal(told: $told));
-
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: Text::sprintf('JLIB_APPLICATION_ERROR_CHECKIN_FAILED', $said), status: Refusal::CONFLICT)]);
+            return $this->refuse(refusals: [$error instanceof RefusedException
+                ? $error->refusal
+                : new Refusal(code: 'refused', sentence: $said, status: Refusal::CONFLICT)]);
         }
 
         $document = $this->app->getDocument();
-        $document->addMeta('checkin', ['cid' => array_values(array_unique($ids)), 'checked_in' => (int) $released]);
-        $document->addMeta('message', Text::plural('COM_ALFA_N_ITEMS_CHECKED_IN', (int) $released));
+        $document->addMeta('checkin', ['cid' => array_values(array_unique($ids)), 'checked_in' => $unlock->released, 'kept' => $unlock->held]);
+        $document->addMeta('message', $said);
 
         if ($warnings !== []) {
             $document->addMeta('warnings', $warnings);
@@ -92,6 +88,16 @@ trait RunsListCheckin
         $this->app->setHeader('status', '200', true);
 
         return $this;
+    }
+
+    /**
+     * The prefix of the list's messages, its controller's text_prefix in the administrator.
+     *
+     * @since  3.0.0
+     */
+    protected function listTextPrefix(): string
+    {
+        return 'COM_ALFA';
     }
 
     /**

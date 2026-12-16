@@ -11,24 +11,23 @@ namespace Alfa\Component\Alfa\Administrator\Controller\Traits;
 
 \defined('_JEXEC') or die;
 
-use Joomla\CMS\Language\Text;
-
 /**
  * The Unlock of a list ({@see \Alfa\Component\Alfa\Administrator\Toolbar\ListActions::unlock()} and the lock of a row):
- * Joomla's check-in task, with a refusal in the button's own words. Joomla's says that the check-in failed, and a
- * language pack may call that a restore.
+ * Joomla's check-in task, answered in the button's own words. Joomla's speak of a check-in, and a language pack may
+ * call that a restore.
  *
- * Used by a list controller (an AdminController) whose getModel() answers the record model.
+ * Used by a list controller (an AdminController) whose getModel() answers the record model (AlfaAdminModel).
  *
  * @since  3.0.0
  */
 trait UnlocksRows
 {
     /**
-     * Release the edit locks of the selected records and say how many, or why not: a POST or the row's own button, with
+     * Release the edit locks of the selected records and say how many were released, how many another user keeps, or
+     * why none was ({@see \Alfa\Component\Alfa\Administrator\Service\ListUnlock}): a POST or the row's own button, with
      * the form token. The record model asks the permission and whose lock it is.
      *
-     * @return bool Whether they were released.
+     * @return bool False when nothing was unlocked and something stood in the way.
      *
      * @since  3.0.0
      */
@@ -36,25 +35,13 @@ trait UnlocksRows
     {
         $this->checkToken();
 
-        $ids = array_filter((array) $this->input->get('cid', [], 'int'));
-        $model = $this->getModel();
+        $unlock = $this->getModel()->unlock(ids: array_values(array_filter((array) $this->input->get('cid', [], 'int'))));
+        $this->setRedirect($this->getRedirectUrlToList(), $unlock->sentence(textPrefix: $this->text_prefix), match (true) {
+            $unlock->complete() => 'message',
+            $unlock->failed() => 'error',
+            default => 'warning',
+        });
 
-        if ($model->checkin($ids) === false) {
-            $reason = (string) $model->getError();
-            $this->setRedirect(
-                $this->getRedirectUrlToList(),
-                // Joomla's sentence for a lock somebody else holds speaks of a check-in too.
-                $reason === Text::_('JLIB_APPLICATION_ERROR_CHECKIN_USER_MISMATCH')
-                    ? Text::_('COM_ALFA_UNLOCK_HELD_BY_ANOTHER')
-                    : Text::sprintf('COM_ALFA_UNLOCK_FAILED', $reason),
-                'error',
-            );
-
-            return false;
-        }
-
-        $this->setRedirect($this->getRedirectUrlToList(), Text::plural($this->text_prefix . '_N_ITEMS_CHECKED_IN', \count($ids)));
-
-        return true;
+        return !$unlock->failed();
     }
 }

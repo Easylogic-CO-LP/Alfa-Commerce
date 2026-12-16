@@ -33,6 +33,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
+use Alfa\Component\Alfa\Administrator\Service\ListUnlock;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
@@ -514,20 +515,73 @@ abstract class AlfaAdminModel extends AdminModel
      */
     public function checkin($pks = [])
     {
-        $user = $this->getCurrentUser();
         $keys = array_values(array_map('intval', (array) $pks));
 
-        if (array_filter($keys) === []) {
-            return parent::checkin($pks);
+        return array_filter($keys) === [] || $this->mayUnlock(ids: $keys) ? parent::checkin($pks) : false;
+    }
+
+    /**
+     * Unlock the selected records of a list, as its Unlock button and the REST API's check-in do, by the rules of
+     * {@see self::checkin()}: refused whole for a user without the permission and for an id that is no record. A record
+     * another user has open stays locked, unless this user may use Global Check-in, and the ones after it are still
+     * released.
+     *
+     * @param list<int> $ids The records.
+     *
+     * @return ListUnlock How many were released, which another user keeps, and why it stopped; a refusal at its place
+     *                    in the selection is the model's error too (a RefusedException).
+     *
+     * @since  3.0.0
+     */
+    public function unlock(array $ids): ListUnlock
+    {
+        $ids = array_values(array_unique($ids));
+
+        if ($ids !== [] && !$this->mayUnlock(ids: $ids)) {
+            return new ListUnlock(refused: (string) $this->getError());
         }
 
-        if (!AlfaHelper::mayReleaseLocks(section: $this->alfaEntity, user: $user)) {
+        $released = 0;
+        $held = [];
+
+        foreach ($ids as $id) {
+            $done = parent::checkin([$id]);
+
+            if ($done !== false) {
+                $released += (int) $done;
+
+                continue;
+            }
+
+            $holder = $this->listValues(ids: [$id], column: 'checked_out')[$id] ?? 0;
+
+            if (AlfaHelper::canCheckin(section: $this->alfaEntity, holder: $holder, user: $this->getCurrentUser())) {
+                return new ListUnlock(released: $released, held: $held, refused: (string) $this->getError() ?: Text::_('JERROR_AN_ERROR_HAS_OCCURRED'));
+            }
+
+            $held[] = $id;
+        }
+
+        return new ListUnlock(released: $released, held: $held);
+    }
+
+    /**
+     * Whether this user may release locks of the entity and every id is a record of it; the refusal is the model's
+     * error.
+     *
+     * @param list<int> $ids The records.
+     *
+     * @since  3.0.0
+     */
+    private function mayUnlock(array $ids): bool
+    {
+        if (!AlfaHelper::mayReleaseLocks(section: $this->alfaEntity, user: $this->getCurrentUser())) {
             $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
 
             return false;
         }
 
-        [, $refusals] = $this->judgeSelection(records: $keys);
+        [, $refusals] = $this->judgeSelection(records: $ids);
 
         if ($refusals !== []) {
             $this->setError(RefusedException::ofModel(refusal: $refusals[0]));
@@ -535,7 +589,7 @@ abstract class AlfaAdminModel extends AdminModel
             return false;
         }
 
-        return parent::checkin($pks);
+        return true;
     }
 
     /**

@@ -144,6 +144,16 @@ class OrdersController extends ApiController
     }
 
     /**
+     * The Orders list's messages speak of orders.
+     *
+     * @since  3.0.0
+     */
+    protected function listTextPrefix(): string
+    {
+        return 'COM_ALFA_ORDERS';
+    }
+
+    /**
      * Orders list view amended to add filtering of data
      *
      * Each filter goes onto the model state under the name the orders screen's filter form gives it, and the list
