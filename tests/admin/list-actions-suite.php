@@ -214,11 +214,12 @@ $queries['the cart product window'] = $alfa . 'cart&tmpl=component&layout=builde
 
 /**
  * The buttons of a page's toolbar, by the task each posts: its word, its icon, whether it waits for a ticked row, and
- * what a Delete's popup says.
+ * what a Delete's popup says. A page that was not drawn may be empty, and has none.
  */
-$buttonsOf = static function (string $address): array {
+$buttonsOf = static function (string $file): array {
+    $markup = (string) file_get_contents($file);
     $page = new DOMDocument();
-    $page->loadHTML((string) file_get_contents($address), LIBXML_NOERROR);
+    $markup === '' || $page->loadHTML($markup, LIBXML_NOERROR);
     $found = [];
 
     foreach ($page->getElementsByTagName('joomla-toolbar-button') as $element) {
@@ -249,8 +250,8 @@ $buttonsOf = static function (string $address): array {
 };
 
 /** The tasks on ticked rows that a list's page offers, in its toolbar or on a row: labels.unpublish is unpublish. */
-$tasksOf = static function (string $address, string $list): array {
-    preg_match_all('/\b' . $list . '\.(publish|unpublish|archive|trash|delete|checkin|featured|unfeatured)\b/', (string) file_get_contents($address), $found);
+$tasksOf = static function (string $file, string $list): array {
+    preg_match_all('/\b' . $list . '\.(publish|unpublish|archive|trash|delete|checkin|featured|unfeatured)\b/', (string) file_get_contents($file), $found);
 
     return array_values(array_unique($found[1]));
 };
@@ -263,7 +264,7 @@ $broken = [];
 foreach ($languages as $language) {
     foreach ($pages->make(queries: $language === 'en-GB' ? $queries : array_filter($queries, static fn (string $name): bool => \in_array(strtok($name, ' '), LOCKING, true), ARRAY_FILTER_USE_KEY), language: $language) as $name => $page) {
         $page['problem'] === '' || $broken[] = $language . ' ' . $name . ': ' . $page['problem'];
-        $drawn[$language][$name] = ['address' => $page['address'], 'buttons' => $buttonsOf($page['address']), 'tasks' => $tasksOf($page['address'], strtok($name, ' '))];
+        $drawn[$language][$name] = ['address' => $page['address'], 'buttons' => $buttonsOf($page['file']), 'tasks' => $tasksOf($page['file'], strtok($name, ' '))];
     }
 }
 
@@ -338,7 +339,7 @@ $check('[LA3] ★ the orders\' Delete asks the server first', $popups['orders.de
 $db->setQuery("UPDATE `#__extensions` SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_full_deletion', '0') WHERE type = 'component' AND element = 'com_alfa'")->execute();
 $kept = $pages->make(queries: ['items trash' => $queries['items trash']], language: 'en-GB')['items trash'];
 $db->setQuery("UPDATE `#__extensions` SET params = JSON_REMOVE(params, '$.media_full_deletion') WHERE type = 'component' AND element = 'com_alfa'")->execute();
-$check('[LA3] ★ the products\' popup with Complete Media Deletion off: the files of their images stay on the server', $buttonsOf($kept['address'])['items.delete']['popup']['says'] ?? null, [
+$check('[LA3] ★ the products\' popup with Complete Media Deletion off: the files of their images stay on the server', $buttonsOf($kept['file'])['items.delete']['popup']['says'] ?? null, [
     'Their variants, prices, texts and downloadable files go with them, and the carts that hold them lose them. The files of their images stay on the server. A product that was sold on an order is not deleted: it is archived.', $undone,
 ]);
 

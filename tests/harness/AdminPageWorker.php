@@ -11,7 +11,8 @@
  * and the record the address names held for editing, as the edit task holds it before it sends the browser to the form.
  * The request arrives in the environment: ALFA_ADMIN_PAGE_QUERY, ALFA_ADMIN_PAGE_USER, ALFA_ADMIN_PAGE_LANGUAGE,
  * ALFA_ADMIN_PAGE_ROWS, the rows a list shows on a page, and ALFA_ADMIN_PAGE_SITE, the address the page is served at:
- * the last two are list_limit and live_site in this process's memory only.
+ * the last two are list_limit and live_site in this process's memory only, and Force HTTPS is off in it: the page is
+ * served over http on this machine, and a site that forces HTTPS would send every page on to https, with nothing in it.
  *
  * A suite on a run of its own tables (harness/IsolatedRun.php) hands its run down: the page reads the run's tables,
  * under the run's guard, and states the run's prefix in its answer. No mail and no webhook's request leaves the process
@@ -84,6 +85,7 @@ use Joomla\Session\SessionInterface;
 $container = Factory::getContainer();
 $container->get('config')->set('live_site', $site);
 $container->get('config')->set('list_limit', (int) getenv('ALFA_ADMIN_PAGE_ROWS'));
+$container->get('config')->set('force_ssl', 0);
 
 // Before any class of the product, then the run's tables before anything reads the database, then the mailer.
 require_once __DIR__ . '/OutboundOff.php';
