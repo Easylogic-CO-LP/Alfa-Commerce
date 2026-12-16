@@ -62,6 +62,7 @@
 
 require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -293,6 +294,7 @@ try {
     $db->insertObject('#__alfa_outbound_consumers', $hook, 'id');
     $hookId = (int) $hook->id;
     $status = $count("SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$plain}");
+    $moved = OwnStatuses::make($db, $run . ' moved');
     $k->check('[SF0] the fixtures of the buttons: a task held, a file to download, a webhook, the order\'s status', [$held > 0, $download > 0, $hookId > 0, $status > 0], [true, true, true, true]);
 
     // What a shop in use holds beside the run's records: a category under another, a field's settings on another
@@ -400,8 +402,7 @@ try {
         'a parcel changed, the order\'s method' => ['PATCH', "{$parcels}/{$spare}", ['id_shipment_method' => $newCarrier], 'alfa_orders', "id_shipment_method <> {$newCarrier}", $notSaved, null],
         'a parcel removed, the order\'s method' => ['DELETE', "{$parcels}/{$spare}", null, 'alfa_orders', "id_shipment_method <> {$carrier}", $notSaved, 200],
         'a parcel shipped by its action' => ['POST', "{$parcels}/{$parcel}/actions/mark_shipped", ['once' => $run . '-ship'], 'alfa_order_shipments', $onPaying . "status <> 'shipped'", $notFinished, null],
-        'an order moved to another status' => ['POST', "v1/alfa/orders/{$paying}/status", ['id_order_status' => $count("SELECT MAX(id) FROM `{$p}alfa_orders_statuses` WHERE id <> {$status}"), 'silent' => true],
-            'alfa_orders', "id_payment_method <> {$otherMethod} OR id_order_status = {$status}", $notSaved, null],
+        'an order moved to another status' => ['POST', "v1/alfa/orders/{$paying}/status", ['id_order_status' => $moved, 'silent' => true], 'alfa_orders', "id_order_status <> {$moved}", $notSaved, null],
         'a coupon added to an order' => ['POST', "v1/alfa/orders/{$paying}/coupons", ['code' => $run], 'alfa_cart_rules', '', $notSaved, null],
         'a step of the setup fixed' => ['POST', 'v1/alfa/setup/provision', ['check' => 'storefront.menu'], 'menu_types', "menutype <> 'alfa-storefront'", $notFinished, null],
         'a check of the Dashboard started' => ['POST', 'v1/alfa/dashboard/tiles/core.com_alfa:stock/recheck', null, 'alfa_tasks', "handler <> 'stock.audit'", 'COM_ALFA_DASHBOARD_RECHECK_FAILED', 202],

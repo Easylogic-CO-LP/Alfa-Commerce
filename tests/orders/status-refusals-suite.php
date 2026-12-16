@@ -168,8 +168,16 @@ $told = static function (callable $work) use ($app): array {
 
     return [$answer, array_map(static fn (array $one): string => $one['type'] . ': ' . $one['message'], $app->getMessageQueue(true))];
 };
+/** A save of the order model: its answer, the model's error, which the form and the list print, and what it queued. */
+$saves = static function (array $data) use ($told, $model): array {
+    $orders = $model();
+    [$saved, $messages] = $told(static fn (): bool => (bool) $orders->save($data));
+    $error = (string) $orders->getError();
+
+    return [$saved, $error !== '' ? ['error: ' . $error, ...$messages] : $messages];
+};
 /** One status asked of an order as the order form and the orders list save it. */
-$save = static fn (int $order, int $status): array => $told(static fn (): bool => (bool) $model()->save($model()->prefillData($order, ['id_order_status' => $status])));
+$save = static fn (int $order, int $status): array => $saves($model()->prefillData($order, ['id_order_status' => $status]));
 /** The order's entries of one event, newest first. */
 $entries = static fn (int $order, string $event): array => $db->setQuery(
     "SELECT * FROM `{$p}alfa_order_activity_log` WHERE id_order = {$order} AND event = " . $db->quote($event) . ' ORDER BY id DESC',
@@ -230,7 +238,7 @@ try {
     $held = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders`")->loadResult();
     $before = $held();
     $check('[R3] ★ an order created on the order form in a status that requires payment: refused with that reason, and no order is made (over REST: order-one-call-rest-suite OC22)', [
-        $told(static fn (): bool => (bool) $model()->save(['id' => 0, 'id_order_status' => $paid])), $held() - $before,
+        $saves(['id' => 0, 'id_order_status' => $paid]), $held() - $before,
     ], [[false, ['error: ' . $html('The order was not saved: ' . $unpaidNew . '.')]], 0]);
     $check('[R3] a status is a valid target by the same rule', array_map(Transition::isValidTarget(...), [$open, $paid, $hidden, $missing, 0]), [true, true, false, false, false]);
     $refused = $api->request('POST', "v1/alfa/orders/{$order}/status", ['id_order_status' => $hidden], raw: true);
