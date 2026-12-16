@@ -287,7 +287,13 @@ class Router extends RouterView
 
     /**
      * The category a segment names in the category the path has reached: by its alias, else by its number, as the link
-     * of one with no alias has it. A number that is a product's alias there names the product, so it is no category.
+     * of one with no alias has it.
+     *
+     * A number is no category where a product's link has it: by the product's alias there, and, where no category is
+     * found here, by the number of a product with no alias or by any product's alias. Else it is the category of that
+     * number, as an address from before the category had an alias has it. Where a category with no alias here and a
+     * product with none have the same number, the address is the category's; the product opens with its number on the
+     * path of any other category.
      *
      * @param string $segment The alias of the category, or its number.
      * @param array $query An associative array of URL arguments; category_id is the category the path has reached.
@@ -328,13 +334,13 @@ class Router extends RouterView
 
         $product = $this->itemNamed(segment: $segment, categoryId: $here ? $parentId : 0);
 
-        if ($product !== null && $product->alias !== '') {
-            return false;
+        if ($here) {
+            return $product === null || $product->alias === '' ? (int) $category->id : false;
         }
 
-        return $here
-            ? (int) $category->id
-            : ($this->idByNumber(table: '#__alfa_categories', segment: $segment) ?: (int) $category?->id ?: false);
+        return $product === null
+            ? ($this->idByNumber(table: '#__alfa_categories', segment: $segment) ?: (int) $category?->id ?: false)
+            : false;
     }
 
     /**
