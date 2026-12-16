@@ -1,11 +1,14 @@
 <?php
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Sub-template: linked Joomla account display, edit modal and trigger buttons.
  *
  * Rendered from edit.php via $this->loadTemplate('user_popup').
  * Expects $this->linkedUser (bool) and $this->editUrl (string).
- *
- * @package    Alfa Commerce
  */
 
 // No direct access.

@@ -1,6 +1,11 @@
 <?php
 
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * One item-field facet, drawn in the mode the field's plugin params ask for
  * (params.filter_render_as -> $renderAs).
  *
