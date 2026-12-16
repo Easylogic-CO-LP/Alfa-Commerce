@@ -17,9 +17,9 @@
  *        token sentence (JINVALID_TOKEN_NOTICE).
  *   [E3] ★ each task naming no saved status: the page says to save the status first (COM_ALFA_ORDERSTATUS_EMAIL_NOT_SAVED),
  *        under its tool's heading.
- *   [E4] ★ the preview of a status that is not there says so with its number (COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND),
- *        never an empty frame; of one the database does not answer for, that the preview could not be shown, never that
- *        the status is not there.
+ *   [E4] ★ the preview of a status that is not there says so with its number
+ *        (COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND), never an empty frame; of one the database does not answer for,
+ *        that the preview could not be shown, never that the status is not there.
  *   [E5] the words: the heading, the not-saved sentence and the could-not-be-shown sentence are COM_ALFA keys with plain
  *        sentences that say what to do; a failed preview shows its reason below its sentence; every page of the tools
  *        names the administrator's language and a keyed title; none of the old English is left in the controller.
