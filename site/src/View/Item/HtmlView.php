@@ -48,6 +48,7 @@ use Alfa\Component\Alfa\Site\View\Items\HtmlView as ItemsView;
 use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
@@ -428,7 +429,8 @@ class HtmlView extends BaseHtmlView
      * strip), GLightbox when one has at least one; a page whose galleries all
      * hold one image loads no slider, and a page with no image none of them.
      * Declared here, not in a layout, so every item layout and its overrides
-     * get them.
+     * get them. The player of a link to a video is named, not loaded: the
+     * lightbox loads it for such a link (item.js).
      *
      * @since  2.2.0
      */
@@ -447,11 +449,35 @@ class HtmlView extends BaseHtmlView
 
         if (max($counts) >= 1) {
             $wa->useStyle('com_alfa.glightbox')->useScript('com_alfa.glightbox');
+            $this->getDocument()->addScriptOptions('com_alfa.player', $this->playerFiles());
         }
 
         if (max($counts) >= 2) {
             $wa->useStyle('com_alfa.keen-slider')->useScript('com_alfa.keen-slider');
         }
+    }
+
+    /**
+     * The addresses of the player's files on this site (Plyr: its script, its
+     * style, the icons of its buttons and the empty film it ends a video's
+     * download with), each with the version Joomla gives a page's scripts and
+     * styles. The template's own copies win, as for any asset.
+     *
+     * @return array{js: string, css: string, icons: string, blank: string}
+     *
+     * @since  3.0.0
+     */
+    private function playerFiles(): array
+    {
+        $document = $this->getDocument();
+        $assets = $document->getWebAssetManager()->getRegistry();
+
+        return array_map(static fn (string $file): string => $file . '?' . $document->getMediaVersion(), [
+            'js' => $assets->get('script', 'com_alfa.plyr')->getUri(),
+            'css' => $assets->get('style', 'com_alfa.plyr')->getUri(),
+            'icons' => (string) HTMLHelper::_('image', 'com_alfa/libraries/plyr.svg', '', null, true, 1),
+            'blank' => (string) HTMLHelper::_('image', 'com_alfa/libraries/plyr-blank.mp4', '', null, true, 1),
+        ]);
     }
 
     /**

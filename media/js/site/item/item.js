@@ -1,3 +1,13 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
+ * The product page's gallery: the images slider with its thumbnails, its arrows and dots, and the lightbox its images,
+ * videos and links open in. variant.js starts them again on the gallery a variant swaps in (window.alfaInitItemMedia).
+ */
+
 // Live instances so a re-init (after the variant swap replaces the gallery DOM)
 // can tear the old ones down before binding the fresh nodes.
 var itemGlightbox = null;
@@ -49,10 +59,19 @@ function itemMediasGallery(){
         // closes, to the image that opened it.
         var opener = null;
 
+        // The player a link to a video opens in (Plyr): its files are this site's own, named by the page (the item
+        // view), in place of the addresses on the player's own host that the lightbox and the player carry.
+        var player = Joomla.getOptions('com_alfa.player') || {};
+
         itemGlightbox = GLightbox({
             selector: ITEM_LIGHTBOX,
             skin: 'storefront', // the arrows and the close button take the storefront's look (general.css)
             zoomable: true, // Enable zoom functionality
+            plyr: {
+                js: player.js,
+                css: player.css,
+                config: { iconUrl: player.icons, blankVideo: player.blank }
+            },
             lightboxHTML: '<div id="glightbox-body" class="glightbox-container" tabindex="-1" role="dialog" aria-modal="true" aria-label="' + galleryWord('COM_ALFA_LIGHTBOX_LABEL') + '" aria-hidden="false">'
                 + '<div class="gloader visible"></div><div class="goverlay"></div><div class="gcontainer">'
                 + '<div id="glightbox-slider" class="gslider"></div>'

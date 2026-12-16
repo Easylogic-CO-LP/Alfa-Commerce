@@ -89,7 +89,7 @@
     "media/js/site/cart/order-completed.js": ["9478a7aee3a3ae2a0ee35b30e11547d8dbdcf7eafbb8ad246aa38eeec6e9124e", "f53eeb73a2318c888aba4dd7f764b8e5671300dc19922e2d7d7d33301c63386f"],
     "media/js/site/cart/redraw.js": ["e94360317cb01684ac1b03d4014cf350704a28dc94bac57cbccb91a0820ff760", "42e9957bc836ac7aa9325f3705f749436191b3a0a176fac2cb951cad67443a61"],
     "media/js/site/header-offset.js": ["c1803d1f118cb48c6f8842ecbf3e984dc7c1d6e5c3848a5e7343aeda1eaf30bb", "02e2cf5d40fbd86f9d7b98de1e2faf6fe53c0cdd55a662851b40cbccf79cac36"],
-    "media/js/site/item/item.js": ["c7347f90392b59a1587afca2391b08cc19400acf3631960d4dfa238f4cf1bd86", "eb4b2752fe50fc1530b8dcee0cc62a0a561ec76883e63dfb9369ebf75bff8106"],
+    "media/js/site/item/item.js": ["df0887fecec4cedfae0cf76ee067fe8508a951cb0e3577c954bfa572576d743e", "88e09206002a30a19a806b79ae545015535f3e44e2972b1086dd68793ec23316"],
     "media/js/site/item/recalculate.js": ["08ceada90a729391167d5c53f2285cf05b43b6198703c6a40c2b2bb6271710d1", "697af812c7321cd80ae9ee23e3c5ee368bfc02c4e71d1770912f7c15ce2c0f05"],
     "media/js/site/item/variant.js": ["81f19f9c452f43c416025ba8ce3219debcb5258c4f9b305ef4ee5c6b9479c83d", "3c62c9dd9bfd8eb5ed7c5f31052fee2a4991fc44f38b3d0477925295b18c9a6d"],
     "media/js/site/list-form.js": ["80d9e7f276a6052b455172b05f8b43fe510e2d27d3e2d5f86e15b795008e8fd7", "3062e74728b56024ec03d7862f546a1ab127981c1ebf952ceed7c8ee4313f854"],

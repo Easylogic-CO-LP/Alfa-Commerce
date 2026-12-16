@@ -19,7 +19,9 @@
  *                                               returns what the suite judges: $tab->evaluate($js) runs a script in the
  *                                               page and returns its value, $tab->key('Escape') presses a key as the
  *                                               keyboard does (a trusted event: a dialog's Escape answers it),
- *                                               $tab->wait($ms) lets the page run.
+ *                                               $tab->wait($ms) lets the page run, $tab->open($url) opens another
+ *                                               page in it (one a suite serves), and $tab->requests() is every
+ *                                               address the page has asked for since, whatever the answer.
  *
  * Chrome lays out --dump-dom and --screenshot in windows of different heights, so a picture is read for itself, never
  * with the geometry of a DOM read. Each page is written to a folder of its own in the system temp folder, where Chrome
@@ -356,6 +358,9 @@ final class HeadlessChromeTab
     /** @var array<string, true> The events seen. */
     private array $events = [];
 
+    /** @var string[] The addresses the page asked for since it was opened by open(). */
+    private array $requests = [];
+
     private int $sent = 0;
 
     /** @param resource $socket */
@@ -437,7 +442,7 @@ final class HeadlessChromeTab
             $message = $this->receive();
 
             if (isset($message['method'])) {
-                $this->events[$message['method']] = true;
+                $this->seen($message);
             } elseif (($message['id'] ?? 0) === $this->sent) {
                 return $message['result'] ?? [];
             }
@@ -449,8 +454,43 @@ final class HeadlessChromeTab
     {
         while (!isset($this->events[$event])) {
             $message = $this->receive();
-            isset($message['method']) && $this->events[$message['method']] = true;
+            isset($message['method']) && $this->seen($message);
         }
+    }
+
+    /**
+     * An event of the protocol, kept: its name, and the address of a request.
+     *
+     * @param array<string, mixed> $message
+     */
+    private function seen(array $message): void
+    {
+        $this->events[$message['method']] = true;
+
+        if ($message['method'] === 'Network.requestWillBeSent') {
+            $this->requests[] = (string) ($message['params']['request']['url'] ?? '');
+        }
+    }
+
+    /** Another page opened in the tab, and waited for, its requests recorded from the first. */
+    public function open(string $url): void
+    {
+        $this->call('Network.enable');
+        $this->requests = [];
+        unset($this->events['Page.loadEventFired']);
+        $this->call('Page.navigate', ['url' => $url]);
+        $this->await('Page.loadEventFired');
+    }
+
+    /**
+     * Every address the page asked for since open(), in order, the document itself first: answered, refused or never
+     * reached. What a frame of another site asks for inside itself is that frame's and not here.
+     *
+     * @return string[]
+     */
+    public function requests(): array
+    {
+        return $this->requests;
     }
 
     /**
@@ -463,10 +503,10 @@ final class HeadlessChromeTab
         return $this->call('Runtime.evaluate', ['expression' => $expression, 'returnByValue' => true, 'awaitPromise' => true])['result']['value'] ?? null;
     }
 
-    /** A key pressed and released as the keyboard does: Escape, Tab, Enter or a letter. */
+    /** A key pressed and released as the keyboard does: Escape, Tab, Enter, ArrowLeft, ArrowRight or a letter. */
     public function key(string $key): void
     {
-        $codes = ['Escape' => 27, 'Tab' => 9, 'Enter' => 13];
+        $codes = ['Escape' => 27, 'Tab' => 9, 'Enter' => 13, 'ArrowLeft' => 37, 'ArrowRight' => 39];
         $code = $codes[$key] ?? \ord(strtoupper($key));
         $text = $key === 'Enter' ? "\r" : (\strlen($key) === 1 ? $key : '');
         $this->call('Input.dispatchKeyEvent', ['type' => $text !== '' ? 'keyDown' : 'rawKeyDown', 'key' => $key, 'code' => \strlen($key) === 1 ? 'Key' . strtoupper($key) : $key, 'windowsVirtualKeyCode' => $code, 'text' => $text]);
