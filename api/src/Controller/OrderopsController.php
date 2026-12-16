@@ -909,7 +909,8 @@ class OrderopsController extends OrdersController
      * order may still refund once its pending provider refunds are reserved:
      * 409 naming them (PaymentLedger::staffRefundReservedRefusal()).
      *
-     * A write that failed answers 500, its reason in the log.
+     * A to_status that is no payment status answers 422 at its pointer. A write that failed answers 500, its reason in
+     * the log.
      *
      * @return static
      *
@@ -933,7 +934,7 @@ class OrderopsController extends OrdersController
 
         if (!$result->settled()) {
             throw match ($result->outcome) {
-                StaffSettleResult::UNKNOWN_STATUS => new Save($result->sentence, 400),
+                StaffSettleResult::UNKNOWN_STATUS => RefusedException::invalid(code: 'invalid', sentence: $result->sentence, pointer: '/to_status'),
                 StaffSettleResult::REFUSED => new Save($result->sentence, 422),
                 StaffSettleResult::FAILED => new Save(Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), 500),
                 default => new Save($result->sentence, 409),

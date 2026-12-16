@@ -5145,7 +5145,7 @@ class OrderModel extends AlfaAdminModel
             // status is changing" would turn orders edit.state into a permission
             // to edit an order at all.
             if (!$isNew && $candidate !== $current && !self::mayChangeStatus()) {
-                $app->enqueueMessage(Text::_('COM_ALFA_ERROR_ORDER_STATUS_FORBIDDEN'), 'error');
+                $this->setError(Text::_('COM_ALFA_ERROR_ORDER_STATUS_FORBIDDEN'));
 
                 return false;
             }
@@ -5159,12 +5159,11 @@ class OrderModel extends AlfaAdminModel
                 $reason = Transition::refusalReason(orderId: $pk, toStatusId: $candidate);
 
                 if ($reason !== null) {
-                    // Escaped once: the queue renders HTML, and a reason can name
-                    // a status, a product or a variant.
-                    $app->enqueueMessage(
-                        htmlspecialchars(string: StaffWords::carry('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', $reason), flags: ENT_QUOTES, encoding: 'UTF-8'),
-                        'error',
-                    );
+                    $this->setError(RefusedException::ofModel(refusal: new Refusal(
+                        code: 'invalid',
+                        sentence: StaffWords::carry('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', $reason),
+                        pointer: '/id_order_status',
+                    )));
 
                     return false;
                 }

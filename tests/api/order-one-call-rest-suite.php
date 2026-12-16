@@ -90,9 +90,11 @@
  *          alone, 0.00 and 0.00 with another rate) on a method whose shipping is taxed is accepted and takes the tax
  *          that applies, with its rate
  *   [OC21] ★ (changelog: a field refusal answers 422 at the field) an order operation's own check of a field: a payment
- *          without its amount answers 422 at /amount (400 before); nothing is added
+ *          without its amount answers 422 at /amount, a settle to a status that is none 422 at /to_status (400
+ *          before); no payment is added or changed
  *   [OC22] ★ (changelog: why an order does not enter a status) a create in a status that requires payment, with a line
- *          or with none, is refused (400) naming the status and what to do; nothing is created
+ *          or with none, is refused 422 at /id_order_status (400 before) naming the status and what to do; nothing is
+ *          created
  *   [OC20] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read
  *          on a connection of the census's own under the shop's prefix, no table was made there, and the media
  *          folders and the download store hold the files they held; the run's column is gone from its customers'
@@ -272,6 +274,8 @@ $dropFields = static function (array $fields) use ($db, $p, $fieldTexts, $runCol
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
 $title = static fn (array $answer): string => ApiCall::errorTitle($answer);
+/** An answer's status and where each of its errors points. */
+$at = static fn (array $answer): array => [$answer['status'], array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($answer['json']['errors'] ?? []))];
 // A key's value as the answer carries it: null when it is there as null, 'absent' when the answer leaves it out. The
 // null coalescing operator reads a key sent as null as one left out, so it is not used for these reads.
 $keyed = static fn (array $values, string $key): mixed => \array_key_exists($key, $values) ? $values[$key] : 'absent';
@@ -594,11 +598,11 @@ try {
     foreach (['with a line' => [['id_item' => $one, 'quantity' => 1]], 'with no line' => []] as $what => $lines) {
         $note = $run . ' starts paid ' . $what;
         $answer = $ask('POST', 'v1/alfa/orders', $order($note, ['id_order_status' => $q3, 'lines' => $lines]));
-        $starts[$what] = [$answer['status'], $says($title($answer), 'COM_ALFA_REFUSE_STATUS_UNPAID_NEW', [$run . ' paid']), $madeWith($note)];
+        $starts[$what] = [$at($answer), $says($title($answer), 'COM_ALFA_REFUSE_STATUS_UNPAID_NEW', [$run . ' paid']), $madeWith($note)];
     }
 
-    $check('[OC22] ★ (changelog: why an order does not enter a status) an order created in a status that requires payment is refused, naming the status and what to do; nothing created', $starts, [
-        'with a line' => [400, true, 0], 'with no line' => [400, true, 0],
+    $check('[OC22] ★ (changelog: why an order does not enter a status) an order created in a status that requires payment is refused 422 at /id_order_status (400 before), naming the status and what to do; nothing created', $starts, [
+        'with a line' => [[422, ['/id_order_status']], true, 0], 'with no line' => [[422, ['/id_order_status']], true, 0],
     ]);
 
     // [OC6] The external pair.
@@ -750,13 +754,14 @@ try {
         $shipped['status'], [(int) ($attributes($shipped)['id_shipment_method'] ?? 0), (string) ($attributes($shipped)['shipment_method_name'] ?? '')],
     ], [$payOne, 200, 200, [$payTwo, $run . ' pay two'], 200, [$methodA, $run . ' method A']]);
 
-    // [OC21] An order operation's own check of a field: a payment without its amount, refused at it.
-    $payments = $count("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$o3}");
-    $noAmount = $ask('POST', $route . '/payments', ['id_payment_method' => $payTwo, 'transaction_status' => 'pending']);
-    $check('[OC21] ★ (changelog: a field refusal answers 422 at the field) a payment without its amount answers 422 at /amount (400 before); nothing added', [
-        $noAmount['status'], array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($noAmount['json']['errors'] ?? [])),
-        $count("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$o3}"),
-    ], [422, ['/amount'], $payments]);
+    // [OC21] An order operation's own check of a field: a payment without its amount, a settle to no status of ours.
+    $payments = static fn (): array => $db->setQuery("SELECT id, transaction_status FROM `{$p}alfa_order_payments` WHERE id_order = {$o3} ORDER BY id")->loadRowList();
+    $were = $payments();
+    $check('[OC21] ★ (changelog: a field refusal answers 422 at the field) a payment without its amount answers 422 at /amount, and a settle to a status that is none 422 at /to_status (400 before); no payment added or changed', [
+        $at($ask('POST', $route . '/payments', ['id_payment_method' => $payTwo, 'transaction_status' => 'pending'])),
+        $at($ask('POST', $route . '/payments/' . $latest . '/settle', ['to_status' => 'paid in full'])),
+        $payments() === $were,
+    ], [[422, ['/amount']], [422, ['/to_status']], true]);
 
     // [OC14] The lists of the order's payments and parcels.
     $readNow = $attributes($ask('GET', $route));
