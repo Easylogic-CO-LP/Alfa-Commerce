@@ -127,6 +127,8 @@ namespace {
     }
     require_once $vendor;
 
+    require_once \dirname(__DIR__) . '/harness/InstallCompare.php';
+
     // Where each part is: beside this suite in the repository (tests/plugins, two folders below the repository's
     // root), in the component's and the extensions' folders on a site. The first that exists is read.
     $repository = \dirname(__DIR__, 2);
@@ -494,11 +496,10 @@ namespace {
 
     // == [DC13] events to one plugin, the transaction driver, the sync plugin ================================
     $targeted = [];
-    $bundledSources = [$adminSrc, $siteSrc];
-    foreach (['plugins/alfa-form-fields', 'plugins/alfa-item-fields', 'plugins/alfa-payments', 'plugins/alfa-shipments', 'plugins/system/alfasync', 'plugins/webservices/alfa', 'plugins/console/alfa', 'plugins/privacy/alfa', 'plugins/actionlog/alfa'] as $relative) {
-        $bundledSources[] = $extensionRoot($relative);
-    }
-    foreach ($bundledSources as $folder) {
+    // The bundled plugins are those the component's manifest lists: another one a site has is not judged.
+    $inRepository = is_dir($repository . '/administrator/src');
+    $bundledPlugins = InstallCompare::ownFolders(root: $inRepository ? $repository : $docroot, repository: $inRepository, kind: 'plugins');
+    foreach ([$adminSrc, $siteSrc, ...$bundledPlugins] as $folder) {
         foreach ($files($folder) as $file) {
             $text = (string) file_get_contents($file);
             foreach (['TargetedHandlersInterface', 'getTargetedHandlers', 'TARGETED_EVENTS'] as $word) {

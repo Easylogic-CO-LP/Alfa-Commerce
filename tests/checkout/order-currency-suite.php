@@ -84,6 +84,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InstallCompare.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
@@ -795,19 +796,23 @@ try {
             'dangling' => [true, 0],
         ]);
 
-    // Every tree that ships: one insert into the orders table, in OrderCreator,
-    // and each path that creates an order goes through it.
+    // Every tree that ships, core's and the plugins its package lists, not another plugin of the shop: one insert into
+    // the orders table, in OrderCreator, and each path that creates an order goes through it. The renewal path is the
+    // subscriptions plugin's, which the component does not ship: it is read, and is a caller, only where that plugin
+    // is installed.
     $root     = JPATH_ROOT;
-    $trees    = ['administrator/components/com_alfa/src', 'components/com_alfa/src', 'api/components/com_alfa/src', 'plugins'];
+    $renewalEngine = 'plugins/alfa/subscriptions/src/Engine/SubscriptionEngine.php';
+    $renews   = is_file($root . '/' . $renewalEngine);
+    $trees    = [
+        $root . '/administrator/components/com_alfa/src', $root . '/components/com_alfa/src', $root . '/api/components/com_alfa/src',
+        ...InstallCompare::ownFolders(root: $root, repository: false, kind: 'plugins'),
+        ...($renews ? [\dirname($root . '/' . $renewalEngine, 3)] : []),
+    ];
     $inserts  = [];
     $callers  = [];
 
     foreach ($trees as $tree) {
-        if (!is_dir($root . '/' . $tree)) {
-            continue;
-        }
-
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/' . $tree, \FilesystemIterator::SKIP_DOTS)) as $file) {
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($tree, \FilesystemIterator::SKIP_DOTS)) as $file) {
             $path = str_replace($root . '/', '', (string) $file);
 
             if (!str_ends_with($path, '.php') || str_contains($path, '/tests/') || str_contains($path, '/libraries/')) {
@@ -831,15 +836,12 @@ try {
 
     $creator = SourceFile::code($root . '/administrator/components/com_alfa/src/Service/Order/OrderCreator.php');
 
-    // The renewal path is the subscriptions plugin's, which the component does not ship: it is a caller only where
-    // that plugin is installed.
-    $renewalEngine = 'plugins/alfa/subscriptions/src/Engine/SubscriptionEngine.php';
     $expectedCallers = [
         'administrator/components/com_alfa/src/Model/OrderModel.php',
         'components/com_alfa/src/Service/Checkout/OrderPlacement.php',
     ];
 
-    if (is_file($root . '/' . $renewalEngine)) {
+    if ($renews) {
         $expectedCallers[] = $renewalEngine;
     }
 
