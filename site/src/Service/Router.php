@@ -271,7 +271,9 @@ class Router extends RouterView
             );
 
             foreach ($pathData as $category) {
-                $aliasPath[$category['id']] = $category['alias'];
+                // Its id where it has no alias, as a product's and a manufacturer's: with nothing in its place the
+                // address would be its parent's.
+                $aliasPath[$category['id']] = (string) ($category['alias'] ?: $category['id']);
             }
         }
 
