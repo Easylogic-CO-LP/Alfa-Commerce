@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuUnit;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use RuntimeException;
@@ -722,8 +723,21 @@ final class InventoryCommands
             ),
             MysqlError::busy(error: $failure) => new Refusal(code: 'busy', sentence: 'The stock records were busy with another change. Send the request again in a few seconds.'
                 . $nothing, status: Refusal::CONFLICT),
+            MysqlError::stopped($failure) => self::failed(failure: $failure, pointer: $pointer, nothing: $nothing),
             default => new Refusal(code: 'refused', sentence: ErrorText::of($failure) . $nothing, pointer: $pointer, status: Refusal::CONFLICT),
         };
+    }
+
+    /**
+     * The database stopped the line: one plain sentence, the reason in the inventory log.
+     *
+     * @since  3.0.0
+     */
+    private static function failed(Throwable $failure, string $pointer, string $nothing): Refusal
+    {
+        Log::add('A stock adjustment failed at ' . ($pointer !== '' ? $pointer : 'its lines') . ': ' . $failure::class . ': ' . ErrorText::of($failure), Log::ERROR, 'com_alfa.inventory');
+
+        return new Refusal(code: 'failed', sentence: Text::_('COM_ALFA_INVENTORY_FAILED_DATABASE') . $nothing, pointer: $pointer, status: Refusal::FAILED);
     }
 
     /**

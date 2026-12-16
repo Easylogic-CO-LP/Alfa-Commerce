@@ -4192,6 +4192,12 @@ class com_alfaInstallerScript extends InstallerScript
                 '79e11d08fe67fd2211b56ff072bdc272c188f162090ea6542367989ffb6d9623',
                 'f7cff2bffd676bdaf2ce1a35053f8a5859eb77a4829d32cae57fbbce3fbf6b58',
             ],
+            // The checkout fields list's own popup for a delete: one popup serves every list (DeleteButton). The copy
+            // every release since 2.0.0 installed, then the one builds of 3.0.0 did (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/tmpl/formfields/default_delete_body.php' => [
+                '9fd13075ba231f11950b989fd9b3d71b466d55dfaabac088ebc4098e5953ec43',
+                '5c9f0d09cfa1519bcbafc59b3e70d45f813f72651e2749e0f6255094663413ef',
+            ],
         ],
     ];
 

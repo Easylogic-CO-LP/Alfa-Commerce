@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
@@ -25,7 +26,6 @@ use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -129,7 +129,7 @@ class ToolsController extends BaseController
             $this->setRedirect($page, $e->refusal->markup(), $e->refusal->code === 'unverified' ? 'warning' : 'notice');
 
             return;
-        } catch (RuntimeException $e) {
+        } catch (FailedException $e) {
             $this->setRedirect($page, $e->getMessage(), 'error');
 
             return;

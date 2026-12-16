@@ -13,6 +13,7 @@
  *   $pages = AdminPages::serve(userId: OwnShop::superUser($db, 'screens'));
  *   $made = $pages->make(queries: ['items' => 'option=com_alfa&view=items'], language: 'en-GB');
  *   $made['items']['address']       // where the browser opens it
+ *   $made['items']['file']          // the same page on the disk, for a suite that reads it with no browser
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -92,8 +93,9 @@ final class AdminPages
      *                                       administrator/index.php? in its address.
      * @param string $language The administrator's language (el-GR).
      *
-     * @return array<string, array{address: string, status: int, problem: string}> By the same names: where the page is
-     *                                       opened, its status, and why it is no page, '' when it is one.
+     * @return array<string, array{address: string, file: string, status: int, problem: string}> By the same names:
+     *                                       where the page is opened, its file, its status, and why it is no page, ''
+     *                                       when it is one.
      *
      * @throws RuntimeException When a page was not made on the suite's run of its own tables (IsolatedRun::adopted()).
      */
@@ -136,7 +138,7 @@ final class AdminPages
     /**
      * What a page's process left: the page alone kept in its file, its answer read.
      *
-     * @return array{address: string, status: int, problem: string}
+     * @return array{address: string, file: string, status: int, problem: string}
      */
     private function answered(string $name, string $file): array
     {
@@ -153,6 +155,7 @@ final class AdminPages
 
         return [
             'address' => $this->site . '/administrator/' . basename($file),
+            'file' => $file,
             'status' => $status,
             'problem' => match (true) {
                 $answer === [] => 'its process ended without its answer',

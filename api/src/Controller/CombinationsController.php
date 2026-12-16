@@ -11,30 +11,27 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationReader;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
-use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
-use Joomla\Database\Exception\ConnectionFailureException;
-use Joomla\Database\Exception\ExecutionFailureException;
-use RuntimeException;
+use Throwable;
 
 /**
  * A product's combinations over the REST API, through the one way a combination is written
@@ -173,20 +170,18 @@ class CombinationsController extends ApiController
             return $this->refuse(refusals: $refusals);
         }
 
-        try {
-            // The grid's Generate, whole, as its panel asks it.
-            ['created' => $created, 'reordered' => $reordered] = ItemFieldsAdminHelper::generateFromPanel(itemId: $itemId, valuesByField: $valuesByField);
-        } catch (StockHeldRefusedException $e) {
-            return $this->refuse(refusals: [new Refusal(code: 'stock_held', sentence: ErrorText::of($e), status: Refusal::CONFLICT)]);
-        } catch (ExecutionFailureException | ConnectionFailureException $e) {
-            // As the grid answers it: one plain sentence, the detail in the log (a failed query's text never leaves).
-            AlfaLog::register();
-            Log::add(sprintf('generate of item #%d over REST: the database refused it: %s: %s', $itemId, $e::class, ErrorText::of($e)), Log::ERROR, 'com_alfa.items');
+        // The grid's Generate, whole, as its panel asks it.
+        ['created' => $created, 'reordered' => $reordered] = $this->attempt(
+            work: static fn (): array => ItemFieldsAdminHelper::generateFromPanel(itemId: $itemId, valuesByField: $valuesByField),
+            what: 'Product #' . $itemId . ': its combinations were not generated over REST',
+            failed: static fn (Throwable $e): string => MysqlError::stopped($e) ? 'COM_ALFA_COMBI_DATABASE_REFUSED' : 'COM_ALFA_API_NOT_FINISHED',
+            refusal: static function (Throwable $e): ?RefusedException {
+                $words = $e instanceof StockHeldRefusedException ? $e->getMessage() : DocumentWords::refused($e);
 
-            throw new Save(Text::_('COM_ALFA_COMBI_DATABASE_REFUSED'), 500, $e);
-        } catch (RuntimeException $e) {
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), status: Refusal::CONFLICT)]);
-        }
+                return $words === '' ? null : RefusedException::conflict(code: 'refused', sentence: $words);
+            },
+            category: 'com_alfa.items',
+        );
 
         $this->answer(data: CombinationReader::of(itemId: $itemId), warnings: $warnings);
         ApiDocument::of($this->app->getDocument())->addMeta('generated', ['created' => $created, 'reordered' => $reordered]);

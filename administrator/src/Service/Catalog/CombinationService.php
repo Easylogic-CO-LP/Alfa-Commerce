@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Event\Catalog\CombinationsChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
@@ -720,8 +721,8 @@ final class CombinationService
     }
 
     /**
-     * A failure of the write as its refusal: a SKU another unit holds its own (422 at /sku), any other the window's
-     * sentence, 409.
+     * What stopped the write as its refusal: a SKU another unit holds its own (422 at /sku), a failure of the database
+     * one plain sentence with the reason in the log (500), any other the window's sentence, 409.
      *
      * @since  3.0.0
      */
@@ -729,6 +730,12 @@ final class CombinationService
     {
         if ($failure instanceof SkuInUseException) {
             return $failure->refusal;
+        }
+
+        if (MysqlError::stopped($failure)) {
+            Log::add('The combinations were not written: ' . $failure::class . ': ' . ErrorText::of($failure), Log::ERROR, 'com_alfa.catalog');
+
+            return new Refusal(code: 'failed', sentence: Text::_('COM_ALFA_COMBI_DATABASE_REFUSED'), status: Refusal::FAILED);
         }
 
         // The writers' own failures are worded for the window that shows them, their names escaped.

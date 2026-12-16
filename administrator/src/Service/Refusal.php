@@ -15,9 +15,9 @@ namespace Alfa\Component\Alfa\Administrator\Service;
  * Why a write was refused, as a value: a stable code, the sentence staff and API clients read, where in the request it
  * points (a JSON pointer, /lines/0/sku; empty for the request as a whole) and the HTTP status an API answers it with
  * (409 when the shop's data stands in the way, 422 when the request itself is wrong, 404 for a record the caller may
- * not see). A service returns its refusals; the administrator's screens show the sentence, the REST API answers the
- * status with the sentence and the pointer. A refusal that waits for a confirmation carries how the request confirms
- * it (force=1), which an API answer says last.
+ * not see, 500 for a write that failed). A service returns its refusals; the administrator's screens show the sentence,
+ * the REST API answers the status with the sentence and the pointer. A refusal that waits for a confirmation carries
+ * how the request confirms it (force=1), which an API answer says last.
  *
  * @since  3.0.0
  */
@@ -43,6 +43,14 @@ final class Refusal
      * @since  3.0.0
      */
     public const NOT_FOUND = 404;
+
+    /**
+     * Nothing stands in the way and the request is right: the write failed. Nothing of it is kept, its sentence is
+     * plain, and its reason is in the log.
+     *
+     * @since  3.0.0
+     */
+    public const FAILED = 500;
 
     /**
      * The markup a sentence written for a page may hold: a link to a screen of the component (an order it names), and

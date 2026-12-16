@@ -697,12 +697,18 @@ class FormfieldModel extends AlfaAdminModel
                 throw $e;
             }
 
-            $reason = MysqlError::number($e) === 1205
-                ? Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT)
-                : ErrorText::of($e);
+            $column = (string) $data['field_name'];
 
             if (!$changed) {
-                return $this->refuseSave(code: 'column_not_changed', sentence: Text::sprintf('COM_ALFA_FORMFIELD_SAVE_COLUMN_FAILED', (string) $data['field_name'], $reason));
+                // The customers' details were in use: nothing was saved, and the save may be sent again.
+                if (MysqlError::number($e) === 1205) {
+                    return $this->refuseSave(
+                        code: 'column_not_changed',
+                        sentence: Text::sprintf('COM_ALFA_FORMFIELD_SAVE_COLUMN_FAILED', $column, Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT)),
+                    );
+                }
+
+                return $this->saveFailed(failure: $e, says: static fn (string $reason): string => Text::sprintf('COM_ALFA_FORMFIELD_SAVE_COLUMN_FAILED', $column, $reason));
             }
 
             // The commit failed after the column changed: the change is undone, so the column agrees with the row
@@ -712,10 +718,14 @@ class FormfieldModel extends AlfaAdminModel
                     $undo();
                 }
             } catch (Throwable $undoFailure) {
-                return $this->refuseSave(code: 'column_left', sentence: Text::sprintf('COM_ALFA_FORMFIELD_SAVE_COLUMN_LEFT', (string) $data['field_name'], $reason, ErrorText::of($undoFailure)));
+                return $this->saveFailed(
+                    failure: $e,
+                    says: static fn (string $reason, string $undoReason): string => Text::sprintf('COM_ALFA_FORMFIELD_SAVE_COLUMN_LEFT', $column, $reason, $undoReason),
+                    undo: $undoFailure,
+                );
             }
 
-            return $this->refuseSave(code: 'not_saved', sentence: Text::sprintf('COM_ALFA_FORMFIELD_SAVE_NOT_COMMITTED', $reason));
+            return $this->saveFailed(failure: $e, says: static fn (string $reason): string => Text::sprintf('COM_ALFA_FORMFIELD_SAVE_NOT_COMMITTED', $reason));
         }
 
         if ($changed) {
@@ -771,6 +781,34 @@ class FormfieldModel extends AlfaAdminModel
     private function refuseSave(string $code, string $sentence): bool
     {
         $this->setError(RefusedException::ofModel(refusal: new Refusal(code: $code, sentence: $sentence, status: Refusal::CONFLICT)));
+
+        return false;
+    }
+
+    /**
+     * A save that failed with the column or the commit: the reason goes to the log, the edit screen prints the sentence
+     * with it, and the REST API answers the same sentence, the log saying why in its place.
+     *
+     * @param Throwable $failure What failed.
+     * @param callable(string, string): string $says The sentence, for the reason and for what kept the column from
+     *                                               being put back.
+     * @param Throwable|null $undo What kept the column from being put back.
+     *
+     * @return bool False.
+     *
+     * @since  3.0.0
+     */
+    private function saveFailed(Throwable $failure, callable $says, ?Throwable $undo = null): bool
+    {
+        $reasons = [ErrorText::of($failure), $undo === null ? '' : ErrorText::of($undo)];
+        $log = Text::_('COM_ALFA_LOG_SAYS_WHY');
+
+        Log::add('A checkout field was not saved: ' . implode('; its column was not put back: ', array_filter($reasons)), Log::ERROR, 'com_alfa');
+        $this->setError(new FailedException(
+            sentence: $says($log, $log),
+            previous: $failure,
+            markup: htmlspecialchars($says(...$reasons), ENT_QUOTES, 'UTF-8'),
+        ));
 
         return false;
     }

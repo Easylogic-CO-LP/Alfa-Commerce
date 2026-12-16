@@ -13,7 +13,9 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Administrator\Table\Traits\HasUniqueValuesTrait;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
 
@@ -24,6 +26,8 @@ use Joomla\Database\DatabaseInterface;
  */
 class CurrencyTable extends Table
 {
+    use HasUniqueValuesTrait;
+
     /**
      * Indicates that columns fully support the NULL value in the database
      *
@@ -60,7 +64,7 @@ class CurrencyTable extends Table
      * are whether the code is a code and whether the scale is one Alfa can carry
      * end to end. A custom code is welcome; it must simply be three letters,
      * because that is what the column holds and what every lookup by code
-     * matches on.
+     * matches on, and no other currency may have it.
      *
      * @return bool True when the row may be stored.
      *
@@ -99,7 +103,7 @@ class CurrencyTable extends Table
 
         $this->decimal_place = (int) $scale;
 
-        return true;
+        return $this->heldAlone(values: ['code' => $this->code], sentence: Text::sprintf('COM_ALFA_ERROR_CURRENCY_CODE_TAKEN', $this->code), pointer: '/code');
     }
 
     /**

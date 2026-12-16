@@ -21,7 +21,6 @@ use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use RuntimeException;
 
 /**
  * The Dashboard over the REST API, as it reads for its viewer and through the code its buttons run (DashboardChecks):
@@ -121,11 +120,11 @@ class DashboardController extends ApiController
      */
     public function recheck()
     {
-        try {
-            $recheck = DashboardChecks::recheck(tile: $this->routeText(name: 'tile'));
-        } catch (RuntimeException $e) {
-            throw new Save($e->getMessage(), 500, $e);
-        }
+        $tile = $this->routeText(name: 'tile');
+        $recheck = $this->attempt(
+            work: static fn (): ?array => DashboardChecks::recheck(tile: $tile),
+            what: 'Dashboard: the check of ' . $tile . ' was not started over REST',
+        );
 
         if ($recheck === null) {
             throw RefusedException::notFound(code: 'not_found', sentence: Text::_('COM_ALFA_DASHBOARD_RECHECK_NONE'));

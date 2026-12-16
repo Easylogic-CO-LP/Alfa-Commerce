@@ -32,7 +32,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -183,21 +182,19 @@ class MaintenanceController extends ApiController
      * nothing changed (unchanged), a list that cannot be trusted (unverified), no changed file inside the package
      * (not_in_package). An export that failed is 500 with the page's sentence, its reason in the tools log.
      *
+     * @throws RefusedException When there is nothing to export (409).
      * @throws Save When the export failed (500).
      *
      * @since  3.0.0
      */
     public function exportPackage(): void
     {
-        try {
-            $package = PackageHelper::exportArchive(installRoot: JPATH_ROOT, changedOnly: (int) RequestScalar::read($this->input, 'changed', 0, 'int') === 1);
-        } catch (RefusedException $e) {
-            $this->refuse(refusals: [$e->refusal]);
-
-            return;
-        } catch (RuntimeException $e) {
-            throw new Save($e->getMessage(), 500, $e);
-        }
+        $changedOnly = (int) RequestScalar::read($this->input, 'changed', 0, 'int') === 1;
+        $package = $this->attempt(
+            work: static fn (): array => PackageHelper::exportArchive(installRoot: JPATH_ROOT, changedOnly: $changedOnly),
+            what: 'The package was not exported over REST',
+            category: 'com_alfa.tools',
+        );
 
         PackageHelper::send(app: WebApp::of($this->app), path: $package['zip'], filename: $package['filename']);
     }

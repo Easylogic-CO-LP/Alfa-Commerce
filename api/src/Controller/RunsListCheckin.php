@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiListActions;
+use Alfa\Component\Alfa\Administrator\Service\ListUnlock;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
@@ -66,7 +67,10 @@ trait RunsListCheckin
             return $this->refuse(refusals: $refusals);
         }
 
-        $unlock = $model->unlock(ids: $ids);
+        $unlock = $this->attempt(
+            work: static fn (): ListUnlock => $model->unlock(ids: $ids),
+            what: 'The edit locks of ' . $this->contentType . ' ' . implode(', ', $ids) . ' were not released over REST',
+        );
         $said = self::plain(text: $unlock->sentence(textPrefix: $this->listTextPrefix()));
 
         if ($unlock->failed()) {

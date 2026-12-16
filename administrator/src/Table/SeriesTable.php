@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Table\Traits\HasUniqueValuesTrait;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
 
@@ -26,6 +28,8 @@ use Joomla\Database\DatabaseInterface;
  */
 class SeriesTable extends Table
 {
+    use HasUniqueValuesTrait;
+
     /**
      * Columns fully support NULL values in the database.
      *
@@ -46,5 +50,27 @@ class SeriesTable extends Table
         $this->typeAlias = 'com_alfa.series';
         parent::__construct('#__alfa_document_series', 'id', $db);
         $this->setColumnAlias('published', 'state');
+    }
+
+    /**
+     * Refuse a code another series of the same document type has.
+     *
+     * @return bool True when the row may be stored.
+     *
+     * @since  3.0.0
+     */
+    public function check()
+    {
+        if (!parent::check()) {
+            return false;
+        }
+
+        $code = (string) ($this->code ?? '');
+
+        return $this->heldAlone(
+            values: ['doc_type' => (string) ($this->doc_type ?? ''), 'code' => $code],
+            sentence: Text::sprintf('COM_ALFA_ERROR_SERIES_CODE_TAKEN', $code),
+            pointer: '/code',
+        );
     }
 }

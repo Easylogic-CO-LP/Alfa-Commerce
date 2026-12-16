@@ -39,7 +39,8 @@ final class OrderMailActions
      * The payment link's sentences, read before the e-mail is sent: the e-mail loads the order's language over the
      * request's. Each %s is the recipient, the failure's reason for failed.
      *
-     * @return array<string, string> By outcome (EmailService::OUTCOME_*), and no_address.
+     * @return array<string, string> By outcome (EmailService::OUTCOME_*), no_address, and log (the failure's reason
+     *                               where only the log may give it).
      *
      * @since  3.0.0
      */
@@ -51,6 +52,7 @@ final class OrderMailActions
             EmailService::OUTCOME_MAIL_OFF => Text::_('COM_ALFA_ORDER_PAYMENT_LINK_MAIL_OFF'),
             EmailService::OUTCOME_FAILED => Text::_('COM_ALFA_ORDER_PAYMENT_LINK_FAILED'),
             'no_address' => Text::_('COM_ALFA_ORDER_PAYMENT_LINK_NO_ADDRESS'),
+            'log' => Text::_('COM_ALFA_LOG_SAYS_WHY'),
         ];
     }
 
@@ -63,8 +65,11 @@ final class OrderMailActions
      * @param int $orderId The order.
      * @param User $actor Who asks.
      *
-     * @return array{outcome: string, recipient: string, error: string} The outcome (EmailService::OUTCOME_*), the
-     *                                                                  address and the failure's reason.
+     * @return array{outcome: string, recipient: string, error: string, in_shop: bool} The outcome
+     *                                                                                 (EmailService::OUTCOME_*), the
+     *                                                                                 address, the failure's reason and
+     *                                                                                 whether the shop's own work
+     *                                                                                 stopped it, not the mail server.
      *
      * @throws RefusedException When the order may not be paid again (409, the verdict's sentence).
      *

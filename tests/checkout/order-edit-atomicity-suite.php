@@ -42,6 +42,9 @@
  * before the first fixture, on a connection of the census's own and by the
  * shop's prefix (harness/BackgroundTables.php).
  *
+ * What stops an order's product or a new order is printed escaped: [markup] fails or refuses each in words that hold
+ * <b>, and reads the model's error as a page prints it, the message beside it, and what the REST API reads.
+ *
  * Every entry the run's orders are given is read as the order's History tab reads it: [HL], none is left in the
  * words it was stored with (harness HistoryLines).
  *
@@ -80,7 +83,9 @@ use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -199,6 +204,7 @@ final class FailAt implements QueryMonitorInterface
      *                          its window once more, so an arm about a failure it
      *                          cannot answer names another number.
      * @param int      $times   How many matching statements fail, one after another.
+     * @param ?\Throwable $throws What a matching statement throws in place of the failure above.
      */
     public function __construct(
         private string $needle,
@@ -207,6 +213,7 @@ final class FailAt implements QueryMonitorInterface
         private bool $asError = false,
         private int $code = 1213,
         private int $times = 1,
+        private ?\Throwable $throws = null,
     ) {
         $this->needle = str_replace('#__', '', $needle);
     }
@@ -230,7 +237,7 @@ final class FailAt implements QueryMonitorInterface
             throw new \Error('Injected fault for this test');
         }
 
-        throw new ExecutionFailureException($sql, 'Injected failure for this test', $this->code);
+        throw $this->throws ?? new ExecutionFailureException($sql, 'Injected failure for this test', $this->code);
     }
 
     public function stopQuery(): void
@@ -1069,6 +1076,55 @@ try {
 
     $fresh = $makeOrder('Creation ' . $run);
     $check('creation still persists its initial status', OrderModel::persistedStatus($fresh['order']), $plain);
+
+    // ══ 8a. WHAT STOPPED A WRITE IS PRINTED ESCAPED ════════════════════════
+    // A failure's words can quote a stored or a sent value, and a plugin's refusal says what it likes. Joomla prints a
+    // model's error as HTML, so it holds them escaped once; the REST API reads the sentence, plain text.
+    $quoted = "The value '<b>bold</b>' was not taken";
+    $escaped = htmlspecialchars($quoted, ENT_QUOTES, 'UTF-8');
+    $stoppedBy = static function (string $needle, string $verb, \Throwable $throws, callable $write) use ($db, $app, $model): array {
+        $app->getMessageQueue(true);
+        $subject = $model();
+        $monitor = new FailAt(needle: $needle, verb: $verb, throws: $throws);
+        $ok = (bool) ProcessSeam::monitored($db, $monitor, static fn () => $write($subject));
+        $error = $subject->getError(null, false);
+
+        return [
+            'fired' => $monitor->fired,
+            'ok' => $ok,
+            'page' => (string) $subject->getError(),
+            'api' => match (true) {
+                $error instanceof FailedException => [500, $error->sentence],
+                $error instanceof RefusedException => [$error->refusal->status, $error->refusal->sentence],
+                default => $error,
+            },
+            'queue' => array_column($app->getMessageQueue(true), 'message'),
+        ];
+    };
+    $dbFailure = static fn (): ExecutionFailureException => new ExecutionFailureException('', $quoted, 1366);
+    $plainLine = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_order_items` WHERE id_order = " . $plainOrder['order'])->loadResult();
+    $orderCount = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders`")->loadResult();
+    $ordersBefore = $orderCount();
+
+    $notWritten = htmlspecialchars(Text::sprintf('COM_ALFA_ORDER_ITEM_UPDATE_ERROR', $quoted), ENT_QUOTES, 'UTF-8');
+    $check('[markup] ★ an order\'s product the database does not take: the page and the message hold the failure\'s words escaped, the API the plain sentence', $stoppedBy('alfa_order_items', 'UPDATE', $dbFailure(), static function (OrderModel $subject) use ($plainLine, $plainOrder, $item): bool {
+        $line = ['id' => $plainLine, 'id_order' => $plainOrder['order'], 'id_item' => $item, 'quantity' => 2];
+
+        return $subject->saveOrderItem($line);
+    }), [
+        'fired' => true, 'ok' => false, 'page' => $notWritten, 'api' => [500, Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')], 'queue' => [$notWritten],
+    ]);
+
+    $creates = static fn (OrderModel $subject): bool => $subject->save(['id' => 0, 'id_order_status' => $plain]);
+    $notMade = $stoppedBy('alfa_orders`', 'INSERT', $dbFailure(), $creates);
+    $check('[markup] ★ a new order the database does not take: the page holds the failure\'s words escaped, the API the plain sentence; no order is made', [
+        $notMade['fired'], $notMade['ok'], str_contains($notMade['page'], $escaped), str_contains($notMade['page'], '<'), $notMade['api'], $orderCount() - $ordersBefore,
+    ], [true, false, true, false, [500, Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')], 0]);
+
+    $refusedNew = $stoppedBy('alfa_orders`', 'INSERT', new \RuntimeException($quoted), $creates);
+    $check('[markup] ★ a new order that is refused: a refusal (409) in its own words, plain for the API and escaped for the page; no order is made', [
+        $refusedNew['fired'], $refusedNew['ok'], $refusedNew['page'], $refusedNew['api'], $orderCount() - $ordersBefore,
+    ], [true, false, $escaped, [409, $quoted], 0]);
 
     // ══ 8b. AN EDIT WITH NO ADDRESS SECTION LEAVES THE ADDRESSES ALONE ═════
     // The orders list's status dropdown, its inline note and its bulk actions

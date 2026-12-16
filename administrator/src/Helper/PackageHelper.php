@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaVersion;
 use FilesystemIterator;
@@ -163,7 +164,7 @@ class PackageHelper
      *                                                               deletes it), its download name and the version.
      *
      * @throws RefusedException When there is nothing to export (409): unchanged, unverified or not_in_package.
-     * @throws RuntimeException When the export failed (the tools log says why).
+     * @throws FailedException When the export failed (the tools log says why).
      *
      * @since  3.0.0
      */
@@ -213,11 +214,11 @@ class PackageHelper
      *
      * @since  3.0.0
      */
-    private static function exportFailed(Throwable $error): RuntimeException
+    private static function exportFailed(Throwable $error): FailedException
     {
         Log::add(entry: 'Package export failed: ' . $error::class . ': ' . ErrorText::of($error), priority: Log::ERROR, category: 'com_alfa.tools');
 
-        return new RuntimeException(Text::_('COM_ALFA_TOOLS_PACKAGE_ERROR'), 0, $error);
+        return new FailedException(sentence: Text::_('COM_ALFA_TOOLS_PACKAGE_ERROR'), previous: $error);
     }
 
     /**

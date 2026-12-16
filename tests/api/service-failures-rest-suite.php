@@ -23,7 +23,8 @@
  *   [SF1] ★ at each route, the database failing: 500, the route's own plain sentence, nothing of the database's in the
  *         answer (no table, no schema, no SQL), and the reason, the table's name in it, in the log
  *   [SF2] ★ what failed was not done, read back with the table there again: no document issued or voided, no credit
- *         moved, no payment, no rule saved, no file kept, the Options as they were
+ *         moved, no payment, no rule saved, no file kept in the store of an upload or a replace, the file of a replace
+ *         still there, the Options as they were
  *   [SF3] ★ the same requests with the table there are answered 200 or 201: the refusal and the failure were the
  *         table's, not the request's. Reset to default is left out: it would name the shop's own folders again
  *   [SF4] ★ a field's plugin that throws while it runs an action: 500 in plain words, the reason in the log and not in
@@ -31,6 +32,19 @@
  *   [SF5] ★ a record kept for good, not in the trash: 409 with the rule that keeps it, never the trash first: a payment
  *         method and a shipping method an order names, the default currency, a system checkout field
  *   [SF6] no PHP warning or error in any request, the failures raised aside; the run went through
+ *   [SF7] ★ a product saved whose stock the database does not take: the product is saved, and the warning says the log
+ *         says why, with nothing of the database's
+ *   [SF8] ★ a code another record has (a currency's, sent new and by a change; a coupon's; a document series' of one
+ *         document type): 422 at /code with the sentence that names it, where the database's own was answered; no
+ *         second record. A code that holds markup is escaped in the sentence a page prints
+ *   [SF9] ★ a plugin asked before a save (onAlfaAdminValidate, onAlfaAdminBeforeSave, Joomla's onContentBeforeSave):
+ *         one that throws is 500 in the shop's sentence, its reason in the log; a refusal it throws is the refusal, at
+ *         its field; nothing is saved each time
+ *   [SF10] ★ a step of the setup whose fix a plugin gives: one that says no (a typed refusal, or in a plain sentence of
+ *         its own) is 409 with its words; one that fails is 500 in plain words, its reason in the log
+ *   [SF11] ★ combinations asked of other fields than the product's have: 409 with the generator's sentence, none made
+ *   [SF12] ★ Clear Data of an extension whose audit record the database does not take: nothing is cleared, and the
+ *         extension's outcome says that the log says why, with nothing of the database's
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/service-failures-rest-suite.php
  *
@@ -43,10 +57,16 @@
 require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 
+use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\ItemFieldsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
+use Alfa\Component\Alfa\Api\Controller\CategoriesController;
 use Alfa\Component\Alfa\Api\Controller\ProductfieldsController;
+use Alfa\Component\Alfa\Api\Controller\SetupController;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Extension\ExtensionHelper;
@@ -56,6 +76,7 @@ use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\User\User;
+use Joomla\Database\Exception\ExecutionFailureException;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
 
@@ -86,8 +107,8 @@ $api = ApiCall::open($db, (string) $app->get('secret'));
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 /** @var list<list<string>> $logs What each request left in PHP's log, the failures raised aside. */
 $logs = [];
-$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
-    $answer = $api->request($method, $route, $body, raw: true);
+$ask = static function (string $method, string $route, ?array $body = null, array $headers = []) use ($api, &$logs): array {
+    $answer = $api->request($method, $route, $body, raw: true, headers: $headers);
     $logs[] = $answer['log'];
 
     return $answer;
@@ -96,16 +117,19 @@ $count = static fn (string $sql): int => (int) $db->setQuery($sql)->loadResult()
 $named = static fn (string $text): array => ['translations' => array_fill_keys($languages, ['name' => $text])];
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
 // A request answers in the language its own application loads, so a sentence is matched against every one installed.
-$inWords = static function (string $key, string|int|null ...$with): array {
+$inEach = static function (callable $sentence): array {
     $sentences = [];
 
     foreach (glob(JPATH_ADMINISTRATOR . '/language/*/com_alfa.ini') ?: [] as $file) {
-        $text = html_entity_decode((string) (LanguageHelper::parseIniFile($file)[$key] ?? $key), ENT_QUOTES);
-        $sentences[] = $with === [] ? $text : vsprintf($text, $with);
+        $texts = LanguageHelper::parseIniFile($file);
+        $sentences[] = $sentence(static fn (string $key): string => html_entity_decode((string) ($texts[$key] ?? $key), ENT_QUOTES));
     }
 
     return $sentences;
 };
+$inWords = static fn (string $key, string|int|null ...$with): array => $inEach(
+    static fn (callable $text): string => $with === [] ? $text($key) : vsprintf($text($key), $with),
+);
 // The run's own log files, and what was written to them since.
 $logFiles = static function () use ($app): array {
     $held = [];
@@ -125,14 +149,28 @@ $loggedSince = static function (array $before) use ($logFiles): string {
 
     return $since;
 };
-// The work of one request while the database has a table's copy renamed, or a constraint on it keeps every new row out.
+// The work of one request while the database has a table's copy renamed, or a constraint on it keeps every new row out,
+// or, where the work changes the table itself, a view of it stands in its place.
 $without = static function (string $table, string $keepsOut, callable $work) use ($db, $p): array {
-    $db->setQuery($keepsOut === '' ? "RENAME TABLE `{$p}{$table}` TO `{$p}{$table}_gone`" : "ALTER TABLE `{$p}{$table}` ADD CONSTRAINT sf_keeps_out CHECK ({$keepsOut})")->execute();
+    [$raise, $end] = match ($keepsOut) {
+        '' => [["RENAME TABLE `{$p}{$table}` TO `{$p}{$table}_gone`"], ["RENAME TABLE `{$p}{$table}_gone` TO `{$p}{$table}`"]],
+        'a view' => [
+            ["RENAME TABLE `{$p}{$table}` TO `{$p}{$table}_gone`", "CREATE VIEW `{$p}{$table}` AS SELECT * FROM `{$p}{$table}_gone`"],
+            ["DROP VIEW `{$p}{$table}`", "RENAME TABLE `{$p}{$table}_gone` TO `{$p}{$table}`"],
+        ],
+        default => [["ALTER TABLE `{$p}{$table}` ADD CONSTRAINT sf_keeps_out CHECK ({$keepsOut})"], ["ALTER TABLE `{$p}{$table}` DROP CONSTRAINT sf_keeps_out"]],
+    };
+
+    foreach ($raise as $sql) {
+        $db->setQuery($sql)->execute();
+    }
 
     try {
         return $work();
     } finally {
-        $db->setQuery($keepsOut === '' ? "RENAME TABLE `{$p}{$table}_gone` TO `{$p}{$table}`" : "ALTER TABLE `{$p}{$table}` DROP CONSTRAINT sf_keeps_out")->execute();
+        foreach ($end as $sql) {
+            $db->setQuery($sql)->execute();
+        }
     }
 };
 
@@ -193,6 +231,41 @@ try {
     $added = $ask('POST', "v1/alfa/orders/{$corrected}/lines", $line);
     $replacement = $attributes($ask('GET', "v1/alfa/documents/{$toReplace}/replacement"));
     $correction = $attributes($ask('GET', "v1/alfa/orders/{$corrected}/correction"));
+
+    // What the saves need: a product with stock of its own, one with a variant field's two values, a checkout field,
+    // and an order with two products.
+    $location = $count("SELECT MIN(id) FROM `{$p}alfa_inventory_locations` WHERE state = 1");
+    $record = ['state' => 0, 'id_category_default' => $category, 'categories' => [$category]];
+    $stocked = (int) ($ask('POST', 'v1/alfa/items', $named($run . ' stocked') + ['sku' => $run . 'S', 'manage_stock' => 1] + $record)['json']['data']['id'] ?? 0);
+    $valueIds = [];
+
+    foreach (['red', 'blue', 'green'] as $name) {
+        $valueIds[] = (int) ($ask('POST', "v1/alfa/itemfields/{$fieldId}/values", $named($run . ' ' . $name) + ['code' => $name])['json']['data']['id'] ?? 0);
+    }
+
+    $checkoutField = (int) ($ask('POST', 'v1/alfa/formfields', ['field_name' => 'sf_one', 'type' => 'text',
+        'translations' => array_fill_keys($languages, ['name' => $run . ' field', 'field_label' => $run . ' field'])])['json']['data']['id'] ?? 0);
+    $edited = $k->order($k->method());
+    $ask('POST', "v1/alfa/orders/{$edited}/lines", $line);
+    $editedLines = array_map(intval(...), $db->setQuery("SELECT id FROM `{$p}alfa_order_items` WHERE id_order = {$edited} ORDER BY id")->loadColumn());
+    $k->check('[SF0] the fixtures of the saves: a product with stock, three values, a checkout field, an order with two products', [
+        $location > 0, $stocked > 0, \count(array_filter($valueIds)), $checkoutField > 0, \count($editedLines),
+    ], [true, true, 3, true, 2]);
+
+    // What the screens' buttons need: a task held for staff, a record locked, a file to download, a webhook, a status
+    // with an e-mail of its own.
+    $task = (object) ['type' => 'single', 'handler' => 'order.status_event', 'owner' => 'com_alfa', 'batch' => md5($run), 'state' => 'held', 'origin' => 'admin',
+        'subject_type' => 'order', 'subject_id' => $plain, 'payload' => '{}', 'history' => '[]', 'last_error' => $run, 'run_after' => gmdate('Y-m-d H:i:s'), 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')];
+    $db->insertObject('#__alfa_tasks', $task, 'id');
+    $held = (int) $task->id;
+    $db->setQuery("UPDATE `{$p}alfa_categories` SET checked_out = {$api->userId}, checked_out_time = UTC_TIMESTAMP(), ordering = 990001 WHERE id = {$category}")->execute();
+    $download = (int) ($ask('POST', "v1/alfa/items/{$product}/downloads", ['title' => $run . ' first', 'file' => ['name' => 'first.txt', 'content' => base64_encode($run . ' first')]])['json']['data']['id'] ?? 0);
+    $hook = (object) ['kind' => 'webhook', 'name' => $run . ' hook', 'url' => 'https://example.com/' . strtolower($run), 'secret' => 'sf', 'topics' => 'stock', 'state' => 0,
+        'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0];
+    $db->insertObject('#__alfa_outbound_consumers', $hook, 'id');
+    $hookId = (int) $hook->id;
+    $status = $count("SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$plain}");
+    $k->check('[SF0] the fixtures of the buttons: a task held, a file to download, a webhook, the order\'s status', [$held > 0, $download > 0, $hookId > 0, $status > 0], [true, true, true, true]);
     $k->check('[SF0] the fixtures: a category, a product, two fields, a discount, the customer\'s credit, three documents, a replacement and a correction offered', [
         $category > 0, $product > 0, \count(array_filter($fieldIds)), $discountId > 0, $count("SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions`"),
         \count(array_filter([$toVoid, $toReplace, $toCorrect])), $added['status'], $replacement['available'] ?? null, $correction['available'] ?? null,
@@ -201,6 +274,12 @@ try {
     // What the requests below must leave as it stands when they fail.
     $options = "SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'";
     $objects = static fn (): array => array_map(strval(...), iterator_to_array(new RecursiveIteratorIterator(new RecursiveDirectoryIterator((string) IsolatedRun::downloadStore(), FilesystemIterator::SKIP_DOTS)), false));
+    $fileNames = static function (array $paths): array {
+        $names = array_map(basename(...), array_values($paths));
+        sort($names);
+
+        return $names;
+    };
     $stored = static fn (): array => [
         'documents' => $db->setQuery("SELECT id, status, number, id_order FROM `{$p}alfa_documents` ORDER BY id")->loadAssocList(),
         'numbers' => $count("SELECT next_number FROM `{$p}alfa_document_series` WHERE id = {$series}"),
@@ -209,8 +288,14 @@ try {
         'rules' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_field_overrides`"),
         'downloads' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_downloads`"),
         // The objects of the run's store, each named by its 64 letters and digits, not the files that close it.
-        'files' => \count(preg_grep('~/[0-9a-f]{64}$~', $objects()) ?: []),
+        'files' => $fileNames(preg_grep('~/[0-9a-f]{64}$~', $objects()) ?: []),
         'options' => md5((string) $db->setQuery($options)->loadResult()),
+        'records' => array_map(static fn (string $table): int => $count("SELECT COUNT(*) FROM `{$p}{$table}`"), [
+            'alfa_categories', 'alfa_items', 'alfa_items_prices', 'alfa_item_combinations', 'alfa_inventory_movements', 'alfa_order_items',
+        ]),
+        'saved' => $db->setQuery("SELECT c.name AS currency, f.field_name AS field, o.note AS note, SUM(l.quantity) AS quantity FROM `{$p}alfa_currencies` AS c, `{$p}alfa_form_fields` AS f, `{$p}alfa_orders` AS o, `{$p}alfa_order_items` AS l"
+            . " WHERE c.id = {$currency} AND f.id = {$checkoutField} AND o.id = {$edited} AND l.id_order = o.id GROUP BY c.name, f.field_name, o.note")->loadAssoc(),
+        'columns' => array_keys($db->getTableColumns('#__alfa_user_info')),
     ];
     $asItWas = $stored();
 
@@ -219,6 +304,7 @@ try {
     $notFinished = 'COM_ALFA_API_NOT_FINISHED';
     $documents = 'COM_ALFA_DOCUMENTS_FAILED_DATABASE';
     $upload = ['title' => $run . ' manual', 'file' => ['name' => 'manual.txt', 'content' => base64_encode($run)]];
+    $newFile = ['file' => ['name' => 'second.txt', 'content' => base64_encode($run . ' second')]];
     $routes = [
         'a price row previewed' => ['POST', "v1/alfa/items/{$product}/prices/preview", ['currency_id' => $currency, 'quantity_start' => 1], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
         'the prices of a product not saved yet' => ['POST', 'v1/alfa/items/prices/preview', ['currency_id' => $currency, 'id_category_default' => $category, 'categories' => [$category]], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
@@ -228,26 +314,50 @@ try {
         'an order served first' => ['POST', 'v1/alfa/inventoryaudit/serve-first', ['order_id' => $unpaid, 'reason' => $run], 'alfa_inventory_reservations', '', $notFinished, null],
         'Reset to default' => ['POST', 'v1/alfa/reset-defaults', ['confirm' => true], 'alfa_usergroups', '', $notFinished, null],
         'a tool' => ['POST', 'v1/alfa/tools/run', ['action' => 'pricing.check'], 'alfa_items_price_index', '', $notFinished, 200],
-        'a download\'s file' => ['POST', "v1/alfa/items/{$product}/downloads", $upload, 'alfa_item_downloads', 'item_id = 0', 'COM_ALFA_DOWNLOADS_NOT_STORED', 201],
+        'a download\'s file' => ['POST', "v1/alfa/items/{$product}/downloads", $upload, 'alfa_item_downloads', "title <> '{$run} manual'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 201],
+        'a download\'s file replaced' => ['POST', "v1/alfa/items/{$product}/downloads/{$download}/file", $newFile, 'alfa_item_downloads', "original_filename <> 'second.txt'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 200],
         'a credit entry' => ['POST', $credit, ['amount' => '5.00', 'reason' => $run . ' more'], 'alfa_customer_credit_transactions', '', 'COM_ALFA_USER_CREDIT_NOT_RECORDED', 200],
         'a discount\'s reach' => ['POST', "v1/alfa/discounts/{$discountId}/reach", null, 'alfa_items_categories', '', 'COM_ALFA_DISCOUNT_REACH_FAILED', 200],
         'a document issued' => ['POST', "v1/alfa/orders/{$plain}/documents", $issueBody($plain), 'alfa_document_items', '', $documents, 200],
         'an order\'s correction' => ['POST', "v1/alfa/orders/{$corrected}/correction", ['fingerprint' => (string) ($correction['fingerprint'] ?? '')], 'alfa_document_series', '', $documents, 200],
         'a document voided' => ['POST', "v1/alfa/documents/{$toVoid}/void", ['reason' => $run], 'alfa_order_activity_log', '', $documents, 200],
         'a document replaced' => ['POST', "v1/alfa/documents/{$toReplace}/replace", ['reason' => $run, 'fingerprint' => (string) ($replacement['fingerprint'] ?? '')], 'alfa_document_series', '', $documents, 200],
+        'a category saved' => ['POST', 'v1/alfa/categories', $named($run . ' under') + ['parent_id' => $category, 'state' => 0], 'alfa_categories', 'parent_id = 0', $notFinished, 201],
+        'a currency saved' => ['PATCH', "v1/alfa/currencies/{$currency}", ['name' => $run], 'alfa_currencies', "name <> '{$run}'", $notFinished, 200],
+        'a product saved' => ['POST', 'v1/alfa/items', $named($run . ' more') + ['sku' => $run . 'M', 'manage_stock' => 0] + $record, 'alfa_items', "sku <> '{$run}M'", 'COM_ALFA_ITEM_SAVE_ROLLED_BACK', 201],
+        'a product copied' => ['POST', "v1/alfa/items/{$product}/copy", null, 'alfa_items_prices', "item_id <= {$product}", 'COM_ALFA_ITEM_SAVE_ROLLED_BACK', 201],
+        'a combination saved' => ['POST', "v1/alfa/items/{$product}/combinations", ['values' => [(string) $fieldId => $valueIds[0]]], 'alfa_item_combinations', "item_id <> {$product}", 'COM_ALFA_COMBI_DATABASE_REFUSED', 201],
+        'combinations generated' => ['POST', "v1/alfa/items/{$product}/combinations/generate", ['values' => [(string) $fieldId => [$valueIds[1], $valueIds[2]]]], 'alfa_item_combinations', "item_id <> {$product}", 'COM_ALFA_COMBI_DATABASE_REFUSED', 200],
+        'a stock adjustment' => ['POST', 'v1/alfa/inventory/adjustments', ['reason' => $run, 'lines' => [['item_id' => $stocked, 'location_id' => $location, 'set' => '3']]], 'alfa_inventory_movements', "item_id <> {$stocked}",
+            static fn (callable $text): string => 'lines[0]: ' . $text('COM_ALFA_INVENTORY_FAILED_DATABASE') . ' ' . $text('COM_ALFA_INVENTORY_NOTHING_CHANGED'), 200, ['Idempotency-Key' => $run . '-adjust']],
+        'a checkout field\'s column renamed' => ['PATCH', "v1/alfa/formfields/{$checkoutField}", ['field_name' => 'sf_two'], 'alfa_user_info', 'a view',
+            static fn (callable $text): string => sprintf($text('COM_ALFA_FORMFIELD_SAVE_COLUMN_FAILED'), 'sf_two', $text('COM_ALFA_LOG_SAYS_WHY')), 200],
+        'a product added to an order' => ['POST', "v1/alfa/orders/{$edited}/lines", ['id_item' => $k->item, 'quantity' => 7] + $line, 'alfa_order_items', 'quantity < 7', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        'an order\'s product changed' => ['PATCH', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[0] ?? 0), ['quantity' => 8], 'alfa_order_items', 'quantity < 8', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        'an order\'s product removed' => ['DELETE', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[1] ?? 0), null, 'alfa_order_activity_log', '', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        'an order changed' => ['PATCH', "v1/alfa/orders/{$edited}", ['note' => $run], 'alfa_orders', "note <> '{$run}'", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        'a step of the setup fixed' => ['POST', 'v1/alfa/setup/provision', ['check' => 'storefront.menu'], 'menu_types', "menutype <> 'alfa-storefront'", $notFinished, null],
+        'a check of the Dashboard started' => ['POST', 'v1/alfa/dashboard/tiles/core.com_alfa:stock/recheck', null, 'alfa_tasks', "handler <> 'stock.audit'", 'COM_ALFA_DASHBOARD_RECHECK_FAILED', 202],
+        'a task resolved' => ['POST', "v1/alfa/tasks/{$held}/resolve", ['reason' => $run], 'alfa_tasks', "batch <> '" . md5($run) . "' OR state = 'held'", 'COM_ALFA_TASKS_ACTION_ERROR', 200],
+        'a record\'s lock released' => ['POST', 'v1/alfa/categories/checkin', ['cid' => [$category]], 'alfa_categories', 'ordering <> 990001 OR checked_out IS NOT NULL', $notFinished, 200],
+        'a webhook\'s new secret' => ['POST', "v1/alfa/webhooks/{$hookId}/secret", ['rotation' => 'now'], 'alfa_outbound_consumers', "secret = 'sf'", $notFinished, 200],
+        'a status e-mail sent again' => ['POST', "v1/alfa/orders/{$plain}/status-email", null, 'alfa_tasks', "handler <> 'order.status_email'", $notFinished, 201],
+        'a test e-mail' => ['POST', "v1/alfa/orderstatuses/{$status}/test-email", ['order_id' => $plain, 'destination' => 'test@easylogic.gr'], 'alfa_order_items', '',
+            static fn (callable $text): string => $text('COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED') . ': ' . $text('COM_ALFA_LOG_SAYS_WHY') . '.', null],
         'an order paid from credit' => ['POST', "v1/alfa/orders/{$unpaid}/credit-payments", ['amount' => '5.00'], 'alfa_customer_credit_transactions', '', 'COM_ALFA_ORDER_CREDIT_NOT_SPENT', 200],
     ];
     $schema = (string) $app->get('db');
 
     foreach ($routes as $what => [$method, $route, $body, $table, $keepsOut, $key]) {
         $before = $logFiles();
-        $answer = $without($table, $keepsOut, static fn (): array => $api->request($method, $route, $body, raw: true));
+        $headers = $routes[$what][7] ?? [];
+        $answer = $without($table, $keepsOut, static fn (): array => $api->request($method, $route, $body, raw: true, headers: $headers));
         $since = $loggedSince($before);
         $says = ApiCall::errorTitle($answer);
         $k->check("[SF1] ★ {$what}, the database failing: 500, the plain sentence, nothing of the database's in the answer, the reason in the log", [
-            (int) $answer['status'], \in_array($says, $inWords($key), true) ? '' : $says,
+            (int) $answer['status'], \in_array($says, \is_string($key) ? $inWords($key) : $inEach($key), true) ? '' : $says,
             preg_match('/' . preg_quote($p, '/') . '|' . preg_quote($schema, '/') . '|sf_keeps_out|SQLSTATE|mysqli|SELECT |INSERT /i', $answer['body']),
-            str_contains($since, $keepsOut === '' ? $p . $table : 'sf_keeps_out'),
+            str_contains($since, $keepsOut === '' || $keepsOut === 'a view' ? $p . $table : 'sf_keeps_out'),
         ], [500, '', 0, true]);
     }
 
@@ -261,13 +371,180 @@ try {
 
     foreach ($routes as $what => [$method, $route, $body, , , , $status]) {
         if ($status !== null) {
-            $answer = $ask($method, $route, $body);
+            $answer = $ask($method, $route, $body, $routes[$what][7] ?? []);
             $answers[$what] = $answer['status'] === $status || ($what === 'a discount\'s reach' && $answer['status'] === 202) ? 'answered' : $answer['status'] . ' ' . ApiCall::errorTitle($answer);
         }
     }
 
-    $k->check('[SF3] the file of the download sent with the table there is in the store, so [SF2] counted what a kept file would add', $stored()['files'], 1);
+    $k->check('[SF3] ★ with the table there the download\'s file is in the store and the one replaced has its new file, the old one gone, so [SF2] saw what a kept or a lost file would change', [
+        \count($asItWas['files']), \count($stored()['files']), array_intersect($asItWas['files'], $stored()['files']),
+    ], [1, 2, []]);
     $k->check('[SF3] ★ the same requests with the table there are answered', array_filter($answers, static fn (string $answer): bool => $answer !== 'answered'), []);
+
+    // [SF11] The product's combinations are the first field's by now.
+    $otherValue = (int) ($ask('POST', "v1/alfa/itemfields/{$operandId}/values", $named($run . ' large') + ['code' => 'large'])['json']['data']['id'] ?? 0);
+    $combinations = "SELECT COUNT(*) FROM `{$p}alfa_item_combinations` WHERE item_id = {$product}";
+    $had = $count($combinations);
+    $other = $ask('POST', "v1/alfa/items/{$product}/combinations/generate", ['values' => [(string) $operandId => [$otherValue]]]);
+    $says = ApiCall::errorTitle($other);
+    $k->check('[SF11] ★ combinations asked of other fields than the product\'s have: 409 with the generator\'s sentence, none made', [
+        $otherValue > 0, $had > 0, $other['status'], array_filter($inWords('COM_ALFA_COMBI_GENERATE_DEPTH_LOCK'), static fn (string $sentence): bool => $says === rtrim($sentence) . ' Nothing was saved.') !== [] ? '' : $says, $count($combinations) === $had,
+    ], [true, true, 409, '', true]);
+
+    // [SF7] The product's own row is stored; the stock, written after it, is kept out.
+    $before = $logFiles();
+    $half = $without('alfa_inventory_movements', "item_id <> {$stocked} OR qty_change = 3", static fn (): array => $api->request('PATCH', "v1/alfa/items/{$stocked}", ['mpn' => $run, 'inventory_stock' => [(string) $location => '9']], raw: true));
+    $since = $loggedSince($before);
+    $warned = array_column((array) ($half['json']['meta']['warnings'] ?? []), 'title');
+    $k->check('[SF7] ★ a product saved whose stock the database does not take: saved, the warning says that the log says why, and the log does', [
+        (int) $half['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE id = {$stocked} AND mpn = " . $db->quote($run)),
+        array_values(array_diff($warned, $inEach(static fn (callable $text): string => sprintf($text('COM_ALFA_ITEM_SAVED_STOCK_REFUSED'), $text('COM_ALFA_LOG_SAYS_WHY'))))), \count($warned),
+        str_contains($since, 'sf_keeps_out'),
+    ], [200, 1, [], 1, true]);
+
+    // [SF12] The record is written before anything is cleared, so the extension's data is never touched. Asked only of
+    // one the screen lists as able to clear its data.
+    $clears = array_values(array_filter((array) ($ask('GET', 'v1/alfa/extensions')['json']['data'] ?? []), static fn (array $row): bool => ($row['attributes']['support']['status'] ?? '') === 'supported'))[0] ?? null;
+
+    if ($clears === null) {
+        echo "  note [SF12] the shop lists no extension that can clear its data\n";
+    } else {
+        $before = $logFiles();
+        $answer = $without('action_logs', '', static fn (): array => $api->request('POST', 'v1/alfa/extensions/clear', ['ids' => [(int) $clears['id']], 'phrase' => ClearDataExtensions::PHRASE], raw: true));
+        $since = $loggedSince($before);
+        $outcome = (array) ($answer['json']['data'][0]['attributes'] ?? []);
+        $k->check('[SF12] ★ Clear Data whose audit record the database does not take: not started, the outcome says that the log says why, and the log does', [
+            $answer['status'], $outcome['status'] ?? null,
+            \in_array($outcome['message'] ?? '', $inEach(static fn (callable $text): string => sprintf($text('COM_ALFA_EXTENSIONS_AUDIT_FAILED'), (string) ($outcome['name'] ?? ''), $text('COM_ALFA_LOG_SAYS_WHY'))), true) ? '' : $outcome['message'] ?? null,
+            str_contains($since, $p . 'action_logs'),
+        ], [200, 'refused', '', true]);
+    }
+
+    // [SF8] Each code as another record of the run's has it.
+    $code = (string) $db->setQuery("SELECT code FROM `{$p}alfa_currencies` WHERE id = {$currency}")->loadResult();
+    $other = $count("SELECT MIN(id) FROM `{$p}alfa_currencies` WHERE id <> {$currency}");
+    $currencyBody = ['name' => $run, 'number' => 987, 'code' => $code, 'symbol' => 'E', 'format_pattern' => '{number}', 'decimal_place' => 2, 'decimal_symbol' => ',', 'thousand_separator' => '.', 'state' => 0];
+    $coupon = $named($run . ' coupon') + ['code' => $run . 'C', 'discount_class' => 'order', 'action_value' => 5, 'state' => 0];
+    $seriesBody = ['doc_type' => $type, 'code' => 'R' . $k->run, 'seller_name' => $run, 'title' => $run];
+    $first = $ask('POST', 'v1/alfa/cartrules', $coupon);
+    $counted = static fn (): array => [$count("SELECT COUNT(*) FROM `{$p}alfa_currencies`"), $count("SELECT COUNT(*) FROM `{$p}alfa_cart_rules`"), $count("SELECT COUNT(*) FROM `{$p}alfa_document_series`")];
+    $had = $counted();
+    $taken = [];
+
+    foreach ([
+        'a new currency' => ['POST', 'v1/alfa/currencies', $currencyBody, 'COM_ALFA_ERROR_CURRENCY_CODE_TAKEN', $code],
+        'a currency changed' => ['PATCH', "v1/alfa/currencies/{$other}", ['code' => strtolower($code)], 'COM_ALFA_ERROR_CURRENCY_CODE_TAKEN', $code],
+        'a coupon' => ['POST', 'v1/alfa/cartrules', ['code' => strtolower($run . 'C')] + $coupon, 'COM_ALFA_ERROR_CARTRULE_CODE_TAKEN', $run . 'C'],
+        'a document series' => ['POST', 'v1/alfa/documentseries', $seriesBody, 'COM_ALFA_ERROR_SERIES_CODE_TAKEN', 'R' . $k->run],
+    ] as $what => [$method, $route, $body, $key, $value]) {
+        $answer = $ask($method, $route, $body);
+        $says = ApiCall::errorTitle($answer);
+        $taken[$what] = [$answer['status'], $answer['json']['errors'][0]['source']['pointer'] ?? null, array_filter($inWords($key, $value), static fn (string $sentence): bool => str_ends_with($says, $sentence)) !== [] ? 'its sentence' : $says];
+    }
+
+    $k->check('[SF8] ★ a code another record has: 422 at /code in a sentence that names it, and no second record', [$first['status'], $taken, $counted()], [
+        201, array_fill_keys(array_keys($taken), [422, '/code', 'its sentence']), $had,
+    ]);
+
+    // The page prints the same refusal: the code is the value staff typed.
+    $marked = strtoupper('<b>' . $run . '</b>');
+    $ruleSaved = static function () use ($app, $marked, $run): array {
+        $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Cartrule', 'Administrator', ['ignore_request' => true]);
+        $saved = $model->save(['id' => 0, 'name' => $run . ' marked', 'code' => $marked, 'discount_class' => 'order', 'action_value' => 5, 'state' => 0]);
+        $stated = $model->getError(null, false);
+
+        return [$saved, (string) $model->getError(), $stated instanceof RefusedException ? $stated->refusal->sentence : $stated];
+    };
+    $takenSentence = Text::sprintf('COM_ALFA_ERROR_CARTRULE_CODE_TAKEN', $marked);
+    $k->check('[SF8] ★ a taken code that holds markup: the page prints it escaped, the API reads it as it was typed', [$ruleSaved()[0], $ruleSaved()], [
+        true, [false, htmlspecialchars($takenSentence, ENT_QUOTES, 'UTF-8'), $takenSentence],
+    ]);
+
+    // [SF9] The plugin is heard in this process, so the API's controller runs here, on the run's category.
+    $app->loadIdentity(new User($api->userId));
+    $saves = static function (string $event, callable $listener) use ($app, $category, $run): string {
+        $was = $_SERVER['REQUEST_METHOD'] ?? null;
+        $_SERVER['REQUEST_METHOD'] = 'PATCH';
+        $GLOBALS['HTTP_RAW_POST_DATA'] = json_encode(['params' => ['sf' => $run]]);
+        $controller = new CategoriesController(['option' => 'com_alfa'], $app->bootComponent('com_alfa')->getMVCFactory(), $app, new Input(['id' => $category]));
+        $app->getDispatcher()->addListener($event, $listener);
+
+        try {
+            $controller->edit();
+
+            return 'saved';
+        } catch (Throwable $e) {
+            return ($e instanceof Save ? '' : $e::class . ' ') . $e->getCode() . ' ' . $e->getMessage();
+        } finally {
+            $app->getDispatcher()->removeListener($event, $listener);
+            unset($GLOBALS['HTTP_RAW_POST_DATA']);
+
+            if ($was === null) {
+                unset($_SERVER['REQUEST_METHOD']);
+            } else {
+                $_SERVER['REQUEST_METHOD'] = $was;
+            }
+        }
+    };
+    // Joomla's own API checks a record out before its save, and a refused save leaves it so: the lock is not the row's.
+    $row = static fn (): array => array_diff_key((array) $db->setQuery("SELECT * FROM `{$p}alfa_categories` WHERE id = {$category}")->loadAssoc(), ['checked_out' => true, 'checked_out_time' => true]);
+    $stood = $row();
+
+    foreach (['onAlfaAdminValidate', 'onAlfaAdminBeforeSave', 'onContentBeforeSave'] as $event) {
+        $before = $logFiles();
+        $fails = $saves($event, static function () use ($schema, $p): void {
+            throw new RuntimeException("Table '{$schema}.{$p}sf_gone' doesn't exist");
+        });
+        $since = $loggedSince($before);
+        $refuses = $saves($event, static function () use ($run): void {
+            throw RefusedException::invalid(code: 'invalid', sentence: $run . ' keeps its name.', pointer: '/name');
+        });
+        $k->check("[SF9] ★ {$event}: a plugin that throws is 500 in plain words with the reason in the log; a refusal it throws is the refusal; nothing saved", [
+            $fails, str_contains($since, $p . 'sf_gone'), $refuses, $row() === $stood,
+        ], ['500 ' . Text::_('COM_ALFA_SAVE_LISTENER_FAILED'), true, RefusedException::class . ' 422 ' . $run . ' keeps its name.', true]);
+    }
+
+    // [SF10] The step is a listener's of this process, so the API's controller runs here too.
+    $provisions = static function (callable $fix) use ($app, $run): string {
+        $was = $_SERVER['REQUEST_METHOD'] ?? null;
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $GLOBALS['HTTP_RAW_POST_DATA'] = json_encode(['check' => 'sf.fix']);
+        $listener = static function (CollectSetupChecksEvent $event) use ($fix, $run): void {
+            $event->add('alfa.suite', 'sf.fix', $run)->tier(SetupCheck::TIER_RECOMMENDED)->reason($run)->probe(static fn (): bool => false)->provision($fix);
+        };
+        $app->getDispatcher()->addListener(CollectSetupChecksEvent::NAME, $listener);
+
+        try {
+            (new SetupController(['option' => 'com_alfa'], $app->bootComponent('com_alfa')->getMVCFactory(), $app, new Input([])))->provision();
+
+            return 'fixed';
+        } catch (Throwable $e) {
+            return ($e instanceof Save ? '' : $e::class . ' ') . $e->getCode() . ' ' . $e->getMessage();
+        } finally {
+            $app->getDispatcher()->removeListener(CollectSetupChecksEvent::NAME, $listener);
+            unset($GLOBALS['HTTP_RAW_POST_DATA']);
+
+            if ($was === null) {
+                unset($_SERVER['REQUEST_METHOD']);
+            } else {
+                $_SERVER['REQUEST_METHOD'] = $was;
+            }
+        }
+    };
+    $before = $logFiles();
+    $fails = $provisions(static function () use ($schema, $p): void {
+        throw new ExecutionFailureException('SELECT 1', "Table '{$schema}.{$p}sf_gone' doesn't exist");
+    });
+    $since = $loggedSince($before);
+    $k->check('[SF10] ★ a step of the setup: a fix that says no is 409 with its words, one that fails 500 in plain words with the reason in the log', [
+        $provisions(static function () use ($run): void {
+            throw RefusedException::conflict(code: 'refused', sentence: $run . ' needs a menu first.');
+        }),
+        $provisions(static function () use ($run): void {
+            throw new RuntimeException($run . ' needs a page first.');
+        }),
+        $fails, str_contains($since, $p . 'sf_gone'),
+    ], ['409 ' . $run . ' needs a menu first. Nothing was saved.', '409 ' . $run . ' needs a page first. Nothing was saved.', '500 ' . Text::_($notFinished), true]);
 
     // [SF4] The field's plugin stands in this process, so the API's controller runs here, its request in the input.
     $app->loadIdentity(new User($api->userId));

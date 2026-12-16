@@ -17,8 +17,9 @@
  *        token sentence (JINVALID_TOKEN_NOTICE).
  *   [E3] ★ each task naming no saved status: the page says to save the status first (COM_ALFA_ORDERSTATUS_EMAIL_NOT_SAVED),
  *        under its tool's heading.
- *   [E4] ★ the preview of a status that cannot be read says so with its number (COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND),
- *        never an empty frame.
+ *   [E4] ★ the preview of a status that is not there says so with its number
+ *        (COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND), never an empty frame; of one the database does not answer for,
+ *        that the preview could not be shown, never that the status is not there.
  *   [E5] the words: the heading, the not-saved sentence and the could-not-be-shown sentence are COM_ALFA keys with plain
  *        sentences that say what to do; a failed preview shows its reason below its sentence; every page of the tools
  *        names the administrator's language and a keyed title; none of the old English is left in the controller.
@@ -177,6 +178,24 @@ if (isset($options['one'])) {
         $input->set($name, '1');
     }
 
+    // A database that answers, and holds no such status.
+    if (($options['database'] ?? '') === 'empty') {
+        $container = \Joomla\CMS\Factory::getContainer();
+        $aliases = new \ReflectionProperty(\Joomla\DI\Container::class, 'aliases');
+        $aliases->setValue($container, array_diff_key($aliases->getValue($container), ['DatabaseDriver' => true]));
+        $container->set('DatabaseDriver', new class () {
+            /** The query of the question, whatever is asked of it. */
+            public function __call(string $name, array $arguments): mixed
+            {
+                return match ($name) {
+                    'quoteName', 'quote' => '',
+                    'loadObject' => null,
+                    default => $this,
+                };
+            }
+        });
+    }
+
     $app::$report = static function (string $threw) use ($app, $language): void {
         $body = (string) ob_get_clean();
         $headers = [];
@@ -197,6 +216,7 @@ if (isset($options['one'])) {
                 'oldForm' => $say('JINVALID_TOKEN_NOTICE'),
                 'notSaved' => $say('COM_ALFA_ORDERSTATUS_EMAIL_NOT_SAVED'),
                 'notFound' => htmlspecialchars(sprintf($language->_('COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND'), 7), ENT_COMPAT, 'UTF-8'),
+                'notShown' => $say('COM_ALFA_ORDERSTATUS_PREVIEW_FAILED'),
                 'COM_ALFA_ORDERSTATUS_PREVIEW_FAILED_HEADING' => $say('COM_ALFA_ORDERSTATUS_PREVIEW_FAILED_HEADING'),
                 'COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED' => $say('COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED'),
             ],
@@ -237,10 +257,10 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
  *
  * @return array{status: string, type: string, body: string, threw: string, words: array<string, string>}|string
  */
-$run = static function (string $task, string $rights, string $token = 'good', int $status = 0) use ($docroot): array|string {
+$run = static function (string $task, string $rights, string $token = 'good', int $status = 0, string $database = 'away') use ($docroot): array|string {
     $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -d display_errors=stderr -d error_reporting=0 ' . escapeshellarg(__FILE__)
         . ' ' . escapeshellarg('joomla=' . $docroot) . ' ' . escapeshellarg('--one=' . $task) . ' ' . escapeshellarg('--rights=' . $rights)
-        . ' ' . escapeshellarg('--token=' . $token) . ' ' . escapeshellarg('--status=' . $status) . ' 2>/dev/null');
+        . ' ' . escapeshellarg('--token=' . $token) . ' ' . escapeshellarg('--status=' . $status) . ' ' . escapeshellarg('--database=' . $database) . ' 2>/dev/null');
 
     $result = preg_match('/\nEMAIL_TOOLS_RESULT (.*)\n?$/s', $output, $m) === 1 ? json_decode($m[1], true) : null;
 
@@ -323,8 +343,12 @@ foreach (TOOLS as $task => $heading) {
 $check('[E3] ★ each task naming no saved status says to save the status first, under its heading', $wrong, []);
 
 // ── E4 ──────────────────────────────────────────────────────────────────────
-echo "E4 a status that cannot be read\n";
-$check('[E4] ★ the preview of a status that cannot be read says so with its number, never an empty frame', $page($run('previewEmail', 'all', 'good', 7), TOOLS['previewEmail'], 'notFound', '200'), []);
+echo "E4 a status that is not there, and one that cannot be read\n";
+$check('[E4] ★ the preview of a status that is not there says so with its number, never an empty frame', $page($run('previewEmail', 'all', 'good', 7, database: 'empty'), TOOLS['previewEmail'], 'notFound', '200'), []);
+$away = $run('previewEmail', 'all', 'good', 7);
+$check('[E4] ★ of a status the database does not answer for, that the preview could not be shown, never that the status is not there', [
+    $page($away, TOOLS['previewEmail'], 'notShown', '200'), \is_array($away) && str_contains($away['body'], $away['words']['notFound']),
+], [[], false]);
 
 // ── E5 ──────────────────────────────────────────────────────────────────────
 echo "E5 the words\n";

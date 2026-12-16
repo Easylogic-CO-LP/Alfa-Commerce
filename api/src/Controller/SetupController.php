@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
+use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
  * The setup checklist over the REST API, through the code its card runs and with its permissions: the checklist read
@@ -114,9 +115,11 @@ class SetupController extends ApiController
      * POST v1/alfa/setup/provision {"check", "answers"?}: a step's fix, as the card's Fix it (SetupHelper::provision()),
      * with the answers to the questions the step lists in choices (by name). The checklist's job judges the step again
      * at once, due now; the answer is the checklist as it stands, with that run (job). Refused: a step with no fix of
-     * that id (422 at /check), a fix that failed (409 with its reason).
+     * that id (422 at /check), a fix that says no in its own words (409 with them).
      *
      * @return static
+     *
+     * @throws Save When the fix failed (500, the reason in the log).
      *
      * @since  3.0.0
      */
@@ -138,9 +141,11 @@ class SetupController extends ApiController
         $result = SetupHelper::provision(checkId: $check, answers: $answers);
 
         if (!$result['ok']) {
-            return $this->refuse(refusals: [$result['unknown']
+            $refusal = $result['unknown']
                 ? new Refusal(code: 'unknown', sentence: 'check: no step of the checklist has a fix with this id.', pointer: '/check')
-                : new Refusal(code: 'failed', sentence: $result['error'], status: Refusal::CONFLICT)]);
+                : $result['refusal'];
+
+            return $refusal !== null ? $this->refuse(refusals: [$refusal]) : throw new Save(Text::_('COM_ALFA_API_NOT_FINISHED'), 500);
         }
 
         return $this->answer(data: $this->said(status: SetupHelper::status()), warnings: $warnings);

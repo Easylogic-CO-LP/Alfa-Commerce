@@ -2287,7 +2287,7 @@ try {
     $goneSentence = \Joomla\CMS\Language\Text::_('COM_ALFA_ORDER_ITEM_REFUSED_IDENTITY_GONE');
     /** Whether a refusal names an unresolved line of order S (SD or SDr) and its former, deleted combination. */
     $namesUnresolved = static fn (string $message): bool => preg_match(
-        '/Order line #(\\d+) refers to combination #' . $comboIds['x'] . ' of item #' . $variantId . ', which no longer exists and has no recorded resolution/',
+        '/' . str_replace('987654', '(\\d+)', preg_quote(\Joomla\CMS\Language\Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', 987654, $comboIds['x']), '/')) . '/',
         $message,
         $named,
     ) === 1 && \in_array((int) $named[1], [$so['SD'], $so['SDr']], true);

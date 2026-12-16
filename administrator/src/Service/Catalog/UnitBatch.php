@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
@@ -365,7 +366,7 @@ final class UnitBatch
                 }, InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId)) . ' ' . Text::_('COM_ALFA_INVENTORY_NOTHING_CHANGED')),
                 $e instanceof InventoryProjectionMismatchException => $refused($at, 409, 'the unit\'s stock figures disagree with its stock records; the shop repairs them first.'),
                 // The services' own refusals (a place deleted since, a location that takes no stock); never the database's.
-                $e instanceof RuntimeException && !str_starts_with($e::class, 'Joomla\\Database\\') && !TransactionState::endedBy(db: $this->db, failure: $e)
+                $e instanceof RuntimeException && !MysqlError::stopped($e) && !TransactionState::endedBy(db: $this->db, failure: $e)
                     => $refused($at, 422, ErrorText::of($e)),
                 default => $this->failed(at: $at, itemId: $itemId, combinationId: $combinationId, failure: $e),
             };

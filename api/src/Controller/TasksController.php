@@ -26,7 +26,6 @@ use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\User\User;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -265,6 +264,7 @@ class TasksController extends ApiController
      *
      * @throws ResourceNotFound When there is no such task, or the caller may not read it.
      * @throws NotAllowed When the caller may read it but may not use Tools.
+     * @throws Save When it could not be deleted (500), logged.
      *
      * @since  3.0.0
      */
@@ -277,7 +277,7 @@ class TasksController extends ApiController
             $result = TaskStaff::deleteFinished(ids: [$id]);
         } catch (Throwable $e) {
             // Logged by deleteFinished().
-            throw new RuntimeException(Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 500, $e);
+            throw new Save(Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 500, $e);
         }
 
         if ($result['deleted'] !== 1) {
@@ -321,7 +321,7 @@ class TasksController extends ApiController
      *
      * @throws ResourceNotFound When there is no such task, or the caller may not read it.
      * @throws NotAllowed When the caller may read it but may not use Tools.
-     * @throws Save When a reasoned action's body is not a JSON object (422).
+     * @throws Save When a reasoned action's body is not a JSON object (422), or the action failed (500), logged.
      *
      * @since  3.0.0
      */
@@ -347,7 +347,7 @@ class TasksController extends ApiController
             $acted = TaskStaff::act(action: $action, id: $id, userId: (int) $this->identity()->id, reason: $reason);
         } catch (Throwable $e) {
             if (!TaskStaff::isRefusal(e: $e)) {
-                throw new RuntimeException(Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 500, $e);
+                throw new Save(Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 500, $e);
             }
 
             $noReason = $e->getCode() === TaskStaff::REFUSED_NO_REASON;

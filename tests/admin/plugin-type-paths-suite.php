@@ -468,11 +468,10 @@ $check(
 $order = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
 $event = new \Alfa\Component\Alfa\Administrator\Event\Payments\AdminOrderDeleteEvent('onAdminOrderDelete', ['subject' => (object) ['id' => 7], 'method' => (object) ['id' => 5]]);
 $asked = $planted(static fn () => (new ReflectionMethod($order, 'askPluginOfRecordToDelete'))->invoke($order, 'alfa-payments', '../x', $event, 7));
-$refusals = (new ReflectionProperty($order, 'deleteRefusals'))->getValue($order);
 $check(
     '[PP4] ★ an order whose payment\'s stored type is a path is not deleted, said with the plugin named in plain words, nothing thrown',
-    [$asked['thrown'], $asked['result'], str_contains((string) ($refusals[0] ?? ''), $none)],
-    [null, false, true],
+    [$asked['thrown'], str_contains((string) $asked['result'], $none)],
+    [null, true],
 );
 
 // ── the planted folder removed ─────────────────────────────────────────────────

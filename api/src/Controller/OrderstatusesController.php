@@ -229,6 +229,9 @@ class OrderstatusesController extends ApiController
      *
      * @return static
      *
+     * @throws Save When the mail server refused it (502, with its words), or the shop's own work stopped it (500, the
+     *              reason in the log).
+     *
      * @since  3.0.0
      */
     public function testEmail()
@@ -270,6 +273,15 @@ class OrderstatusesController extends ApiController
         } catch (MailDisabledException $e) {
             return $this->refuse(refusals: [new Refusal(code: 'mail_off', sentence: ErrorText::of($e), status: Refusal::CONFLICT)]);
         } catch (Throwable $e) {
+            if (EmailService::stoppedInTheShop(failure: $e)) {
+                throw $this->failed(
+                    failure: $e,
+                    what: 'Order status #' . $id . ': the test e-mail was not sent over REST',
+                    sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED') . ': ' . Text::_('COM_ALFA_LOG_SAYS_WHY') . '.',
+                    category: 'com_alfa.orderemail',
+                );
+            }
+
             Log::add(entry: 'Order status #' . $id . ': the test e-mail was not sent: ' . ErrorText::of($e), priority: Log::WARNING, category: 'com_alfa.orderemail');
 
             throw new Save(Text::_('COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED') . ' ' . ErrorText::of($e), 502, $e);

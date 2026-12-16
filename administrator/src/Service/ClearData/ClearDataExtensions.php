@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\Tools\ClearDataEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
@@ -349,7 +350,7 @@ final class ClearDataExtensions
                 : ['status' => 'unsupported', 'message' => Text::_('COM_ALFA_EXTENSIONS_UNSUPPORTED')];
         } catch (Throwable $e) {
             $this->logFailure(run: 'clear-data', entry: $entry, error: $e);
-            $support = ['status' => 'failed', 'message' => Text::sprintf('COM_ALFA_EXTENSIONS_LOAD_FAILED', ErrorText::of($e))];
+            $support = ['status' => 'failed', 'message' => Text::sprintf('COM_ALFA_EXTENSIONS_LOAD_FAILED', self::reason(error: $e))];
         }
 
         ClearDataStatus::loading(key: $key, loading: false);
@@ -577,7 +578,7 @@ final class ClearDataExtensions
             ClearDataStatus::loading(key: $key, loading: false);
             $this->logFailure(run: $run, entry: $row, error: $e);
 
-            return $this->outcome(key: $key, status: 'failed', message: Text::sprintf('COM_ALFA_EXTENSIONS_LOAD_FAILED', ErrorText::of($e)), source: $source);
+            return $this->outcome(key: $key, status: 'failed', message: Text::sprintf('COM_ALFA_EXTENSIONS_LOAD_FAILED', self::reason(error: $e)), source: $source);
         }
 
         ClearDataStatus::loading(key: $key, loading: false);
@@ -972,7 +973,9 @@ final class ClearDataExtensions
                 line: sprintf('Clear Data of %s (%s) started: %s.', $name, $row['key'], $source),
             );
         } catch (Throwable $e) {
-            return $result + ['status' => 'refused', 'message' => Text::sprintf('COM_ALFA_EXTENSIONS_AUDIT_FAILED', $name, ClearDataStatus::clean(text: ErrorText::of($e)))];
+            $this->logFailure(run: $run, entry: $row, error: $e);
+
+            return $result + ['status' => 'refused', 'message' => Text::sprintf('COM_ALFA_EXTENSIONS_AUDIT_FAILED', $name, Text::_('COM_ALFA_LOG_SAYS_WHY'))];
         }
 
         $plugins = $row['type'] === 'package'
@@ -1398,6 +1401,19 @@ final class ClearDataExtensions
         }
 
         return ['status' => $status, 'message' => $message];
+    }
+
+    /**
+     * Why an extension's code could not be loaded, for its row and the REST API's answer: the failure's own words, but
+     * for the database's, whose text names its tables: those are in the maintenance log.
+     *
+     * @param Throwable $error What failed.
+     *
+     * @since  3.0.0
+     */
+    private static function reason(Throwable $error): string
+    {
+        return MysqlError::stopped($error) ? Text::_('COM_ALFA_LOG_SAYS_WHY') : ErrorText::of($error);
     }
 
     /**

@@ -1029,10 +1029,11 @@ final class CoreToolProvider
         }
 
         $label = Text::_((string) Runner::handler(name: explode(':', $scope)[0])?->policy()->label);
+        $error = Tasks::errorText(stored: $job['error']);
         $event->setMessage(match ($job['state']) {
             Tasks::STATE_DONE => $done($job),
-            Tasks::STATE_FAILED => Text::sprintf('COM_ALFA_TOOLS_JOB_FAILED', $label, $job['error']),
-            default => Text::sprintf('COM_ALFA_TOOLS_JOB_WAITS', $label, $job['error'] !== '' ? $job['error'] : Text::_('COM_ALFA_TOOLS_JOB_HELD_ELSEWHERE')),
+            Tasks::STATE_FAILED => Text::sprintf('COM_ALFA_TOOLS_JOB_FAILED', $label, $error),
+            default => Text::sprintf('COM_ALFA_TOOLS_JOB_WAITS', $label, $error !== '' ? $error : Text::_('COM_ALFA_TOOLS_JOB_HELD_ELSEWHERE')),
         });
         $event->setRefresh();
     }

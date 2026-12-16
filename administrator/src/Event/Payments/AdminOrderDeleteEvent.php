@@ -19,7 +19,8 @@ use Alfa\Component\Alfa\Site\Service\Order\Order;
 
 /**
  * onAdminOrderDelete for a payment plugin: asked before an order is deleted, once for each payment its plugin took, so
- * the plugin may refuse the delete (setResult(false)). getOrder() is the order and getMethod() the payment.
+ * the plugin may refuse the delete: setError() with its reason, or setResult(false) with none. getOrder() is the order
+ * and getMethod() the payment.
  *
  * @since  1.0.0
  */
@@ -75,5 +76,29 @@ class AdminOrderDeleteEvent extends PaymentsLayoutEvent
     {
         // Default to allow: a handler that never set a result must not veto (or crash) the delete.
         return $this->arguments['result'] ?? true;
+    }
+
+    /**
+     * Refuse the delete and say why: setResult(false) with a reason, which staff read beside the order and the plugin's
+     * name.
+     *
+     * @param string $reason The reason in the plugin's words, plain text, already translated.
+     *
+     * @since  3.0.0
+     */
+    public function setError(string $reason): void
+    {
+        $this->setResult(false);
+        $this->arguments['error'] = $reason;
+    }
+
+    /**
+     * The reason of a refusal, or '' when the plugin gave none or did not refuse.
+     *
+     * @since  3.0.0
+     */
+    public function getError(): string
+    {
+        return $this->getResult() ? '' : (string) ($this->arguments['error'] ?? '');
     }
 }

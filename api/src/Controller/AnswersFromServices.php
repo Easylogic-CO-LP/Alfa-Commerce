@@ -82,10 +82,10 @@ trait AnswersFromServices
     /**
      * Answer the refusals: the first refusal's status, one error each with its JSON pointer. Nothing was written, and a
      * request that could have saved something says so after each sentence (one that says nothing was saved or changed
-     * already stands as it is); a read (GET, HEAD) saves nothing, so its sentences stand alone. A refusal that waits for
-     * a confirmation ends with how to send it ({@see Refusal::$confirm}), after everything else. Where no JSON:API
-     * document can carry them (the controller driven outside the API's own request), the refusals are raised as a
-     * refused save with the same status and words.
+     * already, as a failure's does, stands as it is); a read (GET, HEAD) saves nothing, so its sentences stand alone. A
+     * refusal that waits for a confirmation ends with how to send it ({@see Refusal::$confirm}), after everything else.
+     * Where no JSON:API document can carry them (the controller driven outside the API's own request), the refusals are
+     * raised as a refused save with the same status and words.
      *
      * @param list<Refusal> $refusals The refusals.
      *
@@ -103,7 +103,7 @@ trait AnswersFromServices
             // A sentence the page shows inside another may have no full stop of its own (The item no longer exists).
             $sentence = rtrim($refusal->placed());
             $sentence = preg_match('/[.!?:]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
-            $said = $reads || str_ends_with($sentence, 'Nothing was saved.') || str_ends_with($sentence, 'Nothing was changed.');
+            $said = $reads || $refusal->status === Refusal::FAILED || str_ends_with($sentence, 'Nothing was saved.') || str_ends_with($sentence, 'Nothing was changed.');
             $title = $said ? $sentence : $sentence . ' Nothing was saved.';
             $errors[] = ['title' => $refusal->confirm === '' ? $title : $title . ' ' . $refusal->confirm, 'code' => $refusal->status]
                 + ($refusal->pointer === '' ? [] : ['source' => ['pointer' => $refusal->pointer]]);

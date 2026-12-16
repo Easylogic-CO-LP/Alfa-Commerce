@@ -29,6 +29,7 @@ use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
 use Alfa\Component\Alfa\Administrator\Service\Order\LinePricing;
@@ -386,7 +387,7 @@ class OrderopsController extends OrdersController
         $model = $this->orderModel();
 
         if (!$model->deleteOrderItem($lineId, $orderId)) {
-            throw new Save($this->modelError($model, Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')), 409);
+            throw $this->writeStopped(model: $model, orderId: $orderId);
         }
 
         return $this->displayItem($orderId);
@@ -763,14 +764,14 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * Run a removal on the order model, a refusal answered as runOrderWrite() answers one: 409 with the model's error,
-     * else the sentence the ledger told staff.
+     * Run a removal on the order model, what stopped it answered as runOrderWrite() answers it
+     * ({@see self::writeStopped()}).
      *
      * @param string $method deleteOrderPayment or deleteOrderShipment.
      * @param int $rowId The payment or the parcel.
      * @param int $orderId The order it belongs to.
      *
-     * @throws Save When the model refuses the removal (409).
+     * @throws Save When the model refuses the removal (409) or it failed (500).
      *
      * @since  3.0.0
      */
@@ -780,7 +781,7 @@ class OrderopsController extends OrdersController
         $told = \count($this->app->getMessageQueue());
 
         if (!$model->$method($rowId, $orderId)) {
-            throw new Save($this->modelError($model, PaymentLedger::queuedRefusal(app: $this->app, told: $told) ?: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')), 409);
+            throw $this->writeStopped(model: $model, orderId: $orderId, queued: PaymentLedger::queuedRefusal(app: $this->app, told: $told));
         }
     }
 
@@ -2133,7 +2134,11 @@ class OrderopsController extends OrdersController
         $told = \count($this->app->getMessageQueue());
 
         if (!$model->$method($data, ...$arguments)) {
-            throw new Save($this->modelError($model, PaymentLedger::queuedRefusal(app: $this->app, told: $told) ?: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')), 409);
+            throw $this->writeStopped(
+                model: $model,
+                orderId: (int) ($data['id_order'] ?? 0),
+                queued: PaymentLedger::queuedRefusal(app: $this->app, told: $told),
+            );
         }
     }
 
@@ -2572,20 +2577,25 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * The model's own error, so the domain's message reaches the client rather
-     * than a generic one; the ledgers explain exactly which cap was hit.
+     * What stopped a write of the order's model, as its answer: the model's own error, so the domain's message reaches
+     * the client rather than a generic one (the ledgers explain exactly which cap was hit), else the sentence a ledger
+     * told staff, 409; a write that failed ({@see FailedException}) its plain sentence, 500.
      *
-     * @param object $model The model just called.
-     * @param string $fallback Message when the model set none.
+     * @param AdminOrderModel $model The model just called.
+     * @param int $orderId The order.
+     * @param string $queued What a ledger told staff; '' when it told nothing.
      *
-     *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private function modelError($model, string $fallback): string
+    private function writeStopped(AdminOrderModel $model, int $orderId, string $queued = ''): Save
     {
-        $errors = method_exists($model, 'getErrors') ? $model->getErrors() : [];
+        $error = $model->getErrors()[0] ?? $model->getError(null, false);
 
-        return RefusedException::textOf($errors[0] ?? ($model->getError() ?? '')) ?: $fallback;
+        if ($error instanceof FailedException) {
+            return $this->failed(failure: $error, what: 'A write of order #' . $orderId . ' over REST', sentence: $error->sentence);
+        }
+
+        return new Save(RefusedException::textOf($error) ?: ($queued ?: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')), 409);
     }
 
     /**
