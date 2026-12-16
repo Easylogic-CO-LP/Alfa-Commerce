@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use RuntimeException;
 
 /**
@@ -42,5 +44,32 @@ class DeleteRefusedException extends RuntimeException
     {
         parent::__construct($message);
         $this->plain = $plain ?? $message;
+    }
+
+    /**
+     * A refusal whose sentence is plain text, which may carry a name of the shop's own: escaped once for the page.
+     *
+     * @param string $sentence The sentence, plain text.
+     *
+     * @since  3.0.0
+     */
+    public static function of(string $sentence): self
+    {
+        return new self(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8'), $sentence);
+    }
+
+    /**
+     * A refusal in words written for a page by somebody else, a plugin or a table: the page prints them as they came,
+     * with nothing of the database's or the server's own in them.
+     *
+     * @param string $markup The words, as a page prints them.
+     *
+     * @since  3.0.0
+     */
+    public static function inWords(string $markup): self
+    {
+        $words = ErrorText::of($markup);
+
+        return new self($words, Refusal::fromMarkup(code: 'refused', markup: $words)->sentence);
     }
 }

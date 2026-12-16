@@ -97,12 +97,7 @@ class CurrencyModel extends AlfaAdminModel
 
         // Permission first: the guards below read the store and name protected or in-use
         // currencies, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            // The same refusal as AlfaAdminModel::delete(): a message the controller shows, and
-            // nothing reported as deleted.
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

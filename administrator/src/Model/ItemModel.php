@@ -4448,7 +4448,7 @@ class ItemModel extends AlfaAdminModel
     {
         $this->setError($escaped
             ? new DeleteRefusedException($sentence, html_entity_decode($sentence, ENT_QUOTES | ENT_HTML5, 'UTF-8'))
-            : new DeleteRefusedException(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8'), $sentence));
+            : DeleteRefusedException::of(sentence: $sentence));
     }
 
     /**
@@ -4513,10 +4513,7 @@ class ItemModel extends AlfaAdminModel
         $db = $this->alfaDriver();
 
         // Permission first: a refused user never reaches the stock checks.
-        if (!$this->canDelete((object) [])) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -4739,7 +4736,7 @@ class ItemModel extends AlfaAdminModel
 
                 if ($surviving > 0) {
                     TransactionState::rollBackLevel(db: $db, failure: new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_DELETE')));
-                    $this->setError(error: Text::_('JLIB_APPLICATION_ERROR_DELETE'));
+                    $this->setError(error: new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_DELETE')));
 
                     return false;
                 }

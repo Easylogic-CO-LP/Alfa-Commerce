@@ -28,6 +28,7 @@ use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
@@ -829,10 +830,7 @@ class FormfieldModel extends AlfaAdminModel
     {
         // Permission first: the system-row and order-data checks below query the fields and
         // report on them, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -915,19 +913,28 @@ class FormfieldModel extends AlfaAdminModel
                 throw $e;
             }
 
-            $reason = MysqlError::number($e) === 1205
-                ? Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT)
-                : ErrorText::of($e);
+            $says = static fn (string $reason): string => match (true) {
+                $removed => Text::sprintf('COM_ALFA_FORMFIELD_DELETE_NOT_COMMITTED', implode(', ', $removing), $reason),
+                $removing !== [] => Text::plural('COM_ALFA_FORMFIELD_DELETE_COLUMNS_FAILED', \count($removing), implode(', ', $removing), $reason),
+                default => Text::sprintf('COM_ALFA_FORMFIELD_DELETE_FAILED', $reason),
+            };
+            $busy = MysqlError::number($e) === 1205;
+            $reason = $busy ? Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT) : ErrorText::of($e);
 
-            if ($removed) {
-                $sentence = Text::sprintf('COM_ALFA_FORMFIELD_DELETE_NOT_COMMITTED', implode(', ', $removing), $reason);
-            } elseif ($removing !== []) {
-                $sentence = Text::plural('COM_ALFA_FORMFIELD_DELETE_COLUMNS_FAILED', \count($removing), implode(', ', $removing), $reason);
-            } else {
-                $sentence = Text::sprintf('COM_ALFA_FORMFIELD_DELETE_FAILED', $reason);
+            // The customers' details were in use: nothing was deleted, and the delete may be asked for again.
+            if ($busy && !$removed) {
+                return $this->refuseDelete(pks: $pks, sentence: $says($reason));
             }
 
-            return $this->refuseDelete(pks: $pks, sentence: $sentence);
+            Log::add('Checkout fields ' . implode(', ', array_keys($names)) . ' were not deleted: ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
+            $pks = [];
+            $this->setError(new FailedException(
+                sentence: $says(Text::_('COM_ALFA_LOG_SAYS_WHY')),
+                previous: $e,
+                markup: htmlspecialchars($says($reason), ENT_QUOTES, 'UTF-8'),
+            ));
+
+            return false;
         }
 
         $keptOfDeleted = array_values(array_intersect($kept, array_values(array_intersect_key($names, array_flip($pks)))));
@@ -956,7 +963,7 @@ class FormfieldModel extends AlfaAdminModel
     private function refuseDelete(array &$pks, string $sentence): bool
     {
         $pks = [];
-        $this->setError(new DeleteRefusedException(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8'), $sentence));
+        $this->setError(DeleteRefusedException::of(sentence: $sentence));
 
         return false;
     }

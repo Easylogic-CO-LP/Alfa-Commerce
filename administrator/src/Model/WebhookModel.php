@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressGuard;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressRefused;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
@@ -330,7 +331,7 @@ class WebhookModel extends AlfaAdminModel
         $pks = array_map('intval', (array) $pks);
 
         if (array_diff($pks, $this->listRows(ids: $pks)) !== []) {
-            $this->setError(Text::_('COM_ALFA_WEBHOOK_ERROR_NOT_WEBHOOK'));
+            $this->setError(DeleteRefusedException::of(sentence: Text::_('COM_ALFA_WEBHOOK_ERROR_NOT_WEBHOOK')));
 
             return false;
         }

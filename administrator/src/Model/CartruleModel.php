@@ -620,10 +620,7 @@ class CartruleModel extends AlfaAdminModel
 
         // Permission first: the condition-tree reads below are work a user who may not
         // delete cart rules must not trigger.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

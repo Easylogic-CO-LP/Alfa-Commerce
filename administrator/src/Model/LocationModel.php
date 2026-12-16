@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Joomla\CMS\Factory;
@@ -248,7 +249,7 @@ class LocationModel extends AlfaAdminModel
         }
 
         if ((int) ($record->is_default ?? 0) === 1) {
-            $this->setError(Text::_('COM_ALFA_LOCATION_ERROR_DELETE_DEFAULT'));
+            $this->setError(DeleteRefusedException::of(sentence: Text::_('COM_ALFA_LOCATION_ERROR_DELETE_DEFAULT')));
 
             return false;
         }
@@ -256,7 +257,7 @@ class LocationModel extends AlfaAdminModel
         $footprint = $this->footprintOf(locationId: (int) $record->id);
 
         if ($footprint !== '') {
-            $this->setError(Text::sprintf('COM_ALFA_LOCATION_ERROR_DELETE_FOOTPRINT', Text::_($footprint)));
+            $this->setError(DeleteRefusedException::of(sentence: Text::sprintf('COM_ALFA_LOCATION_ERROR_DELETE_FOOTPRINT', Text::_($footprint))));
 
             return false;
         }

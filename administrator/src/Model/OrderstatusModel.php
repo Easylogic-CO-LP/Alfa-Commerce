@@ -569,10 +569,7 @@ class OrderstatusModel extends AlfaAdminModel
     {
         // Permission first: the role and in-use guards below read the statuses and their order
         // counts and name them in their messages, which a user who may not delete must not see.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

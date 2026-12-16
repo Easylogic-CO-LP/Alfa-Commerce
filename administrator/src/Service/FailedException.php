@@ -15,23 +15,24 @@ use RuntimeException;
 use Throwable;
 
 /**
- * A failure in the words of the service it happened in: the message is a plain sentence, with nothing of the database's
- * or the server's in it, that says what was left done where the service knows it. Whoever throws it, or sets it as a
- * model's error, has written the reason to the log. The REST API answers it 500 with the sentence; a refusal is a
- * {@see RefusedException}.
+ * A failure in the words of the service or the model it happened in: a plain sentence, with nothing of the database's
+ * or the server's in it, that says what was left done where that is known. Whoever throws it, or sets it as a model's
+ * error, has written the reason to the log. The REST API answers it 500 with the sentence; the back office prints the
+ * message, which may name the reason for staff. A refusal is a {@see RefusedException}.
  *
  * @since  3.0.0
  */
 final class FailedException extends RuntimeException
 {
     /**
-     * @param string $sentence What staff and the API client read.
+     * @param string $sentence What the API client reads, plain text.
      * @param Throwable|null $previous What failed.
+     * @param string|null $markup The message as a page prints it; null for the sentence.
      *
      * @since  3.0.0
      */
-    public function __construct(string $sentence, ?Throwable $previous = null)
+    public function __construct(public readonly string $sentence, ?Throwable $previous = null, ?string $markup = null)
     {
-        parent::__construct($sentence, 0, $previous);
+        parent::__construct($markup ?? $sentence, 0, $previous);
     }
 }

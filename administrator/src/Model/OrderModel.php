@@ -43,6 +43,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
@@ -5783,22 +5784,62 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * A before-delete listener of an order threw: the delete is refused with the sentence a failed delete gives, and
-     * its words are logged, as when it threw inside the delete's transaction.
+     * A failed delete of orders, whether a before-delete listener failed or the delete itself inside its transaction:
+     * one sentence for staff and for the REST API, the failure's own words in the log.
      *
-     * @param Throwable $failure What the listener threw.
+     * @param Throwable $failure What failed.
      * @param list<int> $pks The orders.
      *
-     * @since  2.1.4
+     * @since  3.0.0
      */
-    protected function alfaDeleteRefusedBy(Throwable $failure, array $pks): void
+    protected function alfaDeleteFailure(Throwable $failure, array $pks): FailedException
     {
         Log::add(
             entry: 'Orders ' . implode(separator: ', ', array: $pks) . ' were not deleted; nothing was changed: ' . ErrorText::of($failure),
             priority: Log::ERROR,
             category: 'com_alfa.orders',
         );
-        $this->setError(error: Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED'));
+
+        return new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED'), previous: $failure);
+    }
+
+    /**
+     * An order that is evidence ({@see OrderEvidence}), or that names no currency, is never deleted: putting it in the
+     * trash would not make it deletable.
+     *
+     * @param int $id The order.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        return OrderEvidence::refusal(orderIds: [$id]) ?? self::withoutCurrency(orderIds: [$id]);
+    }
+
+    /**
+     * The refusal of a delete of orders among which one names no currency. Deleting asks each payment and shipment
+     * plugin about the order's money, and that cannot be said without the order's own currency. An id that names no
+     * order is not this refusal's to answer.
+     *
+     * @param list<int> $orderIds The orders.
+     *
+     * @return DeleteRefusedException|null Null when each has its currency.
+     *
+     * @since  3.0.0
+     */
+    private static function withoutCurrency(array $orderIds): ?DeleteRefusedException
+    {
+        foreach ($orderIds as $orderId) {
+            try {
+                OrderCurrency::of(orderId: $orderId);
+            } catch (OrderCurrencyException $e) {
+                if ($e->orderExists()) {
+                    return DeleteRefusedException::of(sentence: ErrorText::of($e));
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -5848,10 +5889,7 @@ class OrderModel extends AlfaAdminModel
 
         // Permission first: the evidence lookup, the plugin vetoes, the stock
         // restore and deleteRelatedData() all run before parent::delete() asks.
-        if (!AlfaHelper::can(section: 'orders', action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -5864,39 +5902,18 @@ class OrderModel extends AlfaAdminModel
         // spares the payment and shipment plugins a question about an order that
         // will be refused; the check under the order lock decides.
         $selected = \count($pks);
-        $evidence = OrderEvidence::refusal(orderIds: $pks, selected: $selected);
+        //
+        // Nor is an order deleted that names no currency, or one that is not in
+        // the trash: the list deletes from its trash, and an order restored
+        // since it was ticked is a live one. The trash is asked about last, so
+        // an order that could not be deleted from there either is not first
+        // sent there.
+        $refused = OrderEvidence::refusal(orderIds: $pks, selected: $selected)
+            ?? self::withoutCurrency(orderIds: $pks)
+            ?? OrderTrash::refusal(orderIds: $pks, selected: $selected);
 
-        if ($evidence !== null) {
-            $this->setError(error: $evidence);
-
-            return false;
-        }
-
-        // An order that names no currency is not deleted. Deleting asks each
-        // payment and shipment plugin about the order's money, and that cannot
-        // be said without the order's own currency. The whole selection is
-        // refused, before any plugin is asked and before anything is written.
-        // An id that names no order is not this refusal's to answer.
-        foreach ($pks as $pk) {
-            try {
-                OrderCurrency::of(orderId: $pk);
-            } catch (OrderCurrencyException $e) {
-                if ($e->orderExists()) {
-                    $this->setError(ErrorText::of($e));
-
-                    return false;
-                }
-            }
-        }
-
-        // Nor is an order that is not in the trash: the list deletes from its
-        // trash, and an order restored since it was ticked is a live one. Asked
-        // after the other two, so an order that could not be deleted from the
-        // trash either is not first sent there.
-        $restored = OrderTrash::refusal(orderIds: $pks, selected: $selected);
-
-        if ($restored !== null) {
-            $this->setError(error: $restored);
+        if ($refused !== null) {
+            $this->setError(error: $refused);
 
             return false;
         }
@@ -5986,7 +6003,7 @@ class OrderModel extends AlfaAdminModel
 
         if ($pks === []) {
             $refusal = $refusals !== [] ? implode(' ', $refusals) : Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED');
-            $this->setError(new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal));
+            $this->setError(DeleteRefusedException::of(sentence: $refusal));
 
             return false;
         }
@@ -6048,7 +6065,7 @@ class OrderModel extends AlfaAdminModel
             // asked was never put to that plugin, so its answer no longer holds.
             if ($this->lockedPluginRowFacts(pks: $pks) !== $asked) {
                 TransactionState::rollBackLevel($db);
-                $this->setError(error: Text::_('COM_ALFA_ERROR_ORDER_DELETE_CHANGED'));
+                $this->setError(error: DeleteRefusedException::of(sentence: Text::_('COM_ALFA_ERROR_ORDER_DELETE_CHANGED')));
 
                 return false;
             }
@@ -6081,14 +6098,7 @@ class OrderModel extends AlfaAdminModel
                 throw $e;
             }
 
-            // The caller reads the plain sentence; the failure's own words go
-            // to the log.
-            Log::add(
-                entry: 'Orders ' . implode(separator: ', ', array: $pks) . ' were not deleted; nothing was changed: ' . ErrorText::of($e),
-                priority: Log::ERROR,
-                category: 'com_alfa.orders',
-            );
-            $this->setError(error: Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED'));
+            $this->setError(error: $this->alfaDeleteFailure(failure: $e, pks: $pks));
 
             return false;
         }

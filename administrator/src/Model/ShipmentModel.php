@@ -426,10 +426,7 @@ class ShipmentModel extends AlfaAdminModel implements KeepsProductMethodLists
     {
         // Permission first: the guards below read order counts and linked payment method names
         // and put them in their messages, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -491,7 +488,7 @@ class ShipmentModel extends AlfaAdminModel implements KeepsProductMethodLists
                 // The method names are the shop's own text: escaped for the back office, which prints messages
                 // as HTML, and kept as written for the REST answer.
                 $refusal = Text::sprintf('COM_ALFA_SHIPMENT_DELETE_HAS_PAYMENTS', $pk, implode(', ', $names));
-                $this->setError(new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal));
+                $this->setError(DeleteRefusedException::of(sentence: $refusal));
 
                 return false;
             }

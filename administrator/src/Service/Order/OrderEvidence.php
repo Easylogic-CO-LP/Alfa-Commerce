@@ -114,7 +114,7 @@ final class OrderEvidence
         );
 
         // The back office prints a model's error as HTML, and a document's number is the shop's own text.
-        return new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal);
+        return DeleteRefusedException::of(sentence: $refusal);
     }
 
     /**

@@ -444,10 +444,7 @@ class PaymentModel extends AlfaAdminModel implements KeepsProductMethodLists
     {
         // Permission first: the guards below read order and reference counts and name them in
         // their messages, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

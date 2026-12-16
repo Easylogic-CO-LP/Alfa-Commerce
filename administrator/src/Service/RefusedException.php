@@ -67,6 +67,7 @@ final class RefusedException extends RuntimeException
         return match (true) {
             $error instanceof self => $error->refusal->sentence,
             $error instanceof DeleteRefusedException => $error->plain,
+            $error instanceof FailedException => $error->sentence,
             $error instanceof Throwable => Refusal::fromMarkup(code: 'refused', markup: ErrorText::of($error))->sentence,
             default => Refusal::fromMarkup(code: 'refused', markup: \is_scalar($error) ? (string) $error : '')->sentence,
         };
@@ -85,7 +86,7 @@ final class RefusedException extends RuntimeException
     public static function markupOf(mixed $error): string
     {
         return match (true) {
-            $error instanceof self, $error instanceof DeleteRefusedException => $error->getMessage(),
+            $error instanceof self, $error instanceof DeleteRefusedException, $error instanceof FailedException => $error->getMessage(),
             $error instanceof Throwable => ErrorText::of($error),
             default => ErrorText::of(\is_scalar($error) ? (string) $error : ''),
         };

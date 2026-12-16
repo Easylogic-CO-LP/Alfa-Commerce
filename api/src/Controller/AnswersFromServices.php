@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
+use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\FailedException;
@@ -188,6 +189,24 @@ trait AnswersFromServices
     }
 
     /**
+     * The failure a model's error holds, or null when it is a refusal or none. A model refuses with an exception made
+     * for it ({@see RefusedException}, {@see DeleteRefusedException}, {@see BatchRefusedException}) or with a sentence,
+     * as Joomla's models and the plugins write one; any other exception in its place is what stopped the work, and is
+     * answered as {@see self::attempt()} answers one thrown.
+     *
+     * @param mixed $error The model's error, as getError(null, false) gives it.
+     *
+     * @since  3.0.0
+     */
+    protected static function failureOf(mixed $error): ?Throwable
+    {
+        return match (true) {
+            $error instanceof RefusedException, $error instanceof DeleteRefusedException, $error instanceof BatchRefusedException => null,
+            default => $error instanceof Throwable ? $error : null,
+        };
+    }
+
+    /**
      * A failure as the answer says it: 500 with a plain sentence, the reason in the log. A failure that brings its own
      * sentence ({@see FailedException}) is answered with that one, its reason being in the log already.
      *
@@ -201,7 +220,7 @@ trait AnswersFromServices
     protected function failed(Throwable $failure, string $what, string $sentence, string $category = 'com_alfa'): Save
     {
         if ($failure instanceof FailedException) {
-            return new Save($failure->getMessage(), 500, $failure);
+            return new Save($failure->sentence, 500, $failure);
         }
 
         try {
