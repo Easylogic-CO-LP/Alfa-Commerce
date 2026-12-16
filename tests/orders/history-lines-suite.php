@@ -7,7 +7,9 @@
  * (OrderHistoryHelper::line()); an entry it has no line for is shown as stored, in English, to every reader.
  *
  *   [E1] ★ every call of core and of the shipped plugins that writes an order activity, read from the code: the event
- *        of each is readable (a literal, a constant, or one carried from a literal of the same file).
+ *        of each is readable (a literal, a constant, or one carried from a literal of the same file). The shipped
+ *        plugins are those the package's manifest lists, not another one the shop has; one without its folder, or a
+ *        manifest that lists none, stops the suite red.
  *   [E2] ★ every event found so has its line in this suite, and none is listed here that no code writes: a new event
  *        without a sentence turns this red. Each has a label for what happened and for what it happened to, and is one
  *        the History knows as core's (OrderHistoryHelper::EVENTS).
@@ -71,7 +73,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
-foreach (['IsolatedRun', 'OwnShop', 'OwnRows', 'OwnStatuses', 'OwnMethods', 'OwnProduct', 'BackgroundTables', 'MailOff', 'ApiCall', 'HistoryLines'] as $harness) {
+foreach (['IsolatedRun', 'OwnShop', 'OwnRows', 'OwnStatuses', 'OwnMethods', 'OwnProduct', 'BackgroundTables', 'MailOff', 'ApiCall', 'HistoryLines', 'InstallCompare'] as $harness) {
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/' . $harness . '.php';
 }
 
@@ -468,7 +470,10 @@ try {
     // ── E1, E2 ──────────────────────────────────────────────────────────────
     echo "E1, E2 the events the code writes\n";
     $base = JPATH_ADMINISTRATOR . '/components/com_alfa';
-    $roots = [$base . '/src', JPATH_SITE . '/components/com_alfa/src', JPATH_ROOT . '/api/components/com_alfa/src', ...glob(JPATH_PLUGINS . '/alfa-*', GLOB_ONLYDIR)];
+    $roots = [
+        $base . '/src', JPATH_SITE . '/components/com_alfa/src', JPATH_ROOT . '/api/components/com_alfa/src',
+        ...InstallCompare::ownFolders(root: JPATH_ROOT, repository: false, kind: 'plugins'),
+    ];
     $files = [];
 
     foreach ($roots as $root) {

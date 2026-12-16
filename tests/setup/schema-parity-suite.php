@@ -11,9 +11,10 @@
  *
  *   [S1] ★ every table the install SQL makes is on the shop; the shop holds no Alfa table the install SQL does not make
  *        (left out of both: the per-language tables a language of the shop adds, by its code, such as _en_gb; and
- *        left out of the shop's: the tables an installed Alfa plugin's own SQL makes, those its own code names, as the
- *        Demo Pack makes #__alfa_demopack_notes when it first runs, and the log table the plugin base makes for an
- *        installed payment or shipment plugin, #__alfa_payments_<plugin>_logs).
+ *        left out of the shop's: the tables a plugin's own SQL makes, in whatever group it is, those the code of a
+ *        plugin the package does not ship names, as the Demo Pack makes #__alfa_demopack_notes when it first runs, and
+ *        the log table the plugin base makes for an installed payment or shipment plugin,
+ *        #__alfa_payments_<plugin>_logs).
  *   [S2] ★ every column has the install SQL's type, nullability, default and extra (auto increment, on update). The
  *        customer details (#__alfa_user_info) are the shop's own checkout fields beside their id and id_user: each
  *        field (#__alfa_form_fields, whatever its state) has its column, of the type its settings name, and no other
@@ -60,6 +61,8 @@ use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
+
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InstallCompare.php';
 
 $pass = 0;
 $fail = 0;
@@ -112,15 +115,26 @@ $suffixes = array_values(array_unique(array_filter(array_map(
 ), static fn (string $suffix): bool => preg_match('/^[a-z]{2,3}(_[a-z0-9]{2,8})+$/', $suffix) === 1)));
 $perLanguage = $suffixes === [] ? '/(?!)/' : '/_(' . implode('|', array_map(static fn (string $suffix): string => preg_quote($suffix, '/'), $suffixes)) . ')$/';
 
-// The Alfa tables of other extensions on the shop: those an installed Alfa plugin's own SQL makes, and the log table
-// the plugin base (Plugin::getLogTableName()) makes for each installed payment or shipment plugin.
+// The Alfa tables of the plugins on the shop, whatever their group: those a plugin's own SQL makes, and those a plugin
+// the package does not ship makes in its code when it runs (the Demo Pack's #__alfa_demopack_notes), which is every
+// #__alfa_ table that code names. A table of Alfa Commerce's own that such a plugin names is in the install SQL
+// already, so only the plugin's own are left out by this; a shipped plugin's code leaves none out.
 $othersTables = [];
+$shipped = InstallCompare::ownFolders(root: JPATH_ROOT, repository: false, kind: 'plugins');
 
-foreach (glob(JPATH_PLUGINS . '/alfa-*/*/sql/{*.sql,*/*.sql}', GLOB_BRACE) ?: [] as $file) {
-    preg_match_all('/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?#__(alfa_\w+)`?/i', (string) file_get_contents($file), $made);
-    array_push($othersTables, ...$made[1]);
+foreach (glob(JPATH_PLUGINS . '/*/*', GLOB_ONLYDIR) ?: [] as $folder) {
+    $says = ['sql' => '/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?#__(alfa_\w+)`?/i'];
+    $says += \in_array($folder, $shipped, true) ? [] : ['php' => '/[\'"`]#__(alfa_[a-z0-9_]+)[\'"`]/'];
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+        if (isset($says[$file->getExtension()])) {
+            preg_match_all($says[$file->getExtension()], (string) file_get_contents($file->getPathname()), $named);
+            array_push($othersTables, ...$named[1]);
+        }
+    }
 }
 
+// And the log table the plugin base (Plugin::getLogTableName()) makes for each installed payment or shipment plugin.
 foreach ($db->setQuery(
     $db->getQuery(true)
         ->select($db->quoteName(['folder', 'element']))
@@ -129,32 +143,6 @@ foreach ($db->setQuery(
         ->whereIn($db->quoteName('folder'), ['alfa-payments', 'alfa-shipments'], ParameterType::STRING),
 )->loadAssocList() ?: [] as $plugin) {
     $othersTables[] = str_replace('-', '_', $plugin['folder']) . '_' . $plugin['element'] . '_logs';
-}
-
-// The tables an installed Alfa plugin's own code makes when it runs (the Demo Pack's #__alfa_demopack_notes): every
-// #__alfa_ table its code names. A table of Alfa Commerce's own that a plugin names is in the install SQL already, so
-// only the plugin's own are left out by this.
-foreach ($db->setQuery(
-    $db->getQuery(true)
-        ->select($db->quoteName(['folder', 'element']))
-        ->from($db->quoteName('#__extensions'))
-        ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
-        ->where('(' . $db->quoteName('folder') . ' = ' . $db->quote('alfa') . ' OR ' . $db->quoteName('folder') . ' LIKE ' . $db->quote('alfa-%') . ')'),
-)->loadAssocList() ?: [] as $plugin) {
-    foreach (['src', 'services'] as $part) {
-        $folder = JPATH_PLUGINS . '/' . $plugin['folder'] . '/' . $plugin['element'] . '/' . $part;
-
-        if (!is_dir($folder)) {
-            continue;
-        }
-
-        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
-            if ($file->getExtension() === 'php') {
-                preg_match_all('/[\'"`]#__(alfa_[a-z0-9_]+)[\'"`]/', (string) file_get_contents($file->getPathname()), $named);
-                array_push($othersTables, ...$named[1]);
-            }
-        }
-    }
 }
 
 /**

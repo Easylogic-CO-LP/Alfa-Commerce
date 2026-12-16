@@ -104,12 +104,16 @@ $check('[TD4] the columns of the install SQL that name a tax: the six scope tabl
 // The yes or no names no tax; every other column is held to [TD1].
 unset($taxColumns['#__alfa_document_types requires_buyer_tax_id']);
 
-// Every form field of the package that picks taxes, and the table its model writes them to.
+// Every form field of the package that picks taxes, and the table its model writes them to: the component's forms, and
+// those of the modules and plugins its manifest lists, not another one the site has.
+define('_JEXEC', 1);
+require_once \dirname(__DIR__) . '/harness/InstallCompare.php';
 $pickers = [];
 $packageRoot = $installed ? $docroot : $component;
-$formFolders = $installed
-    ? [$adminRoot . '/forms', $docroot . '/components/com_alfa/forms', $docroot . '/plugins', $docroot . '/modules']
-    : [$adminRoot . '/forms', $component . '/site/forms', $component . '/plugins', $component . '/modules'];
+$formFolders = [
+    $adminRoot . '/forms', $installed ? $docroot . '/components/com_alfa/forms' : $component . '/site/forms',
+    ...InstallCompare::ownFolders(root: $packageRoot, repository: !$installed),
+];
 
 foreach ($formFolders as $folder) {
     if (!is_dir($folder)) {
@@ -155,7 +159,6 @@ $_SERVER['REQUEST_URI'] = '/administrator/index.php?option=com_alfa&view=taxes';
 $_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
 $_SERVER['PHP_SELF'] = '/administrator/index.php';
 
-define('_JEXEC', 1);
 define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';

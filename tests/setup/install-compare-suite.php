@@ -29,6 +29,9 @@
  *         failures whole, a star and Greek letters too. A suite that ends skipped ran, its line kept.
  *   [IC5] ★ the command, end to end, on two laid sites whose database cannot be reached: it reads the files, names
  *         the database's error by its class and code only, prints none of the configuration's words and fails.
+ *   [IC6] ★ the folders of the package's own extensions, for the suites that read their code: each one its manifest
+ *         lists and no other plugin of the site; a listed one without its folder is refused by name, and so is a
+ *         manifest that lists none.
  * Needs Joomla's classes (the installer's parent class, the database factory): no database. The laid sites are in
  * the system temp folder, made of links, and removed.
  *   php tests/setup/install-compare-suite.php joomla=<docroot>     (from the repository)
@@ -573,6 +576,37 @@ $check('[IC5] ★ the files are read and judged, the database\'s error is named 
 if ($fail > 0) {
     echo "\nthe command's output:\n" . $output;
 }
+
+// IC6
+echo "IC6 the folders of the package's own extensions\n";
+
+$ownRoot = $lay('own');
+$ownManifest = 'administrator/components/com_alfa/alfa.xml';
+$listed = [];
+
+foreach (simplexml_load_file($ownRoot . '/' . $ownManifest)->plugins->plugin as $plugin) {
+    $listed[] = $ownRoot . '/plugins/' . $plugin['group'] . '/' . $plugin['plugin'];
+}
+
+/** What the reading answers: the folders, or the words it refuses with. */
+$ownFolders = static function (string $kind) use ($ownRoot): array|string {
+    try {
+        return InstallCompare::ownFolders(root: $ownRoot, repository: false, kind: $kind);
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
+    }
+};
+$write($ownRoot, 'plugins/alfa-payments/ic_other/src/Other.php', "<?php\n");
+$both = [$ownFolders('plugins'), $ownFolders('modules')];
+$check('[IC6] ★ the plugins the manifest lists, in its order, and not another plugin of the site in a group of Alfa\'s; the modules apart, and both together', [
+    $both[0], \count((array) $both[1]) > 3, $ownFolders(''),
+], [$listed, true, [...(array) $both[1], ...$listed]]);
+$clear($ownRoot . '/plugins/privacy/alfa');
+$check('[IC6] ★ a listed plugin without its folder is refused by its name, and the modules are read all the same', [$ownFolders('plugins'), $ownFolders('modules')], [
+    'The component\'s manifest lists what this copy has no folder of: plugins/privacy/alfa.', $both[1],
+]);
+$write($ownRoot, $ownManifest, (string) preg_replace('~<plugins>.*?</plugins>~s', '<plugins/>', (string) file_get_contents($ownRoot . '/' . $ownManifest)));
+$check('[IC6] ★ a manifest that lists no plugin is refused', $ownFolders('plugins'), 'The component\'s manifest lists no plugins of the package.');
 
 echo "\ninstall compare: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

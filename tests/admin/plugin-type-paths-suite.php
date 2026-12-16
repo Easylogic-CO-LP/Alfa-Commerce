@@ -442,12 +442,12 @@ if (!is_file($choiceDefault)) {
     $check('[PP3] ★ a real checkout field type still resolves to its plugin\'s layout', $resolve->invoke(null, '', 'choice'), $choiceDefault);
 }
 
-$itemLayout = glob(JPATH_PLUGINS . '/alfa-item-fields/*/tmpl/*.php') ?: [];
+$itemLayout = glob(JPATH_PLUGINS . '/alfa-item-fields/choice/tmpl/*.php') ?: [];
 
 if ($itemLayout === []) {
-    $skip('[PP3] a real product field\'s storefront layout: this site has no alfa-item-fields plugin with a layout');
+    $skip('[PP3] a real product field\'s storefront layout: this site has no layout in alfa-item-fields/choice/tmpl');
 } else {
-    $real = PluginLayoutHelper::storefrontLayout('alfa-item-fields', basename(\dirname($itemLayout[0], 2)), basename($itemLayout[0], '.php'));
+    $real = PluginLayoutHelper::storefrontLayout('alfa-item-fields', 'choice', basename($itemLayout[0], '.php'));
     $check('[PP3] ★ a real product field\'s storefront layout still resolves, from its plugin\'s folder first', $real->getIncludePaths()[0] ?? null, \dirname($itemLayout[0]));
 }
 

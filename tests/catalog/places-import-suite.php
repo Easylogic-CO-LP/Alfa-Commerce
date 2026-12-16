@@ -105,6 +105,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InstallCompare.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -603,8 +604,9 @@ try {
         [$namesOf($quId)[$editedSuffix], $namesOf($a)[$editedSuffix]],
         ['Qu Land', 'Our own Qx']);
 
-    // [PS1] the installed extension names no source of the list, no licence of it and no locale code of it. The words
-    // are encoded, so this file names them neither.
+    // [PS1] the installed extension names no source of the list, no licence of it and no locale code of it: the
+    // component, with the modules and plugins its manifest lists and their language files in every language the shop
+    // has, not another extension of the shop. The words are encoded, so this file names them neither.
     $words = array_map('base64_decode', [
         'Lyg/PCFbQS1aYS16MC05K1wvXSljbGRyKD8hW0EtWmEtejAtOStcL10pL2k=',
         'L3VuaWNvZGUsPyBpbmNcYi9p',
@@ -620,14 +622,13 @@ try {
         JPATH_SITE . '/components/com_alfa',
         JPATH_API . '/components/com_alfa',
         JPATH_ROOT . '/media/com_alfa',
-        ...(glob(JPATH_SITE . '/modules/mod_alfa*', GLOB_ONLYDIR) ?: []),
-        ...(glob(JPATH_ADMINISTRATOR . '/modules/mod_alfa*', GLOB_ONLYDIR) ?: []),
-        ...array_values(array_filter(glob(JPATH_PLUGINS . '/*/*', GLOB_ONLYDIR) ?: [], static fn (string $dir): bool => str_starts_with(basename(\dirname($dir)), 'alfa') || str_starts_with(basename($dir), 'alfa'))),
+        ...InstallCompare::ownFolders(root: JPATH_ROOT, repository: false),
     ];
-    $files = [
-        ...(glob(JPATH_ADMINISTRATOR . '/language/*/*alfa*.ini') ?: []),
-        ...(glob(JPATH_SITE . '/language/*/*alfa*.ini') ?: []),
-    ];
+    $files = [];
+
+    foreach (InstallCompare::ownLanguageFiles(root: JPATH_ROOT, repository: false) as $file) {
+        array_push($files, ...(glob(\dirname($file, 2) . '/*/' . basename($file)) ?: []));
+    }
 
     foreach ($roots as $root) {
         if (!is_dir($root)) {
