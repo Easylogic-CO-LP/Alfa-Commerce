@@ -4017,7 +4017,7 @@ class OrderModel extends AlfaAdminModel
             $name = $plugins->storedName($group, $type);
 
             return $e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED
-                ? Text::sprintf('COM_ALFA_PLUGIN_NOT_LOADED_FOR_STAFF', $name)
+                ? Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_NOT_LOADED', $orderId, $name)
                 : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_UNAVAILABLE', $orderId, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));
         }
 
