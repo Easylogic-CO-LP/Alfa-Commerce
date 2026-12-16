@@ -1,22 +1,24 @@
 <?php
 
 /**
- * EVERY PHP FILE AND EVERY MANIFEST OF THE PACKAGE STATES OUR AUTHOR, COPYRIGHT AND LICENCE.
+ * EVERY PHP FILE, SCRIPT, STYLESHEET AND MANIFEST OF THE PACKAGE STATES OUR AUTHOR, COPYRIGHT AND LICENCE.
  *
  * Joomla shows a manifest's author, e-mail and address in its extensions list, and a file's header says whose code it
  * is and under which licence. Both are the same lines everywhere; whoever wrote an extension is named in its manifest
  * by a contributor element, right under the author.
  *
- *   [OD1] ★ every PHP file of the package has our author, copyright and license lines in its first docblock: the
- *         component's, each module's and plugin's the component's manifest lists, and in the repository the tests',
- *         the scripts' and the build's too.
+ *   [OD1] ★ every PHP file of the package has our author, copyright and license lines in its first docblock, and
+ *         every script and stylesheet in the comment it begins with: the component's, each module's and plugin's the
+ *         component's manifest lists, and in the repository the tests', the scripts' and the build's too. A minified
+ *         file is made from its source, which is the one judged.
  *   [OD2] ★ every manifest, the component's and each module's and plugin's, gives our author, e-mail, address,
  *         copyright and licence, once each.
  *   [OD3] ★ a file without a header, one whose licence or year differs, one with the lines in a later docblock, and a
  *         manifest with an element missing, another or twice are found.
  *
  * The libraries the package brings along are others' work and keep their own authors and licences: they are not
- * judged. Reads files only: nothing is written.
+ * judged, nor are the scripts and stylesheets of a media folder's libraries folder, nor one that ships only minified.
+ * Reads files only: nothing is written.
  *
  *   php tests/setup/own-details-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/own-details-suite.php
@@ -79,21 +81,25 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
         . "\n    want " . json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
 };
 
-/** The header lines a PHP source does not have in its first docblock. */
-$headerLacks = static function (string $source): array {
-    $docblock = '';
+/** The header lines a source does not have: PHP in its first docblock, a script or a stylesheet in its first comment. */
+$headerLacks = static function (string $source, string $type = 'php'): array {
+    $header = '';
 
-    foreach (token_get_all($source) as $token) {
-        if (\is_array($token) && $token[0] === T_DOC_COMMENT) {
-            $docblock = $token[1];
+    if ($type !== 'php') {
+        $header = preg_match('~^(?:/\*.*?\*/|(?://[^\n]*\n)+)~s', $source, $first) === 1 ? $first[0] : '';
+    } else {
+        foreach (token_get_all($source) as $token) {
+            if (\is_array($token) && $token[0] === T_DOC_COMMENT) {
+                $header = $token[1];
 
-            break;
+                break;
+            }
         }
     }
 
     return array_keys(array_filter(
         HEADER,
-        static fn (string $words, string $tag): bool => preg_match('/^\s*\* @' . $tag . ' +' . preg_quote($words, '/') . '$/m', $docblock) !== 1,
+        static fn (string $words, string $tag): bool => preg_match('~^\s*(?:\*|//) @' . $tag . ' +' . preg_quote($words, '~') . '$~m', $header) !== 1,
         ARRAY_FILTER_USE_BOTH,
     ));
 };
@@ -120,43 +126,46 @@ try {
 
 // In the repository the module and plugin folders are walked whole, so one not yet in the component's manifest is
 // judged too; a site holds other people's there, and only the package's own are.
-$folders = $inRepository
-    ? ['.github', 'administrator', 'api', 'build', 'modules', 'plugins', 'scripts', 'site', 'tests']
-    : ['administrator/components/com_alfa', 'api/components/com_alfa', 'components/com_alfa', ...array_map(static fn (array $extension): string => substr($extension['folder'], \strlen($root) + 1), $own)];
-$php = $inRepository ? array_map(static fn (string $path): string => substr($path, \strlen($root) + 1), [...glob($root . '/*.php'), $root . '/.php-cs-fixer.php']) : [];
-$manifests = [];
+$sources = $inRepository ? array_map(static fn (string $path): string => substr($path, \strlen($root) + 1), [...glob($root . '/*.php'), $root . '/.php-cs-fixer.php']) : [];
+$manifests = $inRepository ? ['alfa.xml' => simplexml_load_file($root . '/alfa.xml')] : [];
 $without = [];
-
-if ($inRepository) {
-    $manifests['alfa.xml'] = simplexml_load_file($root . '/alfa.xml');
-}
-
-foreach ($folders as $folder) {
-    $count = \count($php);
+$read = static function (string $folder) use ($root, &$sources, &$manifests, &$without): void {
+    $count = \count($sources);
 
     if (is_dir($root . '/' . $folder)) {
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/' . $folder, FilesystemIterator::SKIP_DOTS)) as $file) {
             $path = substr($file->getPathname(), \strlen($root) + 1);
 
-            if ($file->getExtension() === 'php') {
-                $php[] = $path;
+            if ($file->getExtension() === 'php' || preg_match('~^(?!.*/libraries/).*(?<!\.min)\.(?:js|css)$~', $path) === 1) {
+                $sources[] = $path;
             } elseif ($file->getExtension() === 'xml' && ($xml = @simplexml_load_file($file->getPathname())) && $xml->getName() === 'extension') {
                 $manifests[$path] = $xml;
             }
         }
     }
 
-    if (\count($php) === $count) {
+    if (\count($sources) === $count) {
         $without[] = $folder;
+    }
+};
+array_map($read, $inRepository
+    ? ['.github', 'administrator', 'api', 'build', 'media', 'modules', 'plugins', 'scripts', 'site', 'tests']
+    : ['administrator/components/com_alfa', 'api/components/com_alfa', 'components/com_alfa', ...array_map(static fn (array $extension): string => substr($extension['folder'], \strlen($root) + 1), $own)]);
+
+// On a site an extension's media is where its manifest sends it.
+foreach ($inRepository ? [] : $manifests as $manifest) {
+    if (isset($manifest->media['destination'])) {
+        $read('media/' . $manifest->media['destination']);
     }
 }
 
 // OD1 the files.
-echo "OD1 the PHP files\n";
-$check('[OD1] each folder of the package is read, and PHP is in it (' . \count($php) . ' files)', $without, []);
-$lacking = array_filter(array_combine($php, array_map(static fn (string $path): array => $headerLacks((string) file_get_contents($root . '/' . $path)), $php)));
+echo "OD1 the PHP files, the scripts and the stylesheets\n";
+$types = array_count_values(array_map(static fn (string $path): string => pathinfo($path, PATHINFO_EXTENSION), $sources));
+$check("[OD1] each folder of the package is read, and files of ours are in it ({$types['php']} PHP files, {$types['js']} scripts, {$types['css']} stylesheets)", $without, []);
+$lacking = array_filter(array_combine($sources, array_map(static fn (string $path): array => $headerLacks((string) file_get_contents($root . '/' . $path), pathinfo($path, PATHINFO_EXTENSION)), $sources)));
 ksort($lacking);
-$check('[OD1] ★ every one has our author, copyright and license lines in its first docblock', $lacking, []);
+$check('[OD1] ★ every one has our author, copyright and license lines in its header', $lacking, []);
 
 // OD2 the manifests.
 echo "OD2 the manifests\n";
@@ -180,6 +189,12 @@ $check('[OD3] ★ a file\'s header: as it must be, none, another licence, anothe
     "<?php\n\n" . str_replace('2024-2026', '2026', $header) . "\n",
     "<?php\n\n/** What the file is. */\n\n" . $header . "\n",
 ]), [[], ['author', 'copyright', 'license'], ['license'], ['copyright'], ['author', 'copyright', 'license']]);
+$check('[OD3] ★ a script\'s or a stylesheet\'s: as it must be in either form of comment, none, after its first rule', array_map(static fn (string $source): array => $headerLacks($source, 'js'), [
+    $header . "\n\nrun();\n",
+    implode('', array_map(static fn (string $tag, string $words): string => '// @' . $tag . '  ' . $words . "\n", array_keys(HEADER), HEADER)) . "\nrun();\n",
+    "/* What the file is. */\nrun();\n",
+    "run();\n\n" . $header . "\n",
+]), [[], [], ['author', 'copyright', 'license'], ['author', 'copyright', 'license']]);
 $check('[OD3] ★ a manifest: as it must be, its writer named beside the author, no address, another author, two licences', array_map(static fn (string $inside): array => $manifestLacks(new SimpleXMLElement('<extension>' . $inside . '</extension>')), [
     $elements,
     str_replace('</author>', '</author><contributor>Somebody Else</contributor>', $elements),
