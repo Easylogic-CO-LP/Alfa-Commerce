@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
 use Joomla\CMS\MVC\Controller\AdminController;
 
 /**
@@ -20,6 +21,8 @@ use Joomla\CMS\MVC\Controller\AdminController;
  */
 class WebhooksController extends AdminController
 {
+    use AnswersListTasks;
+
     /**
      * Proxy to the edit model.
      *
@@ -37,21 +40,12 @@ class WebhooksController extends AdminController
     }
 
     /**
-     * Enable or pause the selected webhooks, in the screen's own words.
-     *
-     * @return void
+     * A webhook is enabled or paused, the screen's own words.
      *
      * @since  3.0.0
      */
-    public function publish()
+    protected function statePrefix(): string
     {
-        $prefix = $this->text_prefix;
-        $this->text_prefix = 'COM_ALFA_WEBHOOKS';
-
-        try {
-            parent::publish();
-        } finally {
-            $this->text_prefix = $prefix;
-        }
+        return 'COM_ALFA_WEBHOOKS';
     }
 }

@@ -377,8 +377,8 @@ try {
         $check('[PL6] ★ the Products list it links to lists exactly A\'s only products, before the change', $listed([$a], ItemMethods::LIST_LEAVING), $leaving);
         $waiting = $setState([$a], 0, false);
         $check('[PL6] ★ unpublishing A waits for its confirmation, says how many products it would leave with no published method, and changes nothing', [
-            $waiting['done'], $waiting['error'], $stateOf($a),
-        ], [false, Text::plural('COM_ALFA_PAYMENT_UNPUBLISH_CONFIRM', \count($leaving)), 1]);
+            $waiting['done'], $waiting['error'], \count($waiting['told']), str_starts_with($waiting['told'][0] ?? '', htmlspecialchars(Text::plural('COM_ALFA_PAYMENT_UNPUBLISH_CONFIRM', \count($leaving)), ENT_QUOTES, 'UTF-8')), $stateOf($a),
+        ], [false, '', 1, true, 1]);
         $form = $factory->createModel('Payment', 'Administrator', ['ignore_request' => true]);
         $form->setState('payment.id', $a);
         $app->getInput()->set('id', $a);

@@ -30,11 +30,18 @@
  *   [LA8] ★ what is said after: Unlock says unlocked, and why not in words of its own; the orders speak of orders, and one
  *         restored is not said to be published. No count leaves a language key on the page.
  *   [LA10] ★ every list of the component's: each task its page offers has a text for each of its answers, with nothing
- *         ticked, one or more done, and refused; no language key is shown.
+ *         ticked, one or more done, refused, refused after a part was done, and refused without a word; no language key
+ *         is shown.
  *   [LA11] ★ Unlock on records of the run: it says how many were locked and are released, not how many were ticked, and
  *         none when none was; one another user has open stays locked and the ones after it are released, and both are
  *         said; for a user with Global Check-in all are released. Without the permission, or with an id that is no
  *         record, nothing is released, and why.
+ *   [LA12] ★ a plugin that says no, to a change of state and to a delete, on every list: the records are as they were,
+ *         no number is said, and that the plugin gave no reason is. A list's own rule is said once.
+ *   [LA13] ★ what the lists' own rules keep: the default location, the default currency, a system field, a consumer
+ *         that is no webhook, an archived product. Refused whole, the reason alone is said; with others ticked, those
+ *         that changed are counted beside it, also when a plugin says no after the change. A user without the
+ *         permission is told so. A failed write is said without the database's own words.
  *   [LA9] every table of the shop holds the rows it held, and no statement of the run named one.
  *
  * The screens are whole pages of the administrator on a run of its own tables, with two records of the run's own in
@@ -77,8 +84,11 @@ foreach (['IsolatedRun', 'BackgroundTables', 'Languages', 'ApiCall', 'AdminPages
 use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Controller\LabelsController;
 use Alfa\Component\Alfa\Administrator\Controller\OrdersController;
+use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Model\LabelModel;
 use Alfa\Component\Alfa\Administrator\Service\ListUnlock;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
+use Alfa\Component\Alfa\Administrator\Table\LabelTable;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -86,6 +96,8 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\AdminController;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Event\Event;
 use Joomla\Input\Input;
 use Joomla\Session\SessionInterface;
 
@@ -508,10 +520,20 @@ $check('[LA7] ★ the lock of a row: Unlock and its task for who may, Locked for
 ]);
 
 // [LA8]
-/** A model that answers as it is told, in place of the record's own. */
-$model = static fn (array $answers): object => new class ($answers) extends \Joomla\CMS\MVC\Model\BaseDatabaseModel {
-    /** @param array<string, mixed> $answers */
-    public function __construct(private array $answers)
+/**
+ * A model that answers as it is told, in place of the record's own: error, what it says (nothing: it goes well);
+ * refused, it answers no even so; thrown, it throws its error; changed, how many of the records it changes all the
+ * same, none when it refuses.
+ */
+$model = static fn (array $answers): AlfaAdminModel => new class ($db, $answers) extends LabelModel {
+    /** @var array<int, int> The state the records have, when it is the task's. */
+    private array $states = [];
+
+    /** @var list<int> The records deleted. */
+    private array $gone = [];
+
+    /** @param array{error: string, refused?: bool, changed?: int, thrown?: bool} $answers */
+    public function __construct(private readonly DatabaseInterface $tables, private readonly array $answers)
     {
     }
 
@@ -521,31 +543,53 @@ $model = static fn (array $answers): object => new class ($answers) extends \Joo
         return $this->answers['error'] === '' ? new ListUnlock(released: \count($ids)) : new ListUnlock(refused: $this->answers['error']);
     }
 
-    public function publish(array &$pks, int $value): bool
+    public function publish(&$pks, $value = 1): bool
     {
-        $pks = \array_slice($pks, 0, $this->answers['left'] ?? \count($pks));
+        $this->states = array_fill_keys($this->changedOf($pks), (int) $value);
 
-        return $this->answers['error'] === '';
+        return !$this->refuses();
     }
 
-    public function delete(array &$pks): bool
+    public function delete(&$pks): bool
     {
-        return $this->answers['error'] === '';
+        $this->gone = $this->changedOf($pks);
+
+        return !$this->refuses();
     }
 
-    public function getError($i = null, $toString = true)
+    public function listValues(array $ids, string $column): array
     {
-        return $this->answers['error'];
+        return $column === 'id' ? array_diff(array_combine($ids, $ids), $this->gone) : $this->states + array_fill_keys($ids, -9);
     }
 
-    public function getErrors()
+    public function getTable($name = '', $prefix = '', $options = []): LabelTable
     {
-        return array_filter([$this->answers['error']]);
+        return new LabelTable($this->tables);
+    }
+
+    public function getError($i = null, $toString = true): string|false
+    {
+        return $this->answers['error'] === '' ? false : $this->answers['error'];
     }
 
     public function featured(array $pks, int $value): bool
     {
-        return $this->answers['error'] === '';
+        return !$this->refuses();
+    }
+
+    private function refuses(): bool
+    {
+        if ($this->answers['thrown'] ?? false) {
+            throw new RuntimeException($this->answers['error']);
+        }
+
+        return $this->answers['error'] !== '' || ($this->answers['refused'] ?? false);
+    }
+
+    /** @return list<int> */
+    private function changedOf(array $ids): array
+    {
+        return \array_slice($ids, 0, $this->answers['changed'] ?? ($this->answers['error'] !== '' || isset($this->answers['refused']) ? 0 : \count($ids)));
     }
 };
 /** Joomla's warnings to the operator (its "jerror" log), which the site shows with the page's messages. */
@@ -593,14 +637,14 @@ $check('[LA8] ★ Unlock says unlocked, of the list\'s own records', [
 $check('[LA8] ★ a lock not released says why, in the button\'s words', [
     $says(OrdersController::class, 'checkin', ['error' => 'the row is gone']), (new ListUnlock(released: 2, held: [9], refused: 'the row is gone'))->sentence(textPrefix: 'COM_ALFA_ORDERS'),
 ], ['Not unlocked: the row is gone', '2 orders unlocked. ' . $heldOne . ' Not unlocked: the row is gone']);
-$check('[LA8] ★ the orders speak of orders: moved to the trash, restored from it, deleted; one that stays in the trash is not said to be published', [
+$check('[LA8] ★ the orders speak of orders: moved to the trash, restored from it, deleted; a change refused says why, and no number', [
     $says(OrdersController::class, 'trash', $fine), $says(OrdersController::class, 'trash', $fine, 1), $says(OrdersController::class, 'publish', $fine), $says(OrdersController::class, 'publish', $fine, 1),
-    $says(OrdersController::class, 'publish', ['error' => 'kept', 'left' => 0]), $says(OrdersController::class, 'delete', $fine), $says(OrdersController::class, 'delete', $fine, 1),
-], ['2 orders moved to the trash.', '1 order moved to the trash.', '2 orders restored from the trash.', '1 order restored from the trash.', 'No orders were restored from the trash.', '2 orders deleted.', '1 order deleted.']);
+    $says(OrdersController::class, 'publish', ['error' => 'kept']), $says(OrdersController::class, 'delete', $fine), $says(OrdersController::class, 'delete', $fine, 1),
+], ['2 orders moved to the trash.', '1 order moved to the trash.', '2 orders restored from the trash.', '1 order restored from the trash.', 'kept', '2 orders deleted.', '1 order deleted.']);
 $raw = [];
 
-foreach (['COM_ALFA_ORDERS_N_ITEMS_PUBLISHED', 'COM_ALFA_ORDERS_N_ITEMS_FAILED_PUBLISHING', 'COM_ALFA_ORDERS_N_ITEMS_TRASHED', 'COM_ALFA_ORDERS_N_ITEMS_CHECKED_IN', 'COM_ALFA_ORDERS_N_ITEMS_DELETED',
-    'COM_ALFA_N_ITEMS_CHECKED_IN', 'COM_ALFA_N_ITEMS_FAILED_PUBLISHING'] as $key) {
+foreach (['COM_ALFA_ORDERS_N_ITEMS_PUBLISHED', 'COM_ALFA_ORDERS_N_ITEMS_TRASHED', 'COM_ALFA_ORDERS_N_ITEMS_CHECKED_IN', 'COM_ALFA_ORDERS_N_ITEMS_DELETED',
+    'COM_ALFA_N_ITEMS_CHECKED_IN'] as $key) {
     foreach ([0, 1, 2, 21] as $count) {
         $sentence = Text::plural($key, $count);
         str_contains($sentence, 'COM_ALFA') && $raw[] = $sentence . ' ' . $count;
@@ -629,11 +673,12 @@ foreach ($lists as $list => $class) {
     $offered = array_unique(array_merge($drawn['en-GB'][$list]['tasks'] ?? [], $drawn['en-GB'][$list . ' trash']['tasks'] ?? []));
 
     foreach ($offered as $task) {
-        foreach (['nothing ticked' => [$fine, 0], 'one' => [$fine, 1], 'several' => [$fine, 2], 'refused' => [['error' => 'why'], 2], 'refused, none left' => [['error' => 'why', 'left' => 0], 2]] as $how => [$answers, $rows]) {
+        foreach (['nothing ticked' => [$fine, 0], 'one' => [$fine, 1], 'several' => [$fine, 2], 'refused' => [['error' => 'why'], 2], 'refused, one changed' => [['error' => 'why', 'changed' => 1], 2],
+            'refused without a word' => [['error' => '', 'refused' => true], 2]] as $how => [$answers, $rows]) {
             $sentence = $says($class, $task, $answers, $rows);
             $asked++;
             str_contains($sentence, 'COM_ALFA') && $raw[] = "{$list}.{$task}, {$how}: {$sentence}";
-            $sentence === '' && !str_starts_with($how, 'refused') && $silent[] = "{$list}.{$task}, {$how}";
+            $sentence === '' && !($task === 'featured' || $task === 'unfeatured') && $silent[] = "{$list}.{$task}, {$how}";
         }
     }
 }
@@ -686,6 +731,125 @@ $holders([5]);
 $check('[LA11] ★ without the permission, or with an id that is no record: nothing is released, and why', [
     $unlocks(['core.manage'], $labels), $unlocks($edits, [$labels[0], $labels[4] + 1000]), $holders(),
 ], ['Not unlocked: ' . Text::_('JERROR_ALERTNOAUTHOR'), 'Not unlocked: there is no record ' . ($labels[4] + 1000) . ' to name here.', [5, 0, 0, 0, 0]]);
+
+// [LA12]
+$said = ['publish' => 1, 'unpublish' => 0, 'archive' => 2, 'trash' => -2];
+$noReason = Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON');
+/** The record model of a list, as its controller makes it. */
+$modelOf = static function (string $class) use ($app): AlfaAdminModel {
+    $own = $app->bootComponent('com_alfa')->getMVCFactory()->createModel((new ReflectionMethod($class, 'getModel'))->getParameters()[0]->getDefaultValue(), 'Administrator', ['ignore_request' => true]);
+
+    return $own instanceof AlfaAdminModel ? $own : throw new RuntimeException('No record model of ' . $class);
+};
+/** Give records of a list a state. */
+$stand = static function (AlfaAdminModel $own, array $records, int $state) use ($db): void {
+    $table = $own->getTable();
+    $db->setQuery('UPDATE ' . $db->quoteName($table->getTableName()) . ' SET ' . $db->quoteName($table->getColumnAlias('published')) . ' = ' . $state . ' WHERE id IN (' . implode(',', $records) . ')')->execute();
+};
+/** The states records of a list have, by id; a record that is gone has none. */
+$states = static fn (AlfaAdminModel $own, array $records): array => $own->listValues(ids: $records, column: $own->getTable()->getColumnAlias('published'));
+$saysNo = static function (Event $event): void {
+    $event->setArgument('result', [...$event->getArgument('result', []), false]);
+};
+$app->loadIdentity(new User($api->userId));
+// Two records of each list, the run's own; the document types are the component's.
+$two = $ids + ['documenttypes' => array_map('intval', $db->setQuery('SELECT id FROM `#__alfa_document_types` ORDER BY id LIMIT 2')->loadColumn())];
+$wrong = [];
+$asked = 0;
+
+foreach ($lists as $list => $class) {
+    $own = $modelOf($class);
+
+    foreach ($own::listStates() as $state) {
+        $stand($own, $two[$list], $state === 1 ? 0 : 1);
+        $was = $states($own, $two[$list]);
+        $app->getDispatcher()->addListener('onContentBeforeChangeState', $saysNo);
+        $sentence = $says($class, (string) array_search($state, $said, true), $modelOf($class), $two[$list]);
+        $app->getDispatcher()->removeListener('onContentBeforeChangeState', $saysNo);
+        $asked++;
+        [$sentence, $states($own, $two[$list])] === [$noReason, $was] || $wrong["{$list} {$state}"] = $sentence;
+    }
+}
+
+$check('[LA12] ★ a plugin that says no to a change of state: every list says that it was not done, no list says a number, and the records are as they were (' . $asked . '); products that hold stock stay out of the archive by their own rule', [
+    array_keys($wrong), str_starts_with($wrong['items 2'] ?? '', 'Product #' . $two['items'][0] . ' cannot be archived while it still holds stock'), $asked > 60,
+], [['items 2'], true, true]);
+$wrong = [];
+$ruled = [];
+
+foreach (array_filter($lists, static fn (string $list): bool => isset($drawn['en-GB'][$list]) && \in_array('delete', [...$drawn['en-GB'][$list]['tasks'], ...($drawn['en-GB'][$list . ' trash']['tasks'] ?? [])], true), ARRAY_FILTER_USE_KEY) as $list => $class) {
+    $own = $modelOf($class);
+    $was = $states($own, $two[$list]);
+    $app->getDispatcher()->addListener('onContentBeforeDelete', $saysNo);
+    $sentence = $says($class, 'delete', $modelOf($class), $two[$list]);
+    $app->getDispatcher()->removeListener('onContentBeforeDelete', $saysNo);
+    $once = $sentence !== '' && substr_count($sentence, mb_substr($sentence, 0, 30)) === 1 && preg_match('/\b(items?|orders?|locations?|webhooks?) deleted\./', $sentence) !== 1;
+    $sentence === $noReason || $ruled[] = $list;
+    [$once, $states($own, $two[$list])] === [true, $was] || $wrong[$list] = $sentence;
+}
+
+$check('[LA12] ★ a plugin that says no to a delete: every list says once why nothing was deleted, and the records are there; the lists whose own rule keeps these records say that rule', [$wrong, $ruled], [[], [
+    'categories', 'documentseries', 'documenttypes', 'itemfields', 'items', 'locations', 'orders', 'payments', 'shipments',
+]]);
+
+// [LA13]
+/** What a list says of a task on these records, and the states they have after it. */
+$does = static function (string $list, string $task, array $records) use ($lists, $modelOf, $says, $states): array {
+    $own = $modelOf($lists[$list]);
+
+    return [$says($lists[$list], $task, $own, $records), array_values($states($own, $records))];
+};
+$one = static fn (string $query): int => (int) $db->setQuery($query)->loadResult();
+$default = $one('SELECT id FROM `#__alfa_inventory_locations` WHERE is_default = 1');
+$free = (int) ($api->request('POST', 'v1/alfa/locations', ['title' => 'Free', 'state' => 1, 'capabilities' => ['storage'], 'kind' => 'warehouse'])['json']['data']['id'] ?? 0);
+$stand($modelOf($lists['locations']), $two['locations'], 1);
+$kept = Text::_('COM_ALFA_LOCATION_ERROR_DISABLE_DEFAULT');
+$check('[LA13] ★ the default location disabled, alone and with others: the reason alone, and every one is as it was; the others by themselves are disabled and enabled, and counted', [
+    $does('locations', 'unpublish', [$default]), $does('locations', 'unpublish', [$default, ...$two['locations']]), $does('locations', 'unpublish', $two['locations']), $does('locations', 'publish', [$default, ...$two['locations']]),
+], [[$kept, [1]], [$kept, [1, 1, 1]], ['2 locations disabled.', [0, 0]], ['2 locations enabled.', [1, 1, 1]]]);
+$check('[LA13] ★ a location and the default one deleted: the one that is gone is counted, and why the other is there', $does('locations', 'delete', [$free, $default]), [Text::_('COM_ALFA_LOCATION_ERROR_DELETE_DEFAULT') . ' 1 item deleted.', [1]]);
+
+$euro = $one('SELECT id FROM `#__alfa_currencies` WHERE number = 978');
+$stand($modelOf($lists['currencies']), [$euro, $two['currencies'][0]], 1);
+$kept = Text::sprintf('COM_ALFA_CURRENCY_ERR_DEFAULT_PROTECTED', $db->setQuery('SELECT CONCAT(name, " (", code, ")") FROM `#__alfa_currencies` WHERE id = ' . $euro)->loadResult());
+$check('[LA13] ★ the default currency: alone it is refused with the reason; beside another, the other is unpublished and counted', [
+    html_entity_decode($does('currencies', 'unpublish', [$euro])[0], ENT_QUOTES), html_entity_decode($does('currencies', 'delete', [$euro])[0], ENT_QUOTES), html_entity_decode($does('currencies', 'unpublish', [$euro, $two['currencies'][0]])[0], ENT_QUOTES),
+    array_values($states($modelOf($lists['currencies']), [$euro, $two['currencies'][0]])),
+], [$kept, $kept, $kept . ' 1 item unpublished.', [1, 0]]);
+
+$system = $one('SELECT MIN(id) FROM `#__alfa_form_fields` WHERE is_system = 1');
+$stand($modelOf($lists['formfields']), [$system, $two['formfields'][0]], 1);
+$check('[LA13] ★ a system field: alone it is refused with the reason; beside another, the other is trashed and counted, and only then is it said that the selection was applied to others', [
+    html_entity_decode($does('formfields', 'trash', [$system])[0], ENT_QUOTES), html_entity_decode($does('formfields', 'delete', [$system])[0], ENT_QUOTES), html_entity_decode($does('formfields', 'trash', [$system, $two['formfields'][0]])[0], ENT_QUOTES),
+    array_values($states($modelOf($lists['formfields']), [$system, $two['formfields'][0]])),
+], [Text::_('COM_ALFA_FORMFIELD_SYSTEM_KEPT'), Text::_('COM_ALFA_FORMFIELD_SYSTEM_KEPT'), Text::_('COM_ALFA_FORMFIELD_SYSTEM_LOCKED') . ' 1 item moved to the trash.', [1, -2]]);
+
+$plugins = (object) ['kind' => OutboundConsumers::KIND_PLUGIN, 'name' => 'a plugin\'s', 'url' => '', 'created' => '2026-03-04 09:00:00', 'modified' => '2026-03-04 09:00:00'];
+$db->insertObject('#__alfa_outbound_consumers', $plugins, 'id');
+$kept = Text::_('COM_ALFA_WEBHOOK_ERROR_NOT_WEBHOOK');
+$stand($modelOf($lists['webhooks']), [$two['webhooks'][0]], 1);
+$check('[LA13] ★ a consumer that is no webhook: paused, enabled or deleted here, the reason is said and nothing changes', [
+    $does('webhooks', 'unpublish', [$two['webhooks'][0], (int) $plugins->id])[0], $does('webhooks', 'publish', [$two['webhooks'][0], (int) $plugins->id])[0], $does('webhooks', 'delete', [$two['webhooks'][0], (int) $plugins->id])[0], $does('webhooks', 'unpublish', [$two['webhooks'][0]]),
+], [$kept, $kept, $kept, ['1 webhook paused.', [0]]]);
+
+$stand($modelOf($lists['items']), [$two['items'][0]], 2);
+$stand($modelOf($lists['items']), [$two['items'][1]], 1);
+$check('[LA13] ★ an archived product: the reason once, and the product ticked with it stays as it was', $does('items', 'unpublish', $two['items']), [Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', $two['items'][0]), [2, 1]]);
+
+$stand($modelOf($lists['labels']), $two['labels'], 1);
+$app->getDispatcher()->addListener('onContentChangeState', $saysNo);
+$after = $does('labels', 'unpublish', $two['labels']);
+$app->getDispatcher()->removeListener('onContentChangeState', $saysNo);
+$check('[LA13] ★ a plugin that says no after the change was made: what changed is counted', $after, ['2 items unpublished.', [0, 0]]);
+
+$app->loadIdentity($reader(['core.manage', 'alfa.labels.view']));
+$check('[LA13] ★ without the permission: it says so, and no number', $does('labels', 'publish', $two['labels']), [Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), [0, 0]]);
+$app->loadIdentity(new User($api->userId));
+
+$failure = "Access denied for user 'shop_7'@'10.0.0.5' (using password: YES)";
+$check('[LA13] ★ a failed write, as the model\'s error or thrown: said with nothing of the database\'s own in it, beside what changed before it', [
+    $says(LabelsController::class, 'unpublish', ['error' => $failure]), $says(LabelsController::class, 'delete', ['error' => $failure, 'thrown' => true, 'changed' => 1]),
+], ["Access denied for user '<user>'@'<host>' (using password: YES)", "1 item deleted. Access denied for user '<user>'@'<host>' (using password: YES)"]);
 
 // [LA9]
 $counted = BackgroundTables::judge(before: $before, after: BackgroundTables::census(db: $oracle, prefix: $shop), prefix: $shop);

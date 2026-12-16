@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
@@ -29,6 +30,7 @@ class FormfieldsController extends AdminController
 {
     use UnlocksRows;
 
+    use AnswersListTasks;
     /**
      * Set where a field shows in ONE section, straight from the list.
      *

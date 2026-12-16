@@ -836,9 +836,9 @@ class FormfieldModel extends AlfaAdminModel
             return false;
         }
 
-        $pks = $this->withoutSystemRows(array_map('intval', (array) $pks));
+        $pks = array_map('intval', (array) $pks);
 
-        if ($pks === []) {
+        if (!$this->leavesSystemRowsOut(pks: $pks, delete: true)) {
             return false;
         }
 
@@ -979,19 +979,14 @@ class FormfieldModel extends AlfaAdminModel
         // Refused the way AdminModel::publish() refuses.
         if (!AlfaHelper::can(section: $this->alfaEntity, action: 'edit.state', user: $this->getCurrentUser())) {
             Log::add(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), Log::WARNING, 'jerror');
-            $pks = [];
 
             return false;
         }
 
         $pks = array_map('intval', (array) $pks);
 
-        if ((int) $value !== 1) {
-            $pks = $this->withoutSystemRows($pks);
-
-            if ($pks === []) {
-                return false;
-            }
+        if ((int) $value !== 1 && !$this->leavesSystemRowsOut(pks: $pks)) {
+            return false;
         }
 
         return parent::publish($pks, $value);
@@ -1088,18 +1083,19 @@ class FormfieldModel extends AlfaAdminModel
     }
 
     /**
-     * The given ids minus the SYSTEM rows, with a notice when any were dropped.
+     * Take the SYSTEM rows off a list's change, and say so.
      *
-     * @param int[] $pks The ids.
+     * @param list<int> $pks The ids; those of system rows are removed in place.
+     * @param bool $delete Whether the change is a delete.
      *
-     * @return int[]
+     * @return bool Whether fields are left to change.
      *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private function withoutSystemRows(array $pks): array
+    private function leavesSystemRowsOut(array &$pks, bool $delete = false): bool
     {
         if ($pks === []) {
-            return [];
+            return false;
         }
 
         $db = $this->getDatabase();
@@ -1109,12 +1105,13 @@ class FormfieldModel extends AlfaAdminModel
             ->where($db->quoteName('is_system') . ' = 1')
             ->whereIn($db->quoteName('id'), $pks);
         $locked = array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
+        $pks = array_values(array_diff($pks, $locked));
 
-        if ($locked !== []) {
-            Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_FORMFIELD_SYSTEM_LOCKED'), 'notice');
-        }
-
-        return array_values(array_diff($pks, $locked));
+        return $this->alfaKeepsOut(
+            left: $pks,
+            refusals: $locked === [] ? [] : [Text::_($pks === [] ? 'COM_ALFA_FORMFIELD_SYSTEM_KEPT' : 'COM_ALFA_FORMFIELD_SYSTEM_LOCKED')],
+            delete: $delete,
+        );
     }
 
     /**

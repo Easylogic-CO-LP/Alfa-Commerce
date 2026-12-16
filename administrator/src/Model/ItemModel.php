@@ -2501,7 +2501,7 @@ class ItemModel extends AlfaAdminModel
             if ($archiveMove !== null) {
                 $moved = [$currentId];
 
-                $archived = $this->publish(pks: $moved, value: $archiveMove, queueRefusal: false);
+                $archived = $this->publish(pks: $moved, value: $archiveMove);
 
                 if (!$archived) {
                     $write->warn(msg: (string) $this->getError(), type: 'error');
@@ -2652,15 +2652,12 @@ class ItemModel extends AlfaAdminModel
      *
      * @param array $pks An array of item primary keys.
      * @param int $value The target state: 1=publish, 0=unpublish, 2=archive, -2=trash.
-     * @param bool $queueRefusal Also show a refusal in the message queue: the list's
-     *                           state tasks report only a count, never the model error.
-     *                           delete() reports it through its own error instead.
      *
-     * @return bool True on success.
+     * @return bool True on success; false when nothing was changed, the model's error saying why.
      *
      * @since  1.0.0
      */
-    public function publish(&$pks, $value = 1, bool $queueRefusal = true)
+    public function publish(&$pks, $value = 1)
     {
         $value = (int) $value;
         $db = $this->alfaDriver();
@@ -2709,13 +2706,6 @@ class ItemModel extends AlfaAdminModel
             if ($value !== CombinationState::ARCHIVED) {
                 $refusal = Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', StaffWords::few($crossing, ', #'));
                 $this->setError(error: $refusal);
-
-                if ($queueRefusal) {
-                    Factory::getApplication()->enqueueMessage(msg: $refusal, type: 'error');
-                }
-
-                // Nothing changed: an empty list keeps the list's state task from reporting a count.
-                $pks = [];
 
                 return false;
             }
@@ -2775,20 +2765,11 @@ class ItemModel extends AlfaAdminModel
                 }
 
                 // The state write reported its own reason; nothing changed.
-                $pks = [];
-
                 return false;
             }
 
             if ($refusal !== null) {
                 $this->setError(error: $refusal);
-
-                if ($queueRefusal) {
-                    Factory::getApplication()->enqueueMessage(msg: $refusal, type: 'error');
-                }
-
-                // Nothing changed: an empty list keeps the list's state task from reporting a count.
-                $pks = [];
 
                 return false;
             }
@@ -4593,7 +4574,7 @@ class ItemModel extends AlfaAdminModel
 
             // The archive's refusal (stock that arrived, or figures that diverged, after the read-only check above) is
             // a refusal of the delete, answered 409 over the REST API with its sentence, as every other delete refusal.
-            if (!$this->publish(pks: $archive, value: CombinationState::ARCHIVED, queueRefusal: false)) {
+            if (!$this->publish(pks: $archive, value: CombinationState::ARCHIVED)) {
                 $this->refuseDelete(sentence: (string) ($this->getError() ?: Text::_('JLIB_APPLICATION_ERROR_DELETE')), escaped: true);
 
                 return false;

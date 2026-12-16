@@ -363,7 +363,6 @@ class WebhookModel extends AlfaAdminModel
         // notifications, with its permission, never here.
         if (array_diff($pks, $this->listRows(ids: $pks)) !== []) {
             $this->setError(Text::_('COM_ALFA_WEBHOOK_ERROR_NOT_WEBHOOK'));
-            $pks = [];
 
             return false;
         }

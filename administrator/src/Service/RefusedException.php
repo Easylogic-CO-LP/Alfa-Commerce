@@ -73,6 +73,25 @@ final class RefusedException extends RuntimeException
     }
 
     /**
+     * What a model's error says, for a page: a refusal as it was written for one, any other message with nothing of the
+     * database's or the server's own in it ({@see ErrorText}).
+     *
+     * @param mixed $error The model's error, as getError(null, false) gives it: a sentence, a failure, false for none.
+     *
+     * @return string The sentence; empty when the model gave none.
+     *
+     * @since  3.0.0
+     */
+    public static function markupOf(mixed $error): string
+    {
+        return match (true) {
+            $error instanceof self, $error instanceof DeleteRefusedException => $error->getMessage(),
+            $error instanceof Throwable => ErrorText::of($error),
+            default => ErrorText::of(\is_scalar($error) ? (string) $error : ''),
+        };
+    }
+
+    /**
      * A refusal of the request itself (422), at its pointer.
      *
      * @param string $code The stable code.

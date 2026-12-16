@@ -5726,9 +5726,8 @@ class OrderModel extends AlfaAdminModel
      * order whose status holds a reservation is therefore asked what a move into
      * that status is asked ({@see InventoryBridge::untrashRefusal()}): one with a
      * line that would wait for its stock without a reservation stays in the trash
-     * and is named in a message, and the others are restored. When every order
-     * asked stays in the trash, the refusal is also the model's error, so a
-     * caller that answers with it (the REST state change) says why.
+     * and is named in a warning, and the others are restored; when every order
+     * asked stays in the trash, the refusal is the model's error.
      *
      * Only orders the user may change the state of are asked; the others, and
      * every order of a move into the trash, are left to the parent.
@@ -5744,10 +5743,10 @@ class OrderModel extends AlfaAdminModel
     public function publish(&$pks, $value = 1)
     {
         $pks = (array) $pks;
+        $refusals = [];
 
         if ((int) $value !== -2) {
             $table = $this->getTable();
-            $refused = null;
 
             foreach ($pks as $index => $pk) {
                 $table->reset();
@@ -5758,55 +5757,26 @@ class OrderModel extends AlfaAdminModel
 
                 $refusal = InventoryBridge::untrashRefusal(orderId: (int) $pk);
 
-                if ($refusal === null) {
-                    continue;
+                if ($refusal !== null) {
+                    unset($pks[$index]);
+                    $refusals[] = Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED', (int) $pk, $refusal);
                 }
-
-                unset($pks[$index]);
-                $refused = Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED', (int) $pk, $refusal);
-
-                // The refusal is raw and the message queue renders HTML.
-                Factory::getApplication()->enqueueMessage(
-                    msg:  Text::sprintf(
-                        'COM_ALFA_ORDERS_UNTRASH_REFUSED',
-                        (int) $pk,
-                        htmlspecialchars(string: $refusal, flags: ENT_QUOTES, encoding: 'UTF-8'),
-                    ),
-                    type: 'warning',
-                );
             }
-
-            // No order is left to restore: the parent would only say that no row was selected.
-            if ($pks === [] && $refused !== null) {
-                $this->setError(error: $refused);
-
-                return false;
-            }
-        }
-
-        // An order whose dispute the bank has not decided stays out of the trash: it is the record of the case.
-        if ((int) $value === -2) {
-            $kept = null;
-
+        } else {
+            // An order whose dispute the bank has not decided stays out of the trash: it is the record of the case.
             foreach ($pks as $index => $pk) {
                 $undecided = DisputeLedger::undecidedOf(orderId: (int) $pk);
 
-                if ($undecided === []) {
-                    continue;
+                if ($undecided !== []) {
+                    unset($pks[$index]);
+                    $refusals[] = Text::sprintf('COM_ALFA_ORDERS_TRASH_DISPUTE_REFUSED', (int) $pk, '#' . StaffWords::few($undecided, ', #'));
                 }
-
-                unset($pks[$index]);
-                $kept = Text::sprintf('COM_ALFA_ORDERS_TRASH_DISPUTE_REFUSED', (int) $pk, '#' . StaffWords::few($undecided, ', #'));
-                Factory::getApplication()->enqueueMessage(msg: $kept, type: 'warning');
             }
+        }
 
-            // No order is left to trash: the refusal is the model's error (the REST API answers it), as the parent
-            // would only say that no row was selected.
-            if ($pks === [] && $kept !== null) {
-                $this->setError(error: $kept);
-
-                return false;
-            }
+        // With no order left the parent would only say that no row was selected.
+        if ($refusals !== [] && !$this->alfaKeepsOut(left: $pks, refusals: $refusals)) {
+            return false;
         }
 
         return parent::publish(pks: $pks, value: $value);

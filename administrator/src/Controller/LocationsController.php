@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
 use Joomla\CMS\MVC\Controller\AdminController;
 
 /**
@@ -22,6 +23,8 @@ use Joomla\CMS\MVC\Controller\AdminController;
  */
 class LocationsController extends AdminController
 {
+    use AnswersListTasks;
+
     /**
      * Proxy to the edit model.
      *
@@ -39,22 +42,12 @@ class LocationsController extends AdminController
     }
 
     /**
-     * Enable or disable the selected locations. A location is enabled or disabled, the location form's own words,
-     * never "published": the message after the change says so (COM_ALFA_LOCATIONS_N_ITEMS_PUBLISHED / _UNPUBLISHED).
+     * A location is enabled or disabled, the location form's own words, never "published".
      *
-     * @return void
-     *
-     * @since  2.1.1
+     * @since  3.0.0
      */
-    public function publish()
+    protected function statePrefix(): string
     {
-        $prefix = $this->text_prefix;
-        $this->text_prefix = 'COM_ALFA_LOCATIONS';
-
-        try {
-            parent::publish();
-        } finally {
-            $this->text_prefix = $prefix;
-        }
+        return 'COM_ALFA_LOCATIONS';
     }
 }

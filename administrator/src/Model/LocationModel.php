@@ -310,9 +310,6 @@ class LocationModel extends AlfaAdminModel
             if (!AlfaHelper::can(section: $this->alfaEntity, action: 'edit.state', user: $this->getCurrentUser())) {
                 Log::add(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), Log::WARNING, 'jerror');
 
-                // Nothing changed: an empty list keeps the controller from reporting a count.
-                $pks = [];
-
                 return false;
             }
 

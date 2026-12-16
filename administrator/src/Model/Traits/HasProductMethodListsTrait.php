@@ -64,10 +64,10 @@ trait HasProductMethodListsTrait
      * back office is told how many products, with the link to them and the button that sends the same change again,
      * confirmed; the REST API answers the sentence with force=1 to send. The confirmed change is judged again.
      *
-     * @param array &$pks A list of the primary keys to change; emptied when the change waits for its confirmation.
+     * @param array &$pks A list of the primary keys to change.
      * @param int $value The value of the published state.
      *
-     * @return bool True on success; false when the change waits for its confirmation (the model's error says why).
+     * @return bool True on success; false when the change waits for its confirmation, which is said.
      *
      * @since  3.0.0
      */
@@ -80,16 +80,9 @@ trait HasProductMethodListsTrait
         if ($leaving['count'] > 0 && !$this->getState('unpublish.confirmed', false)) {
             $sentence = Text::plural($kind->textKey('COM_ALFA_{KIND}_UNPUBLISH_CONFIRM'), $leaving['count']);
             $app = Factory::getApplication();
-            // The back office is shown the sentence with its button below; the REST API answers the refusal, with its
-            // way to confirm said last.
-            $this->setError($app->isClient('administrator') ? $sentence : new RefusedException(new Refusal(
-                code: 'unconfirmed',
-                sentence: $sentence,
-                status: Refusal::CONFLICT,
-                confirm: Text::_($kind->textKey('COM_ALFA_{KIND}_UNPUBLISH_CONFIRM_REST')),
-            )));
 
-            // The button sends the back office's own list task again: printed there alone.
+            // The back office is shown the sentence with the button that sends its list task again, confirmed; the REST
+            // API answers the refusal, with its way to confirm said last.
             if ($app->isClient('administrator')) {
                 $app->enqueueMessage(
                     trim(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8') . ' ' . $this->productsLink(ids: $leaving['ids'], list: ItemMethods::LIST_LEAVING))
@@ -101,9 +94,14 @@ trait HasProductMethodListsTrait
                     ),
                     'warning',
                 );
+            } else {
+                $this->setError(new RefusedException(new Refusal(
+                    code: 'unconfirmed',
+                    sentence: $sentence,
+                    status: Refusal::CONFLICT,
+                    confirm: Text::_($kind->textKey('COM_ALFA_{KIND}_UNPUBLISH_CONFIRM_REST')),
+                )));
             }
-
-            $pks = [];
 
             return false;
         }

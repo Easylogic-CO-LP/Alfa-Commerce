@@ -328,9 +328,10 @@ try {
     $result['copy'] = $holds($reads($printed['a copy\'s SKU']), 'S&K Scarf ' . $run, $named('Scarf'));
     $currencies = $factory->createModel('Currency', 'Administrator', ['ignore_request' => true]);
     $db->setQuery("UPDATE `{$p}alfa_currencies` SET name = " . $db->quote(strip_tags($named('Euro'))))->execute();
-    $guard = new ReflectionMethod(CurrencyModel::class, 'guardProtectedCurrencies');
     $published = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_currencies` WHERE state = 1")->loadColumn());
-    $printed['currencies'] = implode(' ', $queued(static fn () => $guard->invokeArgs($currencies, [&$published])));
+    ['keep' => $left, 'refusals' => $refusals] = (new ReflectionMethod(CurrencyModel::class, 'protectedCurrencies'))->invoke($currencies, $published);
+    $keepsOut = new ReflectionMethod(CurrencyModel::class, 'alfaKeepsOut');
+    $printed['currencies'] = implode(' ', $queued(static fn () => $keepsOut->invoke($currencies, $left, $refusals)));
     $result['currencies'] = $holds($reads($printed['currencies']), strip_tags($named('Euro')));
 } catch (Throwable $e) {
     $check('the run went through', $e::class . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');

@@ -33,6 +33,7 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\ListUnlock;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\RecordChange;
@@ -1325,6 +1326,37 @@ abstract class AlfaAdminModel extends AdminModel
         }
 
         return true;
+    }
+
+    /**
+     * Say what the model's own rules keep out of a list's change. With records left to change, a warning for each one
+     * kept, beside the number of those changed; with none left the whole change is refused, and the refusal is the
+     * model's error: the list shows it alone and the REST API answers 409 with it.
+     *
+     * @param array $left The records left to change.
+     * @param list<string> $refusals Why each of the others stays as it is, plain text.
+     * @param bool $delete Whether the change is a delete.
+     *
+     * @return bool Whether records are left to change.
+     *
+     * @since  3.0.0
+     */
+    protected function alfaKeepsOut(array $left, array $refusals, bool $delete = false): bool
+    {
+        if ($left !== []) {
+            foreach ($refusals as $refusal) {
+                Factory::getApplication()->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'warning');
+            }
+
+            return true;
+        }
+
+        if ($refusals !== []) {
+            $refusal = new Refusal(code: 'refused', sentence: implode(' ', $refusals), status: Refusal::CONFLICT);
+            $this->setError($delete ? new DeleteRefusedException($refusal->markup(), $refusal->sentence) : RefusedException::ofModel(refusal: $refusal));
+        }
+
+        return false;
     }
 
     /**
