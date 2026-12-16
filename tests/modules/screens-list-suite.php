@@ -280,7 +280,7 @@ foreach (MODULES as $module => $own) {
     ]);
 
     if (HeadlessChrome::binary() === '') {
-        $unmeasured = ['SL6', 'SL7'];
+        $unmeasured = ['[SL6]', '[SL7]'];
 
         continue;
     }

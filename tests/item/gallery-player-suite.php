@@ -40,6 +40,11 @@ PHP_SAPI === 'cli' or exit;
 define('_JEXEC', 1);
 define('JPATH_BASE', getcwd());
 
+if (!is_file(JPATH_BASE . '/includes/defines.php')) {
+    echo "skipped: no Joomla here, run it from a docroot\n";
+    exit(2);
+}
+
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/AdminPages.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeadlessChrome.php';
