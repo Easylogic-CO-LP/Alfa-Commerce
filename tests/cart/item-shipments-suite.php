@@ -612,7 +612,7 @@ try {
             str_contains($confirms, "setState('delete.confirmed', RequestScalar::bool(\$this->input, 'force'))"),
         ], [[true, true], true]);
         $guards = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/HasApiGuards.php');
-        $check('[IS12] and a refused delete is answered 409 with the sentence', str_contains($guards, 'throw new Save($refusal->plain, 409);'), true);
+        $check('[IS12] and a refused delete is answered 409 with the sentence', preg_match('/\$refusal = RefusedException::textOf\(\$error\);\s+if \(\$refusal !== \'\'\) \{\s+throw new Save\(\$refusal, 409\);/', $guards), 1);
 
         // [IS13] the rule of the forms and of the writer.
         $check('[IS13] ★ "only these" with no method chosen is refused, with methods or as "all methods" it is not',
