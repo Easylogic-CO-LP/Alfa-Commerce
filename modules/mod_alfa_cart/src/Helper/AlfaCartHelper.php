@@ -24,6 +24,7 @@ use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
 
@@ -314,9 +315,9 @@ class AlfaCartHelper
 
     /**
      * The settings of the instance that asked: an AJAX answer redraws the drawer of the instance whose script sent it
-     * (module_id), so two instances on one page each keep their own prices. Read by its id among the published cart
-     * modules this visitor may see, whatever page they are assigned to (an AJAX request names no page); a request that
-     * names none, or one that is not such a module, is answered for the first cart module, as before.
+     * (module_id), so two instances on one page each keep their own prices. Read by its id among the cart modules
+     * published now that this visitor may see, whatever page they are assigned to (an AJAX request names no page); a
+     * request that names none, or one that is not such a module, is answered for the first cart module of the page.
      *
      * @param Input $input The request.
      *
@@ -330,17 +331,21 @@ class AlfaCartHelper
 
         if ($id > 0) {
             $db = Factory::getContainer()->get(DatabaseInterface::class);
-            $levels = Factory::getApplication()->getIdentity()->getAuthorisedViewLevels();
+            $now = Factory::getDate()->toSql();
             $query = $db->getQuery(true)
                 ->select($db->quoteName('params'))
                 ->from($db->quoteName('#__modules'))
                 ->where([
-                    $db->quoteName('id') . ' = ' . $id,
+                    $db->quoteName('id') . ' = :id',
                     $db->quoteName('module') . ' = ' . $db->quote('mod_alfa_cart'),
                     $db->quoteName('published') . ' = 1',
                     $db->quoteName('client_id') . ' = 0',
+                    '(' . $db->quoteName('publish_up') . ' IS NULL OR ' . $db->quoteName('publish_up') . ' <= :up)',
+                    '(' . $db->quoteName('publish_down') . ' IS NULL OR ' . $db->quoteName('publish_down') . ' >= :down)',
                 ])
-                ->whereIn($db->quoteName('access'), array_map('intval', $levels));
+                ->bind(':id', $id, ParameterType::INTEGER)
+                ->bind([':up', ':down'], $now)
+                ->whereIn($db->quoteName('access'), array_map('intval', Factory::getApplication()->getIdentity()->getAuthorisedViewLevels()));
             $params = $db->setQuery($query)->loadResult();
 
             if (\is_string($params)) {

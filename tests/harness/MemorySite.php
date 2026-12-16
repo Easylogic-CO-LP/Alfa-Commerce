@@ -42,6 +42,7 @@ use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Sqlite\SqliteDriver;
+use Joomla\Database\StatementInterface;
 use Joomla\DI\Container;
 use Joomla\DI\ContainerResource;
 use Joomla\Registry\Registry;
@@ -242,20 +243,19 @@ final readonly class MemorySite
     private static function database(array $request, array $modules, array $tables): DatabaseInterface
     {
         // What the shop says in MySQL's own words, in SQLite's: the tables, a table's columns, a HAVING with no GROUP BY.
+        // Said as the statement is prepared, so a query keeps the values bound to it.
         $db = new class (['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']) extends SqliteDriver {
-            public function setQuery($query, $offset = 0, $limit = 0)
+            protected function prepareStatement(string $query): StatementInterface
             {
-                $words = (string) $query;
-
-                if ($words === 'SHOW TABLES') {
+                if ($query === 'SHOW TABLES') {
                     $query = "SELECT name FROM sqlite_master WHERE type = 'table'";
-                } elseif (str_starts_with($words, 'SHOW COLUMNS FROM ')) {
-                    $query = 'SELECT name FROM pragma_table_info(' . $this->quote(trim(substr($words, 18), '`')) . ')';
-                } elseif (str_contains($words, 'HAVING') && !str_contains($words, 'GROUP BY')) {
-                    $query = str_replace('HAVING', 'GROUP BY 1 HAVING', $words);
+                } elseif (str_starts_with($query, 'SHOW COLUMNS FROM ')) {
+                    $query = 'SELECT name FROM pragma_table_info(' . $this->quote(trim(substr($query, 18), '`')) . ')';
+                } elseif (str_contains($query, 'HAVING') && !str_contains($query, 'GROUP BY')) {
+                    $query = str_replace('HAVING', 'GROUP BY 1 HAVING', $query);
                 }
 
-                return parent::setQuery($query, $offset, $limit);
+                return parent::prepareStatement($query);
             }
         };
 
