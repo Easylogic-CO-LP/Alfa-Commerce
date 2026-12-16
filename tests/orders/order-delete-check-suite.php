@@ -33,11 +33,11 @@
  *         delete runs in a transaction that began before the restore. Records that keep an order are named first, in
  *         the trash or not.
  *   [OD11] ★ a plugin that refuses the delete of an order it took the payment or the parcel of: the order and the
- *   plugin are named, with the reason the plugin gave (setError()) or that it gave none (setResult(false)), on the page
- *   and over REST (409). It keeps its order alone. One that fails while it is asked ends the delete: nothing is
- *   deleted, a plain sentence on the page and over REST (500), its reason in the log; a refusal it throws as one is a
- *   refusal. The refusals of several plugins asked before a delete are all said, each once. [census] every table of the
- *   shop's holds the rows it held, and no statement of the run named one.
+ *         plugin are named, with the reason the plugin gave (setError()) or that it gave none (setResult(false)), on
+ *         the page and over REST (409). It keeps its order alone. One that fails while it is asked ends the delete:
+ *         nothing is deleted, a plain sentence on the page and over REST (500), its reason in the log; a refusal it
+ *         throws as one is a refusal. The refusals of several plugins asked before a delete are all said, each once.
+ *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * What the list's page does with the answer (the popup, the ticks, the post) is tests/admin/list-actions-suite.php's.
  *

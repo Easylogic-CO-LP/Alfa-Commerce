@@ -39,7 +39,8 @@
  *   [OC3]  ★ (changelog: an order is created in one call; the order's methods follow its payments and parcels) a part
  *          not in its shape 422 (/lines/0/quantity), a part refused 409 (a combination that is not the product's at
  *          /lines/0, a payment beyond what the order owes at /payment), the top-level method keys and the read's lists
- *          422 naming them; no order is left. On an update, lines, shipment and payment are refused 422
+ *          422 naming them; a line the database does not take 500, with none of its words; no order is left. On an
+ *          update, lines, shipment and payment are refused 422
  *   [OC4]  ★ (changelog: an order is created in one call; an order placed in the currency its id_currency names; the
  *          client names where an order comes from) a create sent twice makes two orders; an id_currency the shop
  *          publishes places the order in it at the rate the checkout uses (1); no source reads api
@@ -521,6 +522,21 @@ try {
         'a combination not the product\'s' => [409, true, 0],
         'a payment beyond what the order owes' => [409, true, 0],
     ]);
+
+    $note = $run . ' database';
+    $table = $db->quoteName($db->replacePrefix('#__alfa_order_items'));
+    $db->setQuery("ALTER TABLE {$table} ADD CONSTRAINT `oc_keeps_out` CHECK (quantity <> 7)")->execute();
+
+    try {
+        // Not through $ask(): the failure is raised here, and the API writes it to PHP's log as it should.
+        $failed = $api->request('POST', 'v1/alfa/orders', $order($note, ['lines' => [['id_item' => $one, 'quantity' => 7]]]), raw: true);
+    } finally {
+        $db->setQuery("ALTER TABLE {$table} DROP CONSTRAINT `oc_keeps_out`")->execute();
+    }
+
+    $check('[OC3] ★ a line the database does not take: 500 in plain words, none of the database\'s; no order left', [
+        $failed['status'], $title($failed) !== '', preg_match('/oc_keeps_out|alfa_order_items|SQLSTATE/', $failed['body']), $madeWith($note),
+    ], [500, true, 0, 0]);
 
     $keys = [];
 
