@@ -2407,23 +2407,6 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Assign order items to a shipment.
-     *
-     * Delegates to ShipmentLedger::assignItems().
-     *
-     * @param int $shipmentId Shipment PK
-     * @param int $orderId Order PK (security scope)
-     * @param array $selectedItemIds Array of order_items.id values
-     *
-     *
-     * @since  1.0.0
-     */
-    protected function assignItemsToShipment(int $shipmentId, int $orderId, array $selectedItemIds): void
-    {
-        ShipmentLedger::assignItems($shipmentId, $orderId, $selectedItemIds);
-    }
-
-    /**
      * Get item IDs assigned to a shipment (for form pre-selection).
      *
      * Delegates to ShipmentLedger::getItemIds().
