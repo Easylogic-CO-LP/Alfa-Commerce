@@ -23,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\BackorderPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -42,6 +43,7 @@ use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolve
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
@@ -52,6 +54,7 @@ use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Log\Log;
 use Joomla\Database\ParameterType;
 use RuntimeException;
 use Throwable;
@@ -1096,8 +1099,9 @@ class ItemFieldsAdminHelper
      *
      * @return array{created: int, reordered: bool}
      *
-     * @throws RuntimeException With a merchant-readable message when generation is refused.
+     * @throws RefusedException When generation is refused (409), in words the merchant reads.
      * @throws StockHeldRefusedException When the product's own stock still holds.
+     * @throws FailedException When the combinations were made and the order of their fields was not stored.
      *
      * @since  3.0.0
      */
@@ -1108,7 +1112,15 @@ class ItemFieldsAdminHelper
 
         try {
             $created = self::generateCombinations(itemId: $itemId, valuesByField: $valuesByField);
-            $reordered = $wasFresh && self::applyGeneratorFieldOrder(itemId: $itemId, orderedVariantIds: array_keys($valuesByField));
+
+            try {
+                $reordered = $wasFresh && self::applyGeneratorFieldOrder(itemId: $itemId, orderedVariantIds: array_keys($valuesByField));
+            } catch (Throwable $e) {
+                // The combinations are in the list by now, so no answer may say that nothing was saved.
+                Log::add(entry: 'Product #' . $itemId . ': its combinations were made, the order of their fields was not stored: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR, category: 'com_alfa.items');
+
+                throw new FailedException(sentence: Text::_('COM_ALFA_API_NOT_FINISHED'), previous: $e);
+            }
         } finally {
             ProjectionManager::rebuildChanged(change: $change);
         }
@@ -1157,7 +1169,8 @@ class ItemFieldsAdminHelper
      *
      * @return int Number of combinations created or brought back from the archive.
      *
-     * @throws RuntimeException With a merchant-readable message when generation is refused.
+     * @throws RefusedException When generation is refused (409), in words the merchant reads.
+     * @throws StockHeldRefusedException When the product's own stock still holds.
      *
      * @since  2.0.0
      */
@@ -1172,7 +1185,7 @@ class ItemFieldsAdminHelper
         // An archived product is kept only for its order history: it takes no new
         // combination, and none of its archived combinations comes back.
         if (!CombinationState::isCurrent(state: self::itemState(itemId: $itemId, lock: false))) {
-            throw new RuntimeException(message: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
+            throw RefusedException::conflict(code: 'item_archived', sentence: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
         }
 
         // Eligible dimensions: published, NON-informational fields scoped to
@@ -1208,7 +1221,7 @@ class ItemFieldsAdminHelper
         $optionFieldIds = array_map('intval', $db->loadColumn() ?: []);
 
         if (array_intersect($participating, $optionFieldIds)) {
-            throw new RuntimeException(Text::_('COM_ALFA_COMBI_FIELD_IS_OPTION'));
+            throw RefusedException::conflict(code: 'field_is_option', sentence: Text::_('COM_ALFA_COMBI_FIELD_IS_OPTION'));
         }
 
         // DEPTH LOCK: every combination of an item lives on the SAME
@@ -1222,7 +1235,7 @@ class ItemFieldsAdminHelper
             sort($chosenFieldIds);
 
             if ($existingFieldIds && $chosenFieldIds !== $existingFieldIds) {
-                throw new RuntimeException(Text::_('COM_ALFA_COMBI_GENERATE_DEPTH_LOCK'));
+                throw RefusedException::conflict(code: 'other_fields', sentence: Text::_('COM_ALFA_COMBI_GENERATE_DEPTH_LOCK'));
             }
         }
 
@@ -1382,7 +1395,7 @@ class ItemFieldsAdminHelper
             // product that committed while this generation ran is seen here, and
             // the generation is undone whole.
             if (!CombinationState::isCurrent(state: self::itemState(itemId: $itemId, lock: true))) {
-                throw new RuntimeException(message: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
+                throw RefusedException::conflict(code: 'item_archived', sentence: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
             }
 
             TransactionState::commitLevel(db: $db);
@@ -1399,13 +1412,13 @@ class ItemFieldsAdminHelper
         } catch (InventoryProjectionMismatchException $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
-            throw new RuntimeException(Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE'), 0, $e);
+            throw RefusedException::conflict(code: 'figures_disagree', sentence: Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE'));
         } catch (InventoryUnitException $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
             // The product was archived before its archived combinations could come back.
             if ($e->reason === InventoryUnitException::ITEM_ARCHIVED) {
-                throw new RuntimeException(message: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'), previous: $e);
+                throw RefusedException::conflict(code: 'item_archived', sentence: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
             }
 
             throw $e;

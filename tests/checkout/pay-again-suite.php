@@ -647,6 +647,22 @@ try {
         $sent['outcome'] ?? null, $sent['recipient'] ?? null,
     ], [EmailService::OUTCOME_MAIL_OFF, 'test@easylogic.gr']);
 
+    // The setting on, so the message is composed and handed to the stand-in's mailer, which refuses it.
+    $mailWas = $app->get('mailonline');
+    $app->set('mailonline', 1);
+
+    try {
+        $refusedByMailer = EmailService::sendPaymentLink(orderId: $orderId);
+    } finally {
+        $app->set('mailonline', $mailWas);
+    }
+
+    $notComposed = $call('dispatch', 'test@easylogic.gr', ['subject' => 'Order {order}'], ['{order}' => new stdClass()], $orderId, (string) $orderId, $statusId);
+    $check('[PA4] ★ a payment link that is not sent says who stopped it: the mailer, whose words the REST API answers, or the shop\'s own work, whose reason is in the log', [
+        [$refusedByMailer['outcome'], $refusedByMailer['error'] !== '', $refusedByMailer['in_shop']], [$notComposed[0] ?? null, $notComposed[2] ?? null],
+        EmailService::stoppedInTheShop(failure: new \Joomla\Database\Exception\ExecutionFailureException('SELECT 1', 'gone')),
+    ], [[EmailService::OUTCOME_FAILED, true, false], [EmailService::OUTCOME_FAILED, true], true]);
+
     // [PA3]
     echo "\nthe order's confirmation page\n";
     $completedAddress = 'index.php?option=com_alfa&view=cart&layout=default_order_completed&id=' . $orderId . '&key=' . rawurlencode($key) . '&lang=' . $orderTag;

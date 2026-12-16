@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\WebhookModel;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
@@ -357,7 +358,7 @@ class WebhooksController extends ApiController
      *
      * @throws RefusalsException When the form's rules refuse a stored value (422, each at its field).
      * @throws RefusedException When the save refuses a stored value (422 at its field: the address, /url).
-     * @throws Save When the save is refused otherwise (409, with its sentence).
+     * @throws Save When the save is refused otherwise (409, with its sentence), or it failed (500).
      *
      * @since  3.0.0
      */
@@ -395,11 +396,17 @@ class WebhooksController extends ApiController
             throw new RefusalsException(refusals: $refusals);
         }
 
-        if ($valid === false || !$model->save($valid)) {
+        $what = 'Webhook #' . $id . ' was not saved over REST';
+
+        if ($valid === false || !$this->attempt(work: static fn (): bool => (bool) $model->save($valid), what: $what)) {
             $error = $model->getErrors()[0] ?? $model->getError();
 
             if ($error instanceof RefusedException) {
                 throw $error;
+            }
+
+            if ($error instanceof FailedException) {
+                throw $this->failed(failure: $error, what: $what, sentence: $error->sentence);
             }
 
             throw new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', RefusedException::textOf($error)), 409);

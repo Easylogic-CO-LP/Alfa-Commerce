@@ -13,8 +13,8 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 use Alfa\Component\Alfa\Administrator\Background\WorkState;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMailActions;
@@ -55,13 +55,16 @@ class OrderscreenController extends OrdersController
     }
 
     /**
-     * POST v1/alfa/orders/:id/payment-link: the payments panel's Send payment link (OrderMailActions::sendPaymentLink()).
-     * The order must be one its customer may pay again; refused 409 with the screen's sentence otherwise. Answers the
-     * order's id, the outcome (sent, or unknown when the mail server did not answer and it may have been delivered) and
-     * the address, meta.message the screen's sentence. Not sent: 409 with the screen's sentence when the site's mail is
-     * off or the order has no customer e-mail address, 502 when the mail server refused it.
+     * POST v1/alfa/orders/:id/payment-link: the payments panel's Send payment link
+     * (OrderMailActions::sendPaymentLink()). The order must be one its customer may pay again; refused 409 with the
+     * screen's sentence otherwise. Answers the order's id, the outcome (sent, or unknown when the mail server did not
+     * answer and it may have been delivered) and the address, meta.message the screen's sentence. Not sent: 409 with
+     * the screen's sentence when the site's mail is off or the order has no customer e-mail address, 502 with the mail
+     * server's words when it refused it, 500 when the shop's own work stopped it, the reason in the log.
      *
      * @return static
+     *
+     * @throws Save When it was not sent (409, 502 or 500).
      *
      * @since  3.0.0
      */
@@ -71,13 +74,16 @@ class OrderscreenController extends OrdersController
         // Read before the e-mail, which loads the order's language over the request's.
         $said = OrderMailActions::paymentLinkSentences();
 
-        try {
-            $sent = OrderMailActions::sendPaymentLink(orderId: $orderId, actor: $this->app->getIdentity());
-        } catch (RefusedException $e) {
-            return $this->refuse(refusals: [$e->refusal]);
-        } catch (Throwable $e) {
-            throw new Save(sprintf($said[EmailService::OUTCOME_FAILED], ErrorText::of($e)), 502, $e);
-        }
+        $sent = $this->attempt(
+            work: fn (): array => OrderMailActions::sendPaymentLink(orderId: $orderId, actor: $this->app->getIdentity()),
+            what: 'Order #' . $orderId . ': the payment link was not sent over REST',
+            refusal: static function (Throwable $e) use ($said): ?Save {
+                $words = $e instanceof RefusedException ? '' : DocumentWords::refused($e);
+
+                return $words === '' ? null : new Save(sprintf($said[EmailService::OUTCOME_FAILED], $words), Refusal::CONFLICT, $e);
+            },
+            category: 'com_alfa.orderemail',
+        );
 
         if ($sent['outcome'] === EmailService::OUTCOME_MAIL_OFF) {
             return $this->refuse(refusals: [new Refusal(code: 'mail_off', sentence: $said[EmailService::OUTCOME_MAIL_OFF], status: Refusal::CONFLICT)]);
@@ -88,7 +94,9 @@ class OrderscreenController extends OrdersController
                 return $this->refuse(refusals: [new Refusal(code: 'no_address', sentence: $said['no_address'], status: Refusal::CONFLICT)]);
             }
 
-            throw new Save(sprintf($said[EmailService::OUTCOME_FAILED], $sent['error']), 502);
+            throw $sent['in_shop']
+                ? new Save(sprintf($said[EmailService::OUTCOME_FAILED], $said['log'] . '.'), 500)
+                : new Save(sprintf($said[EmailService::OUTCOME_FAILED], $sent['error']), 502);
         }
 
         $this->app->getDocument()->addMeta('message', sprintf($said[$sent['outcome']], $sent['recipient']));
@@ -119,13 +127,11 @@ class OrderscreenController extends OrdersController
             return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: 'note: send text, or leave it out.', pointer: '/note')]);
         }
 
-        try {
-            $sent = OrderMailActions::resendStatusEmail(orderId: $orderId, posted: ['note' => (string) ($body['note'] ?? '')], actor: $this->app->getIdentity());
-        } catch (RefusedException $e) {
-            return $this->refuse(refusals: [$e->refusal]);
-        } catch (Throwable $e) {
-            throw new Save(Text::sprintf('COM_ALFA_ORDER_STATUS_EMAIL_FAILED', ErrorText::of($e)), 500, $e);
-        }
+        $sent = $this->attempt(
+            work: fn (): array => OrderMailActions::resendStatusEmail(orderId: $orderId, posted: ['note' => (string) ($body['note'] ?? '')], actor: $this->app->getIdentity()),
+            what: 'Order #' . $orderId . ': the status e-mail was not sent again over REST',
+            category: 'com_alfa.orderemail',
+        );
 
         if ($sent['recipient'] === '') {
             $warnings[] = ['code' => 'no_address', 'title' => Text::_('COM_ALFA_ORDER_STATUS_EMAIL_NO_ADDRESS'), 'pointer' => ''];

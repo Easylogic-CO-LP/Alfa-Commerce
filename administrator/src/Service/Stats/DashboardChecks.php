@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stats;
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
@@ -22,7 +23,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseInterface;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -136,7 +136,7 @@ final class DashboardChecks
      *                                                                                   already under way, the result checked and what the Dashboard says after it; null when the viewer sees no
      *                                                                                   such tile.
      *
-     * @throws RuntimeException When the check could not be queued (logged; the sentence says so).
+     * @throws FailedException When the check could not be queued (logged; the sentence says so).
      *
      * @since  3.0.0
      */
@@ -156,7 +156,7 @@ final class DashboardChecks
         } catch (Throwable $e) {
             Log::add('Dashboard: ' . $result::key() . ' could not be queued: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
 
-            throw new RuntimeException(Text::_('COM_ALFA_DASHBOARD_RECHECK_FAILED'), 500, $e);
+            throw new FailedException(sentence: Text::_('COM_ALFA_DASHBOARD_RECHECK_FAILED'), previous: $e);
         }
 
         $joined = $queued->joined && !$waited;

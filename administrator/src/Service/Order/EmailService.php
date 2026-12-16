@@ -27,6 +27,7 @@ use Alfa\Component\Alfa\Administrator\Helper\SiteAddress;
 use Alfa\Component\Alfa\Administrator\Model\FormfieldsModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
@@ -41,10 +42,12 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Joomla\CMS\Mail\Exception\MailDisabledException;
 use Joomla\CMS\Mail\Mail;
 use Joomla\CMS\Mail\MailerFactoryInterface;
 use Joomla\CMS\Mail\MailHelper;
 use Joomla\Database\ParameterType;
+use PHPMailer\PHPMailer\Exception as MailerException;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -572,6 +575,15 @@ class EmailService
                 // The newest order names no currency: the preview is drawn
                 // from the stand-in, never from that order's amounts.
                 $order = null;
+            } catch (Throwable $e) {
+                // An order that cannot be read: the preview is of the status's
+                // texts, so the stand-in serves it too.
+                Log::add(
+                    entry:    'E-mail preview: order #' . (int) $mostRecent->id . ' could not be read: ' . ErrorText::of($e),
+                    priority: Log::WARNING,
+                    category: 'com_alfa.orderemail',
+                );
+                $order = null;
             }
         }
 
@@ -1022,10 +1034,15 @@ class EmailService
      *
      * @param int $orderId The order.
      *
-     * @return array{outcome: string, recipient: string, error: string} The outcome: self::OUTCOME_SENT, OUTCOME_FAILED
-     *                                                                  (an empty recipient when the order names no
-     *                                                                  address), OUTCOME_UNKNOWN or OUTCOME_MAIL_OFF;
-     *                                                                  the address; the error when it was not sent.
+     * @return array{outcome: string, recipient: string, error: string, in_shop: bool} The outcome: self::OUTCOME_SENT,
+     *                                                                                 OUTCOME_FAILED (an empty
+     *                                                                                 recipient when the order names no
+     *                                                                                 address), OUTCOME_UNKNOWN or
+     *                                                                                 OUTCOME_MAIL_OFF; the address;
+     *                                                                                 the error when it was not sent,
+     *                                                                                 and whether the shop's own work
+     *                                                                                 stopped it, not the mailer
+     *                                                                                 (self::stoppedInTheShop()).
      *
      * @throws RuntimeException When the order may not be paid again, or it or its status cannot be read (nothing sent).
      *
@@ -1057,11 +1074,11 @@ class EmailService
         $recipient = self::resolveCustomerEmail(order: $order);
 
         if ($recipient === '') {
-            return ['outcome' => self::OUTCOME_FAILED, 'recipient' => '', 'error' => 'The order names no customer e-mail address.'];
+            return ['outcome' => self::OUTCOME_FAILED, 'recipient' => '', 'error' => 'The order names no customer e-mail address.', 'in_shop' => false];
         }
 
         if (!Factory::getApplication()->get('mailonline', 1)) {
-            return ['outcome' => self::OUTCOME_MAIL_OFF, 'recipient' => $recipient, 'error' => 'Sending mail is switched off for the site (Global Configuration, Send Mail: No).'];
+            return ['outcome' => self::OUTCOME_MAIL_OFF, 'recipient' => $recipient, 'error' => 'Sending mail is switched off for the site (Global Configuration, Send Mail: No).', 'in_shop' => false];
         }
 
         $positions = array_replace(self::defaultsForLanguage(layoutId: self::LAYOUT_ID, langTag: $langTag), [
@@ -1088,6 +1105,7 @@ class EmailService
             'outcome' => $result[0] ?? self::OUTCOME_FAILED,
             'recipient' => $recipient,
             'error' => $result[1] ?? 'Nothing was composed to send.',
+            'in_shop' => $result[2] ?? false,
         ];
     }
 
@@ -1251,8 +1269,9 @@ class EmailService
      *                                      status, recipient, langTag).
      * @param array<int, array{name: string, bytes: string}> $attachments In-memory attachments.
      *
-     * @return array{0: string, 1: string}|null The outcome (self::OUTCOME_*) and its error; null when nothing
-     *                                          was to be sent (no address, no positions).
+     * @return array{0: string, 1: string, 2: bool}|null The outcome (self::OUTCOME_*), its error and whether the shop's
+     *                                                   own work stopped it ({@see self::stoppedInTheShop()}); null
+     *                                                   when nothing was to be sent (no address, no positions).
      *
      * @since  1.0.0
      */
@@ -1324,7 +1343,7 @@ class EmailService
                 throw new RuntimeException('The mailer did not send the message.');
             }
 
-            return [self::OUTCOME_SENT, ''];
+            return [self::OUTCOME_SENT, '', false];
         } catch (Throwable $e) {
             Log::add(
                 entry:    self::notSentLine(orderId: $orderId, statusId: $statusId, reason: ErrorText::of($e)),
@@ -1333,8 +1352,22 @@ class EmailService
             );
 
             // Anything before the send (rendering, the mailer) handed nothing over.
-            return [$watch?->outcome(sent: $sent) ?? self::OUTCOME_FAILED, ErrorText::of($e)];
+            return [$watch?->outcome(sent: $sent) ?? self::OUTCOME_FAILED, ErrorText::of($e), self::stoppedInTheShop(failure: $e)];
         }
+    }
+
+    /**
+     * Whether the shop's own work stopped an e-mail (the database, the composing), rather than the mailer or the mail
+     * server: those say in their own words what staff can put right (an address refused, no connection), and the REST
+     * API answers them. The shop's own are in the order e-mail log.
+     *
+     * @param Throwable $failure What stopped it.
+     *
+     * @since  3.0.0
+     */
+    public static function stoppedInTheShop(Throwable $failure): bool
+    {
+        return !$failure instanceof MailerException && !$failure instanceof MailDisabledException && DocumentWords::refused($failure) === '';
     }
 
     /**
@@ -2090,10 +2123,11 @@ class EmailService
      * `$order->shipments`, `$order->user_info` and `$order->currency`
      * already attached. Same data the admin order view sees.
      *
-     * Returns null when the model can't load the id; callers treat
-     * that as "order doesn't exist" and fall back to whatever stub is
-     * appropriate (preview synthetic, throw, etc.). No raw-SQL backup
-     * path: if OrderModel can't surface it, we don't surface it.
+     * Returns null when there is no such order; callers fall back to
+     * whatever is appropriate (preview stand-in, throw, etc.). An order
+     * that could not be read is a failure, thrown as it is: the caller
+     * never calls it a missing one. No raw-SQL backup path: if
+     * OrderModel can't surface it, we don't surface it.
      *
      * @param int $orderId Order PK.
      *
@@ -2102,6 +2136,7 @@ class EmailService
      * @throws OrderCurrencyException When the order names no currency: it is
      *                                not a missing order, and no email is
      *                                composed from it.
+     * @throws Throwable When the order could not be read.
      *
      * @since  1.0.0
      */
@@ -2111,23 +2146,7 @@ class EmailService
             return null;
         }
 
-        try {
-            $item = Models::create(OrderModel::class)->getItem($orderId);
-
-            return $item ?: null;
-        } catch (OrderCurrencyException $e) {
-            // Not a missing order: no email states an amount of an order that
-            // names no currency, and the caller says so as it is.
-            throw $e;
-        } catch (Throwable $e) {
-            Log::add(
-                entry:    'EmailService::loadOrder failed for #' . $orderId . ': ' . ErrorText::of($e),
-                priority: Log::WARNING,
-                category: 'com_alfa.orderemail',
-            );
-
-            return null;
-        }
+        return Models::create(OrderModel::class)->getItem($orderId) ?: null;
     }
 
     /**
@@ -2146,58 +2165,56 @@ class EmailService
      *
      * @return object|null Combined row or null when status doesn't exist.
      *
+     * @throws Throwable When the status could not be read: never called a missing one, which an e-mail would pass over.
+     *
      * @since  1.0.0
      */
     private static function loadStatusForLanguage(int $statusId, string $langTag): ?object
     {
-        try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $query = $db->getQuery(true)
-                ->select([
-                    's.id',
-                    's.notify_customer',
-                    's.email_layout_customer',
-                    's.email_layout_admin',
-                    's.attach_document_pdf',
-                ])
-                ->from($db->quoteName('#__alfa_orders_statuses', 's'))
-                ->where($db->quoteName('s.id') . ' = ' . (int) $statusId);
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $query = $db->getQuery(true)
+            ->select([
+                's.id',
+                's.notify_customer',
+                's.email_layout_customer',
+                's.email_layout_admin',
+                's.attach_document_pdf',
+            ])
+            ->from($db->quoteName('#__alfa_orders_statuses', 's'))
+            ->where($db->quoteName('s.id') . ' = ' . (int) $statusId);
 
-            $db->setQuery(query: $query);
-            $status = $db->loadObject();
+        $db->setQuery(query: $query);
+        $status = $db->loadObject();
 
-            if ($status === null) {
-                return null;
-            }
-
-            // Default empty/missing layout selections to the canonical layout
-            // so callers never have to branch on a blank id.
-            $status->email_layout_customer = ((string) ($status->email_layout_customer ?? '')) ?: self::LAYOUT_ID;
-            $status->email_layout_admin = ((string) ($status->email_layout_admin ?? '')) ?: self::LAYOUT_ID;
-
-            $langRow = self::loadLangRow(statusId: $statusId, langTag: $langTag);
-            $defaultTag = MultilingualHelper::getDefaultLanguageCode();
-            $defaultRow = null;
-
-            foreach (['name', 'email_positions_customer', 'email_positions_admin'] as $column) {
-                $value = (string) ($langRow->{$column} ?? '');
-
-                if ($value === '' && $defaultTag !== $langTag) {
-                    $defaultRow ??= self::loadLangRow(statusId: $statusId, langTag: $defaultTag) ?? false;
-                    $value = $defaultRow !== false ? (string) ($defaultRow->{$column} ?? '') : '';
-                }
-
-                $status->{$column} = $value;
-            }
-
-            // The name the customer reads, by the rule every customer surface reads it with: the customer-facing
-            // name in this language, else the internal one in this language, then the default language the same way.
-            $status->name_customer = OrderStatusHelper::customerName(statusId: $statusId, langTag: $langTag);
-
-            return $status;
-        } catch (Exception $e) {
+        if ($status === null) {
             return null;
         }
+
+        // Default empty/missing layout selections to the canonical layout
+        // so callers never have to branch on a blank id.
+        $status->email_layout_customer = ((string) ($status->email_layout_customer ?? '')) ?: self::LAYOUT_ID;
+        $status->email_layout_admin = ((string) ($status->email_layout_admin ?? '')) ?: self::LAYOUT_ID;
+
+        $langRow = self::loadLangRow(statusId: $statusId, langTag: $langTag);
+        $defaultTag = MultilingualHelper::getDefaultLanguageCode();
+        $defaultRow = null;
+
+        foreach (['name', 'email_positions_customer', 'email_positions_admin'] as $column) {
+            $value = (string) ($langRow->{$column} ?? '');
+
+            if ($value === '' && $defaultTag !== $langTag) {
+                $defaultRow ??= self::loadLangRow(statusId: $statusId, langTag: $defaultTag) ?? false;
+                $value = $defaultRow !== false ? (string) ($defaultRow->{$column} ?? '') : '';
+            }
+
+            $status->{$column} = $value;
+        }
+
+        // The name the customer reads, by the rule every customer surface reads it with: the customer-facing
+        // name in this language, else the internal one in this language, then the default language the same way.
+        $status->name_customer = OrderStatusHelper::customerName(statusId: $statusId, langTag: $langTag);
+
+        return $status;
     }
 
     /**
