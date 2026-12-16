@@ -42,93 +42,15 @@
         return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : null;
     };
 
-    /** Four numbers from anything stored (one number stands for all four) or null. */
-    function fourOf(value, bounds) {
-        const parts = Array.isArray(value) ? value : String(value).trim().split(/[\s,]+/);
-        const numbers = parts.map((part) => clampInt(part, bounds[0], bounds[1]));
-
-        if ((numbers.length !== 1 && numbers.length !== 4) || numbers.some((n) => n === null)) {
-            return null;
-        }
-
-        return numbers.length === 1 ? [numbers[0], numbers[0], numbers[0], numbers[0]] : numbers;
-    }
-
-    /**
-     * A level from anything stored: the shape above, a flat set from before screens,
-     * or nothing. `sides` names the settings that hold four numbers and their bounds: one
-     * stored as a single number, from before they were four, is read as all four.
-     */
-    function levelOf(raw, sides) {
-        let value = raw;
-
-        if (typeof value === 'string') {
-            try {
-                value = value.trim() === '' ? null : JSON.parse(value);
-            } catch (error) {
-                value = null;
-            }
-        }
-
-        const level = { base: {}, bp: {} };
-
-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
-            return level;
-        }
-
-        const settings = (from) => {
-            const out = {};
-
-            Object.keys(from && typeof from === 'object' && !Array.isArray(from) ? from : {}).forEach((key) => {
-                const v = from[key];
-
-                if (v === '' || v === null || v === undefined) {
-                    return;
-                }
-
-                if (sides && sides[key]) {
-                    const four = fourOf(v, sides[key]);
-
-                    if (four) {
-                        out[key] = four;
-                    }
-
-                    return;
-                }
-
-                out[key] = v === true ? '1' : (v === false ? '0' : v);
-            });
-
-            return out;
-        };
-
-        if (!('base' in value) && !('bp' in value)) {
-            level.base = settings(value);
-
-            return level;
-        }
-
-        level.base = settings(value.base);
-
-        Object.keys(value.bp && typeof value.bp === 'object' && !Array.isArray(value.bp) ? value.bp : {}).forEach((key) => {
-            const own = settings(value.bp[key]);
-
-            if (Object.keys(own).length) {
-                level.bp[key] = own;
-            }
-        });
-
-        return level;
-    }
-
     /** The editor's working state, made when the editor is first met. */
     function editorOf(root) {
         let editor = editors.get(root);
 
         if (!editor) {
-            const config = JSON.parse(root.dataset.config);
+            // Empty while the level sets nothing (store()).
+            const { value } = root.querySelector('[data-look-store]');
 
-            editor = { config, level: levelOf(root.querySelector('[data-look-store]').value, config.sides), device: '' };
+            editor = { config: JSON.parse(root.dataset.config), level: value === '' ? { base: {}, bp: {} } : JSON.parse(value), device: '' };
             editors.set(root, editor);
             paintDevices(root);
             paint(root);
@@ -276,25 +198,6 @@
         lock.querySelector('.lock-off').hidden = locked;
     }
 
-    /** A level without the settings of the groups this editor does not show (a block that is no slider has no slider settings). */
-    function shownOnly(editor, settings) {
-        if (!editor.groups) {
-            return settings;
-        }
-
-        const out = {};
-
-        editor.groups.forEach((group) => {
-            (editor.config.groups[group] || []).forEach((key) => {
-                if (settings[key] !== undefined) {
-                    out[key] = settings[key];
-                }
-            });
-        });
-
-        return out;
-    }
-
     /** Which rows show, what the groups and devices count, what the note says. */
     function paintState(root) {
         const editor = editorOf(root);
@@ -319,8 +222,6 @@
         });
 
         root.querySelectorAll('[data-look-group]').forEach((group) => {
-            group.hidden = !!editor.groups && editor.groups.indexOf(group.dataset.lookGroup) === -1;
-
             const count = Array.from(group.querySelectorAll('[data-look-row]')).filter((row) => counts(editor, editor.device, row.dataset.lookRow, own[row.dataset.lookRow])).length;
             const badge = group.querySelector('[data-look-count]');
 
@@ -624,7 +525,7 @@
 
     function boot(scope) {
         readScreens();
-        (scope || document).querySelectorAll(ROOT).forEach(editorOf);
+        scope.querySelectorAll(ROOT).forEach(editorOf);
     }
 
     document.addEventListener('subform-row-add', (event) => {
@@ -634,46 +535,6 @@
             boot(row);
         }
     }, true);
-
-    window.Easy = window.Easy || {};
-    window.Easy.LookEditor = {
-        boot,
-
-        /** Show a level in an editor (the layout builder's, for the block being edited); `groups` names the groups that block has. */
-        load(root, level, options) {
-            const editor = editorOf(root);
-
-            editor.level = levelOf(level, editor.config.sides);
-
-            editor.device = options && options.device && screens.some((screen) => screen.key === options.device) ? options.device : '';
-            editor.groups = options && Array.isArray(options.groups) ? options.groups : null;
-            root.querySelector('[data-look-store]').value = '';
-            paint(root);
-        },
-
-        /** Show only some groups of an editor that is already loaded: a block changed what it is. */
-        show(root, groups) {
-            editorOf(root).groups = Array.isArray(groups) ? groups : null;
-            paintState(root);
-        },
-
-        /** The level an editor holds (of the groups it shows) or null while nothing is set. */
-        value(root) {
-            const editor = editorOf(root);
-            const base = shownOnly(editor, editor.level.base);
-            const bp = {};
-
-            Object.keys(editor.level.bp).forEach((key) => {
-                const there = shownOnly(editor, editor.level.bp[key]);
-
-                if (written(there).length) {
-                    bp[key] = there;
-                }
-            });
-
-            return written(base).length || Object.keys(bp).length ? JSON.parse(JSON.stringify({ base, bp })) : null;
-        },
-    };
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => boot(document));

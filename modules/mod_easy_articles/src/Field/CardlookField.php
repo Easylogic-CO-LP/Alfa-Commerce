@@ -205,7 +205,6 @@ class CardlookField extends FormField
                 'texts' => CardLook::TEXTS,
                 'baseOnly' => CardLook::BASE_ONLY,
                 'perDevice' => CardLook::PER_DEVICE,
-                'groups' => CardLook::GROUPS,
                 'when' => CardLook::WHEN,
                 'labels' => [
                     'inherit' => $inherit,

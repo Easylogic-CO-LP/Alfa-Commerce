@@ -141,7 +141,7 @@ $control = static function (string $key, array $setting) use ($esc, $icons, $inh
     </div>
 
     <?php foreach ($groups as $group) : ?>
-        <details class="look-group" data-look-group="<?php echo $esc($group); ?>"<?php echo $module ? ' open' : ''; ?>>
+        <details class="look-group" data-look-group<?php echo $module ? ' open' : ''; ?>>
             <summary>
                 <span class="look-group-name"><?php echo $esc(Text::_('MOD_ALFA_CATALOG_LOOK_GROUP_' . strtoupper($group))); ?></span>
                 <span class="badge bg-info" data-look-count hidden></span>
