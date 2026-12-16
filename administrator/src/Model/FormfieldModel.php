@@ -1030,7 +1030,7 @@ class FormfieldModel extends AlfaAdminModel
 
         // Someone else is editing this row; their save would overwrite this.
         if (!empty($table->checked_out) && (int) $table->checked_out !== (int) $this->getCurrentUser()->id) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_CHECKIN_USER_MISMATCH'));
+            throw new RuntimeException(Text::_('COM_ALFA_INLINE_LOCKED'));
         }
 
         if ((int) $table->is_system === 1) {

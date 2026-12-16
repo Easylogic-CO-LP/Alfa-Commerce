@@ -225,7 +225,7 @@ class FormfieldsController extends ApiController
             $applied = $model->setVisibility(id: $id, section: $section, level: $level);
         } catch (RuntimeException $e) {
             // The field and the section were judged above: the one refusal left is another user's open form.
-            throw new Save(self::plain(text: $e->getMessage()) . ' Nothing was changed.', 409, $e);
+            throw new Save(self::plain(text: $e->getMessage()) . '. Nothing was changed.', 409, $e);
         }
 
         $this->displayItem($id);
