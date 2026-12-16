@@ -1296,7 +1296,7 @@ abstract class AlfaAdminModel extends AdminModel
                     $words = (string) $table->getError();
 
                     if ($words !== '') {
-                        $this->setError(DeleteRefusedException::inWords(markup: $words));
+                        $this->setError(DeleteRefusedException::inWords($words));
                     }
 
                     return false;
@@ -1312,16 +1312,16 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
-     * A before-delete listener threw: nothing is deleted, and the model's error says which of the two it was. A refusal
-     * thrown as one ({@see RefusedException}, {@see DeleteRefusedException}) stays a refusal in its own words; anything
-     * else is the listener's failure ({@see self::alfaDeleteFailure()}).
+     * A plugin asked before a delete threw: nothing is deleted, and the model's error says which of the two it was. A
+     * refusal thrown as one ({@see RefusedException}, {@see DeleteRefusedException}) stays a refusal in its own words;
+     * anything else is the listener's failure ({@see self::alfaDeleteFailure()}).
      *
      * @param Throwable $thrown What the listener threw.
      * @param list<int> $pks The records.
      *
      * @since  3.0.0
      */
-    private function alfaListenerThrew(Throwable $thrown, array $pks): void
+    protected function alfaListenerThrew(Throwable $thrown, array $pks): void
     {
         $this->setError(match (true) {
             $thrown instanceof RefusedException => RefusedException::ofModel(refusal: $thrown->refusal),
@@ -1520,11 +1520,9 @@ abstract class AlfaAdminModel extends AdminModel
             return false;
         }
 
-        // Each objection is a refusal, in the plugin's words.
+        // One refusal for all the objections, in the plugins' words: a model answers with one error.
         if ($context->hasErrors()) {
-            foreach ($context->errors as $error) {
-                $this->setError(DeleteRefusedException::inWords(markup: $error));
-            }
+            $this->setError(DeleteRefusedException::inWords(...$context->errors));
 
             return false;
         }

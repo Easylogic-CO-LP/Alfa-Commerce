@@ -59,16 +59,16 @@ class DeleteRefusedException extends RuntimeException
     }
 
     /**
-     * A refusal in words written for a page by somebody else, a plugin or a table: the page prints them as they came,
-     * with nothing of the database's or the server's own in them.
+     * A refusal in words written for a page by somebody else, plugins or a table: the page prints them as they came,
+     * with nothing of the database's or the server's own in them. Several refusals are one, each said once.
      *
-     * @param string $markup The words, as a page prints them.
+     * @param string ...$markup The words of each refusal, as a page prints them.
      *
      * @since  3.0.0
      */
-    public static function inWords(string $markup): self
+    public static function inWords(string ...$markup): self
     {
-        $words = ErrorText::of($markup);
+        $words = implode(' ', array_filter(array_unique(array_map(ErrorText::of(...), array_values($markup))), static fn (string $said): bool => $said !== ''));
 
         return new self($words, Refusal::fromMarkup(code: 'refused', markup: $words)->sentence);
     }
