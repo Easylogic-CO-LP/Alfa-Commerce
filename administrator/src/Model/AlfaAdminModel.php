@@ -143,6 +143,12 @@ abstract class AlfaAdminModel extends AdminModel
     protected string $alfaSaveFailed = 'COM_ALFA_API_NOT_FINISHED';
 
     /**
+     * @var bool Whether the caller answers for the records' locks ({@see self::leavesLock()}).
+     * @since  3.0.0
+     */
+    private bool $alfaLeavesLock = false;
+
+    /**
      * @var array|null The data Alfa's before-save gave, asked before the model's transaction or lock
      *                 ({@see self::alfaAskSave()}), so save() does not ask again. Cleared by save().
      * @since  2.1.4
@@ -528,15 +534,89 @@ abstract class AlfaAdminModel extends AdminModel
      *
      * @param mixed $pks The primary key or keys to check in.
      *
-     * @return int|bool The number checked in, or false when refused or failed.
+     * @return int|bool The number checked in, none when the caller holds the locks ({@see self::leavesLock()}), or
+     *                  false when refused or failed.
      *
      * @since  2.0.0
      */
     public function checkin($pks = [])
     {
+        if ($this->alfaLeavesLock) {
+            return 0;
+        }
+
         $keys = array_values(array_map('intval', (array) $pks));
 
         return array_filter($keys) === [] || $this->mayUnlock(ids: $keys) ? parent::checkin($pks) : false;
+    }
+
+    /**
+     * Joomla's check-out of a record for editing, unless the caller holds its lock itself ({@see self::leavesLock()}).
+     *
+     * @param int|null $pk The record.
+     *
+     * @return bool True when this account holds the record, or the caller answers for its lock.
+     *
+     * @since  3.0.0
+     */
+    public function checkout($pk = null)
+    {
+        return $this->alfaLeavesLock || parent::checkout($pk);
+    }
+
+    /**
+     * Who has a record open for editing: the account its lock names, 0 for nobody and for a kind of record that is
+     * never locked.
+     *
+     * @param int $id The record.
+     *
+     * @since  3.0.0
+     */
+    public function lockHolder(int $id): int
+    {
+        $table = $this->getTable();
+
+        return $table->hasField('checked_out') ? $this->listValues(ids: [$id], column: $table->getColumnAlias('checked_out'))[$id] ?? 0 : 0;
+    }
+
+    /**
+     * Leave the records' locks to the caller, who took the record's itself or found that its account already had the
+     * record open (the REST API's update): this model checks none out and none in, and a save stores the lock as it
+     * stands at that moment, so a lock given back meanwhile does not come back with the row the save read before.
+     *
+     * @since  3.0.0
+     */
+    public function leavesLock(): void
+    {
+        $this->alfaLeavesLock = true;
+    }
+
+    /**
+     * Lay the record's lock as the database has it now on the table that is about to be stored, its row held until the
+     * save's transaction ends ({@see self::leavesLock()}).
+     *
+     * @param Table $table The table Joomla's save is about to store.
+     *
+     * @since  3.0.0
+     */
+    private function storeLockAsItStands(Table $table): void
+    {
+        $key = $table->getKeyName();
+        $id = (int) $table->{$key};
+
+        if ($id <= 0 || !$table->hasField('checked_out')) {
+            return;
+        }
+
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName([$table->getColumnAlias('checked_out'), $table->getColumnAlias('checked_out_time')]))
+            ->from($db->quoteName($table->getTableName()))
+            ->where($db->quoteName($key) . ' = ' . $id);
+
+        foreach ($db->setQuery((string) $query . ' FOR UPDATE')->loadAssoc() ?? [] as $column => $value) {
+            $table->{$column} = $value;
+        }
     }
 
     /**
@@ -1012,7 +1092,9 @@ abstract class AlfaAdminModel extends AdminModel
      * it at its field with its words, and a failure where the save failed ({@see self::alfaSaveFailure()}).
      *
      * onContentBeforeSave is heard where Joomla raises it, through a name of its own for the call, so what a listener
-     * throws is kept whole and a listener's refusal is told from what the store says after it.
+     * throws is kept whole and a listener's refusal is told from what the store says after it. A listener that refuses
+     * with no words, on the table or in a message of its own, is said to have given none, as one asked before a delete
+     * is.
      *
      * @param array $data The form data.
      *
@@ -1025,16 +1107,29 @@ abstract class AlfaAdminModel extends AdminModel
         $plugins = AlfaPluginHelper::get();
         $name = $this->event_before_save;
         $refused = false;
+        $said = false;
         $thrown = null;
-        $ask = static function (BeforeSaveEvent $raised) use ($plugins, $name, &$refused, &$thrown): void {
+        $ask = function (BeforeSaveEvent $raised) use ($plugins, $name, &$refused, &$said, &$thrown): void {
+            $app = Factory::getApplication();
+            $told = \count($app->getMessageQueue());
+
             try {
                 $refused = \in_array(false, $plugins->dispatch(new BeforeSaveEvent($name, $raised->getArguments()))->getArgument('result', []), true);
+                $said = \count($app->getMessageQueue()) > $told;
             } catch (Throwable $e) {
                 $thrown = $e;
             }
 
             if ($refused || $thrown !== null) {
                 $raised->addResult(false);
+
+                return;
+            }
+
+            $table = $raised->getItem();
+
+            if ($this->alfaLeavesLock && $table instanceof Table) {
+                $this->storeLockAsItStands(table: $table);
             }
         };
         $this->alfaTable = null;
@@ -1051,7 +1146,11 @@ abstract class AlfaAdminModel extends AdminModel
         $stated = $this->alfaTableError();
 
         if ($saved || ($refused && !$stated instanceof RefusedException)) {
-            // Saved, or a plugin's refusal in the words it gave the table.
+            // Saved, or a plugin's refusal in the words it gave the table or the page.
+            if (!$saved && !$said && trim(RefusedException::textOf($stated)) === '') {
+                $this->setError(Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON'));
+            }
+
             return $saved;
         }
 

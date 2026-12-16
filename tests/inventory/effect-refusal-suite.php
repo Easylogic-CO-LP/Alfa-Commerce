@@ -4507,15 +4507,9 @@ try {
         ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
     $app->getMessageQueue(clear: true);
     $saved = (bool) $model->save($model->prefillData($orderId, ['id_order_status' => $reserving]));
-    $errors = [];
-
-    foreach ($app->getMessageQueue(clear: true) as $message) {
-        if (($message['type'] ?? '') === 'error') {
-            $errors[] = (string) $message['message'];
-        }
-    }
-
-    $check(label: '[E21b] the save is refused before it writes: the order keeps its status, and exactly one error is queued, COM_ALFA_ERROR_ORDER_STATUS_REFUSED around the reason', got: [
+    // The page prints the model's error.
+    $errors = [(string) $model->getError(), ...array_column($app->getMessageQueue(clear: true), 'message')];
+    $check(label: '[E21b] the save is refused before it writes: the order keeps its status, and the error is told once, the model\'s, COM_ALFA_ERROR_ORDER_STATUS_REFUSED around the reason', got: [
         $saved,
         (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
         $errors,

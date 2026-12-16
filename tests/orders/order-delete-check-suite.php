@@ -37,6 +37,8 @@
  *         the page and over REST (409). It keeps its order alone. One that fails while it is asked ends the delete:
  *         nothing is deleted, a plain sentence on the page and over REST (500), its reason in the log; a refusal it
  *         throws as one is a refusal. The refusals of several plugins asked before a delete are all said, each once.
+ *         One enabled for a view level the account does not hold cannot be asked: the order and the plugin are named,
+ *         with what to change, on the page and over REST (409), and the order stays.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * What the list's page does with the answer (the popup, the ticks, the post) is tests/admin/list-actions-suite.php's.
@@ -79,6 +81,7 @@ use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\QueryMonitorInterface;
@@ -423,7 +426,7 @@ $k->check('[OD8] ★ the totals read together are the ones each order reads alon
 /** One request of the task: [status, the answer's success, its message, its data]. */
 $request = static function (array $orders, array $rights, bool $token = true) use ($app): array {
     $input = new Input([]);
-    $asking = (new OrderDeleteCheckRequest($input, new Registry(['secret' => 'order-delete-check', 'live_site' => '', 'session_handler' => 'none']), null, Factory::getContainer()))->holding($rights);
+    $asking = (new OrderDeleteCheckRequest($input, new Registry(['secret' => 'order-delete-check', 'live_site' => '', 'session_handler' => 'none', 'offset' => $app->get('offset')]), null, Factory::getContainer()))->holding($rights);
     $asking->loadLanguage($app->getLanguage());
     SiteTemplate::pin($asking);
     Factory::$application = $asking;
@@ -644,6 +647,34 @@ $gateway->answers = static function () use ($reason): void {
 $k->check('[OD11] a refusal the plugin throws as one is a refusal in its words', [
     $k->withStandard($gateway, static fn (): array => [$page([$paid]), $rest($paid)]), $exists($paid),
 ], [[[false, $escaped($reason)], '409 ' . $reason], true]);
+
+// Joomla keeps the plugins a request loads, so this process reads them again once the plugin's Access has changed.
+$access = static function (string $group, int $level) use ($db, $p): void {
+    $db->setQuery("UPDATE `{$p}extensions` SET access = {$level} WHERE type = 'plugin' AND element = 'standard' AND folder = " . $db->quote($group))->execute();
+    (new ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
+};
+$level = (object) ['title' => $k->run, 'ordering' => 0, 'rules' => '[]'];
+$db->insertObject('#__viewlevels', $level, 'id');
+$notHeld = [];
+$wanted = [];
+
+foreach (['a payment' => ['alfa-payments', $paid], 'a parcel' => ['alfa-shipments', $sent]] as $what => [$group, $id]) {
+    $name = AlfaPluginHelper::get()->storedName($group, 'standard');
+    $had = (int) $scalar("SELECT access FROM `{$p}extensions` WHERE type = 'plugin' AND element = 'standard' AND folder = " . $db->quote($group));
+    $access($group, (int) $level->id);
+
+    try {
+        $answer = $api->request('DELETE', 'v1/alfa/orders/' . $id, raw: true);
+        $notHeld[$what] = [$page([$id]), (int) $answer['status'], ApiCall::errorTitle($answer), $exists($id)];
+    } finally {
+        $access($group, $had);
+    }
+
+    $says = sprintf(\Joomla\CMS\Language\Text::_('COM_ALFA_ORDER_DELETE_PLUGIN_NOT_LOADED'), $id, $name);
+    $wanted[$what] = [[false, $escaped($says)], 409, $says, true];
+}
+
+$k->check('[OD11] ★ a plugin whose Access is a view level the account does not hold: the order and the plugin are named, with what to change, on the page and over REST, and the order stays', [$notHeld, str_starts_with($says, "Order #{$sent} was not deleted.")], [$wanted, true]);
 
 /** Run a callable with listeners that refuse a delete, one for each text. */
 $refusing = static function (array $texts, callable $act) use ($app): mixed {

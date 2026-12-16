@@ -39,12 +39,18 @@
  *         second record. A code that holds markup is escaped in the sentence a page prints
  *   [SF9] ★ a plugin asked before a save (onAlfaAdminValidate, onAlfaAdminBeforeSave, Joomla's onContentBeforeSave):
  *         one that throws is 500 in the shop's sentence, its reason in the log; a refusal it throws is the refusal, at
- *         its field; nothing is saved each time
+ *         its field; one that answers false with no words is said to have given no reason, on the screen and over REST,
+ *         and one that says why keeps its words; nothing is saved each time
  *   [SF10] ★ a step of the setup whose fix a plugin gives: one that says no (a typed refusal, or in a plain sentence of
  *         its own) is 409 with its words; one that fails is 500 in plain words, its reason in the log
  *   [SF11] ★ combinations asked of other fields than the product's have: 409 with the generator's sentence, none made
  *   [SF12] ★ Clear Data of an extension whose audit record the database does not take: nothing is cleared, and the
  *         extension's outcome says that the log says why, with nothing of the database's
+ *   [SF13] ★ the lock an update takes on its record, of a category, a product and an order: given back when
+ *         the update is saved, refused and failed; a record its account already had open keeps its lock, the account
+ *         and the time, each time; one another account has open is refused and keeps it. An update that cannot give the
+ *         record back answers as it ended, with the reason in the log; and one that began while its account had the
+ *         record open does not lock it again when the screen gave it back meanwhile
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/service-failures-rest-suite.php
  *
@@ -56,6 +62,7 @@
 
 require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -69,6 +76,7 @@ use Alfa\Component\Alfa\Api\Controller\ProductfieldsController;
 use Alfa\Component\Alfa\Api\Controller\SetupController;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Event\Model\BeforeSaveEvent;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
@@ -149,8 +157,9 @@ $loggedSince = static function (array $before) use ($logFiles): string {
 
     return $since;
 };
-// The work of one request while the database has a table's copy renamed, or a constraint on it keeps every new row out,
-// or, where the work changes the table itself, a view of it stands in its place.
+// The work of one request while the database has a table's copy renamed, or a constraint on it keeps the request's row
+// out, or, where the work changes the table itself, a view of it stands in its place. The copies hold the shop's rows,
+// and the database takes no constraint that a row already there breaks, so each constraint names the run's own record.
 $without = static function (string $table, string $keepsOut, callable $work) use ($db, $p): array {
     [$raise, $end] = match ($keepsOut) {
         '' => [["RENAME TABLE `{$p}{$table}` TO `{$p}{$table}_gone`"], ["RENAME TABLE `{$p}{$table}_gone` TO `{$p}{$table}`"]],
@@ -252,6 +261,26 @@ try {
         $location > 0, $stocked > 0, \count(array_filter($valueIds)), $checkoutField > 0, \count($editedLines),
     ], [true, true, 3, true, 2]);
 
+    // What the writes of an order's payments and parcels need: an order of 100.00 with 40.00 paid, a payment waiting
+    // for each request, its amount its own, and two parcels. The order's payment and shipping method follow its latest
+    // live payment and parcel, whose methods are others than the first ones'.
+    [$paying, $paid, $byHand] = $k->paidOrder(amount: 40.0);
+    [$otherMethod, $newMethod] = [$k->method(), $k->method()];
+    [$carrier, $otherCarrier, $newCarrier] = array_map(static fn (string $name): int => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' ' . $name, 'params' => OwnMethods::charging('0.00')]), ['carrier', 'second', 'third']);
+    [$toChange, $toSettle, $toMark] = [$k->pay($paying, 5.0, $byHand, 'pending'), $k->pay($paying, 6.0, $byHand, 'pending'), $k->pay($paying, 7.0, $byHand, 'pending')];
+    $toDrop = $k->pay($paying, 4.0, $otherMethod, 'pending');
+    $ask('POST', "v1/alfa/orders/{$paying}/lines", $line);
+    $unsent = $count("SELECT MAX(id) FROM `{$p}alfa_order_items` WHERE id_order = {$paying}");
+    $goods = [['id_order_item' => $lineOf($paying), 'quantity' => 1]];
+    $moreGoods = [['id_order_item' => $unsent, 'quantity' => 1]];
+    $ask('POST', "v1/alfa/orders/{$paying}/shipments", ['id_shipment_method' => $carrier, 'tracking_number' => $run . '-1', 'items' => $goods]);
+    $ask('POST', "v1/alfa/orders/{$paying}/shipments", ['id_shipment_method' => $otherCarrier, 'tracking_number' => $run . '-2']);
+    [$parcel, $spare] = array_pad(array_map(intval(...), $db->setQuery("SELECT id FROM `{$p}alfa_order_shipments` WHERE id_order = {$paying} ORDER BY id")->loadColumn()), 2, 0);
+    $k->check('[SF0] the fixtures of the payments and the parcels: four payments that wait, two parcels, one with the order\'s product, and the methods the order follows', [
+        \count(array_filter([$paid, $toChange, $toSettle, $toMark, $toDrop])), $unsent > $lineOf($paying), $parcel > 0, $spare > 0, $count("SELECT COUNT(*) FROM `{$p}alfa_order_shipment_items` WHERE id_order_shipment = {$parcel}"),
+        array_map(intval(...), (array) $db->setQuery("SELECT id_payment_method, id_shipment_method FROM `{$p}alfa_orders` WHERE id = {$paying}")->loadRow()),
+    ], [5, true, true, true, 1, [$otherMethod, $otherCarrier]]);
+
     // What the screens' buttons need: a task held for staff, a record locked, a file to download, a webhook, a status
     // with an e-mail of its own.
     $task = (object) ['type' => 'single', 'handler' => 'order.status_event', 'owner' => 'com_alfa', 'batch' => md5($run), 'state' => 'held', 'origin' => 'admin',
@@ -265,7 +294,17 @@ try {
     $db->insertObject('#__alfa_outbound_consumers', $hook, 'id');
     $hookId = (int) $hook->id;
     $status = $count("SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$plain}");
+    $moved = OwnStatuses::make($db, $run . ' moved');
     $k->check('[SF0] the fixtures of the buttons: a task held, a file to download, a webhook, the order\'s status', [$held > 0, $download > 0, $hookId > 0, $status > 0], [true, true, true, true]);
+
+    // What a shop in use holds beside the run's records: a category under another, a field's settings on another
+    // product, and that product's file, named as the one a request below sends.
+    $under = (int) ($ask('POST', 'v1/alfa/categories', $named($run . ' shelf') + ['parent_id' => (int) ($ask('POST', 'v1/alfa/categories', $named($run . ' aisle') + ['parent_id' => 0, 'state' => 0])['json']['data']['id'] ?? 0), 'state' => 0])['json']['data']['id'] ?? 0);
+    $db->setQuery("INSERT INTO `{$p}alfa_item_field_overrides` (item_id, field_id, params) VALUES ({$k->item}, {$operandId}, '{}')")->execute();
+    $db->setQuery("INSERT INTO `{$p}alfa_item_downloads` (item_id, title, storage_key, original_filename) VALUES ({$k->item}, " . $db->quote($run) . ", '" . hash('sha256', $run) . "', 'second.txt')")->execute();
+    $k->check('[SF0] the rows of a shop in use: a category under another, a field\'s settings and a file of another product', [
+        $count("SELECT COUNT(*) FROM `{$p}alfa_categories` WHERE id = {$under} AND parent_id > 0"), $count("SELECT COUNT(*) FROM `{$p}alfa_item_field_overrides` WHERE item_id = {$k->item}"), $count("SELECT COUNT(*) FROM `{$p}alfa_item_downloads` WHERE item_id = {$k->item}"),
+    ], [1, 1, 1]);
     $k->check('[SF0] the fixtures: a category, a product, two fields, a discount, the customer\'s credit, three documents, a replacement and a correction offered', [
         $category > 0, $product > 0, \count(array_filter($fieldIds)), $discountId > 0, $count("SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions`"),
         \count(array_filter([$toVoid, $toReplace, $toCorrect])), $added['status'], $replacement['available'] ?? null, $correction['available'] ?? null,
@@ -284,14 +323,16 @@ try {
         'documents' => $db->setQuery("SELECT id, status, number, id_order FROM `{$p}alfa_documents` ORDER BY id")->loadAssocList(),
         'numbers' => $count("SELECT next_number FROM `{$p}alfa_document_series` WHERE id = {$series}"),
         'credit' => $db->setQuery("SELECT id, amount FROM `{$p}alfa_customer_credit_transactions` ORDER BY id")->loadAssocList(),
-        'payments' => $db->setQuery("SELECT id, id_order, amount FROM `{$p}alfa_order_payments` ORDER BY id")->loadAssocList(),
+        'payments' => $db->setQuery("SELECT id, id_order, payment_type, transaction_status, amount, note FROM `{$p}alfa_order_payments` ORDER BY id")->loadAssocList(),
+        'parcels' => $db->setQuery("SELECT id, id_order, status, tracking_number FROM `{$p}alfa_order_shipments` ORDER BY id")->loadAssocList(),
+        'parcelled' => $db->setQuery("SELECT id_order_shipment, id_order_item, quantity FROM `{$p}alfa_order_shipment_items` ORDER BY id")->loadAssocList(),
         'rules' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_field_overrides`"),
         'downloads' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_downloads`"),
         // The objects of the run's store, each named by its 64 letters and digits, not the files that close it.
         'files' => $fileNames(preg_grep('~/[0-9a-f]{64}$~', $objects()) ?: []),
         'options' => md5((string) $db->setQuery($options)->loadResult()),
         'records' => array_map(static fn (string $table): int => $count("SELECT COUNT(*) FROM `{$p}{$table}`"), [
-            'alfa_categories', 'alfa_items', 'alfa_items_prices', 'alfa_item_combinations', 'alfa_inventory_movements', 'alfa_order_items',
+            'alfa_categories', 'alfa_items', 'alfa_items_prices', 'alfa_item_combinations', 'alfa_inventory_movements', 'alfa_orders', 'alfa_order_items',
         ]),
         'saved' => $db->setQuery("SELECT c.name AS currency, f.field_name AS field, o.note AS note, SUM(l.quantity) AS quantity FROM `{$p}alfa_currencies` AS c, `{$p}alfa_form_fields` AS f, `{$p}alfa_orders` AS o, `{$p}alfa_order_items` AS l"
             . " WHERE c.id = {$currency} AND f.id = {$checkoutField} AND o.id = {$edited} AND l.id_order = o.id GROUP BY c.name, f.field_name, o.note")->loadAssoc(),
@@ -304,25 +345,30 @@ try {
     $notFinished = 'COM_ALFA_API_NOT_FINISHED';
     $documents = 'COM_ALFA_DOCUMENTS_FAILED_DATABASE';
     $upload = ['title' => $run . ' manual', 'file' => ['name' => 'manual.txt', 'content' => base64_encode($run)]];
+    $money = "v1/alfa/orders/{$paying}/payments";
+    $parcels = "v1/alfa/orders/{$paying}/shipments";
+    $onPaying = "id_order <> {$paying} OR ";
+    $newParcel = ['id_shipment_method' => $newCarrier, 'tracking_number' => $run . '-3'];
+    $notSaved = 'COM_ALFA_ERROR_ORDER_SAVE_FAILED';
     $newFile = ['file' => ['name' => 'second.txt', 'content' => base64_encode($run . ' second')]];
     $routes = [
         'a price row previewed' => ['POST', "v1/alfa/items/{$product}/prices/preview", ['currency_id' => $currency, 'quantity_start' => 1], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
         'the prices of a product not saved yet' => ['POST', 'v1/alfa/items/prices/preview', ['currency_id' => $currency, 'id_category_default' => $category, 'categories' => [$category]], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
-        'a field\'s visibility rule' => ['PUT', "v1/alfa/items/{$product}/fields/{$fieldId}/visibility", ['rule' => $rule], 'alfa_item_field_overrides', 'params IS NULL', 'COM_ALFA_FORMFIELD_VISIBILITY_FAILED', 200],
+        'a field\'s visibility rule' => ['PUT', "v1/alfa/items/{$product}/fields/{$fieldId}/visibility", ['rule' => $rule], 'alfa_item_field_overrides', "item_id <> {$product}", 'COM_ALFA_FORMFIELD_VISIBILITY_FAILED', 200],
         'an order\'s product previewed' => ['POST', "v1/alfa/orders/{$unpaid}/lines/preview", $line, 'alfa_taxes', '', 'COM_ALFA_ORDER_ITEM_PREVIEW_FAILED', 200],
         'a payment\'s action' => ['POST', "v1/alfa/orders/{$plain}/payments/{$payment}/actions/view_details", ['once' => $run . '-action'], 'alfa_order_shipments', '', $notFinished, null],
         'an order served first' => ['POST', 'v1/alfa/inventoryaudit/serve-first', ['order_id' => $unpaid, 'reason' => $run], 'alfa_inventory_reservations', '', $notFinished, null],
         'Reset to default' => ['POST', 'v1/alfa/reset-defaults', ['confirm' => true], 'alfa_usergroups', '', $notFinished, null],
         'a tool' => ['POST', 'v1/alfa/tools/run', ['action' => 'pricing.check'], 'alfa_items_price_index', '', $notFinished, 200],
         'a download\'s file' => ['POST', "v1/alfa/items/{$product}/downloads", $upload, 'alfa_item_downloads', "title <> '{$run} manual'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 201],
-        'a download\'s file replaced' => ['POST', "v1/alfa/items/{$product}/downloads/{$download}/file", $newFile, 'alfa_item_downloads', "original_filename <> 'second.txt'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 200],
+        'a download\'s file replaced' => ['POST', "v1/alfa/items/{$product}/downloads/{$download}/file", $newFile, 'alfa_item_downloads', "item_id <> {$product} OR original_filename <> 'second.txt'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 200],
         'a credit entry' => ['POST', $credit, ['amount' => '5.00', 'reason' => $run . ' more'], 'alfa_customer_credit_transactions', '', 'COM_ALFA_USER_CREDIT_NOT_RECORDED', 200],
         'a discount\'s reach' => ['POST', "v1/alfa/discounts/{$discountId}/reach", null, 'alfa_items_categories', '', 'COM_ALFA_DISCOUNT_REACH_FAILED', 200],
         'a document issued' => ['POST', "v1/alfa/orders/{$plain}/documents", $issueBody($plain), 'alfa_document_items', '', $documents, 200],
         'an order\'s correction' => ['POST', "v1/alfa/orders/{$corrected}/correction", ['fingerprint' => (string) ($correction['fingerprint'] ?? '')], 'alfa_document_series', '', $documents, 200],
         'a document voided' => ['POST', "v1/alfa/documents/{$toVoid}/void", ['reason' => $run], 'alfa_order_activity_log', '', $documents, 200],
         'a document replaced' => ['POST', "v1/alfa/documents/{$toReplace}/replace", ['reason' => $run, 'fingerprint' => (string) ($replacement['fingerprint'] ?? '')], 'alfa_document_series', '', $documents, 200],
-        'a category saved' => ['POST', 'v1/alfa/categories', $named($run . ' under') + ['parent_id' => $category, 'state' => 0], 'alfa_categories', 'parent_id = 0', $notFinished, 201],
+        'a category saved' => ['POST', 'v1/alfa/categories', $named($run . ' under') + ['parent_id' => $category, 'state' => 0], 'alfa_categories', "parent_id <> {$category}", $notFinished, 201],
         'a currency saved' => ['PATCH', "v1/alfa/currencies/{$currency}", ['name' => $run], 'alfa_currencies', "name <> '{$run}'", $notFinished, 200],
         'a product saved' => ['POST', 'v1/alfa/items', $named($run . ' more') + ['sku' => $run . 'M', 'manage_stock' => 0] + $record, 'alfa_items', "sku <> '{$run}M'", 'COM_ALFA_ITEM_SAVE_ROLLED_BACK', 201],
         'a product copied' => ['POST', "v1/alfa/items/{$product}/copy", null, 'alfa_items_prices', "item_id <= {$product}", 'COM_ALFA_ITEM_SAVE_ROLLED_BACK', 201],
@@ -332,10 +378,32 @@ try {
             static fn (callable $text): string => 'lines[0]: ' . $text('COM_ALFA_INVENTORY_FAILED_DATABASE') . ' ' . $text('COM_ALFA_INVENTORY_NOTHING_CHANGED'), 200, ['Idempotency-Key' => $run . '-adjust']],
         'a checkout field\'s column renamed' => ['PATCH', "v1/alfa/formfields/{$checkoutField}", ['field_name' => 'sf_two'], 'alfa_user_info', 'a view',
             static fn (callable $text): string => sprintf($text('COM_ALFA_FORMFIELD_SAVE_COLUMN_FAILED'), 'sf_two', $text('COM_ALFA_LOG_SAYS_WHY')), 200],
-        'a product added to an order' => ['POST', "v1/alfa/orders/{$edited}/lines", ['id_item' => $k->item, 'quantity' => 7] + $line, 'alfa_order_items', 'quantity < 7', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
-        'an order\'s product changed' => ['PATCH', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[0] ?? 0), ['quantity' => 8], 'alfa_order_items', 'quantity < 8', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        'a product added to an order' => ['POST', "v1/alfa/orders/{$edited}/lines", ['id_item' => $k->item, 'quantity' => 7] + $line, 'alfa_order_items', "id_order <> {$edited} OR quantity < 7", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        'an order\'s product changed' => ['PATCH', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[0] ?? 0), ['quantity' => 8], 'alfa_order_items', "id_order <> {$edited} OR quantity < 8", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
         'an order\'s product removed' => ['DELETE', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[1] ?? 0), null, 'alfa_order_activity_log', '', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
         'an order changed' => ['PATCH', "v1/alfa/orders/{$edited}", ['note' => $run], 'alfa_orders', "note <> '{$run}'", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        // Of each write, the row itself kept out, and where the write owes more than its row, what it owes: the ledgers
+        // answer the first and throw the other.
+        'a payment added' => ['POST', $money, ['id_payment_method' => $newMethod, 'amount' => '3.00'], 'alfa_order_payments', $onPaying . 'amount <> 3', $notSaved, 200],
+        'a payment added, the order\'s method' => ['POST', $money, ['id_payment_method' => $newMethod, 'amount' => '3.00'], 'alfa_orders', "id_payment_method <> {$newMethod}", $notSaved, null],
+        'a payment changed' => ['PATCH', "{$money}/{$toChange}", ['note' => $run], 'alfa_order_payments', "note <> '{$run}'", $notSaved, 200],
+        'a payment changed, the order\'s method' => ['PATCH', "{$money}/{$toDrop}", ['id_payment_method' => $newMethod], 'alfa_orders', "id_payment_method <> {$newMethod}", $notSaved, null],
+        'a payment removed, the order\'s method' => ['DELETE', "{$money}/{$toDrop}", null, 'alfa_orders', "id_payment_method <> {$byHand}", $notSaved, 200],
+        'a payment settled' => ['POST', "{$money}/{$toSettle}/settle", ['to_status' => 'completed'], 'alfa_order_payments', $onPaying . "amount <> 6 OR transaction_status <> 'completed'", $notSaved, 200],
+        'a payment settled, the order\'s method' => ['POST', "{$money}/{$toDrop}/settle", ['to_status' => 'failed'], 'alfa_orders', "id_payment_method <> {$byHand}", $notSaved, null],
+        'a payment refunded' => ['POST', "{$money}/{$paid}/refund", ['amount' => '9.00'], 'alfa_order_payments', $onPaying . "payment_type <> 'refund'", $notSaved, 200],
+        'a payment refunded, its task' => ['POST', "{$money}/{$paid}/refund", ['amount' => '9.00'], 'alfa_tasks', "handler <> 'payment.refund_flip'", $notSaved, null],
+        'a payment marked paid by its action' => ['POST', "{$money}/{$toMark}/actions/mark_paid", ['once' => $run . '-mark'], 'alfa_order_payments', $onPaying . "amount <> 7 OR transaction_status <> 'completed'", $notFinished, null],
+        'a parcel added' => ['POST', $parcels, $newParcel, 'alfa_order_shipments', "tracking_number <> '{$run}-3'", $notSaved, 200],
+        'a parcel added, its products' => ['POST', $parcels, ['items' => $moreGoods] + $newParcel, 'alfa_order_shipment_items', "id_order_item <> {$unsent}", $notSaved, null],
+        'a parcel added, the order\'s method' => ['POST', $parcels, $newParcel, 'alfa_orders', "id_shipment_method <> {$newCarrier}", $notSaved, null],
+        'a parcel changed' => ['PATCH', "{$parcels}/{$parcel}", ['tracking_number' => $run . '-4'], 'alfa_order_shipments', "tracking_number <> '{$run}-4'", $notSaved, 200],
+        'a parcel changed, its products' => ['PATCH', "{$parcels}/{$parcel}", ['tracking_number' => $run . '-5', 'items' => [...$goods, ...$moreGoods]], 'alfa_order_shipment_items', "id_order_item <> {$unsent}", $notSaved, null],
+        'a parcel changed, the order\'s method' => ['PATCH', "{$parcels}/{$spare}", ['id_shipment_method' => $newCarrier], 'alfa_orders', "id_shipment_method <> {$newCarrier}", $notSaved, null],
+        'a parcel removed, the order\'s method' => ['DELETE', "{$parcels}/{$spare}", null, 'alfa_orders', "id_shipment_method <> {$carrier}", $notSaved, 200],
+        'a parcel shipped by its action' => ['POST', "{$parcels}/{$parcel}/actions/mark_shipped", ['once' => $run . '-ship'], 'alfa_order_shipments', $onPaying . "status <> 'shipped'", $notFinished, null],
+        'an order moved to another status' => ['POST', "v1/alfa/orders/{$paying}/status", ['id_order_status' => $moved, 'silent' => true], 'alfa_orders', "id_order_status <> {$moved}", $notSaved, null],
+        'a coupon added to an order' => ['POST', "v1/alfa/orders/{$paying}/coupons", ['code' => $run], 'alfa_cart_rules', '', $notSaved, null],
         'a step of the setup fixed' => ['POST', 'v1/alfa/setup/provision', ['check' => 'storefront.menu'], 'menu_types', "menutype <> 'alfa-storefront'", $notFinished, null],
         'a check of the Dashboard started' => ['POST', 'v1/alfa/dashboard/tiles/core.com_alfa:stock/recheck', null, 'alfa_tasks', "handler <> 'stock.audit'", 'COM_ALFA_DASHBOARD_RECHECK_FAILED', 202],
         'a task resolved' => ['POST', "v1/alfa/tasks/{$held}/resolve", ['reason' => $run], 'alfa_tasks', "batch <> '" . md5($run) . "' OR state = 'held'", 'COM_ALFA_TASKS_ACTION_ERROR', 200],
@@ -344,6 +412,7 @@ try {
         'a status e-mail sent again' => ['POST', "v1/alfa/orders/{$plain}/status-email", null, 'alfa_tasks', "handler <> 'order.status_email'", $notFinished, 201],
         'a test e-mail' => ['POST', "v1/alfa/orderstatuses/{$status}/test-email", ['order_id' => $plain, 'destination' => 'test@easylogic.gr'], 'alfa_order_items', '',
             static fn (callable $text): string => $text('COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED') . ': ' . $text('COM_ALFA_LOG_SAYS_WHY') . '.', null],
+        'an order paid from credit, its payment' => ['POST', "v1/alfa/orders/{$paying}/credit-payments", ['amount' => '5.00'], 'alfa_order_payments', "payment_method_type <> 'credit'", 'COM_ALFA_ORDER_CREDIT_NOT_SPENT', null],
         'an order paid from credit' => ['POST', "v1/alfa/orders/{$unpaid}/credit-payments", ['amount' => '5.00'], 'alfa_customer_credit_transactions', '', 'COM_ALFA_ORDER_CREDIT_NOT_SPENT', 200],
     ];
     $schema = (string) $app->get('db');
@@ -462,11 +531,13 @@ try {
 
     // [SF9] The plugin is heard in this process, so the API's controller runs here, on the run's category.
     $app->loadIdentity(new User($api->userId));
-    $saves = static function (string $event, callable $listener) use ($app, $category, $run): string {
+    $saves = static function (string $event, callable $listener) use ($app, $category): string {
         $was = $_SERVER['REQUEST_METHOD'] ?? null;
         $_SERVER['REQUEST_METHOD'] = 'PATCH';
-        $GLOBALS['HTTP_RAW_POST_DATA'] = json_encode(['params' => ['sf' => $run]]);
+        $GLOBALS['HTTP_RAW_POST_DATA'] = json_encode(['ordering' => 990003]);
         $controller = new CategoriesController(['option' => 'com_alfa'], $app->bootComponent('com_alfa')->getMVCFactory(), $app, new Input(['id' => $category]));
+        // The model reads the record's id from the request, the application's here.
+        $app->getInput()->set('id', $category);
         $app->getDispatcher()->addListener($event, $listener);
 
         try {
@@ -477,6 +548,7 @@ try {
             return ($e instanceof Save ? '' : $e::class . ' ') . $e->getCode() . ' ' . $e->getMessage();
         } finally {
             $app->getDispatcher()->removeListener($event, $listener);
+            $app->getInput()->set('id', null);
             unset($GLOBALS['HTTP_RAW_POST_DATA']);
 
             if ($was === null) {
@@ -486,8 +558,7 @@ try {
             }
         }
     };
-    // Joomla's own API checks a record out before its save, and a refused save leaves it so: the lock is not the row's.
-    $row = static fn (): array => array_diff_key((array) $db->setQuery("SELECT * FROM `{$p}alfa_categories` WHERE id = {$category}")->loadAssoc(), ['checked_out' => true, 'checked_out_time' => true]);
+    $row = static fn (): array => (array) $db->setQuery("SELECT * FROM `{$p}alfa_categories` WHERE id = {$category}")->loadAssoc();
     $stood = $row();
 
     foreach (['onAlfaAdminValidate', 'onAlfaAdminBeforeSave', 'onContentBeforeSave'] as $event) {
@@ -503,6 +574,150 @@ try {
             $fails, str_contains($since, $p . 'sf_gone'), $refuses, $row() === $stood,
         ], ['500 ' . Text::_('COM_ALFA_SAVE_LISTENER_FAILED'), true, RefusedException::class . ' 422 ' . $run . ' keeps its name.', true]);
     }
+
+    // [SF9] The screen prints the model's error in the same sentence of Joomla's that the API answers (400: core throws
+    // it with no code).
+    $app->getLanguage()->load('lib_joomla', JPATH_ADMINISTRATOR);
+    $stopsWith = static function (callable $listener) use ($saves, $app, $category): array {
+        $app->getMessageQueue(true);
+        $rest = $saves('onContentBeforeSave', $listener);
+        $app->getMessageQueue(true);
+        $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Category', 'Administrator', ['ignore_request' => true]);
+        $app->getDispatcher()->addListener('onContentBeforeSave', $listener);
+
+        try {
+            $saved = $model->save(['id' => $category, 'ordering' => 990003]);
+        } finally {
+            $app->getDispatcher()->removeListener('onContentBeforeSave', $listener);
+        }
+
+        return [$rest, $saved, (string) $model->getError(), array_column($app->getMessageQueue(true), 'message')];
+    };
+    $core = static fn (string $said): string => '0 ' . Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', $said);
+    $noReason = Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON');
+    $k->check('[SF9] ★ a plugin that answers onContentBeforeSave with false and no words is said to have given no reason, on the screen and over REST; one that says why on the record, or in a message, keeps its words; nothing saved', [
+        $stopsWith(static fn (BeforeSaveEvent $event) => $event->addResult(false)),
+        $stopsWith(static function (BeforeSaveEvent $event) use ($run): void {
+            $event->getItem()->setError($run . ' says no.');
+            $event->addResult(false);
+        }),
+        $stopsWith(static function (BeforeSaveEvent $event) use ($run, $app): void {
+            $app->enqueueMessage($run . ' says no.', 'error');
+            $event->addResult(false);
+        }),
+        $stopsWith(static function (BeforeSaveEvent $event) use ($run, $app): void {
+            $app->enqueueMessage($run . ' warns.', 'warning');
+            $event->addResult(false);
+        }),
+        $row() === $stood,
+    ], [
+        [$core($noReason), false, $noReason, []], [$core($run . ' says no.'), false, $run . ' says no.', []], [$core($run . ' says no.'), false, '', [$run . ' says no.']],
+        [$core($run . ' warns.'), false, '', [$run . ' warns.']], true,
+    ]);
+
+    // An order's save tells the two apart again, inside its transaction.
+    $savesOrder = static function (callable $listener) use ($app, $edited): array {
+        $orders = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
+        $app->getMessageQueue(true);
+        $app->getDispatcher()->addListener('onContentBeforeSave', $listener);
+
+        try {
+            $saved = $orders->save($orders->prefillData($edited, ['note' => 'SF9']));
+        } finally {
+            $app->getDispatcher()->removeListener('onContentBeforeSave', $listener);
+        }
+
+        return [$saved, $orders->getError(null, false), array_column($app->getMessageQueue(true), 'message')];
+    };
+    $k->check('[SF9] ★ an order a plugin refuses to save, with no words or with a message: the refusal, not a failure; the order as it was', [
+        $savesOrder(static fn (BeforeSaveEvent $event) => $event->addResult(false)),
+        $savesOrder(static function (BeforeSaveEvent $event) use ($run, $app): void {
+            $app->enqueueMessage($run . ' says no.', 'error');
+            $event->addResult(false);
+        }),
+        $count("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$edited} AND note = 'SF9'"),
+    ], [[false, $noReason, []], [false, false, [$run . ' says no.']], 0]);
+
+    // [SF13] Each record, its table, a write that is saved, the writes that are refused once the record is checked out,
+    // and the constraint that makes the saved one fail, its value not stored yet.
+    $lockOf = static fn (string $table, int $id): array => (array) $db->setQuery("SELECT checked_out, checked_out_time FROM `{$p}{$table}` WHERE id = {$id}")->loadRow();
+    $lock = static fn (string $table, int $id, int $user): mixed => $db->setQuery("UPDATE `{$p}{$table}` SET checked_out = " . ($user ?: 'NULL') . ', checked_out_time = ' . ($user > 0 ? "'2026-01-02 03:04:05'" : 'NULL') . " WHERE id = {$id}")->execute();
+    $free = [null, null];
+    $mine = [$api->userId, '2026-01-02 03:04:05'];
+    $theirs = [$k->member, '2026-01-02 03:04:05'];
+    $ask('PATCH', "v1/alfa/orders/{$edited}", ['external_source' => 'sf-lock', 'external_reference' => $run . '-1']);
+
+    foreach ([
+        'a category' => ["v1/alfa/categories/{$category}", 'alfa_categories', $category, ['ordering' => 990002], ['a choice that is none' => [422, ['state' => 7]]], 'ordering <> 990002'],
+        'a product' => ["v1/alfa/items/{$product}", 'alfa_items', $product, ['mpn' => $run . 'L'], [
+            'a choice that is none' => [422, ['state' => 7]],
+            'prices read before they changed' => [409, ['prices_state' => md5($run), 'prices' => [['id' => 0, 'value' => '11.00', 'currency_id' => $currency, 'quantity_start' => 1]]]],
+            'a variant of no field' => [422, ['combinations' => [['values' => ['999999999' => 1]]]]],
+        ], "mpn <> '{$run}L'"],
+        'an order' => ["v1/alfa/orders/{$edited}", 'alfa_orders', $edited, ['note' => $run . ' lock'], ['a reference written once' => [422, ['external_source' => 'sf-lock', 'external_reference' => $run . '-2']]], "note <> '{$run} lock'"],
+    ] as $what => [$route, $table, $id, $body, $refused, $keepsOut]) {
+        $locks = [];
+        $wanted = [];
+
+        foreach (['free' => [0, $free], 'open on the account\'s screen' => [(int) $api->userId, $mine]] as $how => [$user, $kept]) {
+            $lock($table, $id, $user);
+
+            foreach ($refused as $why => [$status, $sent]) {
+                $locks["{$how}, refused: {$why}"] = [$ask('PATCH', $route, $sent)['status'], $lockOf($table, $id)];
+                $wanted["{$how}, refused: {$why}"] = [$status, $kept];
+            }
+
+            $failed = $without($table, $keepsOut, static fn (): array => $api->request('PATCH', $route, $body, raw: true));
+            $locks["{$how}, failed"] = [$failed['status'], $lockOf($table, $id)];
+            $wanted["{$how}, failed"] = [500, $kept];
+        }
+
+        foreach (['open on the account\'s screen' => [(int) $api->userId, 200, $mine], 'open on another account\'s screen' => [$k->member, 400, $theirs], 'free' => [0, 200, $free]] as $how => [$user, $status, $kept]) {
+            $lock($table, $id, $user);
+            $locks["{$how}, sent whole"] = [$ask('PATCH', $route, $body)['status'], $lockOf($table, $id)];
+            $wanted["{$how}, sent whole"] = [$status, $kept];
+        }
+
+        $k->check("[SF13] ★ {$what}: an update gives back the lock it took, however it ends, and leaves one that was there", $locks, $wanted);
+    }
+
+    $lock('alfa_items', $product, (int) $api->userId);
+    $copied = $ask('POST', "v1/alfa/items/{$product}/copy");
+    $k->check('[SF13] a product copied while its account has it open: the copy is free, the product keeps its lock', [
+        $copied['status'], $lockOf('alfa_items', (int) ($copied['json']['data']['id'] ?? 0)), $lockOf('alfa_items', $product),
+    ], [201, $free, $mine]);
+    $lock('alfa_items', $product, 0);
+
+    // The listener is heard once the record is checked out. The constraint it adds keeps the lock there.
+    $keepsLocked = static function (Throwable $throws) use ($saves, $db, $p, $category, $lock, $lockOf, $logFiles, $loggedSince): array {
+        $lock('alfa_categories', $category, 0);
+        $before = $logFiles();
+
+        try {
+            $said = $saves('onAlfaAdminBeforeSave', static function () use ($db, $p, $throws): void {
+                $db->setQuery("ALTER TABLE `{$p}alfa_categories` ADD CONSTRAINT sf_keeps_out CHECK (ordering <> 990002 OR checked_out IS NOT NULL)")->execute();
+
+                throw $throws;
+            });
+            $left = $lockOf('alfa_categories', $category);
+        } finally {
+            $db->setQuery("ALTER TABLE `{$p}alfa_categories` DROP CONSTRAINT sf_keeps_out")->execute();
+        }
+
+        return [$said, (int) ($left[0] ?? 0), str_contains($loggedSince($before), 'sf_keeps_out')];
+    };
+    $k->check('[SF13] ★ a record that cannot be given back: the update answers as it ended, a refusal and a failure, and the log says why the record stays locked', [
+        $keepsLocked(RefusedException::invalid(code: 'invalid', sentence: $run . ' keeps its name.', pointer: '/name')), $keepsLocked(new RuntimeException($run)),
+    ], [[RefusedException::class . ' 422 ' . $run . ' keeps its name.', $api->userId, true], ['500 ' . Text::_('COM_ALFA_SAVE_LISTENER_FAILED'), $api->userId, true]]);
+
+    // Joomla's save has read the record by onContentBeforeSave, its lock with it. The answer is not drawn in this
+    // process, which has no page, so the row says that it was saved.
+    $lock('alfa_categories', $category, (int) $api->userId);
+    $ordering = $row()['ordering'];
+    $saves('onContentBeforeSave', static fn () => $lock('alfa_categories', $category, 0));
+    $k->check('[SF13] ★ a record its account had open, given back on the screen while the update ran: it stays free', [
+        $ordering, $row()['ordering'], $lockOf('alfa_categories', $category),
+    ], [990002, 990003, $free]);
 
     // [SF10] The step is a listener's of this process, so the API's controller runs here too.
     $provisions = static function (callable $fix) use ($app, $run): string {

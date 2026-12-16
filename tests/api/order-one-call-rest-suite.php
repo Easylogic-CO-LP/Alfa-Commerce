@@ -39,8 +39,8 @@
  *   [OC3]  ★ (changelog: an order is created in one call; the order's methods follow its payments and parcels) a part
  *          not in its shape 422 (/lines/0/quantity), a part refused 409 (a combination that is not the product's at
  *          /lines/0, a payment beyond what the order owes at /payment), the top-level method keys and the read's lists
- *          422 naming them; a line the database does not take 500, with none of its words; no order is left. On an
- *          update, lines, shipment and payment are refused 422
+ *          422 naming them; a line, a parcel or a payment the database does not take 500, with none of its words; no
+ *          order is left. On an update, lines, shipment and payment are refused 422
  *   [OC4]  ★ (changelog: an order is created in one call; an order placed in the currency its id_currency names; the
  *          client names where an order comes from) a create sent twice makes two orders; an id_currency the shop
  *          publishes places the order in it at the rate the checkout uses (1); no source reads api
@@ -90,9 +90,11 @@
  *          alone, 0.00 and 0.00 with another rate) on a method whose shipping is taxed is accepted and takes the tax
  *          that applies, with its rate
  *   [OC21] ★ (changelog: a field refusal answers 422 at the field) an order operation's own check of a field: a payment
- *          without its amount answers 422 at /amount (400 before); nothing is added
+ *          without its amount answers 422 at /amount, a settle to a status that is none 422 at /to_status (400
+ *          before); no payment is added or changed
  *   [OC22] ★ (changelog: why an order does not enter a status) a create in a status that requires payment, with a line
- *          or with none, is refused (400) naming the status and what to do; nothing is created
+ *          or with none, is refused 422 at /id_order_status (400 before) naming the status and what to do; nothing is
+ *          created
  *   [OC20] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read
  *          on a connection of the census's own under the shop's prefix, no table was made there, and the media
  *          folders and the download store hold the files they held; the run's column is gone from its customers'
@@ -272,6 +274,8 @@ $dropFields = static function (array $fields) use ($db, $p, $fieldTexts, $runCol
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
 $title = static fn (array $answer): string => ApiCall::errorTitle($answer);
+/** An answer's status and where each of its errors points. */
+$at = static fn (array $answer): array => [$answer['status'], array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($answer['json']['errors'] ?? []))];
 // A key's value as the answer carries it: null when it is there as null, 'absent' when the answer leaves it out. The
 // null coalescing operator reads a key sent as null as one left out, so it is not used for these reads.
 $keyed = static fn (array $values, string $key): mixed => \array_key_exists($key, $values) ? $values[$key] : 'absent';
@@ -523,20 +527,30 @@ try {
         'a payment beyond what the order owes' => [409, true, 0],
     ]);
 
-    $note = $run . ' database';
-    $table = $db->quoteName($db->replacePrefix('#__alfa_order_items'));
-    $db->setQuery("ALTER TABLE {$table} ADD CONSTRAINT `oc_keeps_out` CHECK (quantity <> 7)")->execute();
+    $line = ['lines' => [['id_item' => $one, 'quantity' => 1]]];
+    $got = [];
 
-    try {
-        // Not through $ask(): the failure is raised here, and the API writes it to PHP's log as it should.
-        $failed = $api->request('POST', 'v1/alfa/orders', $order($note, ['lines' => [['id_item' => $one, 'quantity' => 7]]]), raw: true);
-    } finally {
-        $db->setQuery("ALTER TABLE {$table} DROP CONSTRAINT `oc_keeps_out`")->execute();
+    foreach ([
+        'a line' => ['alfa_order_items', 'quantity <> 7', ['lines' => [['id_item' => $one, 'quantity' => 7]]]],
+        'a parcel' => ['alfa_order_shipments', "tracking_number <> '{$run}-out'", $line + ['shipment' => ['id_shipment_method' => $methodA, 'tracking_number' => $run . '-out']]],
+        'a payment' => ['alfa_order_payments', "transaction_id <> '{$run}-out'", $line + ['payment' => ['id_payment_method' => $payOne, 'amount' => '1.00', 'transaction_id' => $run . '-out']]],
+        'a payment whose method the order follows' => ['alfa_orders', "id_payment_method <> {$payTwo}", $line + ['payment' => ['id_payment_method' => $payTwo, 'amount' => '1.00']]],
+    ] as $what => [$name, $keepsOut, $more]) {
+        $note = $run . ' database ' . $what;
+        $table = $db->quoteName($db->replacePrefix('#__' . $name));
+        $db->setQuery("ALTER TABLE {$table} ADD CONSTRAINT `oc_keeps_out` CHECK ({$keepsOut})")->execute();
+
+        try {
+            // Not through $ask(): the failure is raised here, and the API writes it to PHP's log as it should.
+            $failed = $api->request('POST', 'v1/alfa/orders', $order($note, $more), raw: true);
+        } finally {
+            $db->setQuery("ALTER TABLE {$table} DROP CONSTRAINT `oc_keeps_out`")->execute();
+        }
+
+        $got[$what] = [$failed['status'], str_starts_with($title($failed), '/') ? $title($failed) : '', $title($failed) !== '', preg_match('/oc_keeps_out|' . $name . '|SQLSTATE|Internal server/', $failed['body']), $madeWith($note)];
     }
 
-    $check('[OC3] ★ a line the database does not take: 500 in plain words, none of the database\'s; no order left', [
-        $failed['status'], $title($failed) !== '', preg_match('/oc_keeps_out|alfa_order_items|SQLSTATE/', $failed['body']), $madeWith($note),
-    ], [500, true, 0, 0]);
+    $check('[OC3] ★ a line, a parcel or a payment the database does not take: 500 in plain words, none of the database\'s; no order left', $got, array_fill_keys(array_keys($got), [500, '', true, 0, 0]));
 
     $keys = [];
 
@@ -584,11 +598,11 @@ try {
     foreach (['with a line' => [['id_item' => $one, 'quantity' => 1]], 'with no line' => []] as $what => $lines) {
         $note = $run . ' starts paid ' . $what;
         $answer = $ask('POST', 'v1/alfa/orders', $order($note, ['id_order_status' => $q3, 'lines' => $lines]));
-        $starts[$what] = [$answer['status'], $says($title($answer), 'COM_ALFA_REFUSE_STATUS_UNPAID_NEW', [$run . ' paid']), $madeWith($note)];
+        $starts[$what] = [$at($answer), $says($title($answer), 'COM_ALFA_REFUSE_STATUS_UNPAID_NEW', [$run . ' paid']), $madeWith($note)];
     }
 
-    $check('[OC22] ★ (changelog: why an order does not enter a status) an order created in a status that requires payment is refused, naming the status and what to do; nothing created', $starts, [
-        'with a line' => [400, true, 0], 'with no line' => [400, true, 0],
+    $check('[OC22] ★ (changelog: why an order does not enter a status) an order created in a status that requires payment is refused 422 at /id_order_status (400 before), naming the status and what to do; nothing created', $starts, [
+        'with a line' => [[422, ['/id_order_status']], true, 0], 'with no line' => [[422, ['/id_order_status']], true, 0],
     ]);
 
     // [OC6] The external pair.
@@ -740,13 +754,14 @@ try {
         $shipped['status'], [(int) ($attributes($shipped)['id_shipment_method'] ?? 0), (string) ($attributes($shipped)['shipment_method_name'] ?? '')],
     ], [$payOne, 200, 200, [$payTwo, $run . ' pay two'], 200, [$methodA, $run . ' method A']]);
 
-    // [OC21] An order operation's own check of a field: a payment without its amount, refused at it.
-    $payments = $count("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$o3}");
-    $noAmount = $ask('POST', $route . '/payments', ['id_payment_method' => $payTwo, 'transaction_status' => 'pending']);
-    $check('[OC21] ★ (changelog: a field refusal answers 422 at the field) a payment without its amount answers 422 at /amount (400 before); nothing added', [
-        $noAmount['status'], array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($noAmount['json']['errors'] ?? [])),
-        $count("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$o3}"),
-    ], [422, ['/amount'], $payments]);
+    // [OC21] An order operation's own check of a field: a payment without its amount, a settle to no status of ours.
+    $payments = static fn (): array => $db->setQuery("SELECT id, transaction_status FROM `{$p}alfa_order_payments` WHERE id_order = {$o3} ORDER BY id")->loadRowList();
+    $were = $payments();
+    $check('[OC21] ★ (changelog: a field refusal answers 422 at the field) a payment without its amount answers 422 at /amount, and a settle to a status that is none 422 at /to_status (400 before); no payment added or changed', [
+        $at($ask('POST', $route . '/payments', ['id_payment_method' => $payTwo, 'transaction_status' => 'pending'])),
+        $at($ask('POST', $route . '/payments/' . $latest . '/settle', ['to_status' => 'paid in full'])),
+        $payments() === $were,
+    ], [[422, ['/amount']], [422, ['/to_status']], true]);
 
     // [OC14] The lists of the order's payments and parcels.
     $readNow = $attributes($ask('GET', $route));

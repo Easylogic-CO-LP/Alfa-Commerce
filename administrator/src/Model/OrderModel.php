@@ -40,6 +40,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
@@ -50,6 +51,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
+use Alfa\Component\Alfa\Administrator\Service\Order\LedgerFailures;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
@@ -93,6 +95,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Alfa\Component\Alfa\Site\Service\Pricing\VariantSelection;
 use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
 use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
+use Closure;
 use DomainException;
 use Exception;
 use InvalidArgumentException;
@@ -2042,10 +2045,25 @@ class OrderModel extends AlfaAdminModel
      *
      * @param array &$data Form data (by reference, PK set on insert)
      *
+     * @return bool False when the ledger refused the write, or it failed ({@see self::ledgerWrite()}).
      *
      * @since  1.0.0
      */
     public function saveOrderPayment(&$data): bool
+    {
+        return $this->ledgerWrite(function () use (&$data): bool {
+            return $this->writeOrderPayment($data);
+        }, what: 'payment', orderId: (int) ($data['id_order'] ?? 0));
+    }
+
+    /**
+     * The write of {@see self::saveOrderPayment()}.
+     *
+     * @param array $data The form's data (by reference, its id set on insert).
+     *
+     * @since  3.0.0
+     */
+    private function writeOrderPayment(array &$data): bool
     {
         // Strip nested 'payment' key if present (from form binding)
         $saveData = $data;
@@ -2177,12 +2195,13 @@ class OrderModel extends AlfaAdminModel
      * @param int $id Payment row PK
      * @param int $id_order Order PK
      *
+     * @return bool False when the ledger refused the removal, or it failed ({@see self::ledgerWrite()}).
      *
      * @since  1.0.0
      */
     public function deleteOrderPayment($id, $id_order): bool
     {
-        return PaymentLedger::delete((int) $id, (int) $id_order);
+        return $this->ledgerWrite(static fn (): bool => PaymentLedger::delete((int) $id, (int) $id_order), what: 'payment', orderId: (int) $id_order);
     }
 
     /**
@@ -2279,10 +2298,25 @@ class OrderModel extends AlfaAdminModel
      *
      * @param array &$data Form data (by reference, PK set on insert)
      *
+     * @return bool False when the ledger refused the write, or it failed ({@see self::ledgerWrite()}).
      *
      * @since  1.0.0
      */
     public function saveOrderShipment(&$data): bool
+    {
+        return $this->ledgerWrite(function () use (&$data): bool {
+            return $this->writeOrderShipment($data);
+        }, what: 'parcel', orderId: (int) ($data['id_order'] ?? 0));
+    }
+
+    /**
+     * The write of {@see self::saveOrderShipment()}.
+     *
+     * @param array $data The form's data (by reference, its id set on insert).
+     *
+     * @since  3.0.0
+     */
+    private function writeOrderShipment(array &$data): bool
     {
         // Strip nested 'shipment' key if present (from form binding)
         $saveData = $data;
@@ -2326,29 +2360,50 @@ class OrderModel extends AlfaAdminModel
      * @param int $id Shipment row PK
      * @param int $id_order Order PK
      *
+     * @return bool False when the ledger refused the removal, or it failed ({@see self::ledgerWrite()}).
      *
      * @since  1.0.0
      */
     public function deleteOrderShipment($id, $id_order): bool
     {
-        return ShipmentLedger::delete((int) $id, (int) $id_order);
+        return $this->ledgerWrite(static fn (): bool => ShipmentLedger::delete((int) $id, (int) $id_order), what: 'parcel', orderId: (int) $id_order);
     }
 
     /**
-     * Assign order items to a shipment.
+     * Write one of the order's payments or parcels through its ledger, and tell a write that failed from a refusal. The
+     * ledger has told staff why it refused. A failure leaves the model's error a {@see FailedException}, which the REST
+     * API answers 500: one the ledger answers is in the log and told already, one it throws is written and told here,
+     * as is a refusal it throws ({@see self::orderPartStopped()}).
      *
-     * Delegates to ShipmentLedger::assignItems().
+     * @param Closure(): bool $write The write.
+     * @param string $what What it writes, for the log.
+     * @param int $orderId The order.
      *
-     * @param int $shipmentId Shipment PK
-     * @param int $orderId Order PK (security scope)
-     * @param array $selectedItemIds Array of order_items.id values
+     * @return bool Whether it was written.
      *
-     *
-     * @since  1.0.0
+     * @since  3.0.0
      */
-    protected function assignItemsToShipment(int $shipmentId, int $orderId, array $selectedItemIds): void
+    private function ledgerWrite(Closure $write, string $what, int $orderId): bool
     {
-        ShipmentLedger::assignItems($shipmentId, $orderId, $selectedItemIds);
+        $failures = LedgerFailures::count();
+
+        try {
+            $written = $write();
+        } catch (Throwable $e) {
+            $this->orderPartStopped(thrown: $e, refusal: match (true) {
+                $e instanceof CreditNoteRefusedException => StaffWords::alone($e->reason()),
+                $e instanceof RefusedException, $e instanceof OrderCurrencyException => ErrorText::of($e),
+                default => '',
+            }, what: 'A ' . $what . ' of order #' . $orderId);
+
+            return false;
+        }
+
+        if (!$written && LedgerFailures::count() > $failures) {
+            $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED')));
+        }
+
+        return $written;
     }
 
     /**
@@ -3942,7 +3997,7 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Refuse an order-line write: on the model for the REST caller, in the
+     * Refuse the write of an order's part: on the model for the REST caller, in the
      * queue for the popup.
      *
      * @param string $message The operator-facing reason.
@@ -3961,8 +4016,7 @@ class OrderModel extends AlfaAdminModel
 
     /**
      * The write or the removal of an order's product stopped, told as {@see self::refuseOrderItem()} tells a refusal. A
-     * refusal (of the line's own rules, of the stock, of a plugin that answers a stock event) keeps its words. A
-     * failure is written to the log: the popup says its reason, and the REST API that the order was not saved.
+     * refusal (of the line's own rules, of the stock, of a plugin that answers a stock event) keeps its words.
      *
      * @param Throwable $thrown What stopped it.
      * @param string $carries The language key of the popup's sentence that carries the words; '' for the words alone.
@@ -3972,6 +4026,23 @@ class OrderModel extends AlfaAdminModel
     private function orderItemStopped(Throwable $thrown, string $carries = ''): void
     {
         $refusal = $thrown instanceof RefusedException || $thrown instanceof OrderCurrencyException ? ErrorText::of($thrown) : DocumentWords::refused($thrown);
+
+        $this->orderPartStopped(thrown: $thrown, refusal: $refusal, what: 'A product of an order', carries: $carries);
+    }
+
+    /**
+     * A part of the order was not written. A refusal is told in its words. A failure is written to the log: the popup
+     * says its reason, and the REST API that the order was not saved ({@see FailedException}).
+     *
+     * @param Throwable $thrown What stopped it.
+     * @param string $refusal The words of a refusal, plain text; '' for a failure.
+     * @param string $what What was not written, for the log.
+     * @param string $carries The language key of the popup's sentence that carries the words; '' for the words alone.
+     *
+     * @since  3.0.0
+     */
+    private function orderPartStopped(Throwable $thrown, string $refusal, string $what, string $carries = ''): void
+    {
         $words = $refusal !== '' ? $refusal : ErrorText::of($thrown);
         $said = $carries !== '' ? Text::sprintf($carries, $words) : $words;
 
@@ -3981,7 +4052,7 @@ class OrderModel extends AlfaAdminModel
             return;
         }
 
-        Log::add('A product of an order was not written: ' . $thrown::class . ': ' . $words, Log::ERROR, 'com_alfa.orders');
+        Log::add($what . ' was not written: ' . $thrown::class . ': ' . $words, Log::ERROR, 'com_alfa.orders');
         // Escaped for the page: a failure's words can quote a value the order holds or was sent.
         $markup = htmlspecialchars($said, ENT_QUOTES, 'UTF-8');
         $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), previous: $thrown, markup: $markup));
@@ -4017,7 +4088,7 @@ class OrderModel extends AlfaAdminModel
             $name = $plugins->storedName($group, $type);
 
             return $e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED
-                ? Text::sprintf('COM_ALFA_PLUGIN_NOT_LOADED_FOR_STAFF', $name)
+                ? Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_NOT_LOADED', $orderId, $name)
                 : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_UNAVAILABLE', $orderId, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));
         }
 
@@ -4975,7 +5046,9 @@ class OrderModel extends AlfaAdminModel
             $told = \count($app->getMessageQueue());
 
             if (!$this->saveOrderShipment($shipmentData)) {
-                throw new OrderPartRefusedException('/shipment', PaymentLedger::queuedRefusal(app: $app, told: $told) ?: 'The parcel was not recorded.');
+                $stopped = $this->getError(null, false);
+
+                throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException('/shipment', PaymentLedger::queuedRefusal(app: $app, told: $told) ?: 'The parcel was not recorded.');
             }
         }
 
@@ -4984,7 +5057,9 @@ class OrderModel extends AlfaAdminModel
             $told = \count($app->getMessageQueue());
 
             if (!$this->saveOrderPayment($paymentData)) {
-                throw new OrderPartRefusedException('/payment', $this->createdPaymentRefusal(
+                $stopped = $this->getError(null, false);
+
+                throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException('/payment', $this->createdPaymentRefusal(
                     orderId: $orderId,
                     amount: $paymentData['amount'],
                     sentence: PaymentLedger::queuedRefusal(app: $app, told: $told),
@@ -5053,7 +5128,7 @@ class OrderModel extends AlfaAdminModel
             // status is changing" would turn orders edit.state into a permission
             // to edit an order at all.
             if (!$isNew && $candidate !== $current && !self::mayChangeStatus()) {
-                $app->enqueueMessage(Text::_('COM_ALFA_ERROR_ORDER_STATUS_FORBIDDEN'), 'error');
+                $this->setError(Text::_('COM_ALFA_ERROR_ORDER_STATUS_FORBIDDEN'));
 
                 return false;
             }
@@ -5067,12 +5142,11 @@ class OrderModel extends AlfaAdminModel
                 $reason = Transition::refusalReason(orderId: $pk, toStatusId: $candidate);
 
                 if ($reason !== null) {
-                    // Escaped once: the queue renders HTML, and a reason can name
-                    // a status, a product or a variant.
-                    $app->enqueueMessage(
-                        htmlspecialchars(string: StaffWords::carry('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', $reason), flags: ENT_QUOTES, encoding: 'UTF-8'),
-                        'error',
-                    );
+                    $this->setError(RefusedException::ofModel(refusal: new Refusal(
+                        code: 'invalid',
+                        sentence: StaffWords::carry('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', $reason),
+                        pointer: '/id_order_status',
+                    )));
 
                     return false;
                 }
@@ -5332,10 +5406,10 @@ class OrderModel extends AlfaAdminModel
                     'com_alfa.orders',
                 );
 
-                if ($stopped instanceof FailedException || RefusedException::textOf($stopped) === '') {
+                if ($stopped instanceof FailedException) {
                     $this->setError(new FailedException(
                         sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'),
-                        previous: $stopped instanceof Throwable ? $stopped : null,
+                        previous: $stopped,
                     ));
                 }
 

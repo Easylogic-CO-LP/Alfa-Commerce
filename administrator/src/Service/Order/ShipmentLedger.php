@@ -90,7 +90,6 @@ use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxResolver;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxSplit;
 use Closure;
-use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -1036,9 +1035,11 @@ final class ShipmentLedger
 
             $newId = (int) $data[self::PK];
 
-            // Assign items
-            if (!empty($selectedItems)) {
-                self::assignItems($newId, $orderId, $selectedItems);
+            // A parcel whose lines are not written is not written.
+            if (!empty($selectedItems) && !self::assignItems($newId, $orderId, $selectedItems)) {
+                TransactionState::rollBackLevel($db);
+
+                return false;
             }
 
             // Log activity
@@ -2339,9 +2340,9 @@ final class ShipmentLedger
             return null;
         }
 
-        // Reassign items
-        if ($selectedItems !== null) {
-            self::assignItems($id, $orderId, $selectedItems);
+        // A parcel whose lines are not written is not changed: the caller rolls its row back.
+        if ($selectedItems !== null && !self::assignItems($id, $orderId, $selectedItems)) {
+            return null;
         }
 
         return ['data' => $data, 'old' => $oldSnapshot, 'oldItems' => $oldItemQuantities, 'items' => $selectedItems];
@@ -2804,6 +2805,7 @@ final class ShipmentLedger
                 throw $e;
             }
 
+            LedgerFailures::note();
             self::warnFailure(message: 'updateIfStatus() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
 
             return self::WRITE_FAILED;
@@ -3081,6 +3083,9 @@ final class ShipmentLedger
      *
      * Scoped to the order: a line belonging to another order is ignored.
      *
+     * All the lines are written or none: a failure leaves the parcel with the
+     * lines it had.
+     *
      * A shipping plugin's lines are judged by its parcel's method as a parcel an operator adds or moves is: a line in a
      * category the method does not deliver, or whose product's or variant's own shipping list leaves the method out,
      * refuses the call with the same sentence, and nothing is written. Core's create() and update() judge their lines
@@ -3116,7 +3121,10 @@ final class ShipmentLedger
             return false;
         }
 
+        // All its lines or none: one that is not written leaves the parcel with the lines it had.
         $db = self::db();
+        $nested = TransactionState::isOpen($db);
+        $db->transactionStart(true);
 
         try {
             // What is left on each line once THIS parcel is set aside: the
@@ -3175,16 +3183,21 @@ final class ShipmentLedger
 
                 $db->insertObject(self::SHIPMENT_ITEMS_TABLE, $row, 'id');
             }
-
-            return true;
-        } catch (Exception $e) {
-            if (TransactionState::endedBy($db, $e)) {
+        } catch (Throwable $e) {
+            // A failure that ended the caller's transaction too is the caller's to hear.
+            if (TransactionState::rollBackLevel($db, $e) && $nested) {
                 throw $e;
             }
 
+            LedgerFailures::note();
             self::warnFailure(message: 'assignItems() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_PARCEL_ITEMS', $shipmentId));
+
             return false;
         }
+
+        TransactionState::commitLevel($db);
+
+        return true;
     }
 
     /**
@@ -3572,7 +3585,8 @@ final class ShipmentLedger
      *
      * Used before delete and before reassignment. The order scope is a
      * security bound, not a filter: a shipment id from another order finds
-     * nothing rather than clearing someone else's parcel.
+     * nothing rather than clearing someone else's parcel. A failure is the
+     * caller's to hear: nothing is put in a parcel that was not emptied.
      *
      * @param int $shipmentId Shipment PK
      * @param int $orderId Order PK (scope)
@@ -3588,16 +3602,7 @@ final class ShipmentLedger
             ->where($db->quoteName('id_order') . ' = ' . (int) $orderId)
             ->where($db->quoteName('id_order_shipment') . ' = ' . (int) $shipmentId);
 
-        try {
-            $db->setQuery($query);
-            $db->execute();
-        } catch (Exception $e) {
-            if (TransactionState::endedBy($db, $e)) {
-                throw $e;
-            }
-
-            self::warnFailure(message: 'clearItemAssignments() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_PARCEL_ITEMS', $shipmentId));
-        }
+        $db->setQuery($query)->execute();
     }
 
     //  INTERNAL: Utilities

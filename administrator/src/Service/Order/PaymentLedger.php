@@ -5548,6 +5548,8 @@ final class PaymentLedger
             $refundId = false;
             $createFailure = $e;
             self::$writeThrew = true;
+            LedgerFailures::note();
+            Log::add('[PaymentLedger] refundPayment(): the refund of payment #' . $paymentId . ' was not written: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
         }
 
         if ($refundId !== false) {
@@ -13000,6 +13002,11 @@ final class PaymentLedger
     private static function failWrite(string $detail, int $orderId, string $kind): void
     {
         Log::add('[PaymentLedger] ' . $detail, Log::WARNING, 'com_alfa.orders');
+
+        if ($kind === self::VERDICT_WRITE_FAILED) {
+            LedgerFailures::note();
+        }
+
         self::noteVerdict(kind: $kind, code: '', orderId: $orderId);
         self::tellStaff(orderId: $orderId, plain: null);
     }
@@ -13264,6 +13271,7 @@ final class PaymentLedger
                 throw $e;
             }
 
+            LedgerFailures::note();
             Log::add('[PaymentLedger] a payment write failed: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
 
             return new PaymentWriteVerdict(kind: self::VERDICT_WRITE_FAILED, message: self::WRITE_FAILED_SENTENCE, rowId: $rowId);
@@ -16519,15 +16527,21 @@ final class PaymentLedger
         $app = Factory::getApplication();
         $told = \count($app->getMessageQueue());
 
-        return match ($write->saveVerdict()) {
-            self::WRITE_OK => new StaffSettleResult(StaffSettleResult::SETTLED),
-            self::WRITE_RACED => new StaffSettleResult(
+        $verdict = $write->saveWithVerdict();
+
+        return match ($verdict->kind) {
+            self::VERDICT_WRITTEN => new StaffSettleResult(StaffSettleResult::SETTLED),
+            self::VERDICT_RACED => new StaffSettleResult(
                 StaffSettleResult::RACED,
                 StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_PAYMENT_CHANGED', (int) $payment->id)),
             ),
+            self::VERDICT_WRITE_FAILED => new StaffSettleResult(
+                StaffSettleResult::FAILED,
+                StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED')),
+            ),
             default => new StaffSettleResult(
                 StaffSettleResult::REFUSED,
-                self::queuedRefusal(app: $app, told: $told) ?: StaffWords::alone(StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED')),
+                self::queuedRefusal(app: $app, told: $told) ?: StaffWords::alone($verdict->message),
             ),
         };
     }

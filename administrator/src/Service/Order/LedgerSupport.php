@@ -203,6 +203,7 @@ trait LedgerSupport
         $failure = self::writeRow($data);
 
         if ($failure !== null) {
+            LedgerFailures::note();
             self::warn(message: $failure, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
 
             return false;
@@ -400,6 +401,7 @@ trait LedgerSupport
                 throw $e;
             }
 
+            LedgerFailures::note();
             self::warnFailure(message: 'deleteFromTable() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_DELETED'));
             return false;
         }
