@@ -52,7 +52,8 @@ $installed = !is_dir($component . '/administrator/src');
 
 /** What each module calls its own things. */
 const MODULES = [
-    'mod_alfa_catalog' => ['namespace' => 'Alfa\\Module\\AlfaCatalog\\Site', 'helper' => 'AlfaCatalogHelper', 'file' => 'catalog', 'root' => 'mod-alfa-catalog', 'slider' => 'catalogSlider'],
+    'mod_alfa_catalog' => ['namespace' => 'Alfa\\Module\\AlfaCatalog\\Site', 'helper' => 'AlfaCatalogHelper', 'file' => 'catalog', 'root' => 'mod-alfa-catalog', 'slider' => 'catalogSlider', 'cards' => 'item-card'],
+    'mod_easy_articles' => ['namespace' => 'Easy\\Module\\EasyArticles\\Site', 'helper' => 'EasyArticlesHelper', 'file' => 'articles', 'root' => 'mod-easy-articles', 'slider' => 'easySlider', 'cards' => 'teaser'],
 ];
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
@@ -110,11 +111,13 @@ define('JPATH_BASE', $docroot);
 require $docroot . '/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once \dirname(__DIR__) . '/harness/Components.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\User\User;
+use Joomla\Database\Sqlite\SqliteDriver;
 use Joomla\Registry\Registry;
 
 foreach (MODULES as $module => $own) {
@@ -131,12 +134,12 @@ $container->alias('session', 'session.cli')
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
 Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
-// The template Joomla falls back to, with no database to name another.
-(new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))->setValue($app, (object) ['template' => 'cassiopeia', 'parent' => '', 'params' => new Registry(), 'inheritable' => 0]);
 // A visitor who is not signed in: no account is looked up.
 $app->loadIdentity(new User());
 $app->loadLanguage();
 $app->loadDocument();
+// The template the layouts draw with (harness SiteTemplate): Joomla's own fallback, this database holding no styles.
+SiteTemplate::pin(app: $app, db: new SqliteDriver(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']));
 
 /**
  * The part of a module's form this suite is about, its fields as the module's own files write them: the card settings
@@ -348,14 +351,14 @@ foreach (MODULES as $module => $own) {
     $helper = $own['namespace'] . '\\Helper\\' . $own['helper'];
     $look = $own['namespace'] . '\\Helper\\CardLook';
     $lists = [
-        42 => ['screens' => $rows($row('mobile', 'Phone', 'smaller', 600), $row('screen-0a0b0c0d', 'Wide', 'larger', 1600)), 'card' => json_encode(['base' => ['perView' => 2, 'dots' => '1'], 'bp' => ['mobile' => ['dots' => '0'], 'screen-0a0b0c0d' => ['perView' => 4]]])],
-        43 => ['card' => json_encode(['base' => ['dots' => '1'], 'bp' => ['tablet' => ['arrows' => '0'], 'mobile' => ['arrows' => '1', 'dots' => '0']]])],
+        42 => ['screens' => $rows($row('mobile', 'Phone', 'smaller', 600), $row('screen-0a0b0c0d', 'Wide', 'larger', 1600)), 'card' => json_encode(['base' => ['display' => 'slider', 'perView' => 2, 'dots' => '1'], 'bp' => ['mobile' => ['dots' => '0'], 'screen-0a0b0c0d' => ['perView' => 4]]])],
+        43 => ['card' => json_encode(['base' => ['display' => 'slider', 'dots' => '1'], 'bp' => ['tablet' => ['arrows' => '0'], 'mobile' => ['arrows' => '1', 'dots' => '0']]])],
     ];
     $style = (string) file_get_contents(JPATH_ROOT . '/media/' . $module . '/css/keen-slider.min.css') . (string) file_get_contents(JPATH_ROOT . '/media/' . $module . '/css/' . $own['file'] . '.min.css');
     $body = '';
 
     foreach ($lists as $id => $settings) {
-        $registry = new Registry($settings);
+        $registry = new Registry($settings + ['tabs' => ['tabs0' => ['card' => '']]]);
         $tabs = [['key' => 'tab-0', 'display' => 'slider', 'look' => []]];
         $bands = $look::bands(resolved: $look::resolve(levels: [$look::level($registry->toArray()), []], screens: $screens::of($registry)), screens: $screens::of($registry));
         $style .= $helper::sliderCss($id, $registry, $tabs) . $helper::lookCss($id, $registry, $tabs);
@@ -363,7 +366,7 @@ foreach (MODULES as $module => $own) {
         $going = static fn (string $control): string => implode(' ', array_map(static fn (array $band): string => $band['key'] === '' ? 'desktop' : $band['key'], array_filter($bands, static fn (array $band): bool => 4 <= $band['perView'] || !$band[$control])));
         $body .= '<div class="' . $own['root'] . ' ' . $own['root'] . '-' . $id . '" data-' . $own['root'] . '><div class="panel" data-panel="tab-0"><div class="slider" id="s' . $id . '" data-slider data-state="idle" data-no-arrows="' . $going('arrows') . '" data-no-dots="' . $going('dots') . '"'
             . ' data-bands="' . htmlspecialchars((string) json_encode($bands)) . '"><button type="button" class="arrow arrow-prev" data-action="slider-prev">p</button><div class="track keen-slider" data-slider-track>'
-            . str_repeat('<div class="slide keen-slider__slide"><article class="item-card" data-look="' . $id . '-tab-0"><div class="item-card-body">c</div></article></div>', 4)
+            . str_repeat('<div class="slide keen-slider__slide"><article class="' . $own['cards'] . '" data-look="' . $id . '-tab-0">c</article></div>', 4)
             . '</div><button type="button" class="arrow arrow-next" data-action="slider-next">n</button><div class="dots" data-slider-dots>' . str_repeat('<button type="button" class="dot" data-action="slider-dot">.</button>', 4) . '</div></div></div></div>';
     }
 
