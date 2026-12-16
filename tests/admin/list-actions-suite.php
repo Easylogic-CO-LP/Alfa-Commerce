@@ -28,7 +28,8 @@
  *   [LA7] ★ the lock of a row: Unlock for who may release it, Locked for who may not, with who has it open and since
  *         when, the name as text.
  *   [LA8] ★ what is said after: Unlock says unlocked, and why not in words of its own; the orders speak of orders, and one
- *         restored is not said to be published. No count leaves a language key on the page.
+ *         restored is not said to be published; Feature and Unfeature count the records that changed. No count leaves
+ *         a language key on the page.
  *   [LA10] ★ every list of the component's: each task its page offers has a text for each of its answers, with nothing
  *         ticked, one or more done, refused, refused after a part was done, and refused without a word; no language key
  *         is shown.
@@ -82,6 +83,7 @@ foreach (['IsolatedRun', 'BackgroundTables', 'Languages', 'ApiCall', 'AdminPages
 }
 
 use Alfa\Component\Alfa\Administrator\Button\RowLock;
+use Alfa\Component\Alfa\Administrator\Controller\ItemsController;
 use Alfa\Component\Alfa\Administrator\Controller\LabelsController;
 use Alfa\Component\Alfa\Administrator\Controller\OrdersController;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
@@ -523,7 +525,7 @@ $check('[LA7] ★ the lock of a row: Unlock and its task for who may, Locked for
 /**
  * A model that answers as it is told, in place of the record's own: error, what it says (nothing: it goes well);
  * refused, it answers no even so; thrown, it throws its error; changed, how many of the records it changes all the
- * same, none when it refuses.
+ * same, none when it refuses; featured, the ones of records 1 to 3 that are featured already.
  */
 $model = static fn (array $answers): AlfaAdminModel => new class ($db, $answers) extends LabelModel {
     /** @var array<int, int> The state the records have, when it is the task's. */
@@ -532,9 +534,10 @@ $model = static fn (array $answers): AlfaAdminModel => new class ($db, $answers)
     /** @var list<int> The records deleted. */
     private array $gone = [];
 
-    /** @param array{error: string, refused?: bool, changed?: int, thrown?: bool} $answers */
+    /** @param array{error: string, refused?: bool, changed?: int, thrown?: bool, featured?: list<int>} $answers */
     public function __construct(private readonly DatabaseInterface $tables, private readonly array $answers)
     {
+        $this->states = isset($answers['featured']) ? array_fill_keys($answers['featured'], 1) + array_fill_keys(range(1, 3), 0) : [];
     }
 
     /** @param list<int> $ids */
@@ -574,6 +577,8 @@ $model = static fn (array $answers): AlfaAdminModel => new class ($db, $answers)
 
     public function featured(array $pks, int $value): bool
     {
+        $this->states = array_fill_keys($this->changedOf($pks), $value) + $this->states;
+
         return !$this->refuses();
     }
 
@@ -641,6 +646,10 @@ $check('[LA8] ★ the orders speak of orders: moved to the trash, restored from 
     $says(OrdersController::class, 'trash', $fine), $says(OrdersController::class, 'trash', $fine, 1), $says(OrdersController::class, 'publish', $fine), $says(OrdersController::class, 'publish', $fine, 1),
     $says(OrdersController::class, 'publish', ['error' => 'kept']), $says(OrdersController::class, 'delete', $fine), $says(OrdersController::class, 'delete', $fine, 1),
 ], ['2 orders moved to the trash.', '1 order moved to the trash.', '2 orders restored from the trash.', '1 order restored from the trash.', 'kept', '2 orders deleted.', '1 order deleted.']);
+$check('[LA8] ★ Feature and Unfeature count the records that changed, not the ones ticked; a refusal says why, or that a plugin gave no reason', [
+    $says(ItemsController::class, 'featured', $fine, 3), $says(ItemsController::class, 'featured', $fine + ['featured' => [1, 2]], 3), $says(ItemsController::class, 'unfeatured', $fine + ['featured' => [2]], 3),
+    $says(ItemsController::class, 'featured', ['error' => 'kept']), $says(ItemsController::class, 'featured', ['error' => '', 'refused' => true]),
+], ['3 items featured.', '1 item featured.', '1 item unfeatured.', 'kept', Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON')]);
 $raw = [];
 
 foreach (['COM_ALFA_ORDERS_N_ITEMS_PUBLISHED', 'COM_ALFA_ORDERS_N_ITEMS_TRASHED', 'COM_ALFA_ORDERS_N_ITEMS_CHECKED_IN', 'COM_ALFA_ORDERS_N_ITEMS_DELETED',
@@ -678,7 +687,7 @@ foreach ($lists as $list => $class) {
             $sentence = $says($class, $task, $answers, $rows);
             $asked++;
             str_contains($sentence, 'COM_ALFA') && $raw[] = "{$list}.{$task}, {$how}: {$sentence}";
-            $sentence === '' && !($task === 'featured' || $task === 'unfeatured') && $silent[] = "{$list}.{$task}, {$how}";
+            $sentence === '' && $silent[] = "{$list}.{$task}, {$how}";
         }
     }
 }

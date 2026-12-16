@@ -44,8 +44,11 @@
  *         pointers: a section and a level the chips do not offer, a level sent as text; a field another user has open
  *         409, in the words of the lists' other locked cells; a field that does not exist 404
  *         a write the database refuses 500, in plain words with none of the database's
- *   [SP7] ★ a record the model's own rule keeps (a system field's DELETE, the default location's Disable): 409 with the
- *         rule's sentence; a plugin that says no to a DELETE without a word: 409, the record there
+ *   [SP7] ★ a record the model's own rule keeps (a system field's DELETE, the default location's Disable and its
+ *         DELETE): 409 with the rule's sentence
+ *   [SP8] ★ a plugin that says no to a change of state or to a DELETE without a word: 409 that a plugin refused and gave
+ *         no reason; one that gives its words: 409 with them; one that fails while it is asked: 500 in plain words; the
+ *         record there each time
  *   [SP9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
  *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
  *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
@@ -78,6 +81,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedR
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 
+use Alfa\Component\Alfa\Administrator\Event\Admin\AdminBeforeDeleteEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
@@ -424,26 +428,65 @@ try {
         (int) $disabled['status'], \in_array(ApiCall::errorTitle($disabled), $inWords('COM_ALFA_LOCATION_ERROR_DISABLE_DEFAULT', ' Nothing was saved.'), true), $stored('#__alfa_inventory_locations', $default, 'state'),
     ], [409, true, -2, 409, true, 1]);
 
-    // A plugin is heard in this process: the API's controller runs here on the run's label.
+    // The same location sent away for good. A DELETE asks only for a record in the trash, and no list puts this one
+    // there, so the suite does: the rule of the delete itself is what answers.
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_inventory_locations') . ' SET state = -2 WHERE id = ' . $default)->execute();
+    $undeleted = $ask('DELETE', 'v1/alfa/locations/' . $default);
+    $check('[SP7] ★ the default location\'s DELETE: 409 with the rule\'s sentence, no failure of the server, and it is there', [
+        (int) $undeleted['status'], \in_array(ApiCall::errorTitle($undeleted), $inWords('COM_ALFA_LOCATION_ERROR_DELETE_DEFAULT'), true) ? '' : ApiCall::errorTitle($undeleted), $stored('#__alfa_inventory_locations', $default, 'state'),
+    ], [409, '', -2]);
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_inventory_locations') . ' SET state = 1 WHERE id = ' . $default)->execute();
+
+    // [SP8] A plugin is heard in this process: the API's controller runs here on the run's label.
     $label = (int) ($ask('POST', 'v1/alfa/labels', $named($run . ' kept') + ['state' => 1])['json']['data']['id'] ?? 0);
-    $ask('POST', 'v1/alfa/labels/state', ['cid' => [$label], 'state' => -2]);
+    $app->loadIdentity(new User($api->userId));
+    $heard = static function (string $event, callable $listener, callable $work) use ($app, $label): string {
+        $controller = new LabelsController(['option' => 'com_alfa'], $app->bootComponent('com_alfa')->getMVCFactory(), $app, new Input(['id' => $label]));
+        $app->getDispatcher()->addListener($event, $listener);
+
+        try {
+            $work($controller);
+
+            return 'no refusal';
+        } catch (Save $e) {
+            return $e->getCode() . ' ' . $e->getMessage();
+        } finally {
+            $app->getDispatcher()->removeListener($event, $listener);
+        }
+    };
     $saysNo = static function (Event $event): void {
         $event->setArgument('result', [...$event->getArgument('result', []), false]);
     };
-    $app->loadIdentity(new User($api->userId));
-    $controller = new LabelsController(['option' => 'com_alfa'], $app->bootComponent('com_alfa')->getMVCFactory(), $app, new Input(['id' => $label]));
-    $app->getDispatcher()->addListener('onContentBeforeDelete', $saysNo);
-
-    try {
+    $delete = static function (LabelsController $controller) use ($label): void {
         $controller->delete($label);
-        $refused = 'no refusal';
-    } catch (Save $e) {
-        $refused = $e->getCode() . ' ' . $e->getMessage();
-    } finally {
-        $app->getDispatcher()->removeListener('onContentBeforeDelete', $saysNo);
-    }
+    };
+    // The body of a change of state, where Joomla reads one when the process has no request of its own.
+    $disable = static function (LabelsController $controller) use ($label): void {
+        $GLOBALS['HTTP_RAW_POST_DATA'] = json_encode(['cid' => [$label], 'state' => 0]);
 
-    $check('[SP7] ★ a plugin that says no to a DELETE and nothing else: 409 saying so, never 204 for a record that is there', [$refused, $stored($labels, $label, 'state')], ['409 ' . Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON'), -2]);
+        try {
+            $controller->changeState();
+        } finally {
+            unset($GLOBALS['HTTP_RAW_POST_DATA']);
+        }
+    };
+    $noReason = '409 ' . Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON');
+    $check('[SP8] ★ a plugin that says no to a change of state and nothing else: 409 saying so, the state as it was', [
+        $heard('onContentBeforeChangeState', $saysNo, $disable), $stored($labels, $label, 'state'),
+    ], [$noReason, 1]);
+    $ask('POST', 'v1/alfa/labels/state', ['cid' => [$label], 'state' => -2]);
+    $check('[SP8] ★ a plugin that says no to a DELETE and nothing else: 409 saying so, never 204 for a record that is there', [$heard('onContentBeforeDelete', $saysNo, $delete), $stored($labels, $label, 'state')], [$noReason, -2]);
+    $words = 'The label ' . $run . ' is printed on a shelf & stays.';
+    $check('[SP8] ★ a plugin that says no to a DELETE in its own words: 409 with them, the record there', [
+        $heard('onAlfaAdminBeforeDelete', static function (AdminBeforeDeleteEvent $event) use ($words): void {
+            $event->getAdminContext()->addError($words);
+        }, $delete), $stored($labels, $label, 'state'),
+    ], ['409 ' . $words, -2]);
+    $check('[SP8] ★ a plugin that fails while it is asked about a DELETE: 500 in plain words, not its own; nothing deleted', [
+        $heard('onAlfaAdminBeforeDelete', static function () use ($run): void {
+            throw new \RuntimeException("Table '{$run}.gone' doesn't exist");
+        }, $delete), $stored($labels, $label, 'state'),
+    ], ['500 ' . Text::_('COM_ALFA_DELETE_LISTENER_FAILED'), -2]);
 } catch (\Throwable $e) {
     $check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }
