@@ -23,6 +23,8 @@
  *         each setting on its own screen.
  *   [SL7] in headless Chrome, two modules of different lists on one page: on each width each slider shows the cards, the
  *         arrows and the dots of its own module's screen.
+ *   [SL8] the card settings, the module's and a tab's, get the level as CardLook reads what is stored: both parts
+ *         always, four numbers where one was stored, a switch as 1 or 0, nothing of what is no setting.
  *
  * Joomla's forms, fields and layouts from the docroot, no shop and no database: nothing is read of one or written.
  *
@@ -260,6 +262,22 @@ foreach (MODULES as $module => $own) {
         static fn (string $css): array => [str_contains($css, '(max-width:500px)') || str_contains($css, '(min-width:1600px)'), str_contains($css, '767') || str_contains($css, '1023'), \in_array($css, $inline, true)],
         $rules,
     ), array_fill(0, 3, [true, false, true]));
+
+    // SL8
+    $given = [];
+
+    foreach (['', '{', '{"columns":"4","radius":6,"gap":""}', '{"base":{"loop":true,"dots":"0","columns":99999,"other":1},"bp":{"mobile":{"columns":2,"display":"grid"},"tablet":[],"No key":{"columns":3}}}'] as $value) {
+        $form = screens_form($module, ['card' => $value, 'tabs' => ['tabs0' => ['card' => $value]]]);
+        preg_match_all('/value="([^"]*)" data-look-store/', $form->getInput('card', 'params') . $form->getInput('tabs', 'params'), $found);
+        $given[] = array_values(array_unique(array_map(html_entity_decode(...), \array_slice($found[1], 0, 2))));
+    }
+
+    $check('[SL8] ★ the card settings of the module and of a tab get the level as it is read from what is stored', $given, [
+        ['{"base":{},"bp":{}}'],
+        ['{"base":{},"bp":{}}'],
+        ['{"base":{"columns":4,"radius":[6,6,6,6]},"bp":{}}'],
+        ['{"base":{"columns":8,"loop":"1","dots":"0"},"bp":{"mobile":{"columns":2}}}'],
+    ]);
 
     if (HeadlessChrome::binary() === '') {
         $unmeasured = ['SL6', 'SL7'];
