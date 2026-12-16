@@ -58,6 +58,9 @@
  *   [FS12] the "Your own button" field (opener), the attribute a button of the site's template carries to open the
  *         filters, is with the module's advanced settings (the owner's answer 25 of 11 Dec): in the Advanced fieldset,
  *         once, and in no other.
+ *   [FS13] a value chosen in a group drawn as a dropdown has a button that takes it out, named with the value: it is a
+ *         line high, so its cross is drawn whole, under Joomla's own stylesheet of the dropdown and Cassiopeia's.
+ *         Measured where Chrome is (tests/harness/HeadlessChrome.php).
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case,
@@ -710,10 +713,29 @@ namespace {
         (string) ($field('opener')['type'] ?? ''),
     ], [['advanced'], 1, 'FiltersOpener']);
 
+    // [FS13] the button of a chosen value, dressed by the module's own script and stylesheet.
+    require_once \dirname(__DIR__) . '/harness/HeadlessChrome.php';
+    $unmeasured = [];
+
+    if (\HeadlessChrome::binary() === '') {
+        $unmeasured[] = '[FS13]';
+    } else {
+        $sheets = ['Joomla' => $docroot . '/media/vendor/choicesjs/css/choices.min.css', 'Cassiopeia' => $docroot . '/media/templates/site/cassiopeia/css/vendor/choicesjs/choices.min.css'];
+        $script = static fn (string $file): string => '<script>' . str_replace('</script', '<\\/script', (string) file_get_contents($file)) . '</script>';
+        $buttons = array_map(static fn (string $sheet): mixed => \HeadlessChrome::session(
+            '<!doctype html><meta charset="utf-8"><style>' . file_get_contents($sheet) . '</style><style>' . file_get_contents(filters_path('media/css/filters.min.css')) . '</style>'
+            . '<div class="mod-alfa-filters-wrapper" data-module-id="7"><form class="mod-alfa-filters" name="alfaFilterForm"><div class="af-form-content">'
+            . '<select class="af-field-select" multiple data-remove-label="Remove: %s"><option selected>Red</option><option>Blue</option></select></div></form></div>'
+            . $script($docroot . '/media/vendor/choicesjs/js/choices.min.js') . $script(filters_path('media/js/filters.min.js')),
+            static fn (\HeadlessChromeTab $tab): mixed => $tab->evaluate('[...document.querySelectorAll(".choices__button")].map((button) => [button.getAttribute("aria-label"), button.textContent, button.getBoundingClientRect().height >= parseFloat(getComputedStyle(button).fontSize)])'),
+        ), $sheets);
+        is_same('[FS13] ★ the button that takes a chosen value out is named with it, has no words and is a line high', $buttons, array_fill_keys(array_keys($sheets), [['Remove: Red', '', true]]));
+    }
+
     [$passed, $failed] = tally();
     echo ($failed > 0 ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
 
-    exit($failed > 0 ? 1 : 0);
+    exit(\HeadlessChrome::exitCode(fail: $failed, unmeasured: $unmeasured));
 }
 
 namespace Joomla\CMS\Dispatcher {

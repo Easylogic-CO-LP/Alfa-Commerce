@@ -822,6 +822,12 @@ html.filters-noscroll {
     color: inherit;
 }
 
+/* The button that takes a chosen value out has a name and no words (filters.js): a
+   character of no width gives it a line's height, which its cross is drawn in. */
+:where(.mod-alfa-filters-wrapper) .mod-alfa-filters .choices__button::before {
+    content: "\200b";
+}
+
 /*
  * Categories - Subcategories
  */
