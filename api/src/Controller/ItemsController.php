@@ -334,7 +334,6 @@ class ItemsController extends ApiController
         }
 
         $copyId = (int) $writer->getState($writer->getName() . '.id');
-        $writer->checkin($copyId);
         $this->displayItem($copyId);
         $this->app->setHeader('status', '201', true);
         $this->createdAt(route: 'v1/alfa/items/' . $copyId);
@@ -399,20 +398,10 @@ class ItemsController extends ApiController
         try {
             return $this->guardedSave($recordKey);
         } catch (PricesStateChanged $e) {
-            // The write checked the product out before its save; a refused write gives it back as it found it.
-            $model = $this->getModel('item', '', ['ignore_request' => true]);
-
-            if ($model instanceof AdminItemModel) {
-                $model->checkin($e->itemId);
-            }
-
             throw new Save(ErrorText::of($e), 409, $e);
         } catch (Save $e) {
             foreach ($this->itemModels as $model) {
                 if ($this->graph !== null && ($model->written()->refused ?? []) !== []) {
-                    // The write checked the product out before its save; a refused write gives it back as it found it.
-                    $model->checkin(RequestScalar::int($this->input, 'id'));
-
                     if (\in_array('busy', array_column($model->written()->refused, 'code'), true)) {
                         $this->app->setHeader('Retry-After', (string) ItemSaveBusyException::RETRY_AFTER, true);
                     }

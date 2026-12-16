@@ -101,6 +101,14 @@ trait HasApiGuards
     private ?array $alfaModelsOfSave = null;
 
     /**
+     * Whether the update that runs answers for its record's edit lock ({@see self::edit()}): the models it makes leave
+     * the lock alone.
+     *
+     * @since  3.0.0
+     */
+    private bool $alfaHoldsLock = false;
+
+    /**
      * Relation keys the admin model destroys when they are absent from a PATCH.
      * Each must be readable back off getItem() under the same name.
      *
@@ -488,9 +496,13 @@ trait HasApiGuards
      * ({@see self::unwrittenKeys()}, {@see self::unwrittenOnUpdate()}), before core looks the record up and checks it
      * out, so a refused PATCH leaves it as it was.
      *
+     * The record is locked for as long as the update runs, and the update gives back only what it took, however it
+     * ends. Core gives the record back after a save alone, so a refused or a failed one left it locked. A record this
+     * account already has open keeps its lock, and one another account has open is refused by core, unlocked by nobody.
+     *
      * @return static
      *
-     * @throws Save When the body carries an unwritten key (422).
+     * @throws Save When the body carries an unwritten key (422), or the record's lock could not be read (500).
      *
      * @since  2.2.1
      */
@@ -498,7 +510,47 @@ trait HasApiGuards
     {
         $this->refuseUnwrittenKeys(update: true);
 
-        return parent::edit();
+        $id = RequestScalar::int($this->input, 'id');
+        $model = $this->getModel(InflectorFactory::create()->build()->singularize($this->contentType));
+
+        if ($id <= 0 || !$model instanceof AlfaAdminModel || !$this->allowEdit(data: ['id' => $id])) {
+            return parent::edit();
+        }
+
+        $what = 'An update over REST (' . $this->contentType . ' ' . $id . ') was not begun';
+        $holder = $this->attempt(work: static fn (): int => $model->lockHolder(id: $id), what: $what);
+        $taken = $holder === 0 && $this->attempt(work: static fn (): bool => (bool) $model->checkout($id), what: $what);
+        $this->alfaHoldsLock = $taken || $holder === (int) $this->app->getIdentity()->id;
+
+        try {
+            return parent::edit();
+        } finally {
+            $this->alfaHoldsLock = false;
+
+            if ($taken) {
+                $this->giveBack(model: $model, id: $id);
+            }
+        }
+    }
+
+    /**
+     * Give a record back after the update that took it. The update is answered as it ended: what keeps the record from
+     * being given back goes to the log, and the list's Unlock releases it.
+     *
+     * @param AlfaAdminModel $model The model that checked it out.
+     * @param int $id The record.
+     *
+     * @since  3.0.0
+     */
+    private function giveBack(AlfaAdminModel $model, int $id): void
+    {
+        try {
+            if ($model->lockHolder(id: $id) === (int) $this->app->getIdentity()->id && $model->checkin($id) === false) {
+                throw new RuntimeException(RefusedException::textOf($model->getError(null, false)));
+            }
+        } catch (Throwable $e) {
+            $this->failed(failure: $e, what: 'A record stays locked after its update over REST (' . $this->contentType . ' ' . $id . ')', sentence: '');
+        }
     }
 
     /**
@@ -631,7 +683,8 @@ trait HasApiGuards
     }
 
     /**
-     * Core's making of a model, kept while a save runs ({@see self::$alfaModelsOfSave}).
+     * Core's making of a model, kept while a save runs ({@see self::$alfaModelsOfSave}); one an update makes leaves the
+     * record's lock to the update ({@see self::edit()}).
      *
      * @param string $name The model's name.
      * @param string $prefix The model's prefix.
@@ -647,6 +700,10 @@ trait HasApiGuards
 
         if ($this->alfaModelsOfSave !== null && \is_object($model)) {
             $this->alfaModelsOfSave[] = $model;
+        }
+
+        if ($this->alfaHoldsLock && $model instanceof AlfaAdminModel) {
+            $model->leavesLock();
         }
 
         return $model;

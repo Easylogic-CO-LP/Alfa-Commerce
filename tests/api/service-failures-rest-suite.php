@@ -45,6 +45,11 @@
  *   [SF11] ★ combinations asked of other fields than the product's have: 409 with the generator's sentence, none made
  *   [SF12] ★ Clear Data of an extension whose audit record the database does not take: nothing is cleared, and the
  *         extension's outcome says that the log says why, with nothing of the database's
+ *   [SF13] ★ the lock an update takes on its record, of a category, a product and an order: given back when
+ *         the update is saved, refused and failed; a record its account already had open keeps its lock, the account
+ *         and the time, each time; one another account has open is refused and keeps it. An update that cannot give the
+ *         record back answers as it ended, with the reason in the log; and one that began while its account had the
+ *         record open does not lock it again when the screen gave it back meanwhile
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/service-failures-rest-suite.php
  *
@@ -472,11 +477,13 @@ try {
 
     // [SF9] The plugin is heard in this process, so the API's controller runs here, on the run's category.
     $app->loadIdentity(new User($api->userId));
-    $saves = static function (string $event, callable $listener) use ($app, $category, $run): string {
+    $saves = static function (string $event, callable $listener) use ($app, $category): string {
         $was = $_SERVER['REQUEST_METHOD'] ?? null;
         $_SERVER['REQUEST_METHOD'] = 'PATCH';
-        $GLOBALS['HTTP_RAW_POST_DATA'] = json_encode(['params' => ['sf' => $run]]);
+        $GLOBALS['HTTP_RAW_POST_DATA'] = json_encode(['ordering' => 990003]);
         $controller = new CategoriesController(['option' => 'com_alfa'], $app->bootComponent('com_alfa')->getMVCFactory(), $app, new Input(['id' => $category]));
+        // The model reads the record's id from the request, the application's here.
+        $app->getInput()->set('id', $category);
         $app->getDispatcher()->addListener($event, $listener);
 
         try {
@@ -487,6 +494,7 @@ try {
             return ($e instanceof Save ? '' : $e::class . ' ') . $e->getCode() . ' ' . $e->getMessage();
         } finally {
             $app->getDispatcher()->removeListener($event, $listener);
+            $app->getInput()->set('id', null);
             unset($GLOBALS['HTTP_RAW_POST_DATA']);
 
             if ($was === null) {
@@ -496,8 +504,7 @@ try {
             }
         }
     };
-    // Joomla's own API checks a record out before its save, and a refused save leaves it so: the lock is not the row's.
-    $row = static fn (): array => array_diff_key((array) $db->setQuery("SELECT * FROM `{$p}alfa_categories` WHERE id = {$category}")->loadAssoc(), ['checked_out' => true, 'checked_out_time' => true]);
+    $row = static fn (): array => (array) $db->setQuery("SELECT * FROM `{$p}alfa_categories` WHERE id = {$category}")->loadAssoc();
     $stood = $row();
 
     foreach (['onAlfaAdminValidate', 'onAlfaAdminBeforeSave', 'onContentBeforeSave'] as $event) {
@@ -513,6 +520,87 @@ try {
             $fails, str_contains($since, $p . 'sf_gone'), $refuses, $row() === $stood,
         ], ['500 ' . Text::_('COM_ALFA_SAVE_LISTENER_FAILED'), true, RefusedException::class . ' 422 ' . $run . ' keeps its name.', true]);
     }
+
+    // [SF13] Each record, its table, a write that is saved, the writes that are refused once the record is checked out,
+    // and the constraint that makes the saved one fail, its value not stored yet.
+    $lockOf = static fn (string $table, int $id): array => (array) $db->setQuery("SELECT checked_out, checked_out_time FROM `{$p}{$table}` WHERE id = {$id}")->loadRow();
+    $lock = static fn (string $table, int $id, int $user): mixed => $db->setQuery("UPDATE `{$p}{$table}` SET checked_out = " . ($user ?: 'NULL') . ', checked_out_time = ' . ($user > 0 ? "'2026-01-02 03:04:05'" : 'NULL') . " WHERE id = {$id}")->execute();
+    $free = [null, null];
+    $mine = [$api->userId, '2026-01-02 03:04:05'];
+    $theirs = [$k->member, '2026-01-02 03:04:05'];
+    $ask('PATCH', "v1/alfa/orders/{$edited}", ['external_source' => 'sf-lock', 'external_reference' => $run . '-1']);
+
+    foreach ([
+        'a category' => ["v1/alfa/categories/{$category}", 'alfa_categories', $category, ['ordering' => 990002], ['a choice that is none' => [422, ['state' => 7]]], 'ordering <> 990002'],
+        'a product' => ["v1/alfa/items/{$product}", 'alfa_items', $product, ['mpn' => $run . 'L'], [
+            'a choice that is none' => [422, ['state' => 7]],
+            'prices read before they changed' => [409, ['prices_state' => md5($run), 'prices' => [['id' => 0, 'value' => '11.00', 'currency_id' => $currency, 'quantity_start' => 1]]]],
+            'a variant of no field' => [422, ['combinations' => [['values' => ['999999999' => 1]]]]],
+        ], "mpn <> '{$run}L'"],
+        'an order' => ["v1/alfa/orders/{$edited}", 'alfa_orders', $edited, ['note' => $run . ' lock'], ['a reference written once' => [422, ['external_source' => 'sf-lock', 'external_reference' => $run . '-2']]], "note <> '{$run} lock'"],
+    ] as $what => [$route, $table, $id, $body, $refused, $keepsOut]) {
+        $locks = [];
+        $wanted = [];
+
+        foreach (['free' => [0, $free], 'open on the account\'s screen' => [(int) $api->userId, $mine]] as $how => [$user, $kept]) {
+            $lock($table, $id, $user);
+
+            foreach ($refused as $why => [$status, $sent]) {
+                $locks["{$how}, refused: {$why}"] = [$ask('PATCH', $route, $sent)['status'], $lockOf($table, $id)];
+                $wanted["{$how}, refused: {$why}"] = [$status, $kept];
+            }
+
+            $failed = $without($table, $keepsOut, static fn (): array => $api->request('PATCH', $route, $body, raw: true));
+            $locks["{$how}, failed"] = [$failed['status'], $lockOf($table, $id)];
+            $wanted["{$how}, failed"] = [500, $kept];
+        }
+
+        foreach (['open on the account\'s screen' => [(int) $api->userId, 200, $mine], 'open on another account\'s screen' => [$k->member, 400, $theirs], 'free' => [0, 200, $free]] as $how => [$user, $status, $kept]) {
+            $lock($table, $id, $user);
+            $locks["{$how}, sent whole"] = [$ask('PATCH', $route, $body)['status'], $lockOf($table, $id)];
+            $wanted["{$how}, sent whole"] = [$status, $kept];
+        }
+
+        $k->check("[SF13] ★ {$what}: an update gives back the lock it took, however it ends, and leaves one that was there", $locks, $wanted);
+    }
+
+    $lock('alfa_items', $product, (int) $api->userId);
+    $copied = $ask('POST', "v1/alfa/items/{$product}/copy");
+    $k->check('[SF13] a product copied while its account has it open: the copy is free, the product keeps its lock', [
+        $copied['status'], $lockOf('alfa_items', (int) ($copied['json']['data']['id'] ?? 0)), $lockOf('alfa_items', $product),
+    ], [201, $free, $mine]);
+    $lock('alfa_items', $product, 0);
+
+    // The listener is heard once the record is checked out. The constraint it adds keeps the lock there.
+    $keepsLocked = static function (Throwable $throws) use ($saves, $db, $p, $category, $lock, $lockOf, $logFiles, $loggedSince): array {
+        $lock('alfa_categories', $category, 0);
+        $before = $logFiles();
+
+        try {
+            $said = $saves('onAlfaAdminBeforeSave', static function () use ($db, $p, $throws): void {
+                $db->setQuery("ALTER TABLE `{$p}alfa_categories` ADD CONSTRAINT sf_keeps_out CHECK (ordering <> 990002 OR checked_out IS NOT NULL)")->execute();
+
+                throw $throws;
+            });
+            $left = $lockOf('alfa_categories', $category);
+        } finally {
+            $db->setQuery("ALTER TABLE `{$p}alfa_categories` DROP CONSTRAINT sf_keeps_out")->execute();
+        }
+
+        return [$said, (int) ($left[0] ?? 0), str_contains($loggedSince($before), 'sf_keeps_out')];
+    };
+    $k->check('[SF13] ★ a record that cannot be given back: the update answers as it ended, a refusal and a failure, and the log says why the record stays locked', [
+        $keepsLocked(RefusedException::invalid(code: 'invalid', sentence: $run . ' keeps its name.', pointer: '/name')), $keepsLocked(new RuntimeException($run)),
+    ], [[RefusedException::class . ' 422 ' . $run . ' keeps its name.', $api->userId, true], ['500 ' . Text::_('COM_ALFA_SAVE_LISTENER_FAILED'), $api->userId, true]]);
+
+    // Joomla's save has read the record by onContentBeforeSave, its lock with it. The answer is not drawn in this
+    // process, which has no page, so the row says that it was saved.
+    $lock('alfa_categories', $category, (int) $api->userId);
+    $ordering = $row()['ordering'];
+    $saves('onContentBeforeSave', static fn () => $lock('alfa_categories', $category, 0));
+    $k->check('[SF13] ★ a record its account had open, given back on the screen while the update ran: it stays free', [
+        $ordering, $row()['ordering'], $lockOf('alfa_categories', $category),
+    ], [990002, 990003, $free]);
 
     // [SF10] The step is a listener's of this process, so the API's controller runs here too.
     $provisions = static function (callable $fix) use ($app, $run): string {
