@@ -1,10 +1,9 @@
 <?php
 
 /**
- * @version    CVS: 1.0.0
- * @package    Com_Test
- * @author     Agamemnon <info@easylogic.gr>
- * @copyright  2024 Agamemnon
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 

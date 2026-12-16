@@ -1,5 +1,12 @@
 <?php
 
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 // Constants Joomla defines at runtime (not discoverable by scanning the source),
 // declared so the component code analyses cleanly under PHPStan.
 defined('_JEXEC') or define('_JEXEC', 1);

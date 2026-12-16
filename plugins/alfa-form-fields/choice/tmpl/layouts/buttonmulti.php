@@ -1,6 +1,11 @@
 <?php
 
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Multi-select button group layout for alfa-form-fields/choice.
  *
  * Modelled on joomla.form.field.checkboxes: submits as name[]= so the
