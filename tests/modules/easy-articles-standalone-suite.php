@@ -249,7 +249,12 @@ final class EasyArticlesSuiteDatabase extends \Joomla\Database\Mysqli\MysqliDriv
 
     public function getIterator($column = null, $class = \stdClass::class)
     {
-        return new ArrayIterator([]);
+        // An iterator over no result.
+        return new class () extends \Joomla\Database\DatabaseIterator {
+            public function __construct()
+            {
+            }
+        };
     }
 
     public function loadObject($class = \stdClass::class)

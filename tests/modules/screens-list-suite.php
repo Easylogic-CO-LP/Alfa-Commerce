@@ -187,8 +187,13 @@ foreach (MODULES as $module => $own) {
     echo "{$module}\n" . str_repeat('=', 70) . "\n";
     $app->getLanguage()->load($module, $installed ? JPATH_SITE : JPATH_ROOT . '/modules/' . $module);
     $screens = $own['namespace'] . '\\Helper\\Screens';
-    $saved = static fn (array $posted): array|string => ($form = screens_form($module)) && \is_array($data = $form->process(['params' => $posted]))
-        ? $data['params'] : implode('|', array_map(static fn ($error): string => $error instanceof Exception ? $error->getMessage() : (string) $error, $form->getErrors()));
+    // What the module's form saves of what was posted: the values, or its refusals.
+    $saved = static function (array $posted) use ($module): array|string {
+        $form = screens_form($module);
+        $data = $form->process(['params' => $posted]);
+
+        return \is_array($data) ? $data['params'] : implode('|', array_map(static fn ($error): string => $error instanceof Exception ? $error->getMessage() : (string) $error, $form->getErrors()));
+    };
 
     // SL1
     $field = simplexml_load_file(JPATH_ROOT . '/modules/' . $module . '/' . $module . '.xml')->xpath('//fieldset[@name="advanced"]/*[1]')[0];
