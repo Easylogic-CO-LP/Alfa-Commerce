@@ -10,16 +10,17 @@
  * rows back, and the refusal says why.
  *
  *   [FD0] the plant: on this database a column that a generated column reads cannot be removed.
- *   [FD1] ★ a field whose column cannot be removed: the delete is refused with the sentence that names the column and
- *         the reason, and says that the field and its column are kept.
+ *   [FD1] ★ a field whose column cannot be removed: the delete fails, and the page's sentence names the column and the
+ *         reason, and says that the field and its column are kept. The REST API's sentence says the same with the
+ *         reason left to the log, as of a failure (FailedException), not of a refusal.
  *   [FD2] ★ and the field is as it was: its row, its texts in every language, its visibility and its column.
  *   [FD3] ★ the plant taken away, the delete deletes the row, its texts, its visibility and the column.
  *   [FD4] ★ a field whose column holds a value of a placed order's address: deleted, the column kept, and the notice
  *         names it. The order is the run's own, in a stand-in for the orders only the run's connection sees.
  *   [FD5] ★ a field whose column is already missing: deleted, with no error.
  *   [FD6] ★ the removal waits for the customers' details at most SchemaChange::LOCK_WAIT seconds: while another
- *         connection holds them in an open transaction, the delete is refused after that wait, saying why, and the
- *         field is as it was.
+ *         connection holds them in an open transaction, the delete is refused after that wait, saying why on the page
+ *         and over the REST API alike, and the field is as it was.
  *   [FD7] ★ inside a transaction already open, a field whose column would be removed is refused, and nothing changes.
  *   [T1]  every table of the shop's holds exactly the rows it held, read on a second connection by the shop's prefix,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables), and no table was made there; a
@@ -69,6 +70,8 @@ use Alfa\Component\Alfa\Administrator\Helper\SchemaChange;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\FormfieldModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -207,7 +210,11 @@ $left = static function (int $id, string $name) use ($db, $oracle, $scratch, $la
 $whole = static fn (): array => ['row' => 1, 'texts' => \count($languageTables), 'visibility' => 1, 'column' => 1];
 $gone = ['row' => 0, 'texts' => 0, 'visibility' => 0, 'column' => 0];
 
-/** The checkout field's delete as the list's Delete runs it, its model pointed at the scratch copy of the customers' details. */
+/**
+ * The checkout field's delete as the list's Delete runs it, its model pointed at the scratch copy of the customers'
+ * details: whether it deleted, what the page says (the codes of its markup read), what the REST API says, whether the
+ * model's error is a refusal or a failure, and the messages queued.
+ */
 $delete = static function (int $id) use ($app, $factory, $scratch): array {
     $model = $factory->createModel('Formfield', 'Administrator', ['ignore_request' => true]);
     (new ReflectionProperty(FormfieldModel::class, 'orderUserInfoTableName'))->setValue($model, $scratch);
@@ -220,11 +227,17 @@ $delete = static function (int $id) use ($app, $factory, $scratch): array {
 
         return [
             'deleted' => $deleted,
-            'error' => $error instanceof DeleteRefusedException ? $error->plain : ($error === false || $error === null ? '' : (string) ($error instanceof Throwable ? $error->getMessage() : $error)),
+            'error' => html_entity_decode(RefusedException::markupOf($error), ENT_QUOTES, 'UTF-8'),
+            'rest' => RefusedException::textOf($error),
+            'kind' => match (true) {
+                $error instanceof DeleteRefusedException => 'refusal',
+                $error instanceof FailedException => 'failure',
+                default => get_debug_type($error),
+            },
             'messages' => array_map(static fn (array $message): string => $message['type'] . ': ' . strip_tags((string) $message['message']), $app->getMessageQueue(true)),
         ];
     } catch (Throwable $e) {
-        return ['deleted' => false, 'error' => 'thrown ' . $e::class . ': ' . $e->getMessage(), 'messages' => []];
+        return ['deleted' => false, 'error' => 'thrown ' . $e::class . ': ' . $e->getMessage(), 'rest' => '', 'kind' => 'thrown', 'messages' => []];
     }
 };
 
@@ -273,9 +286,9 @@ try {
         )->execute();
         $refused = $delete($id);
         check(
-            '[FD1] ★ the delete is refused with the sentence: the column, the reason, the field and its column kept',
-            [$refused['deleted'], $readsAs($refused['error'], Text::plural('COM_ALFA_FORMFIELD_DELETE_COLUMNS_FAILED', 1, $name, "\x00")), str_contains($refused['error'], '()')],
-            [false, true, false],
+            '[FD1] ★ the delete fails with the sentence: the column, the reason, the field and its column kept; over REST the reason is in the log',
+            [$refused['deleted'], $refused['kind'], $readsAs($refused['error'], Text::plural('COM_ALFA_FORMFIELD_DELETE_COLUMNS_FAILED', 1, $name, "\x00")), str_contains($refused['error'], '()'), $refused['rest']],
+            [false, 'failure', true, false, Text::plural('COM_ALFA_FORMFIELD_DELETE_COLUMNS_FAILED', 1, $name, Text::_('COM_ALFA_LOG_SAYS_WHY'))],
         );
 
         if ($refused['error'] !== '') {
@@ -339,8 +352,8 @@ try {
 
     check(
         '[FD6] ★ refused after the wait, saying the customers\' details were in use, and the field is as it was',
-        [$refused['deleted'], str_contains($refused['error'], Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT)), $waited >= SchemaChange::LOCK_WAIT - 1 && $waited < SchemaChange::LOCK_WAIT + 30, $left($id, $name)],
-        [false, true, true, $whole()],
+        [$refused['deleted'], $refused['kind'], str_contains($refused['error'], Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT)), $refused['rest'] === $refused['error'], $waited >= SchemaChange::LOCK_WAIT - 1 && $waited < SchemaChange::LOCK_WAIT + 30, $left($id, $name)],
+        [false, 'refusal', true, true, true, $whole()],
     );
     echo '  note [FD6] waited ' . round($waited, 1) . " s\n";
 
