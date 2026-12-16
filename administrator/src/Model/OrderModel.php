@@ -41,6 +41,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\FailedException;
@@ -1027,8 +1028,10 @@ class OrderModel extends AlfaAdminModel
         if ($isNew) {
             try {
                 $this->sentCurrencyId(data: $data);
-            } catch (InvalidArgumentException $e) {
-                return $this->refuseField(pointer: '/id_currency', sentence: ErrorText::of($e));
+            } catch (RefusedException $e) {
+                $this->setError(RefusedException::ofModel(refusal: $e->refusal));
+
+                return false;
             }
         }
 
@@ -1400,8 +1403,8 @@ class OrderModel extends AlfaAdminModel
      *
      * @return int|null The currency id, or null when the submission names none.
      *
-     * @throws InvalidArgumentException When it names anything else: a currency the shop does not publish, one that
-     *                                  does not exist, or a value that is not an id.
+     * @throws RefusedException When it names anything else: a currency the shop does not publish, one that does not
+     *                          exist, or a value that is not an id.
      *
      * @since  3.0.0
      */
@@ -1434,7 +1437,7 @@ class OrderModel extends AlfaAdminModel
         // Shown as sent when it is a plain value; anything else is not repeated back.
         $shown = \is_scalar($sent) && preg_match('/^[A-Za-z0-9_.+-]{1,40}$/', (string) $sent) === 1 ? (string) $sent : '?';
 
-        throw new InvalidArgumentException(Text::sprintf('COM_ALFA_ORDER_ERROR_CURRENCY_NOT_PUBLISHED', $shown));
+        throw RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_ORDER_ERROR_CURRENCY_NOT_PUBLISHED', $shown), pointer: '/id_currency');
     }
 
     /**
@@ -3956,6 +3959,33 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
+     * The write or the removal of an order's product stopped, told as {@see self::refuseOrderItem()} tells a refusal. A
+     * refusal (of the line's own rules, of the stock, of a plugin that answers a stock event) keeps its words. A
+     * failure is written to the log: the popup says its reason, and the REST API that the order was not saved.
+     *
+     * @param Throwable $thrown What stopped it.
+     * @param string $carries The language key of the popup's sentence that carries the words; '' for the words alone.
+     *
+     * @since  3.0.0
+     */
+    private function orderItemStopped(Throwable $thrown, string $carries = ''): void
+    {
+        $refusal = $thrown instanceof RefusedException || $thrown instanceof OrderCurrencyException ? ErrorText::of($thrown) : DocumentWords::refused($thrown);
+        $words = $refusal !== '' ? $refusal : ErrorText::of($thrown);
+        $said = $carries !== '' ? Text::sprintf($carries, $words) : $words;
+
+        if ($refusal !== '') {
+            $this->refuseOrderItem($said);
+
+            return;
+        }
+
+        Log::add('A product of an order was not written: ' . $thrown::class . ': ' . $words, Log::ERROR, 'com_alfa.orders');
+        $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), previous: $thrown, markup: $said));
+        Factory::getApplication()->enqueueMessage(htmlspecialchars($said, ENT_QUOTES, 'UTF-8'), 'error');
+    }
+
+    /**
      * Ask a row's plugin of record whether its order may be deleted (targeted): its declared
      * onAdminOrderDelete handler decides; a plugin that declares none has no objection. While the plugin is disabled,
      * missing or cannot be loaded its veto cannot be asked, so the order is not deleted, and staff are told which plugin
@@ -4039,7 +4069,7 @@ class OrderModel extends AlfaAdminModel
                 manualDiscountScope: $manualDiscountScope,
             );
         } catch (Throwable $e) {
-            $this->refuseOrderItem(ErrorText::of($e));
+            $this->orderItemStopped(thrown: $e);
 
             return false;
         }
@@ -4202,10 +4232,7 @@ class OrderModel extends AlfaAdminModel
                 throw $e;
             }
 
-            $this->refuseOrderItem(Text::sprintf(
-                $isNew ? 'COM_ALFA_ORDER_ITEM_INSERT_ERROR' : 'COM_ALFA_ORDER_ITEM_UPDATE_ERROR',
-                ErrorText::of($e),
-            ));
+            $this->orderItemStopped(thrown: $e, carries: $isNew ? 'COM_ALFA_ORDER_ITEM_INSERT_ERROR' : 'COM_ALFA_ORDER_ITEM_UPDATE_ERROR');
 
             return false;
         }
@@ -4549,9 +4576,7 @@ class OrderModel extends AlfaAdminModel
                 throw $e;
             }
 
-            // Escaped, as the task's own catch escapes: the driver's words
-            // can quote a stored value.
-            Factory::getApplication()->enqueueMessage(htmlspecialchars(ErrorText::of($e), ENT_QUOTES, 'UTF-8'), 'error');
+            $this->orderItemStopped(thrown: $e);
 
             return false;
         }
@@ -4859,7 +4884,9 @@ class OrderModel extends AlfaAdminModel
             $told = \count($app->getMessageQueue());
 
             if (!$this->saveOrderItem($lineData, ...$line['pricing'])) {
-                throw new OrderPartRefusedException('/lines/' . $index, PaymentLedger::queuedRefusal(app: $app, told: $told) ?: 'The line was not added.');
+                $stopped = $this->getError(null, false);
+
+                throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException('/lines/' . $index, PaymentLedger::queuedRefusal(app: $app, told: $told) ?: 'The line was not added.');
             }
 
             $lineIds[] = (int) $lineData['id'];
@@ -5103,13 +5130,28 @@ class OrderModel extends AlfaAdminModel
                 $this->setState($this->getName() . '.id', $created->orderId);
 
                 return true;
-            } catch (OrderPartRefusedException $e) {
-                // The refusal itself is the error, so the REST create answers it with its status and the part it names.
+            } catch (OrderPartRefusedException | FailedException $e) {
+                // The refusal itself is the error, so the REST create answers it with its status and the part it names;
+                // a product that failed to be written brings its own sentence.
                 $this->setError($e);
 
                 return false;
+            } catch (RefusedException $e) {
+                $this->setError(RefusedException::ofModel(refusal: $e->refusal));
+
+                return false;
             } catch (Exception $e) {
-                $this->setError(ErrorText::of($e));
+                $refusal = DocumentWords::refused($e);
+
+                if ($refusal === '') {
+                    Log::add('An order was not created; nothing of it was kept: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+                }
+
+                $this->setError($refusal !== '' ? $refusal : new FailedException(
+                    sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'),
+                    previous: $e,
+                    markup: ErrorText::of($e),
+                ));
 
                 return false;
             }
@@ -5197,17 +5239,22 @@ class OrderModel extends AlfaAdminModel
                 // than throwing. Without this the rest of phase B would run on
                 // an order that was never written.
                 //
-                // Its error may be a driver message (AdminModel::save() catches
-                // the exception and stores getMessage() verbatim), so it is
-                // logged where it is useful and replaced with a sentence the
-                // operator can act on.
+                // A refusal keeps its words. A failure (AlfaAdminModel::save()
+                // tells the two apart) is logged where it is useful and
+                // replaced with a sentence the operator can act on.
+                $stopped = $this->getError(null, false);
                 Log::add(
-                    'Order #' . $orderId . ': the order row was refused: ' . RefusedException::textOf($this->getError(null, false)),
+                    'Order #' . $orderId . ': the order row was refused: ' . RefusedException::markupOf($stopped),
                     Log::ERROR,
                     'com_alfa.orders',
                 );
 
-                $this->setError(Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'));
+                if ($stopped instanceof FailedException || RefusedException::textOf($stopped) === '') {
+                    $this->setError(new FailedException(
+                        sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'),
+                        previous: $stopped instanceof Throwable ? $stopped : null,
+                    ));
+                }
 
                 throw new RuntimeException(self::PHASE_B_REFUSED);
             }
@@ -5311,7 +5358,7 @@ class OrderModel extends AlfaAdminModel
                     'com_alfa.orders',
                 );
 
-                $this->setError(Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'));
+                $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), previous: $e));
             }
 
             return false;

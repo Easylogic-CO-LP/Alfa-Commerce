@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Administrator\Table\Traits\HasUniqueValuesTrait;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
@@ -23,6 +24,8 @@ use Joomla\Database\DatabaseInterface;
  */
 class CartruleTable extends Table
 {
+    use HasUniqueValuesTrait;
+
     /**
      * Indicates that columns fully support the NULL value in the database:
      * the rule's `code` MUST stay NULL for automatic rules (an empty string
@@ -50,7 +53,7 @@ class CartruleTable extends Table
     /**
      * Normalise the discount base before validation, and refuse a discount that takes more than the price: a value
      * below zero, or a percentage above 100 (the discount rules' own ceiling). A fixed amount is capped by the engine
-     * at what it is taken off.
+     * at what it is taken off. A coupon code another rule has is refused too.
      *
      * A line-item rule ALWAYS measures on its matching lines: the engine takes
      * that branch whatever `discount_base` says, so "Whole cart" is a choice
@@ -87,7 +90,9 @@ class CartruleTable extends Table
             return false;
         }
 
-        return true;
+        $code = self::couponCode($this->code ?? null);
+
+        return $code === null || $this->heldAlone(values: ['code' => $code], sentence: Text::sprintf('COM_ALFA_ERROR_CARTRULE_CODE_TAKEN', $code), pointer: '/code');
     }
 
     /**
@@ -101,12 +106,22 @@ class CartruleTable extends Table
      */
     public function store($updateNulls = true)
     {
-        if (isset($this->code) && trim((string) $this->code) === '') {
-            $this->code = null;
-        } elseif (isset($this->code)) {
-            $this->code = strtoupper(trim((string) $this->code));
-        }
+        $this->code = self::couponCode($this->code ?? null);
 
         return parent::store($updateNulls);
+    }
+
+    /**
+     * A coupon code as the row holds it: trimmed, in capitals; null for none.
+     *
+     * @param mixed $code The code as given.
+     *
+     * @since  3.0.0
+     */
+    private static function couponCode(mixed $code): ?string
+    {
+        $code = strtoupper(trim((string) $code));
+
+        return $code === '' ? null : $code;
     }
 }

@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\UnitBatch;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
@@ -324,10 +325,10 @@ class ItemsController extends ApiController
 
             $errors = array_map(RefusedException::textOf(...), \array_slice($writer->getErrors(), 0, 3));
 
-            throw new Save(implode("\n", $errors) . ' Nothing was saved.', 422);
+            throw $this->refusalOf(model: $writer) ?? new Save(implode("\n", $errors) . ' Nothing was saved.', 422);
         }
 
-        if (!$writer->save($valid)) {
+        if (!$this->attempt(work: static fn (): bool => (bool) $writer->save($valid), what: 'Product ' . $originalId . ' was not copied over REST')) {
             throw $this->refusalOf(model: $writer)
                 ?? new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', RefusedException::textOf($writer->getError(null, false))), 409);
         }
@@ -433,7 +434,8 @@ class ItemsController extends ApiController
     /**
      * The refusal a product's save was refused with, as the API answers it: one at a field, a SKU another product or
      * variant holds among them, the refusal itself, which execute() answers at its pointer; related links the product
-     * cannot take 422 led by their row; another write holding its rows 409 with Retry-After; null for any other.
+     * cannot take 422 led by their row; another write holding its rows 409 with Retry-After; a save that failed its own
+     * sentence, 500; null for any other.
      *
      * @param AdminItemModel $model The model that saved.
      * @param Throwable|null $previous The failure that led here.
@@ -445,6 +447,10 @@ class ItemsController extends ApiController
         foreach ($model->getErrors() as $error) {
             if ($error instanceof RefusedException) {
                 return new RefusedException(refusal: $error->refusal);
+            }
+
+            if ($error instanceof FailedException) {
+                return $this->failed(failure: $error, what: 'A product was not saved over REST', sentence: $error->sentence);
             }
 
             if ($error instanceof RelatedLinksRefusedException) {

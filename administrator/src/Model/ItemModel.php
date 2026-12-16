@@ -62,6 +62,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\BackorderPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
@@ -194,6 +195,12 @@ class ItemModel extends AlfaAdminModel
      * @since  2.0.0
      */
     protected string $alfaEntity = 'item';
+
+    /**
+     * @var string The save is one transaction: a row that cannot be stored leaves nothing of it.
+     * @since  3.0.0
+     */
+    protected string $alfaSaveFailed = 'COM_ALFA_ITEM_SAVE_ROLLED_BACK';
 
     /**
      * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
@@ -2388,7 +2395,7 @@ class ItemModel extends AlfaAdminModel
                 );
 
                 $write->warn(
-                    msg:  Text::sprintf('COM_ALFA_ITEM_SAVED_VARIANTS_NOT_CHANGED', ErrorText::of($combinationError)),
+                    msg:  Text::sprintf('COM_ALFA_ITEM_SAVED_VARIANTS_NOT_CHANGED', self::reasonOf(failure: $combinationError)),
                     type: 'error',
                 );
             }
@@ -2454,7 +2461,7 @@ class ItemModel extends AlfaAdminModel
                                 'COM_ALFA_ITEM_SAVED_STOCK_NOT_CHANGED',
                                 $this->inventoryRefusalMessage(error: $stockError),
                             ),
-                            default => Text::sprintf('COM_ALFA_ITEM_SAVED_STOCK_REFUSED', ErrorText::of($stockError)),
+                            default => Text::sprintf('COM_ALFA_ITEM_SAVED_STOCK_REFUSED', self::reasonOf(failure: $stockError)),
                         },
                         type: 'error',
                     );
@@ -2603,7 +2610,9 @@ class ItemModel extends AlfaAdminModel
                 category: 'com_alfa',
             );
 
-            return $this->refuseSave(messages: [Text::_('COM_ALFA_ITEM_SAVE_ROLLED_BACK')]);
+            $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ITEM_SAVE_ROLLED_BACK'), previous: $e));
+
+            return false;
         } finally {
             $itemLock->release(itemIds: $locked);
         }
@@ -4154,7 +4163,20 @@ class ItemModel extends AlfaAdminModel
             return htmlspecialchars(string: $error->operatorMessage(), flags: ENT_QUOTES, encoding: 'UTF-8');
         }
 
-        return ErrorText::of($error);
+        return self::reasonOf(failure: $error);
+    }
+
+    /**
+     * Why a part of a save was not done, for the sentence that says the rest was saved: the words of what refused it,
+     * or, for a failure of the database, that the log says why (the caller has written it there).
+     *
+     * @param Throwable $failure What stopped the part.
+     *
+     * @since  3.0.0
+     */
+    private static function reasonOf(Throwable $failure): string
+    {
+        return MysqlError::stopped($failure) ? Text::_('COM_ALFA_LOG_SAYS_WHY') : ErrorText::of($failure);
     }
 
     /**
@@ -4264,21 +4286,15 @@ class ItemModel extends AlfaAdminModel
      *
      * @param list<string> $messages The refusals.
      * @param string $pointer The field they refuse, as a JSON pointer into the write's body
-     *                        ({@see self::refuseField()}); '' for a failure that is no field's.
+     *                        ({@see self::refuseField()}).
      * @param bool $escaped Whether the refusals are written for a page, the names in them already escaped.
      *
      * @return bool Always false.
      *
      * @since  2.0.0
      */
-    private function refuseSave(array $messages, string $pointer = '', bool $escaped = false): bool
+    private function refuseSave(array $messages, string $pointer, bool $escaped = false): bool
     {
-        if ($pointer === '') {
-            $this->setError(error: implode(' ', $messages));
-
-            return false;
-        }
-
         return $this->refuseField(pointer: $pointer, sentence: implode(' ', $messages), escaped: $escaped);
     }
 

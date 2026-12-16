@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryCommands;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
@@ -132,10 +133,13 @@ final class ItemGraphWrite
             }
         } catch (RuntimeException $e) {
             Log::add('Product ' . $id . ' and its graph were not saved: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.catalog');
-            // Another write held the same rows: the request is to be sent again, as the product's own save says it.
-            $refused = [MysqlError::busy(error: $e)
-                ? new Refusal(code: 'busy', sentence: Text::_('COM_ALFA_ITEM_SAVE_BUSY'), status: Refusal::CONFLICT)
-                : new Refusal(code: 'refused', sentence: ErrorText::of($e), status: Refusal::CONFLICT)];
+            // Another write held the same rows: the request is to be sent again, as the product's own save says it. Any
+            // other failure of the database is said as the product's save says one, its reason in the log above.
+            $refused = [match (true) {
+                MysqlError::busy(error: $e) => new Refusal(code: 'busy', sentence: Text::_('COM_ALFA_ITEM_SAVE_BUSY'), status: Refusal::CONFLICT),
+                MysqlError::stopped($e) => new Refusal(code: 'failed', sentence: Text::_('COM_ALFA_ITEM_SAVE_ROLLED_BACK'), status: Refusal::FAILED),
+                default => new Refusal(code: 'refused', sentence: ErrorText::of($e), status: Refusal::CONFLICT),
+            }];
         } finally {
             if ($change !== null) {
                 $committed ? ProjectionManager::rebuildChanged(change: $change) : ProjectionManager::leaveChanged(change: $change);
@@ -353,7 +357,8 @@ final class ItemGraphWrite
 
     /**
      * The product's own refusals (the item save's), each a refusal of the request as a whole; a SKU in use, a save that
-     * met another write of the same rows and a refusal the save stated at a field keep their own place and status.
+     * met another write of the same rows and a refusal the save stated at a field keep their own place and status, and
+     * a save that failed is said in its own sentence (500).
      *
      * @return list<Refusal>
      *
@@ -366,6 +371,8 @@ final class ItemGraphWrite
         foreach ($this->model->getErrors() as $error) {
             if ($error instanceof ItemSaveBusyException || $error instanceof RefusedException) {
                 $refusals[] = $error->refusal;
+            } elseif ($error instanceof FailedException) {
+                $refusals[] = new Refusal(code: 'failed', sentence: $error->sentence, status: Refusal::FAILED);
             }
         }
 

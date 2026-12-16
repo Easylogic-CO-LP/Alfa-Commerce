@@ -44,6 +44,7 @@ use Exception;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\Model\BeforeDeleteEvent;
+use Joomla\CMS\Event\Model\BeforeSaveEvent;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -135,6 +136,13 @@ abstract class AlfaAdminModel extends AdminModel
     protected bool $alfaDeleteAsked = false;
 
     /**
+     * @var string What the REST API says of a save whose row could not be stored, as a language key: a model that saves
+     *             in one transaction of its own says that nothing of it was kept.
+     * @since  3.0.0
+     */
+    protected string $alfaSaveFailed = 'COM_ALFA_API_NOT_FINISHED';
+
+    /**
      * @var array|null The data Alfa's before-save gave, asked before the model's transaction or lock
      *                 ({@see self::alfaAskSave()}), so save() does not ask again. Cleared by save().
      * @since  2.1.4
@@ -158,6 +166,15 @@ abstract class AlfaAdminModel extends AdminModel
      * @since  2.1.4
      */
     private const AFTER_THE_COMMIT = 'onAlfaContentAfterTheCommit';
+
+    /**
+     * The name Joomla's before-save event is dispatched under while a record is stored: heard there, and asked under
+     * Joomla's name, so what its listeners answered or threw is known ({@see self::alfaStore()}).
+     *
+     * @var string
+     * @since  3.0.0
+     */
+    private const BEFORE_THE_STORE = 'onAlfaContentBeforeTheStore';
 
     /**
      * The commands of the record's list's Batch: a field of its Batch dialog => the method that runs it. None by
@@ -781,8 +798,8 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
-     * The table this model made last ({@see self::getTable()}): the one its save binds and checks, so a refusal the
-     * table states for one of its fields is the save's ({@see self::save()}).
+     * The first table this model made since its save began ({@see self::getTable()}): the one Joomla's save binds,
+     * checks and stores, so a refusal the table states for one of its fields is the save's ({@see self::alfaStore()}).
      *
      * @since  3.0.0
      */
@@ -790,7 +807,7 @@ abstract class AlfaAdminModel extends AdminModel
 
     /**
      * The model's table, kept: a refusal its check() states as a RefusedException at a field's JSON pointer is carried
-     * into the model's errors when the save fails ({@see self::save()}).
+     * into the model's errors when the save fails ({@see self::alfaStore()}).
      *
      * @param string $name The table name.
      * @param string $prefix The class prefix.
@@ -806,7 +823,7 @@ abstract class AlfaAdminModel extends AdminModel
         $table = parent::getTable($name, $prefix, $options);
 
         if ($table instanceof Table) {
-            $this->alfaTable = $table;
+            $this->alfaTable ??= $table;
         }
 
         return $table;
@@ -887,7 +904,7 @@ abstract class AlfaAdminModel extends AdminModel
         } catch (Throwable $e) {
             // An abortable phase rethrows a handler's exception; a refused save must still look
             // like a refused save to the controller, not like an error page.
-            $this->setError(ErrorText::of($e));
+            $this->alfaSaveStopped(thrown: $e);
 
             return false;
         }
@@ -947,15 +964,7 @@ abstract class AlfaAdminModel extends AdminModel
             return false;
         }
 
-        $result = $this->alfaAfterTheCommit(event: 'event_after_save', name: 'onContentAfterSave', call: fn (): bool => (bool) parent::save($data));
-
-        // A refusal the table's check() stated at a field (a RefusedException), which core's save keeps as its sentence
-        // alone: the model's error is the refusal, so the REST API answers it at the field.
-        $tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);
-
-        if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) {
-            $this->setError(RefusedException::ofModel(refusal: $tableRefusal->refusal));
-        }
+        $result = $this->alfaAfterTheCommit(event: 'event_after_save', name: 'onContentAfterSave', call: fn (): bool => $this->alfaStore(data: $data));
 
         if ($result) {
             SetupHelper::invalidateFor($this->alfaEntity);
@@ -994,6 +1003,132 @@ abstract class AlfaAdminModel extends AdminModel
         );
 
         return $result;
+    }
+
+    /**
+     * Joomla's save, its model error kept as what it was. Joomla keeps the text alone of whatever stopped a save: what
+     * the table's check() refused, what a plugin refused in onContentBeforeSave, and the message of anything thrown,
+     * the database's own included. The model's error is a refusal where the save was refused, so the REST API answers
+     * it at its field with its words, and a failure where the save failed ({@see self::alfaSaveFailure()}).
+     *
+     * onContentBeforeSave is heard where Joomla raises it, through a name of its own for the call, so what a listener
+     * throws is kept whole and a listener's refusal is told from what the store says after it.
+     *
+     * @param array $data The form data.
+     *
+     * @return bool True on success.
+     *
+     * @since  3.0.0
+     */
+    private function alfaStore(array $data): bool
+    {
+        $plugins = AlfaPluginHelper::get();
+        $name = $this->event_before_save;
+        $refused = false;
+        $thrown = null;
+        $ask = static function (BeforeSaveEvent $raised) use ($plugins, $name, &$refused, &$thrown): void {
+            try {
+                $refused = \in_array(false, $plugins->dispatch(new BeforeSaveEvent($name, $raised->getArguments()))->getArgument('result', []), true);
+            } catch (Throwable $e) {
+                $thrown = $e;
+            }
+
+            if ($refused || $thrown !== null) {
+                $raised->addResult(false);
+            }
+        };
+        $this->alfaTable = null;
+        $this->event_before_save = self::BEFORE_THE_STORE;
+        $plugins->listen(self::BEFORE_THE_STORE, $ask);
+
+        try {
+            $saved = (bool) parent::save($data);
+        } finally {
+            $plugins->forget(self::BEFORE_THE_STORE, $ask);
+            $this->event_before_save = $name;
+        }
+
+        $stated = $this->alfaTableError();
+
+        if ($saved || ($refused && !$stated instanceof RefusedException)) {
+            // Saved, or a plugin's refusal in the words it gave the table.
+            return $saved;
+        }
+
+        if ($stated instanceof RefusedException) {
+            // Stated at a field by the table's check() or by a plugin.
+            $this->setError(RefusedException::ofModel(refusal: $stated->refusal));
+        } elseif ($thrown !== null) {
+            $this->alfaSaveStopped(thrown: $thrown);
+        } else {
+            $this->setError($this->alfaSaveFailure(
+                failure: (string) $this->getError(),
+                what: 'Joomla\'s save stopped',
+                sentence: Text::_($this->alfaSaveFailed),
+            ));
+        }
+
+        return false;
+    }
+
+    /**
+     * What the table the save stored says stopped it: a refusal, a text, or false for nothing.
+     *
+     * @since  3.0.0
+     */
+    private function alfaTableError(): mixed
+    {
+        return $this->alfaTable?->getError(null, false) ?? false;
+    }
+
+    /**
+     * A listener asked before a save threw (onAlfaAdminValidate, onAlfaAdminBeforeSave, onContentBeforeSave): nothing
+     * is saved, and the model's error says which of the two it was. A refusal thrown as one ({@see RefusedException})
+     * stays a refusal at its field; anything else is the listener's failure, as it is before a delete
+     * ({@see self::alfaListenerThrew()}).
+     *
+     * @param Throwable $thrown What the listener threw.
+     *
+     * @since  3.0.0
+     */
+    private function alfaSaveStopped(Throwable $thrown): void
+    {
+        $this->setError($thrown instanceof RefusedException ? RefusedException::ofModel(refusal: $thrown->refusal) : $this->alfaSaveFailure(
+            failure: $thrown,
+            what: 'a listener asked before it failed',
+            sentence: Text::_('COM_ALFA_SAVE_LISTENER_FAILED'),
+        ));
+    }
+
+    /**
+     * The model's error for a save a failure stopped: the reason is written to the log, staff read it on the page and
+     * the REST API answers a plain sentence.
+     *
+     * @param Throwable|string $failure What failed, or the text Joomla kept of it.
+     * @param string $what What stopped, for the log.
+     * @param string $sentence What the REST API answers.
+     *
+     * @since  3.0.0
+     */
+    private function alfaSaveFailure(Throwable|string $failure, string $what, string $sentence): FailedException
+    {
+        $reason = ErrorText::of($failure);
+
+        try {
+            Log::add(
+                entry: ucfirst($this->alfaEntity) . ' not saved; ' . $what . ': ' . ($reason !== '' ? $reason : 'no reason was given'),
+                priority: Log::ERROR,
+                category: 'com_alfa',
+            );
+        } catch (Throwable) {
+            // An unwritable log changes nothing that happened.
+        }
+
+        return new FailedException(
+            sentence: $sentence,
+            previous: $failure instanceof Throwable ? $failure : null,
+            markup: $reason !== '' ? htmlspecialchars($reason, ENT_QUOTES, 'UTF-8') : null,
+        );
     }
 
     /**
@@ -1216,7 +1351,11 @@ abstract class AlfaAdminModel extends AdminModel
             // An unwritable log changes nothing that happened.
         }
 
-        return new FailedException(sentence: Text::_('COM_ALFA_DELETE_LISTENER_FAILED'), previous: $failure, markup: ErrorText::of($failure));
+        return new FailedException(
+            sentence: Text::_('COM_ALFA_DELETE_LISTENER_FAILED'),
+            previous: $failure,
+            markup: htmlspecialchars(ErrorText::of($failure), ENT_QUOTES, 'UTF-8'),
+        );
     }
 
     /**
@@ -1250,7 +1389,7 @@ abstract class AlfaAdminModel extends AdminModel
         try {
             self::alfaRaise(new AdminBeforeSaveEvent($context));
         } catch (Throwable $e) {
-            $this->setError(ErrorText::of($e));
+            $this->alfaSaveStopped(thrown: $e);
 
             return null;
         }
