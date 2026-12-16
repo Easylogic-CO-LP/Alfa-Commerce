@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Commerce - the multilingual boxes of the administrator's forms (MultilingualText, MultilingualTextarea): a box
  * left empty in another language shows faintly what a visitor of that language reads in its place, the default
  * language's text, as the storefront shows it. The field writes it as the box's placeholder; this keeps it live while

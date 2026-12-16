@@ -1,3 +1,10 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 /* Palette aliases: the module reads the storefront's tokens (--alfa-*), never a
    template's own variables, and declares each one once here. The fallbacks are the
    literals this module shipped with, so nothing changes where com_alfa's CSS is

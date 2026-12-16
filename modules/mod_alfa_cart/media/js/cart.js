@@ -1,3 +1,10 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 // Every cart module on the page is wired on its own: its button, its drawer, its re-reads.
 document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll('[data-mod-cart-outer]').forEach(setUpCart);

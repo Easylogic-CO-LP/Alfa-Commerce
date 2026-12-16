@@ -9,7 +9,10 @@
  * plain class, not inside :where(): the bell sits in Atum's toolbar, and its rules need
  * that weight to beat the template's.
  *
- * @package  Alfa Commerce
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @since  1.0.0
  */
 

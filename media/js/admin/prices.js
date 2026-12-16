@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Compact price-matrix editor: delegated row add/remove and the
  * price/adjust mode switch. Behavior binds to data-price-* attributes
  * (classes are styling-only); every handler requires an .prices

@@ -1,3 +1,10 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 /* Status badges                                                   */
 :where(.alfa-app) .badge-paid     { background: var(--success-bg-subtle, #d4edda); color: var(--success-text-emphasis, #155724); }
 :where(.alfa-app) .badge-unpaid   { background: var(--danger-bg-subtle, #f8d7da); color: var(--danger-text-emphasis, #721c24); }

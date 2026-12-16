@@ -8,6 +8,7 @@
  * prints it again in place. The page's stylesheet decides what a print shows; this script
  * builds nothing and changes nothing on the page.
  *
+ * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  */

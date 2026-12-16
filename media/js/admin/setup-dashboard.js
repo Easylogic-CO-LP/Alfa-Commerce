@@ -10,7 +10,10 @@
  * Tour buttons on the rows are NOT handled here: `.button-start-guidedtour` is the
  * core Guided Tours click contract (plg_system_guidedtours owns it).
  *
- * @package  Alfa Commerce
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @since  2.0.0
  */
 (function () {

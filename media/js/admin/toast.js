@@ -25,6 +25,9 @@
  * Any type can be forced to any duration by passing it explicitly.
  *
  * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @version    4.2.0
  * @since  1.0.0
  */
