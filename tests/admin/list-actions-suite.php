@@ -19,8 +19,8 @@
  *   [LA4] ★ the sweep: no view draws a delete, a check-in, a trash or a restore another way, or with Joomla's words, and
  *         no list draws Joomla's lock.
  *   [LA5] ★ in Chrome, on a list: the button waits for a tick; its popup has the question in the header, the count and
- *         what it says in the body, Cancel on the left and the red button on the right; Cancel and Escape post nothing,
- *         the red button posts the task and the ticked rows, once.
+ *         what it says in the body, Cancel on the left and the red button, with the bin, on the right; Cancel and
+ *         Escape post nothing, the red button posts the task and the ticked rows, once.
  *   [LA6] ★ in Chrome, on the orders: the press asks the server with the token and the ticked orders. Some can be
  *         deleted: the red button posts those alone. None: there is only Close. The server refuses or does not answer:
  *         the popup says so, and nothing is posted. A header is text, whatever is in it.
@@ -425,7 +425,7 @@ if (!$chrome) {
     $check('[LA5] ★ with no row ticked the button opens nothing', $seen['no tick'], true);
     $check('[LA5] ★ the popup asks in its header, says how many and that it cannot be undone, Cancel on the left, the red button on the right', $seen['popup'], [
         'header' => 'Delete the selected stock locations permanently?', 'marks' => 0, 'body' => ['Selected: ' . $seen['ticked'], $undone],
-        'buttons' => [['Cancel', false, ''], ['Delete', true, 'icon-delete']],
+        'buttons' => [['Cancel', false, ''], ['Delete', true, 'icon-trash']],
     ]);
     $check('[LA5] ★ Cancel and Escape close it and post nothing', [$seen['cancel'], $seen['escape']], [[true, []], [true, []]]);
     $check('[LA5] ★ the red button posts the task and the ticked rows, once', [$seen['ticked'] >= 2, $seen['red']], [true, [true, [['locations.delete', $seen['boxes'], (string) $seen['ticked']]]]]);
@@ -435,7 +435,7 @@ if (!$chrome) {
         1, ['index.php?option=com_alfa&task=orders.deleteCheck&format=json', 'POST', array_map(strval(...), $ids['orders']), '1'],
     ]);
     $check('[LA6] ★ its answer is the popup, a header\'s markup read as text', $seen['orders popup'], [
-        'header' => 'Delete <b>1</b> order?', 'marks' => 0, 'body' => ['The orders'], 'buttons' => [['Cancel', false, ''], ['Delete 1 order permanently', true, 'icon-delete']],
+        'header' => 'Delete <b>1</b> order?', 'marks' => 0, 'body' => ['The orders'], 'buttons' => [['Cancel', false, ''], ['Delete 1 order permanently', true, 'icon-trash']],
     ]);
     $check('[LA6] ★ the red button posts only the orders that can be deleted', $seen['orders red'], [true, [['orders.delete', [(string) $deletable], '1']]]);
     $closed = [['Close', false, '']];

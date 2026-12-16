@@ -47,7 +47,7 @@
     "media/js/admin/combinations.js": ["62afbcb1fb76dd6d0e527cedc8c03a153f7a43a7b2f8e03d97894b3a565388ea", "d1d64eb4e972b55126ee20bc3719abf777503b7ac7f6861eba334f8100aa9edc"],
     "media/js/admin/credit-refund-partial.js": ["2421a178226b76a0ba75b6108be1af49f728451b0896c19ba64e74ffb47ad1e7", "657f9edefddbd9deb989b7ea391592f9313f47271d7a748a563b10e5d1e1c032"],
     "media/js/admin/dashboard-follow.js": ["4d888ec23705e84f2a0011e97bccc47e62faba95af3254e0d7eadbf9803ecf29", "33a3b3999ea5fcbd2664b6b4b8a1200609f243bc0fc8e54a91ecf20e993c9464"],
-    "media/js/admin/delete-button.js": ["be6be066a65178c217b4e9c835f3c4c62d67fc559c4c0f333218f17e73434385", "09e95cec931404bbdf32f588e2e7cf14933e793a1d6717ee533fca7d5c2e0d63"],
+    "media/js/admin/delete-button.js": ["5fa1f8ea8a40f63fb688b91c8ff420a96f74546365a12c3d8b18bd70796c70ea", "dfb34767886d0b2738316219494831d18dd9aa4013c80c14882cb72e698a74b0"],
     "media/js/admin/dialogs.js": ["72a2f476fb7854097b479203dbe4f41ec008a96531b3d8c7a13125821adffc5f", "04030774e11d556d83f2c8f54d5c907c6dff8fc33c3ac7fccebeac69ada7628b"],
     "media/js/admin/discount-reach.js": ["519911ad01c4323de5e5fd1032b599290b6d9d39fe8c4f769d7ae1f1e085f5e7", "ed81f7cf9c9f1154c3bff7d02f3e1a91ecf69952d598111a8cbd1c3baeb764e3"],
     "media/js/admin/discount-trial.js": ["3d12b34b29bf94d37d57c61d4b9f4120b9a49efef7e40a816b1e85183def5af3", "0993878aa4142a125cd845d1f7cd396e7a41cce413e0fff7eee81638c981f788"],

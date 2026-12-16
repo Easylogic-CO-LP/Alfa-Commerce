@@ -25,7 +25,9 @@
     'use strict';
 
     const BUTTON = 'button[data-alfa-delete]';
-    const ICON = 'icon-delete';
+
+    // The red button's icon: the bin. A cross beside Cancel would read as a way to close the popup.
+    const ICON = 'icon-trash';
 
     // How long the check may take before the press is given up, in milliseconds.
     const CHECK_WAITS = 30000;
