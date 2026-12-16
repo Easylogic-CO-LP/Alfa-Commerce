@@ -204,7 +204,7 @@ const LEFT_IN_ENGLISH = [
             'spendOnOrder: the payments ledger refused the ', 'spendOnOrder: CustomerCreditLedger: ', 'spendOnOrder: the debit ',
         ],
         'CreditCalculator.php' => ['calculate', 'judged'],
-        'OrderopsController.php' => ['answerLinePreview: : a line was not previewed over REST'],
+        'OrderopsController.php' => ['answerLinePreview: : a line was not previewed over REST', 'writeStopped'],
         'DocumentIssuer.php' => [
             'issueDraft: DocumentIssuer: issue failed:', 'voidDocument: DocumentIssuer: void failed:', 'replace: DocumentIssuer: void and replace failed:', 'verifyReplacement',
             'voidDocument: put stock back when it was issued', 'voidDocument: ): the units may already be sold', 'guardQuantities: (this draft claims', 'guardQuantities: in total for that line)',

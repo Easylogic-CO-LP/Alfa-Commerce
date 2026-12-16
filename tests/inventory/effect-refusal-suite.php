@@ -2512,7 +2512,8 @@ try {
     $check(label: '[E17] a new line whose combination is removed inside the save\'s own transaction is refused, and the whole save rolls back, the removal with it', got: [
         $removed,
         $late['saved'],
-        str_starts_with($late['error'], Text::sprintf('COM_ALFA_ORDER_ITEM_INSERT_ERROR', 'Inventory: reserve refused and nothing was moved.')),
+        // The line had a number until the save was rolled back.
+        preg_match('~^' . str_replace('987654', '\d+', preg_quote(Text::sprintf('COM_ALFA_ORDER_ITEM_INSERT_ERROR', Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', 987654, $first)), '~')) . '$~', $late['error']) === 1,
         $orderFootprint(orderId: $orderId),
         (int) $scalar(sql: "SELECT COUNT(*) FROM `{$p}alfa_item_combinations` WHERE id = {$first}"),
     ], want: [true, false, true, $before, 1]);
@@ -3326,14 +3327,13 @@ try {
 
     // Either save still needs 2 from a record that holds 4 with 3 reserved.
     // The caller reads the refusal with its four figures: in the editor's
-    // own error around the service's text, or as the operator's sentence.
-    // The editor's own error must carry the service's words: were its
-    // wrapper missing from the loaded strings, the error and the expected
-    // text would both be the bare key, with no figure shown.
+    // own error around the operator's sentence, never around the service's
+    // text, which is the log's. The editor's own error must carry the
+    // sentence: were its wrapper missing from the loaded strings, the error
+    // and the expected text would both be the bare key, with no figure shown.
     $refusal = $floorRefusal(itemId: $product, combinationId: 0, locationId: $defaultLocation, onHand: 4.0, reserved: 3.0, wanted: 2.0);
     $carriesFigures = static fn (string $error, string $wrapper): string => (
-        ($error === Text::sprintf($wrapper, $refusal->getMessage()) && str_contains(haystack: $error, needle: $refusal->getMessage()))
-        || $error === $refusal->operatorMessage()
+        $error === Text::sprintf($wrapper, $refusal->operatorMessage()) && str_contains(haystack: $error, needle: $refusal->operatorMessage())
     ) ? 'the refusal with its four figures' : $error;
     $lineQuantityOf = static fn (int $lineId): int => (int) $scalar(sql: "SELECT quantity FROM `{$p}alfa_order_items` WHERE id = {$lineId}");
     $before = $orderFootprint(orderId: $orderId);
