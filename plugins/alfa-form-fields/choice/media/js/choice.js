@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * alfa-form-fields/choice: client-side glue.
  *
  * 1. Registers `choice` with document.formvalidator so Joomla's standard

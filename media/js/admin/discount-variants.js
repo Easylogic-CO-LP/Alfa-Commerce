@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Commerce - a discount rule's product lists (Products, Except: products).
  *
  * A row's variant cell lists what its product offers (the whole product, or one of its current variants), so when the

@@ -14,6 +14,7 @@
  * is $root contribute, and a value provider is handed that same $root, so a form
  * repeating a field in two sections (delivery / invoice) keeps two answers.
  *
+ * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  */

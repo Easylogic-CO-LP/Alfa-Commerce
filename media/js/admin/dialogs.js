@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Commerce - the administrator's own popup, in place of the browser's confirm(), alert() and prompt() and of
  * Joomla's plain one: every toolbar Delete asks in it too (delete-button.js). Joomla's dialog element (its header names
  * the question, once: the body never repeats it), the warning mark beside the words, then under a line Cancel on the

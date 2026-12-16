@@ -1,3 +1,10 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 /* Alfa's own tables (the cart lines), scoped to the component root: a template's
    tables on a page that loads this stylesheet keep the template's look. Below
    600 px each row stacks and each cell names its column from its data-label. */

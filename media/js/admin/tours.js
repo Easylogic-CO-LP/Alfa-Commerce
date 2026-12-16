@@ -20,7 +20,10 @@
  * submit listener writes before a page change), `data-shepherd-step-id`,
  * `.shepherd-target` and `.shepherd-footer`.
  *
- * @package  Alfa Commerce
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @since  2.0.0
  */
 (function () {

@@ -1,9 +1,12 @@
 /**
  * SEO Preview with AJAX - Simplified Version
  *
- * @package Alfa Commerce
+ * @package    Alfa Commerce
  * @subpackage Administrator
- * @version 4.0.0
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ * @version    4.0.0
  */
 
 (function(document, Joomla) {

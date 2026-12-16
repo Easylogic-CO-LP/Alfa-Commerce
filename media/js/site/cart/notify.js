@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * The back-in-stock request's window: the notify button (data-action="cart-notify", layout cart.notify) opens the
  * page's one window (data-stock-alert, layout cart.notify_dialog) as a modal dialog for the button's product or
  * variant; the form is sent over the cart's AJAX path (task cart.notify), with the page's token as the add to cart

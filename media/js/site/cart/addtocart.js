@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Add to cart: posts the buy form, then mounts the outcome card the server rendered
  * (the `cart.added` layout) and announces `alfaProductAdded`. This script builds no
  * markup: the card, its words and its close controls come from the layout; here it is
