@@ -60,7 +60,7 @@ trait HasFeaturedTasks
     private function changeFeatured(int $value): void
     {
         $this->answerTask(
-            run: static fn (AlfaAdminModel $model, array $ids): bool => method_exists($model, 'featured') && $model->featured(pks: $ids, value: $value),
+            run: static fn (AlfaAdminModel $model, array $ids): bool => method_exists($model, 'featured') && $model->featured($ids, $value),
             done: static fn (AlfaAdminModel $model, array $ids): array => array_keys($model->listValues(ids: $ids, column: 'featured'), $value, true),
             counted: $this->text_prefix . ($value === 1 ? '_N_ITEMS_FEATURED' : '_N_ITEMS_UNFEATURED'),
         );
