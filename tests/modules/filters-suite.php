@@ -61,6 +61,9 @@
  *   [FS13] a value chosen in a group drawn as a dropdown has a button that takes it out, named with the value: it is a
  *         line high, so its cross is drawn whole, under Joomla's own stylesheet of the dropdown and Cassiopeia's.
  *         Measured where Chrome is (tests/harness/HeadlessChrome.php).
+ *   [FS14] the category list, drawn by the module's own layout: with Show the number of products on No the tree holds
+ *         no counts, so a category shows its name alone and PHP raises no warning; with counts, the number is the one
+ *         of the Options' choice, with the subcategories' products or without.
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case,
@@ -102,6 +105,7 @@ namespace {
     }
 
     require_once $docroot . '/libraries/vendor/autoload.php';
+    define('JPATH_SITE', $docroot);
 
     $module = rtrim((string) ($options['module'] ?? ''), '/');
 
@@ -732,6 +736,31 @@ namespace {
         is_same('[FS13] ★ the button that takes a chosen value out is named with it, has no words and is a line high', $buttons, array_fill_keys(array_keys($sheets), [['Remove: Red', '', true]]));
     }
 
+    // [FS14] the category list, with its products counted and not.
+    $categories = static function (bool $counted, int $subcategories): array {
+        $one = static fn (int $id, string $name, array $counts, array $children = []): object => (object) (['id' => $id, 'name' => $name, 'children' => $children]
+            + ($counted ? array_combine(['product_count', 'direct_product_count'], $counts) : []));
+        \Joomla\CMS\Component\ComponentHelper::$alfa = ['include_subcategories' => $subcategories];
+        $alfa_filters = ['category' => [$one(5, 'Tops', [12, 4], [$one(6, 'Shirts', [8, 8])])]];
+        $groupSettings = ['icon' => 'none', 'turn' => false, 'search' => 0, 'length' => 0, 'lengths' => []];
+        $afSectionKeys = ['category'];
+        $moduleId = 7;
+        $raised = [];
+        set_error_handler(static function (int $level, string $message) use (&$raised): bool {
+            $raised[] = $message;
+
+            return true;
+        });
+        ob_start();
+        require filters_path('tmpl/default_filters.php');
+        preg_match_all('~<label class="af-label"[^>]*>(.*?)</label>~s', (string) ob_get_clean(), $labels);
+        restore_error_handler();
+
+        return [array_map(static fn (string $label): string => trim(strip_tags($label)), $labels[1]), $raised];
+    };
+    is_same('[FS14] ★ Show the number of products on No: a category is drawn with its name alone, and PHP raises no warning', [$categories(false, 1), $categories(false, 0)], array_fill(0, 2, [['Tops', 'Shirts'], []]));
+    is_same('[FS14] with counts, a category\'s number is with its subcategories\' products or without, as the Options say', [$categories(true, 1), $categories(true, 0)], [[['Tops (12)', 'Shirts (8)'], []], [['Tops (4)', 'Shirts (8)'], []]]);
+
     [$passed, $failed] = tally();
     echo ($failed > 0 ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
 
@@ -778,6 +807,16 @@ namespace Joomla\CMS {
         public static function getApplication(): object
         {
             return new class () {
+                public function getLanguage(): object
+                {
+                    return new class () {
+                        public function load(string $extension = 'joomla', string $basePath = ''): bool
+                        {
+                            return true;
+                        }
+                    };
+                }
+
                 public function bootComponent(string $component): object
                 {
                     return new class () {
@@ -824,6 +863,17 @@ namespace Joomla\CMS\Language {
         public static function sprintf(string $key, string ...$figures): string
         {
             return $key . '(' . implode(',', $figures) . ')';
+        }
+    }
+}
+
+namespace Joomla\CMS\Helper {
+    /** Where a module's layout is: no template has one of its own here. */
+    final class ModuleHelper
+    {
+        public static function getLayoutPath(string $module, string $layout = 'default'): string
+        {
+            return filters_path('tmpl/' . $layout . '.php');
         }
     }
 }

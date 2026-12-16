@@ -92,7 +92,8 @@ $renderCategories = function (array $categories, array $activeCategories, int $d
         $inputId = 'af-' . $moduleId . '-cat-' . $catId;
         $checked = in_array($catId, $activeCategories) ? 'checked' : '';
         $hasChildren = !empty($category->children);
-        $product_count = $includeSubcategories ? $category->product_count : $category->direct_product_count;
+        // The categories hold no counts when the module does not show the number of products.
+        $product_count = $includeSubcategories ? ($category->product_count ?? 0) : ($category->direct_product_count ?? 0);
 
         $liClasses = 'af-item af-item-' . $index . ' depth-' . $depth;
         if ($hasChildren) {
