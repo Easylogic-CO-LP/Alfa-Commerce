@@ -15,8 +15,8 @@
  *   [LA2] ★ no two buttons of a list share a word or an icon, in English and in Greek.
  *   [LA3] ★ every Delete of the lists and of the order's and the cart's windows: what its popup asks and says, the red
  *         button's word, how many are selected for a list alone. No question stands in the body, and what cannot be undone
- *         is said once. The products' says that the files of their images stay on the server while Complete Media
- *         Deletion is off.
+ *         is said once. The products' says that the files of their images go with them while Complete Media Deletion
+ *         is on, and that they stay on the server while it is off.
  *   [LA4] ★ the sweep: no view draws a delete, a check-in, a trash or a restore another way, or with Joomla's words, and
  *         no list draws Joomla's lock.
  *   [LA5] ★ in Chrome, on a list: the button waits for a tick; its popup has the question in the header, the count and
@@ -46,8 +46,9 @@
  *   [LA9] every table of the shop holds the rows it held, and no statement of the run named one.
  *
  * The screens are whole pages of the administrator on a run of its own tables, with two records of the run's own in
- * every list (harness AdminPages, ScreenRows, IsolatedRun), dropped with it. Which orders the server lets be deleted is
- * tests/orders/order-delete-check-suite.php's.
+ * every list (harness AdminPages, ScreenRows, IsolatedRun), dropped with it. The component's options are those of a new
+ * installation, never the shop's, and an arm that follows one gives it itself. Which orders the server lets be deleted
+ * is tests/orders/order-delete-check-suite.php's.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/list-actions-suite.php
  *
@@ -90,6 +91,7 @@ use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Model\LabelModel;
 use Alfa\Component\Alfa\Administrator\Service\ListUnlock;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Administrator\Table\LabelTable;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
@@ -171,6 +173,13 @@ $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 $shop = (string) IsolatedRun::site();
 $before = BackgroundTables::census(db: $oracle, prefix: $shop);
+/** The component's options on the run: a new installation's with these over them, and the run's own folders. */
+$options = static function (array $own) use ($db): void {
+    $db->setQuery('UPDATE `#__extensions` SET params = ' . $db->quote(json_encode([
+        'media_save_location' => IsolatedRun::uploadFolder(), 'downloads_storage_path' => IsolatedRun::downloadStore(),
+    ] + $own + ComponentOptions::defaults(), JSON_THROW_ON_ERROR)) . " WHERE type = 'component' AND element = 'com_alfa'")->execute();
+};
+$options(['media_full_deletion' => 1]);
 $db->setQuery("UPDATE `#__extensions` SET enabled = 1 WHERE (folder = 'api-authentication' AND element = 'token') OR (folder IN ('user', 'webservices') AND element IN ('token', 'alfa'))")->execute();
 
 $app = $container->get(AdministratorApplication::class);
@@ -335,13 +344,17 @@ $check('[LA3] ★ the orders\' Delete asks the server first', $popups['orders.de
     'unanswered' => 'The server did not say which of the selected records can be deleted. Try again.',
 ]);
 
-// The pages are made again with the setting off, on the run's own copy of the options.
-$db->setQuery("UPDATE `#__extensions` SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_full_deletion', '0') WHERE type = 'component' AND element = 'com_alfa'")->execute();
+// The products' trash with Complete Media Deletion on, as every page above, and made again with it off.
+$options(['media_full_deletion' => 0]);
 $kept = $pages->make(queries: ['items trash' => $queries['items trash']], language: 'en-GB')['items trash'];
-$db->setQuery("UPDATE `#__extensions` SET params = JSON_REMOVE(params, '$.media_full_deletion') WHERE type = 'component' AND element = 'com_alfa'")->execute();
-$check('[LA3] ★ the products\' popup with Complete Media Deletion off: the files of their images stay on the server', $buttonsOf($kept['file'])['items.delete']['popup']['says'] ?? null, [
+$options(['media_full_deletion' => 1]);
+$check('[LA3] ★ the products\' popup: with Complete Media Deletion on the files of their images go with them, with it off they stay on the server', [
+    $popups['items.delete']['popup']['says'] ?? null, $buttonsOf($kept['file'])['items.delete']['popup']['says'] ?? null,
+], [[
+    'Their variants, prices, texts, images and files go with them, and the carts that hold them lose them. A product that was sold on an order is not deleted: it is archived.', $undone,
+], [
     'Their variants, prices, texts and downloadable files go with them, and the carts that hold them lose them. The files of their images stay on the server. A product that was sold on an order is not deleted: it is archived.', $undone,
-]);
+]]);
 
 // [LA4]
 $component = JPATH_ADMINISTRATOR . '/components/com_alfa';
