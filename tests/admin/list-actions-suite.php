@@ -1,0 +1,604 @@
+<?php
+
+/**
+ * A LIST'S BUTTONS SAY WHAT EACH ONE DOES, AND EVERY DELETE ASKS IN ALFA'S OWN POPUP.
+ *
+ * The trash of the orders showed two buttons called Restore in Greek, both with a tick: one brought the orders back, the
+ * other released their edit locks (Joomla's Check-in, the same word in its Greek pack). Empty Trash deleted the ticked
+ * rows, not the trash, and asked in Joomla's plain dialog. Now the words and the icons are Alfa's (Toolbar\ListActions,
+ * Button\RowLock), and the one delete button asks in the administrator's own popup (Toolbar\DeleteButton,
+ * delete-button.js).
+ *
+ *   [LA1] ★ the 17 lists that lock their records, with and without the trash shown: Move to trash, Restore from the trash
+ *         (orders), Unlock and Delete Permanently, each with its icon, its task and its wait for a ticked row; no list
+ *         offers Delete Permanently outside the trash, nor Move to trash in it.
+ *   [LA2] ★ no two buttons of a list share a word or an icon, in English and in Greek.
+ *   [LA3] ★ every Delete of the lists and of the order's and the cart's windows: what its popup asks and says, the red
+ *         button's word, how many are selected for a list alone. No question stands in the body, and what cannot be undone
+ *         is said once.
+ *   [LA4] ★ the sweep: no view draws a delete, a check-in, a trash or a restore another way, or with Joomla's words, and
+ *         no list draws Joomla's lock.
+ *   [LA5] ★ in Chrome, on a list: the button waits for a tick; its popup has the question in the header, the count and
+ *         what it says in the body, Cancel on the left and the red button on the right; Cancel and Escape post nothing,
+ *         the red button posts the task and the ticked rows, once.
+ *   [LA6] ★ in Chrome, on the orders: the press asks the server with the token and the ticked orders. Some can be
+ *         deleted: the red button posts those alone. None: there is only Close. The server refuses or does not answer:
+ *         the popup says so, and nothing is posted. A header is text, whatever is in it.
+ *   [LA7] ★ the lock of a row: Unlock for who may release it, Locked for who may not, with who has it open and since
+ *         when, the name as text.
+ *   [LA8] ★ what is said after: Unlock says unlocked, and why not in words of its own; the orders speak of orders, and one
+ *         restored is not said to be published. No count leaves a language key on the page.
+ *   [LA9] every table of the shop holds the rows it held, and no statement of the run named one.
+ *
+ * The screens are whole pages of the administrator on a run of its own tables, with two records of the run's own in
+ * every list (harness AdminPages, ScreenRows, IsolatedRun), dropped with it. Which orders the server lets be deleted is
+ * tests/orders/order-delete-check-suite.php's.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/admin/list-actions-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+define('JPATH_BASE', getcwd() . '/administrator');
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+if (!is_file(JPATH_BASE . '/includes/defines.php')) {
+    echo "skipped: no Joomla here, run it from a docroot\n";
+    exit(2);
+}
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+$harness = \dirname(__DIR__) . '/harness/';
+
+foreach (['IsolatedRun', 'BackgroundTables', 'Languages', 'ApiCall', 'AdminPages', 'HeadlessChrome', 'OwnShop', 'ScreenRows', 'SiteTemplate', 'SourceFile'] as $part) {
+    require_once $harness . $part . '.php';
+}
+
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
+use Alfa\Component\Alfa\Administrator\Controller\LabelsController;
+use Alfa\Component\Alfa\Administrator\Controller\OrdersController;
+use Joomla\CMS\Application\AdministratorApplication;
+use Joomla\CMS\Factory;
+use Joomla\CMS\HTML\HTMLHelper;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\Input\Input;
+use Joomla\Session\SessionInterface;
+
+/** The lists whose records are locked while somebody edits them, each with a trash of its own. */
+const LOCKING = ['cartrules', 'categories', 'currencies', 'discounts', 'formfieldgroups', 'formfields', 'itemfields', 'items', 'labels', 'manufacturers', 'orders', 'orderstatuses',
+    'pagesections', 'payments', 'places', 'shipments', 'taxes'];
+
+/** Every Delete: its task, the question, and the key of what the popup says besides that it cannot be undone. */
+const DELETES = [
+    'cartrules.delete' => ['Delete the selected cart rules permanently?', 'COM_ALFA_DELETE_SAYS_CARTRULES'],
+    'categories.delete' => ['Delete the selected categories permanently?', 'COM_ALFA_DELETE_SAYS_CATEGORIES'],
+    'currencies.delete' => ['Delete the selected currencies permanently?', 'COM_ALFA_DELETE_SAYS_CURRENCIES'],
+    'discounts.delete' => ['Delete the selected discounts permanently?', 'COM_ALFA_DELETE_SAYS_DISCOUNTS'],
+    'formfieldgroups.delete' => ['Delete the selected field groups permanently?', 'COM_ALFA_FORMFIELDGROUP_DELETE_CONFIRM'],
+    'formfields.delete' => ['Delete the selected form fields permanently?', 'COM_ALFA_FORMFIELD_DELETE_CONFIRM'],
+    'itemfields.delete' => ['Delete the selected fields permanently?', 'COM_ALFA_ITEMFIELD_DELETE_CONFIRM'],
+    'items.delete' => ['Delete the selected products permanently?', 'COM_ALFA_DELETE_SAYS_ITEMS'],
+    'labels.delete' => ['Delete the selected labels permanently?', 'COM_ALFA_DELETE_SAYS_LABELS'],
+    'manufacturers.delete' => ['Delete the selected manufacturers permanently?', 'COM_ALFA_DELETE_SAYS_MANUFACTURERS'],
+    'orderstatuses.delete' => ['Delete the selected order statuses permanently?', ''],
+    'pagesections.delete' => ['Delete the selected sections permanently?', 'COM_ALFA_DELETE_SAYS_PAGESECTIONS'],
+    'payments.delete' => ['Delete the selected payment methods permanently?', ''],
+    'places.delete' => ['Delete the selected countries and regions permanently?', 'COM_ALFA_DELETE_SAYS_PLACES'],
+    'shipments.delete' => ['Delete the selected shipping methods permanently?', ''],
+    'taxes.delete' => ['Delete the selected taxes permanently?', 'COM_ALFA_DELETE_SAYS_TAXES'],
+    'documentseries.delete' => ['Delete the selected document series permanently?', ''],
+    'documenttypes.delete' => ['Delete the selected document types permanently?', ''],
+    'locations.delete' => ['Delete the selected stock locations permanently?', ''],
+    'outbound.delete' => ['Delete the selected entries permanently?', 'COM_ALFA_TASKS_DELETE_CONFIRM'],
+    'stockalerts.delete' => ['Delete the selected requests permanently?', 'COM_ALFA_DELETE_SAYS_STOCKALERTS'],
+    'tasks.delete' => ['Delete the selected entries permanently?', 'COM_ALFA_TASKS_DELETE_CONFIRM'],
+    'webhooks.delete' => ['Delete the selected webhooks permanently?', 'COM_ALFA_DELETE_SAYS_WEBHOOKS'],
+    'order.deletePayment' => ['Delete this payment permanently?', ''],
+    'order.deleteShipment' => ['Delete this shipment permanently?', 'COM_ALFA_DELETE_SAYS_SHIPMENT'],
+    'order.deleteOrderItem' => ['Delete this product from the order?', 'COM_ALFA_DELETE_SAYS_ORDER_ITEM'],
+    'cart.removeLine' => ['Delete this product from the cart?', ''],
+];
+
+$pass = 0;
+$fail = 0;
+$unmeasured = [];
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+        echo "  ok    {$label}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+        . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+};
+
+echo "A list's buttons say what each one does, and every delete asks in Alfa's own popup\n", str_repeat('=', 70), "\n";
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$run = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zactions', settings: []);
+$run->heldOrders();
+$run->shopTables(['menu', 'menu_types', 'modules', 'modules_menu']);
+$run->siteTables();
+$db = $run->db;
+$p = $db->getPrefix();
+$oracle = BackgroundTables::second();
+$shop = (string) IsolatedRun::site();
+$before = BackgroundTables::census(db: $oracle, prefix: $shop);
+$db->setQuery("UPDATE `#__extensions` SET enabled = 1 WHERE (folder = 'api-authentication' AND element = 'token') OR (folder IN ('user', 'webservices') AND element IN ('token', 'alfa'))")->execute();
+
+$app = $container->get(AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->createExtensionNamespaceMap();
+$app->loadDocument();
+SiteTemplate::pin($app, $db);
+
+$api = ApiCall::open($db, (string) $app->get('secret'));
+$ids = ScreenRows::fill(db: $db, post: static function (string $resource, array $body) use ($api): int {
+    $answer = $api->request('POST', 'v1/alfa/' . $resource, $body);
+
+    if ($answer['status'] !== 201) {
+        throw new RuntimeException('The run\'s own record was refused: ' . $resource . ' ' . $answer['status'] . ' ' . substr($answer['body'], 0, 400));
+    }
+
+    return (int) ($answer['json']['data']['id'] ?? 0);
+});
+$db->setQuery('UPDATE `#__alfa_orders` SET state = -2')->execute();
+
+// The pages: the 17 lists with and without the trash shown, the lists that have none, and the windows with a Delete.
+$alfa = 'option=com_alfa&view=';
+$queries = [];
+
+foreach (LOCKING as $list) {
+    $queries[$list] = $alfa . $list . ($list === 'orders' ? '&filter[show_trashed]=0' : '&filter[state]=');
+    $queries[$list . ' trash'] = $alfa . $list . ($list === 'orders' ? '&filter[show_trashed]=1' : '&filter[state]=-2');
+}
+
+foreach (['documentseries', 'documenttypes', 'locations', 'outbound', 'stockalerts', 'tasks', 'webhooks'] as $list) {
+    $queries[$list] = $alfa . $list;
+}
+
+$order = $ids['orders'][0];
+$queries['the payment window'] = $alfa . 'order&tmpl=component&layout=edit_payment&id=' . $ids['order_payments'][0] . '&id_order=' . $order;
+$queries['the shipment window'] = $alfa . 'order&tmpl=component&layout=edit_shipment&id=' . $ids['order_shipments'][0] . '&id_order=' . $order;
+$queries['the order product window'] = $alfa . 'order&tmpl=component&layout=edit_order_item&id=' . $ids['lines'][0] . '&id_order=' . $order;
+$queries['the cart product window'] = $alfa . 'cart&tmpl=component&layout=builder_line&cart_id=' . $ids['carts'][0] . '&line_id=' . $ids['cart_items'][0];
+
+/**
+ * The buttons of a page's toolbar, by the task each posts: its word, its icon, whether it waits for a ticked row, and
+ * what a Delete's popup says.
+ */
+$buttonsOf = static function (string $address): array {
+    $page = new DOMDocument();
+    $page->loadHTML((string) file_get_contents($address), LIBXML_NOERROR);
+    $found = [];
+
+    foreach ($page->getElementsByTagName('joomla-toolbar-button') as $element) {
+        $button = $element->getElementsByTagName('button')->item(0);
+
+        if (!$button instanceof DOMElement) {
+            continue;
+        }
+
+        $popup = json_decode($button->getAttribute('data-alfa-delete'), true);
+        $task = $element->getAttribute('task') ?: (string) ($popup['task'] ?? '');
+
+        if ($task === '') {
+            continue;
+        }
+
+        $icon = $button->getElementsByTagName('span')->item(0);
+        $found[$task] = [
+            'word' => trim($button->textContent),
+            'icon' => $icon instanceof DOMElement ? $icon->getAttribute('class') : '',
+            'waits' => $element->hasAttribute('list-selection'),
+            'red' => str_contains($button->getAttribute('class'), 'btn-danger'),
+            'popup' => $popup,
+        ];
+    }
+
+    return $found;
+};
+
+$pages = AdminPages::serve(userId: $api->userId);
+$languages = array_values(array_filter(['en-GB', 'el-GR'], static fn (string $tag): bool => $tag === 'en-GB' || Languages::packInstalled($tag)));
+$drawn = [];
+$broken = [];
+
+foreach ($languages as $language) {
+    foreach ($pages->make(queries: $language === 'en-GB' ? $queries : array_filter($queries, static fn (string $name): bool => \in_array(strtok($name, ' '), LOCKING, true), ARRAY_FILTER_USE_KEY), language: $language) as $name => $page) {
+        $page['problem'] === '' || $broken[] = $language . ' ' . $name . ': ' . $page['problem'];
+        $drawn[$language][$name] = ['address' => $page['address'], 'buttons' => $buttonsOf($page['address'])];
+    }
+}
+
+$check('every page is drawn', $broken, []);
+
+// [LA1]
+$wrong = [];
+
+foreach (LOCKING as $list) {
+    $plain = $drawn['en-GB'][$list]['buttons'];
+    $trash = $drawn['en-GB'][$list . ' trash']['buttons'];
+    $as = static fn (?array $button): ?array => $button === null ? null : [$button['word'], $button['icon'], $button['waits'], $button['red']];
+    $got = [
+        $as($plain[$list . '.trash'] ?? null), $as($plain[$list . '.checkin'] ?? null), $as($plain[$list . '.delete'] ?? null),
+        $as($trash[$list . '.trash'] ?? null), $as($trash[$list . '.checkin'] ?? null), $as($trash[$list . '.delete'] ?? null),
+        $list === 'orders' ? $as($trash['orders.publish'] ?? null) : null,
+    ];
+    $unlock = ['Unlock', 'fas fa-lock-open', true, false];
+    $want = [
+        ['Move to trash', 'icon-trash', true, false], $unlock, null, null, $unlock, ['Delete Permanently', 'icon-delete', true, true],
+        $list === 'orders' ? ['Restore from the trash', 'fas fa-trash-arrow-up', true, false] : null,
+    ];
+    $got === $want || $wrong[$list] = $got;
+}
+
+$check('[LA1] ★ the 17 lists: Move to trash, Unlock, Delete Permanently in the trash alone, and the orders\' Restore from the trash, each with its icon', $wrong, []);
+
+// [LA2]
+$shared = [];
+
+foreach ($drawn as $language => $screens) {
+    foreach ($screens as $name => $screen) {
+        foreach (['word', 'icon'] as $what) {
+            $twice = array_keys(array_filter(array_count_values(array_column($screen['buttons'], $what)), static fn (int $times): bool => $times > 1));
+            $twice === [] || $shared[] = $language . ' ' . $name . ': ' . implode(', ', $twice);
+        }
+    }
+}
+
+$check('[LA2] ★ no two buttons of a list share a word or an icon (' . implode(' and ', $languages) . ')', $shared, []);
+
+// [LA3]
+$popups = [];
+
+foreach ($drawn['en-GB'] as $screen) {
+    foreach ($screen['buttons'] as $task => $button) {
+        $button['popup'] === null || $popups[$task] = $button;
+    }
+}
+
+$wrong = [];
+$undone = 'This cannot be undone.';
+
+foreach (DELETES as $task => [$asks, $says]) {
+    $ofList = !str_starts_with($task, 'order.') && !str_starts_with($task, 'cart.');
+    $word = \in_array(strtok($task, '.'), LOCKING, true) ? 'Delete Permanently' : 'Delete';
+    $want = ['task' => $task, 'title' => $asks, 'says' => $says === '' ? [$undone] : [Text::_($says), $undone], 'count' => $ofList ? 'Selected: %d' : '', 'confirm' => $word];
+    $got = $popups[$task]['popup'] ?? null;
+    $got === $want && $popups[$task]['waits'] === $ofList && $popups[$task]['word'] === $word || $wrong[$task] = $got;
+}
+
+$check('[LA3] ★ every Delete asks its question and says what goes or stays (' . \count(DELETES) . ')', [$wrong, array_values(array_diff(array_keys($popups), array_keys(DELETES)))], [[], ['orders.delete']]);
+$sentences = array_filter(array_map(static fn (array $delete): string => $delete[1] === '' ? '' : Text::_($delete[1]), DELETES));
+$check('[LA3] ★ what a popup says is a sentence of its own: no question, not the end of every popup, no language key',
+    array_keys(array_filter($sentences, static fn (string $says): bool => preg_match('/\?|undone|COM_ALFA/', $says) === 1)), []);
+$check('[LA3] ★ the orders\' Delete asks the server first', $popups['orders.delete']['popup'] ?? null, [
+    'task' => 'orders.delete', 'check' => 'index.php?option=com_alfa&task=orders.deleteCheck&format=json', 'title' => 'Nothing was deleted',
+    'unanswered' => 'The server did not say which of the selected records can be deleted. Try again.',
+]);
+
+// [LA4]
+$component = JPATH_ADMINISTRATOR . '/components/com_alfa';
+$own = ['src/Toolbar/DeleteButton.php', 'src/Toolbar/ListActions.php', 'src/Button/RowLock.php'];
+$elsewhere = [];
+
+foreach (['src', 'tmpl', 'layouts'] as $folder) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($component . '/' . $folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+        $path = substr((string) $file, \strlen($component) + 1);
+
+        if (!str_ends_with($path, '.php') || \in_array($path, $own, true)) {
+            continue;
+        }
+
+        preg_match_all('/JTOOLBAR_(?:CHECKIN|UNTRASH|EMPTY_TRASH|TRASH)\b|jgrid\.checkedout|ToolbarHelper::(?:deleteList|trash|checkin)\(|\$(?:toolbar|childBar|bar|this->toolbar)->(?:delete|trash|checkin)\(/', SourceFile::code((string) $file), $found);
+
+        foreach ($found[0] as $call) {
+            $elsewhere[] = $path . ': ' . $call;
+        }
+    }
+}
+
+$check('[LA4] ★ no view draws a delete, a check-in, a trash or a lock another way, or with Joomla\'s words', $elsewhere, []);
+
+// [LA5] [LA6]
+$chrome = HeadlessChrome::binary() !== '';
+$deletable = $ids['orders'][1];
+$answer = static fn (array $deletable): array => ['success' => true, 'message' => null, 'messages' => null, 'data' => [
+    'deletable' => $deletable, 'title' => 'Delete <b>1</b> order?', 'confirm' => $deletable === [] ? '' : 'Delete 1 order permanently', 'html' => '<p>The <b>orders</b></p>',
+]];
+$seen = !$chrome ? null : HeadlessChrome::session('<p>list actions</p>', static function (HeadlessChromeTab $tab) use ($drawn, $answer, $deletable): array {
+    $until = static function (string $condition) use ($tab): bool {
+        for ($try = 0; $try < 160; $try++) {
+            if ($tab->evaluate($condition) === true) {
+                return true;
+            }
+
+            $tab->wait(25);
+        }
+
+        return false;
+    };
+    // The page opened anew, its posts kept instead of sent, its requests answered by the suite.
+    $open = static function (string $name) use ($tab, $until, $drawn): bool {
+        $tab->evaluate('window.before = true');
+        $tab->call('Page.navigate', ['url' => $drawn['en-GB'][$name]['address']]);
+        $ready = $until('window.before !== true && document.readyState === "complete" && customElements.get("joomla-dialog") !== undefined');
+        $tab->evaluate('window.posts = []; window.asked = [];'
+            . 'document.addEventListener("submit", (event) => { event.preventDefault(); const sent = new FormData(event.target); window.posts.push([sent.get("task"), sent.getAll("cid[]"), sent.get("boxchecked")]); }, true);');
+
+        return $ready;
+    };
+    $tick = static fn (string $which): mixed => $tab->evaluate('document.querySelectorAll("input[name=\'cid[]\']").forEach((box) => { if (' . $which . ') { box.click(); } })');
+    $press = static fn (): mixed => $tab->evaluate('document.querySelector("#toolbar-delete button").click()');
+    $popup = 'document.querySelector("joomla-dialog[open], joomla-dialog dialog[open]")?.closest("joomla-dialog")';
+    /** The popup as the reader has it: its header, its body's paragraphs, its buttons from left to right. */
+    $read = static function () use ($tab, $until, $popup): mixed {
+        if (!$until($popup . ' !== undefined && ' . $popup . ' !== null')) {
+            return null;
+        }
+
+        return $tab->evaluate('(() => { const box = ' . $popup . '; const buttons = [...box.querySelectorAll(".btn-toolbar button")].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);'
+            . ' return { header: box.querySelector(".joomla-dialog-header").textContent.trim(), marks: box.querySelectorAll(".joomla-dialog-header b").length,'
+            . ' body: [...box.querySelectorAll(".joomla-dialog-body p")].map((part) => part.textContent.trim()),'
+            . ' buttons: buttons.map((button) => [button.textContent.trim(), button.classList.contains("btn-danger"), button.querySelector("span")?.className || ""]) }; })()');
+    };
+    $click = static function (bool $red) use ($tab, $until, $popup): bool {
+        $tab->evaluate($popup . '.querySelector(".btn-toolbar ' . ($red ? '.btn-danger' : 'button:not(.btn-danger)') . '").click()');
+
+        return $until('document.querySelector("joomla-dialog") === null');
+    };
+    $posts = static fn (): mixed => $tab->evaluate('window.posts');
+    $answers = static fn (string $script): mixed => $tab->evaluate('window.fetch = (address, request) => { window.asked.push([address, request.method, request.body.getAll("cid[]"), request.body.get(Joomla.getOptions("csrf.token"))]); return ' . $script . '; }');
+    $json = static fn (array $said, int $status = 200): string => 'Promise.resolve(new Response(' . json_encode(json_encode($said)) . ', { status: ' . $status . ' }))';
+
+    // [LA5]
+    $seen = ['opened' => [$open('locations')]];
+    $press();
+    $tab->wait(300);
+    $seen['no tick'] = $tab->evaluate('document.querySelector("joomla-dialog") === null');
+    $tick('true');
+    $seen['ticked'] = $tab->evaluate('document.querySelectorAll("input[name=\'cid[]\']:checked").length');
+    $press();
+    $seen['popup'] = $read();
+    $seen['cancel'] = [$click(false), $posts()];
+    $press();
+    $read();
+    $tab->key('Escape');
+    $seen['escape'] = [$until('document.querySelector("joomla-dialog") === null'), $posts()];
+    $press();
+    $read();
+    $seen['red'] = [$click(true), $posts()];
+    $seen['boxes'] = $tab->evaluate('[...document.querySelectorAll("input[name=\'cid[]\']")].map((box) => box.value)');
+
+    // [LA6]
+    $seen['opened'][] = $open('orders trash');
+    $answers($json($answer([$deletable])));
+    $tick('true');
+    $press();
+    $seen['orders popup'] = $read();
+    $seen['orders asked'] = $tab->evaluate('window.asked');
+    $seen['orders red'] = [$click(true), $posts()];
+    $seen['opened'][] = $open('orders trash');
+    $tick('true');
+
+    foreach (['none' => $json($answer([])), 'refused' => $json(['success' => false, 'message' => 'The token did not match.', 'messages' => null, 'data' => null], 403), 'silent' => 'Promise.reject(new Error("gone"))'] as $how => $script) {
+        $answers($script);
+        $press();
+        $seen[$how] = [$read(), $click(false), $posts()];
+    }
+
+    return $seen;
+});
+
+if (!$chrome) {
+    $unmeasured[] = '[LA5] and [LA6], the popups in a browser';
+} elseif (!\is_array($seen)) {
+    $check('[LA5] [LA6] Chrome opened the lists', false, true);
+} else {
+    $check('[LA5] the pages are ready', $seen['opened'], [true, true, true]);
+    $check('[LA5] ★ with no row ticked the button opens nothing', $seen['no tick'], true);
+    $check('[LA5] ★ the popup asks in its header, says how many and that it cannot be undone, Cancel on the left, the red button on the right', $seen['popup'], [
+        'header' => 'Delete the selected stock locations permanently?', 'marks' => 0, 'body' => ['Selected: ' . $seen['ticked'], $undone],
+        'buttons' => [['Cancel', false, ''], ['Delete', true, 'icon-delete']],
+    ]);
+    $check('[LA5] ★ Cancel and Escape close it and post nothing', [$seen['cancel'], $seen['escape']], [[true, []], [true, []]]);
+    $check('[LA5] ★ the red button posts the task and the ticked rows, once', [$seen['ticked'] >= 2, $seen['red']], [true, [true, [['locations.delete', $seen['boxes'], (string) $seen['ticked']]]]]);
+    $asked = $seen['orders asked'][0] ?? [];
+    sort($asked[2]);
+    $check('[LA6] ★ the press asks the server once, by a POST with the token and the ticked orders', [\count($seen['orders asked'] ?? []), $asked], [
+        1, ['index.php?option=com_alfa&task=orders.deleteCheck&format=json', 'POST', array_map(strval(...), $ids['orders']), '1'],
+    ]);
+    $check('[LA6] ★ its answer is the popup, a header\'s markup read as text', $seen['orders popup'], [
+        'header' => 'Delete <b>1</b> order?', 'marks' => 0, 'body' => ['The orders'], 'buttons' => [['Cancel', false, ''], ['Delete 1 order permanently', true, 'icon-delete']],
+    ]);
+    $check('[LA6] ★ the red button posts only the orders that can be deleted', $seen['orders red'], [true, [['orders.delete', [(string) $deletable], '1']]]);
+    $closed = [['Close', false, '']];
+    $check('[LA6] ★ none can be deleted: there is only Close, and nothing is posted', $seen['none'], [['header' => 'Delete <b>1</b> order?', 'marks' => 0, 'body' => ['The orders'], 'buttons' => $closed], true, []]);
+    $check('[LA6] ★ refused, or no answer: the popup says why under Nothing was deleted, and nothing is posted', [$seen['refused'], $seen['silent']], [
+        [['header' => 'Nothing was deleted', 'marks' => 0, 'body' => ['The token did not match.'], 'buttons' => $closed], true, []],
+        [['header' => 'Nothing was deleted', 'marks' => 0, 'body' => ['The server did not say which of the selected records can be deleted. Try again.'], 'buttons' => $closed], true, []],
+    ]);
+}
+
+// [LA7]
+$reader = static fn (array $rights): User => new class ($rights) extends User {
+    /** @param list<string> $rights */
+    public function __construct(private array $rights)
+    {
+        parent::__construct();
+        $this->id = 5;
+        $this->guest = 0;
+    }
+
+    public function authorise($action, $assetname = null)
+    {
+        return \in_array($assetname === 'com_checkin' ? 'checkin ' . $action : $action, $this->rights, true);
+    }
+};
+$locked = (object) ['checked_out' => 7, 'checked_out_time' => '2026-03-04 09:30:00', 'uEditor' => 'Ann <i>B</i> & "C"'];
+$reads = static function (string $markup): array {
+    $page = new DOMDocument();
+    $page->loadHTML('<?xml encoding="utf-8"?><body>' . $markup . '</body>', LIBXML_NOERROR);
+    $tip = null;
+
+    foreach ((new DOMXPath($page))->query('//*[@role="tooltip"]') ?: [] as $node) {
+        $tip = $node;
+    }
+
+    return ['tip' => $tip === null ? '' : implode('|', array_map(static fn (string $line): string => html_entity_decode(strip_tags($line), ENT_QUOTES, 'UTF-8'), preg_split('/<br\s*\/?>/', (string) $page->saveHTML($tip)) ?: [])),
+        'names' => $page->getElementsByTagName('i')->length, 'task' => preg_match("/'cb3'\s*,\s*'labels\.checkin'|labels\.checkin/", $markup) === 1, 'icon' => str_contains($markup, 'icon-checkedout')];
+};
+$day = HTMLHelper::_('date', $locked->checked_out_time, Text::_('DATE_FORMAT_LC')) . '|' . HTMLHelper::_('date', $locked->checked_out_time, 'H:i');
+$may = $reads(RowLock::icon(index: 3, row: $locked, list: 'labels', user: $reader(['core.manage', 'alfa.labels.edit', 'alfa.labels.edit.state', 'checkin core.manage'])));
+$mayNot = $reads(RowLock::icon(index: 3, row: $locked, list: 'labels', user: $reader(['core.manage', 'alfa.labels.edit', 'alfa.labels.edit.state'])));
+$check('[LA7] ★ the lock of a row: Unlock and its task for who may, Locked for who may not, with who has it open and since when; the name is text', [$may, $mayNot], [
+    ['tip' => 'Unlock|Ann <i>B</i> & "C"|' . $day, 'names' => 0, 'task' => true, 'icon' => true],
+    ['tip' => 'Locked|Ann <i>B</i> & "C"|' . $day, 'names' => 0, 'task' => false, 'icon' => true],
+]);
+
+// [LA8]
+/** A model that answers as it is told, in place of the record's own. */
+$model = static fn (array $answers): object => new class ($answers) extends \Joomla\CMS\MVC\Model\BaseDatabaseModel {
+    /** @param array<string, mixed> $answers */
+    public function __construct(private array $answers)
+    {
+    }
+
+    public function checkin($pks = []): bool
+    {
+        return $this->answers['error'] === '';
+    }
+
+    public function publish(array &$pks, int $value): bool
+    {
+        $pks = \array_slice($pks, 0, $this->answers['left'] ?? \count($pks));
+
+        return $this->answers['error'] === '';
+    }
+
+    public function delete(array &$pks): bool
+    {
+        return $this->answers['error'] === '';
+    }
+
+    public function getError($i = null, $toString = true)
+    {
+        return $this->answers['error'];
+    }
+
+    public function getErrors()
+    {
+        return array_filter([$this->answers['error']]);
+    }
+};
+/** What a list's task says: the message it redirects with, or the one it queued. */
+$says = static function (string $class, string $task, array $answers, int $rows = 2) use ($app, $model): string {
+    $controller = new class ($class, $app) {
+        public function __construct(public string $class, public AdministratorApplication $app)
+        {
+        }
+    };
+    $input = new Input(['cid' => $rows === 0 ? [] : range(1, $rows)]);
+    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+    $config = ['option' => 'com_alfa', 'base_path' => JPATH_ADMINISTRATOR . '/components/com_alfa'];
+    $made = $controller->class === OrdersController::class
+        ? new class ($config, $factory, $app, $input) extends OrdersController {
+            public object $told;
+
+            public function getModel($name = 'Order', $prefix = 'Administrator', $config = []): object
+            {
+                return $this->told;
+            }
+
+            public function checkToken($method = 'post', $redirect = true)
+            {
+                return true;
+            }
+
+            public function said(): string
+            {
+                return (string) $this->message;
+            }
+        }
+        : new class ($config, $factory, $app, $input) extends LabelsController {
+            public object $told;
+
+            public function getModel($name = 'Label', $prefix = 'Administrator', $config = []): object
+            {
+                return $this->told;
+            }
+
+            public function checkToken($method = 'post', $redirect = true)
+            {
+                return true;
+            }
+
+            public function said(): string
+            {
+                return (string) $this->message;
+            }
+        };
+    $made->told = $model($answers);
+    $app->getMessageQueue(true);
+    $made->execute($task);
+
+    return implode(' ', array_filter([...array_column($app->getMessageQueue(true), 'message'), $made->said()]));
+};
+$fine = ['error' => ''];
+$check('[LA8] ★ Unlock says unlocked, of the list\'s own records', [
+    $says(LabelsController::class, 'checkin', $fine), $says(LabelsController::class, 'checkin', $fine, 1), $says(OrdersController::class, 'checkin', $fine), $says(OrdersController::class, 'checkin', $fine, 1),
+], ['2 items unlocked.', '1 item unlocked.', '2 orders unlocked.', '1 order unlocked.']);
+$check('[LA8] ★ a lock not released says why, in the button\'s words', [
+    $says(LabelsController::class, 'checkin', ['error' => Text::_('JLIB_APPLICATION_ERROR_CHECKIN_USER_MISMATCH')]), $says(OrdersController::class, 'checkin', ['error' => 'the row is gone']),
+], ['Not unlocked: another user has a selected record open. Only that user, or one with access to Joomla\'s Global Check-in, can unlock it.', 'Not unlocked: the row is gone']);
+$check('[LA8] ★ the orders speak of orders: moved to the trash, restored from it, deleted; one that stays in the trash is not said to be published', [
+    $says(OrdersController::class, 'trash', $fine), $says(OrdersController::class, 'trash', $fine, 1), $says(OrdersController::class, 'publish', $fine), $says(OrdersController::class, 'publish', $fine, 1),
+    $says(OrdersController::class, 'publish', ['error' => 'kept', 'left' => 0]), $says(OrdersController::class, 'delete', $fine), $says(OrdersController::class, 'delete', $fine, 1),
+], ['2 orders moved to the trash.', '1 order moved to the trash.', '2 orders restored from the trash.', '1 order restored from the trash.', 'No orders were restored from the trash.', '2 orders deleted.', '1 order deleted.']);
+$raw = [];
+
+foreach (['COM_ALFA_ORDERS_N_ITEMS_PUBLISHED', 'COM_ALFA_ORDERS_N_ITEMS_FAILED_PUBLISHING', 'COM_ALFA_ORDERS_N_ITEMS_TRASHED', 'COM_ALFA_ORDERS_N_ITEMS_CHECKED_IN', 'COM_ALFA_ORDERS_N_ITEMS_DELETED',
+    'COM_ALFA_N_ITEMS_CHECKED_IN', 'COM_ALFA_N_ITEMS_FAILED_PUBLISHING'] as $key) {
+    foreach ([0, 1, 2, 21] as $count) {
+        $sentence = Text::plural($key, $count);
+        str_contains($sentence, 'COM_ALFA') && $raw[] = $sentence . ' ' . $count;
+        str_contains($key, '_ORDERS_') && preg_match('/\border/', $sentence) !== 1 && $raw[] = $key . ' ' . $count;
+    }
+}
+
+$check('[LA8] ★ no count leaves a language key on the page, and the orders\' messages all name orders', $raw, []);
+
+// [LA9]
+$counted = BackgroundTables::judge(before: $before, after: BackgroundTables::census(db: $oracle, prefix: $shop), prefix: $shop);
+$check('[LA9] every table of the shop holds the rows it held, and no statement of the run named one' . $counted['which'], [$counted['moved'], $counted['left'], IsolatedRun::refused()], [[], [], []]);
+
+echo \in_array('el-GR', $languages, true) ? '' : "  not measured: the buttons in Greek, Joomla's Greek pack is not installed here\n";
+echo "\nlist actions: {$pass} passed, {$fail} failed\n";
+
+exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

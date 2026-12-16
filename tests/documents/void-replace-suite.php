@@ -2334,6 +2334,7 @@ try {
     // asked too. The gate has ONE exemption test: a second would be unread here.
     // A form's Close is drawn by CloseButton::add() (G38: Cancel on a new record, Close on a saved one), which hands
     // its task to the toolbar's cancel(): its tasks are read from those calls too, once the helper is seen to do so.
+    // A Delete is drawn by DeleteButton, whose popup posts the task the view gives it.
     $engineCode = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/site/validate/validate-engine.js');
     $cancelRule = preg_match_all('~if \((/\\\\\.[^\n]*?/)\.test\(task\)\)~', $engineCode, $ruleMatch) === 1 ? $ruleMatch[1][0] . 'D' : '';
     $cancelTasks = [];
@@ -2345,7 +2346,7 @@ try {
         preg_match_all("/->cancel\\('([a-z]+\\.[A-Za-z]+)'/", $viewCode, $cancels);
         preg_match_all("/CloseButton::add\\([^;]*?task:\\s*'([a-z]+\\.[A-Za-z]+)'/s", $viewCode, $closes);
         $cancels[1] = array_merge($cancels[1], $closeIsCancel ? $closes[1] : []);
-        preg_match_all("/->delete\\('([a-z]+\\.[A-Za-z]+)'/", $viewCode, $deletes);
+        preg_match_all("/DeleteButton::\\w+\\([^;]*?task:\\s*'([a-z]+\\.[A-Za-z]+)'/s", $viewCode, $deletes);
         $cancelTasks = array_merge($cancelTasks, $cancels[1]);
         $deleteTasks = array_merge($deleteTasks, $deletes[1]);
     }
