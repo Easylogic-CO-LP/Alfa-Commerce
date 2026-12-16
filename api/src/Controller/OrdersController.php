@@ -572,8 +572,8 @@ class OrdersController extends ApiController
      * there would not make it deletable. An order that names no currency is kept the same way.
      *
      * The model asks both again, under the order's lock, and is the real guard; its refusal, like that of an
-     * order whose payment or shipping plugin of record cannot be asked, is a DeleteRefusedException, which the guards
-     * answer 409 with its sentence. An id that names no order answers 404.
+     * order whose payment or shipping plugin of record refuses or cannot be asked, is a DeleteRefusedException, which
+     * the guards answer 409 with its sentence. An id that names no order answers 404.
      *
      * @param int|null $id The record id.
      *

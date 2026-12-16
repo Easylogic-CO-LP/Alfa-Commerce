@@ -32,7 +32,12 @@
  *         over REST too. One restored between the question and the orders' lock is kept under the lock, also when the
  *         delete runs in a transaction that began before the restore. Records that keep an order are named first, in
  *         the trash or not.
- *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
+ *   [OD11] ★ a plugin that refuses the delete of an order it took the payment or the parcel of: the order and the
+ *   plugin are named, with the reason the plugin gave (setError()) or that it gave none (setResult(false)), on the page
+ *   and over REST (409). It keeps its order alone. One that fails while it is asked ends the delete: nothing is
+ *   deleted, a plain sentence on the page and over REST (500), its reason in the log; a refusal it throws as one is a
+ *   refusal. The refusals of several plugins asked before a delete are all said, each once. [census] every table of the
+ *   shop's holds the rows it held, and no statement of the run named one.
  *
  * What the list's page does with the answer (the popup, the ticks, the post) is tests/admin/list-actions-suite.php's.
  *
@@ -55,14 +60,24 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/AccountCo
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
+use Alfa\Component\Alfa\Administrator\Event\Admin\AdminBeforeDeleteEvent;
+use Alfa\Component\Alfa\Administrator\Event\Payments\AdminOrderDeleteEvent as PaymentDeleteEvent;
+use Alfa\Component\Alfa\Administrator\Event\Shipments\AdminOrderDeleteEvent as ShipmentDeleteEvent;
+use Alfa\Component\Alfa\Administrator\Event\Shipments\CalculateShippingCostEvent;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderDeleteCheck;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
+use Alfa\Component\Alfa\Api\Controller\OrdersController as ApiOrdersController;
 use Joomla\CMS\Application\AdministratorApplication;
+use Joomla\CMS\Extension\ExtensionHelper;
+use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -134,15 +149,42 @@ final class OrderDeleteCheckRequest extends AdministratorApplication
     }
 }
 
-/** The Standard method's plugin, counting the orders it is asked about. */
-final class OrderDeleteCheckGateway extends DisputeKitGateway
+/** A plugin asked before an order is deleted: how often, and what it answers then ([OD11]; by default as its base). */
+trait OrderDeleteCheckAsked
 {
     public int $asked = 0;
+
+    public ?Closure $answers = null;
 
     public function onAdminOrderDelete($event): void
     {
         $this->asked++;
         parent::onAdminOrderDelete($event);
+        $this->answers?->__invoke($event);
+    }
+}
+
+/** The Standard payment method's plugin. */
+final class OrderDeleteCheckGateway extends DisputeKitGateway
+{
+    use OrderDeleteCheckAsked;
+}
+
+/** The Standard carrier's plugin. */
+final class OrderDeleteCheckCarrier extends ShipmentsPlugin
+{
+    use OrderDeleteCheckAsked;
+
+    public function onCalculateShippingCost(CalculateShippingCostEvent $event): void
+    {
+    }
+
+    public function onCartView($event): void
+    {
+    }
+
+    public function onItemView($event): void
+    {
     }
 }
 
@@ -486,5 +528,140 @@ $k->check('[OD10] ★ the same in a transaction that began before the restore an
 $api = ApiCall::open($db, (string) $app->get('secret'));
 $rest = $api->request('DELETE', 'v1/alfa/orders/' . $late, raw: true);
 $k->check('[OD10] over REST it is refused too (409)', [(int) $rest['status'], $exists($late)], [409, true]);
+
+// [OD11] The plugins are stood in for in this process, so the API's controller runs here too.
+$app->loadIdentity(new User($api->userId));
+$gateway = new OrderDeleteCheckGateway(['name' => 'standard', 'type' => 'alfa-payments', 'params' => new Registry()]);
+$carrier = new OrderDeleteCheckCarrier(['name' => 'standard', 'type' => 'alfa-shipments', 'params' => new Registry()]);
+$withCarrier = static function (callable $act) use ($app, $carrier): mixed {
+    $real = $app->bootPlugin('standard', 'alfa-shipments');
+    ExtensionHelper::$extensions[PluginInterface::class]['standard:alfa-shipments'] = $carrier;
+
+    try {
+        return $act();
+    } finally {
+        ExtensionHelper::$extensions[PluginInterface::class]['standard:alfa-shipments'] = $real;
+    }
+};
+/** A delete on the page: [deleted, the model's error and the messages beside it, as the page prints them]. */
+$page = static function (array $orders) use ($app, $model): array {
+    $app->getMessageQueue(true);
+    $m = $model();
+    $pks = $orders;
+
+    try {
+        $done = $m->delete($pks);
+    } catch (Throwable $e) {
+        return ['thrown', $e->getMessage()];
+    }
+
+    return [$done, trim($m->getError() . ' ' . implode(' ', array_column($app->getMessageQueue(true), 'message')))];
+};
+/** A DELETE over REST: the status and the sentence it answers, or 'deleted'. */
+$rest = static function (int $order) use ($app): string {
+    try {
+        (new ApiOrdersController(['option' => 'com_alfa'], $app->bootComponent('com_alfa')->getMVCFactory(), $app, new Input(['id' => $order])))->delete($order);
+
+        return 'deleted';
+    } catch (Throwable $e) {
+        return $e->getCode() . ' ' . $e->getMessage();
+    } finally {
+        $app->getMessageQueue(true);
+    }
+};
+$escaped = static fn (string $sentence): string => htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8');
+$reason = 'The contract "' . $k->run . '" still runs & <b>bills</b>.';
+$paid = $order($taking);
+$pay($paid, 'pending');
+$sent = $order($taking);
+$parcel($sent, 'pending');
+$free = $order($taking);
+
+foreach (['a payment' => [$gateway, 'alfa-payments', $paid], 'a parcel' => [$carrier, 'alfa-shipments', $sent]] as $what => [$plugin, $group, $id]) {
+    $name = AlfaPluginHelper::get()->storedName($group, 'standard');
+    $said = [];
+
+    foreach ([
+        'no reason' => static fn ($event) => $event->setResult(false),
+        'its reason' => static fn ($event) => $event->setError($reason),
+        'a blank reason' => static fn ($event) => $event->setError(' '),
+        'a reason taken back' => static function ($event) use ($reason): void {
+            $event->setError($reason);
+            $event->setResult(true);
+        },
+    ] as $how => $answers) {
+        $plugin->answers = $answers;
+        $said[$how] = $how === 'a reason taken back'
+            ? (static function ($event) use ($answers): array {
+                $answers($event);
+
+                return [$event->getResult(), $event->getError()];
+            })($group === 'alfa-payments' ? new PaymentDeleteEvent('onAdminOrderDelete', ['subject' => (object) [], 'method' => (object) []]) : new ShipmentDeleteEvent('onAdminOrderDelete', ['subject' => (object) [], 'method' => (object) []]))
+            : $k->withStandard($gateway, static fn (): array => $withCarrier(static fn (): array => [$page([$id]), $rest($id)]));
+    }
+
+    $plugin->answers = null;
+    $none = "Order #{$id} was not deleted. The plugin {$name} refused and gave no reason.";
+    $why = "Order #{$id} was not deleted. The plugin {$name} refused: {$reason}";
+    $k->check('[OD11] ★ the plugin of ' . $what . ' refuses the delete: the order and the plugin are named, with the reason it gave or that it gave none, on the page and over REST', [$said, $exists($id)], [[
+        'no reason' => [[false, $escaped($none)], '409 ' . $none],
+        'its reason' => [[false, $escaped($why)], '409 ' . $why],
+        'a blank reason' => [[false, $escaped($none)], '409 ' . $none],
+        'a reason taken back' => [true, ''],
+    ], true]);
+}
+
+$other = $order($taking);
+$pay($other, 'pending');
+$gateway->answers = static fn ($event) => $event->getOrder()->id() === $paid ? $event->setError($reason) : null;
+$name = AlfaPluginHelper::get()->storedName('alfa-payments', 'standard');
+$k->check('[OD11] ★ of two orders the plugin refuses one: the other is deleted, and the page says which is kept, by whom and why', [
+    $k->withStandard($gateway, static fn (): array => $page([$other, $paid])), $exists($other), $exists($paid),
+], [[true, $escaped("Order #{$paid} was not deleted. The plugin {$name} refused: {$reason}")], false, true]);
+
+$log = $app->get('log_path') . '/com_alfa_orders.php';
+$raw = "Table '{$k->run}.gone' doesn't exist";
+$plain = \Joomla\CMS\Language\Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED');
+$failed = [];
+
+foreach (['a payment' => [$gateway, $paid], 'a parcel' => [$carrier, $sent]] as $what => [$plugin, $id]) {
+    $from = is_file($log) ? (int) filesize($log) : 0;
+    $gateway->answers = null;
+    $plugin->answers = static function () use ($raw): void {
+        throw new RuntimeException($raw);
+    };
+    $said = $k->withStandard($gateway, static fn (): array => $withCarrier(static fn (): array => [$page([$free, $id]), $rest($id)]));
+    $plugin->answers = null;
+    clearstatcache();
+    $failed[$what] = [$said, [$exists($free), $exists($id)], substr_count((string) file_get_contents($log, offset: $from), $raw)];
+}
+
+$k->check('[OD11] ★ a plugin that fails while it is asked ends the delete: nothing is deleted, a plain sentence on the page and over REST (500), its reason in the log', $failed,
+    array_fill_keys(['a payment', 'a parcel'], [[[false, $plain], '500 ' . $plain], [true, true], 2]));
+$gateway->answers = static function () use ($reason): void {
+    throw DeleteRefusedException::of(sentence: $reason);
+};
+$k->check('[OD11] a refusal the plugin throws as one is a refusal in its words', [
+    $k->withStandard($gateway, static fn (): array => [$page([$paid]), $rest($paid)]), $exists($paid),
+], [[[false, $escaped($reason)], '409 ' . $reason], true]);
+
+/** Run a callable with listeners that refuse a delete, one for each text. */
+$refusing = static function (array $texts, callable $act) use ($app): mixed {
+    $listeners = array_map(static fn (string $text): Closure => static function (AdminBeforeDeleteEvent $event) use ($text): void {
+        $event->getAdminContext()->addError($text);
+    }, $texts);
+    array_map(static fn (Closure $listener) => $app->getDispatcher()->addListener('onAlfaAdminBeforeDelete', $listener), $listeners);
+
+    try {
+        return $act();
+    } finally {
+        array_map(static fn (Closure $listener) => $app->getDispatcher()->removeListener('onAlfaAdminBeforeDelete', $listener), $listeners);
+    }
+};
+$first = 'The order is in a contract.';
+$second = 'The order is in a return &amp; waits.';
+$k->check('[OD11] ★ several plugins refuse one delete: every one\'s words are said, each once, on the page and over REST', [
+    $refusing([$first, $second, '', $first], static fn (): array => [$page([$free]), $rest($free)]), $exists($free),
+], [[[false, $first . ' ' . $second], '409 ' . $first . ' The order is in a return & waits.'], true]);
 
 $k->finish();

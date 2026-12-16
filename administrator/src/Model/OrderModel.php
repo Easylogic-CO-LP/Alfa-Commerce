@@ -3988,19 +3988,21 @@ class OrderModel extends AlfaAdminModel
     /**
      * Ask a row's plugin of record whether its order may be deleted (targeted): its declared
      * onAdminOrderDelete handler decides; a plugin that declares none has no objection. While the plugin is disabled,
-     * missing or cannot be loaded its veto cannot be asked, so the order is not deleted, and staff are told which plugin
-     * to restore (the refusal kept for delete() to report, {@see self::$deleteRefusals}).
+     * missing or cannot be loaded its veto cannot be asked, so the order is not deleted.
      *
      * @param string $group The plugin group.
      * @param string $type The row's own method type.
      * @param PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event The veto event.
      * @param int $orderId The order.
      *
-     * @return bool Whether the order may be deleted as far as this plugin is concerned.
+     * @return string|null Why the order is not deleted, plain text: the order, the plugin, and its reason or what to
+     *                     restore. Null when the plugin has no objection.
+     *
+     * @throws Throwable What the plugin threw: its own failure, which delete() hears.
      *
      * @since  2.2.0
      */
-    private function askPluginOfRecordToDelete(string $group, string $type, PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event, int $orderId): bool
+    private function askPluginOfRecordToDelete(string $group, string $type, PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event, int $orderId): ?string
     {
         $plugins = AlfaPluginHelper::get();
 
@@ -4008,24 +4010,97 @@ class OrderModel extends AlfaAdminModel
             $plugin = $plugins->bootSingle(PluginId::from($group, $type));
         } catch (PluginUnavailable|InvalidArgumentException $e) {
             Log::add('Order ' . $orderId . ' was not deleted: its plugin of record cannot be asked (' . ErrorText::of($e) . ').', Log::WARNING, 'com_alfa.orders');
-            // The plugin by the name Extensions: Plugins shows, and why it cannot be asked: delete() says it
-            // once, as the delete's own error.
+            // The plugin by the name Extensions: Plugins shows, and why it cannot be asked.
             $name = $plugins->storedName($group, $type);
-            $this->deleteRefusals[] = $e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED
+
+            return $e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED
                 ? Text::sprintf('COM_ALFA_PLUGIN_NOT_LOADED_FOR_STAFF', $name)
                 : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_UNAVAILABLE', $orderId, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));
-
-            return false;
         }
 
-        // A plugin with no veto handler has no objection; what leaves its handler is its own failure.
+        // A plugin with no veto handler has no objection.
         if (!$plugins->declares($plugin, $event->getName())) {
-            return true;
+            return null;
         }
 
         $plugins->dispatchTo($plugin, $event);
 
-        return $event->getResult();
+        if ($event->getResult()) {
+            return null;
+        }
+
+        $name = $plugins->storedName($group, $type);
+        $reason = ErrorText::of($event->getError());
+
+        return $reason !== ''
+            ? Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_REFUSED', $orderId, $name, $reason)
+            : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_REFUSED_NO_REASON', $orderId, $name);
+    }
+
+    /**
+     * Ask the plugins of record of each order's payments, then of its shipments, whether it may be deleted. The first
+     * that refuses keeps its order; the others are asked all the same.
+     *
+     * @param array<int, object> $orders The orders by id, as the model reads them.
+     *
+     * @return array<int, string> Why each order that is kept is kept, by its id.
+     *
+     * @throws Throwable What a plugin threw.
+     *
+     * @since  3.0.0
+     */
+    private function ordersKeptByPlugins(array $orders): array
+    {
+        $kept = [];
+
+        foreach ($orders as $pk => $order) {
+            foreach ($order->payments as $payment) {
+                // A reversal or a chargeback is the ledger's own record of a
+                // provider fact: no plugin is ever passed one.
+                if (\in_array((string) ($payment->payment_type ?? ''), PaymentLedger::FACT_TYPES, true)) {
+                    continue;
+                }
+
+                // The row's persisted type: the plugin that took the payment is
+                // asked for its veto, its method deleted or not. A row that
+                // records no type (written before the snapshot existed) has no
+                // plugin to ask, as a store-credit row has none: the core's own
+                // refusal (OrderEvidence) still stands.
+                $type = ActionRegistry::methodType($payment, 'payment_method_type');
+
+                if ($type === '' || \in_array($type, PaymentLedger::NON_GATEWAY_TYPES, true)) {
+                    continue;
+                }
+
+                $event = new PaymentBeforeDeleteEvent('onAdminOrderDelete', ['subject' => $order, 'method' => $payment]);
+                $refusal = $this->askPluginOfRecordToDelete(group: 'alfa-payments', type: $type, event: $event, orderId: $pk);
+
+                if ($refusal !== null) {
+                    $kept[$pk] = $refusal;
+
+                    continue 2;
+                }
+            }
+
+            foreach ($order->shipments as $shipment) {
+                $type = ActionRegistry::methodType($shipment, 'shipment_method_type');
+
+                if ($type === '') {
+                    continue;
+                }
+
+                $event = new ShipmentBeforeDeleteEvent('onAdminOrderDelete', ['subject' => $order, 'method' => $shipment]);
+                $refusal = $this->askPluginOfRecordToDelete(group: 'alfa-shipments', type: $type, event: $event, orderId: $pk);
+
+                if ($refusal !== null) {
+                    $kept[$pk] = $refusal;
+
+                    continue 2;
+                }
+            }
+        }
+
+        return $kept;
     }
 
     /**
@@ -5890,16 +5965,6 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * The refusals of the order delete in progress, one for each order whose plugin of record could not be asked
-     * ({@see self::askPluginOfRecordToDelete()}); delete() says them.
-     *
-     * @var list<string>
-     *
-     * @since  2.2.0
-     */
-    private array $deleteRefusals = [];
-
-    /**
      * Delete the selected orders, from the trash only. An order that is evidence
      * (a document, a payment that was completed or is authorized, a refund, a
      * dispute, a parcel that left: {@see OrderEvidence}) is never deleted, and
@@ -5907,8 +5972,9 @@ class OrderModel extends AlfaAdminModel
      * ({@see OrderTrash}), is not either. Each holds back the whole selection:
      * answered before any plugin is asked, and decided again under the order
      * lock. Each order's payment and shipment plugins get
-     * the onAdminOrderDelete event; if any plugin vetoes (returns false) that
-     * order is skipped. Under the lock the delete is refused when a payment or
+     * the onAdminOrderDelete event; if any plugin vetoes, that order is skipped
+     * and said with the plugin's name, and a plugin that throws stops the whole
+     * delete. Under the lock the delete is refused when a payment or
      * shipment changed after its plugins were asked. Surviving orders have
      * their related rows removed (deleteRelatedData) before parent::delete runs.
      * A refusal or a failure leaves every selected order as it was and sets the
@@ -5965,92 +6031,34 @@ class OrderModel extends AlfaAdminModel
             return false;
         }
 
-        foreach ($pks as $pk) {
-            // Keyed BY PK: $pks may be sparse (AdminController builds its cid
-            // with array_filter, which preserves keys), so a positional index
-            // would unset a DIFFERENT order than the one a plugin vetoed.
-            // Read as this model stores it (its rows objects), not as a subclass
-            // presents it: the API's OrderModel projects payments and shipments
-            // into arrays for its answer, which the plugins' vetoes and the
-            // method types read here cannot take.
-            $orders[$pk] = self::getItem($pk);
-        }
-
-        $onAdminOrderDeleteEventName = 'onAdminOrderDelete';
-        $vetoed = [];
-
-        foreach ($orders as $pk => $order) {
-            $deleteEntry = true;
-
-            foreach ($order->payments as $j => $payment) {
-                if (!$deleteEntry) {
-                    break;
-                }
-
-                // A reversal or a chargeback is the ledger's own record of a
-                // provider fact: no plugin is ever passed one.
-                if (\in_array((string) ($payment->payment_type ?? ''), PaymentLedger::FACT_TYPES, true)) {
-                    continue;
-                }
-
-                // The row's persisted type: the plugin that took the payment is
-                // asked for its veto, its method deleted or not. A row that
-                // records no type (written before the snapshot existed) has no
-                // plugin to ask, as a store-credit row has none: the core's own
-                // refusal (OrderEvidence) still stands.
-                // The plugin may be uninstalled; none of it may fatal a delete.
-                $paymentType = ActionRegistry::methodType($payment, 'payment_method_type');
-
-                if (\in_array($paymentType, PaymentLedger::NON_GATEWAY_TYPES, true)) {
-                    $paymentType = '';
-                }
-
-                if ($paymentType !== '') {
-                    $paymentDeleteOrderDataEvent = new PaymentBeforeDeleteEvent($onAdminOrderDeleteEventName, [
-                        'subject' => $order,
-                        'method' => $payment,
-                    ]);
-                    $deleteEntry = $this->askPluginOfRecordToDelete(group: 'alfa-payments', type: $paymentType, event: $paymentDeleteOrderDataEvent, orderId: (int) $pk);
-                }
+        // A plugin that refuses keeps its order alone; one that throws ends the delete, as a before-delete listener
+        // does.
+        try {
+            foreach ($pks as $pk) {
+                // Read as this model stores it (its rows objects), not as a subclass
+                // presents it: the API's OrderModel projects payments and shipments
+                // into arrays for its answer, which the plugins' vetoes and the
+                // method types read here cannot take.
+                $orders[$pk] = self::getItem($pk);
             }
 
-            if ($deleteEntry) {
-                foreach ($order->shipments as $shipment) {
-                    if (!$deleteEntry) {
-                        break;
-                    }
+            $kept = $this->ordersKeptByPlugins(orders: array_filter($orders));
+        } catch (Throwable $e) {
+            $this->alfaListenerThrew(thrown: $e, pks: $pks);
 
-                    // Persisted type, same reasoning as the payment veto above.
-                    $shipmentType = ActionRegistry::methodType($shipment, 'shipment_method_type');
-                    if ($shipmentType !== '') {
-                        $shipmentDeleteOrderDataEvent = new ShipmentBeforeDeleteEvent($onAdminOrderDeleteEventName, [
-                            'subject' => $order,
-                            'method' => $shipment,
-                        ]);
-                        $deleteEntry = $this->askPluginOfRecordToDelete(group: 'alfa-shipments', type: $shipmentType, event: $shipmentDeleteOrderDataEvent, orderId: (int) $pk);
-                    }
-                }
-            }
-
-            if (!$deleteEntry) {
-                $vetoed[] = $pk;
-            }
+            return false;
         }
 
-        if ($vetoed !== []) {
-            $pks = array_values(array_diff($pks, $vetoed));
-        }
+        $pks = array_values(array_diff($pks, array_keys($kept)));
 
         // A refused delete is one error, as Joomla's list controllers report a failed delete, and never a success message
         // when nothing was deleted: the refusals are the delete's error when no order is left, else each is said
         // beside the count of the ones deleted. As a refusal of the model's own rule, which the REST delete answers 409
-        // with its sentence rather than a bare 500; a veto that gives no sentence is said by the delete's own one.
-        $refusals = array_values(array_unique($this->deleteRefusals));
-        $this->deleteRefusals = [];
+        // with its sentence rather than a bare 500.
+        $refusals = array_values(array_unique($kept));
 
         if ($pks === []) {
-            $refusal = $refusals !== [] ? implode(' ', $refusals) : Text::_('COM_ALFA_ERROR_ORDER_DELETE_FAILED');
-            $this->setError(DeleteRefusedException::of(sentence: $refusal));
+            $this->setError(DeleteRefusedException::of(sentence: implode(' ', $refusals)));
 
             return false;
         }

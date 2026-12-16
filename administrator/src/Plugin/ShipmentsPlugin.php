@@ -1081,10 +1081,12 @@ abstract class ShipmentsPlugin extends Plugin
      * Core refuses an order with a parcel that left, a payment that was completed
      * or is authorized, a refund, a dispute or a document before any
      * plugin is asked (OrderEvidence). For the others the default allows the
-     * deletion. Override to block it via $event->setResult(false), or to run
+     * deletion. Override to block it with $event->setError(), whose reason staff
+     * read, or with $event->setResult(false), which gives none, or to run
      * carrier-side cleanup before the order and its related rows are removed.
      *
-     * @api HOOK: before an order is deleted in the admin; vetoes with $event->setResult(false); allows by default.
+     * @api HOOK: before an order is deleted in the admin; vetoes with $event->setError() or $event->setResult(false);
+     *      allows by default.
      *
      * @param object $event AdminOrderDeleteEvent
      *
