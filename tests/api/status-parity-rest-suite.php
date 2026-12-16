@@ -46,8 +46,8 @@
  *         a write the database refuses 500, in plain words with none of the database's
  *   [SP7] ★ a record the model's own rule keeps (a system field's DELETE, the default location's Disable and its
  *         DELETE): 409 with the rule's sentence
- *   [SP8] ★ a plugin that says no to a change of state or to a DELETE without a word: 409 that a plugin refused and gave
- *         no reason; one that gives its words: 409 with them; one that fails while it is asked: 500 in plain words; the
+ *   [SP8] ★ a plugin that says no to a change of state or to a DELETE without a word: 409 that a plugin refused and
+ *         gave no reason; one that gives its words: 409 with them; one that fails while it is asked: 500 in plain words; the
  *         record there each time
  *   [SP9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
  *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold

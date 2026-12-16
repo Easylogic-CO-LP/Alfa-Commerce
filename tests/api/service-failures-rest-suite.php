@@ -59,7 +59,7 @@ use Joomla\CMS\User\User;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
 
-/** A field's plugin of the suite's: it runs an action by throwing what the suite gave it, or refuses it in its words. */
+/** A field's plugin of the suite's: an action throws what the suite gave it, or is refused in the plugin's words. */
 final class ServiceFailuresFieldPlugin extends ItemFieldsPlugin
 {
     public static ?Throwable $throws = null;
@@ -208,7 +208,7 @@ try {
         'payments' => $db->setQuery("SELECT id, id_order, amount FROM `{$p}alfa_order_payments` ORDER BY id")->loadAssocList(),
         'rules' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_field_overrides`"),
         'downloads' => $count("SELECT COUNT(*) FROM `{$p}alfa_item_downloads`"),
-        // The objects of the run's store, each named by its 64 letters and digits; the files that close it are made once.
+        // The objects of the run's store, each named by its 64 letters and digits, not the files that close it.
         'files' => \count(preg_grep('~/[0-9a-f]{64}$~', $objects()) ?: []),
         'options' => md5((string) $db->setQuery($options)->loadResult()),
     ];
