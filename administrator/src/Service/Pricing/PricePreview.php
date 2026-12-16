@@ -50,7 +50,8 @@ final class PricePreview
      * @param string|null $variantRules The variant's discount rules switch as its Studio holds it ('' as the product, '1',
      *                                  '0'); null for the one it stores.
      *
-     * @return array|RefusedException|FailedException The preview, the refusal, or the form's product's failure in its sentence.
+     * @return array|RefusedException|FailedException The preview, the refusal, or the form's product's failure in its
+     *                                                sentence.
      *
      * @throws RuntimeException When a stored product's preview fails.
      * @throws InvalidArgumentException When the combination is not the product's, or the variant's choice is none of the three.

@@ -186,8 +186,8 @@ class ProductfieldsController extends ApiController
      * Run one action of the field's plugin on a row of the product, as the screen's field action button runs it:
      * the body is the action's data, {"scope": "item", "scope_id": 12, ...the plugin's own keys}, the product the
      * route's. Answered 200 with meta.action (message, refresh, payload, the plugin's answer), 422 with the plugin's
-     * sentence when the plugin refuses it, 409 when the field's plugin is not there to run it; a plugin that fails while
-     * it runs is 500 ({@see self::attempt()}).
+     * sentence when the plugin refuses it, 409 when the field's plugin is not there to run it; a plugin that fails
+     * while it runs is 500 ({@see self::attempt()}).
      *
      * @return static
      *

@@ -340,7 +340,7 @@ class MaintenanceController extends ApiController
             return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: 'the reset of the settings GET v1/alfa/reset-defaults lists was not confirmed.', pointer: '/confirm', confirm: 'Send "confirm": true to reset them.')]);
         }
 
-        // Joomla's save of the Options and the groups' price display are two writes: a failure may have come between them.
+        // Joomla's save of the Options and the groups' price display are two writes: a failure may have come between.
         $done = $this->attempt(
             work: fn (): array => (new ResetToDefault())->apply(user: $this->app->getIdentity()),
             what: 'Reset to default failed over REST',

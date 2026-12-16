@@ -2315,8 +2315,8 @@ class OrderopsController extends OrdersController
      * 200 with the outcome in data: id (the order), payment_id or shipment_id (the row), action, success, message (in
      * plain words), refresh, redirect_url and layout (a plugin that answers with a page of its own names its layout,
      * whose form runs the action's _do; null otherwise). A refusal, the plugin's or the registry's (an action not
-     * offered, a key used before, a refund held back), answers 422 with its sentence; a row no plugin can act on answers
-     * 409 with the registry's. What a plugin throws is a failure ({@see self::attempt()}): 500, saying that part of the
+     * offered, a key used before, a refund held back), answers 422 with its sentence; a row no plugin can act on is
+     * answered 409 with the registry's. What a plugin throws is a failure ({@see self::attempt()}): 500, saying that part of the
      * work may have been done, for money may have moved at the provider.
      *
      * @param string $group The plugin group: alfa-payments or alfa-shipments.

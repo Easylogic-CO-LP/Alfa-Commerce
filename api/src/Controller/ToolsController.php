@@ -140,8 +140,8 @@ class ToolsController extends ApiController
 
     /**
      * One tool request: the body read and refused at its pointers, the one-time key asked of a tool that changes the
-     * shop, the tool run, and its answer; a refusal of the registry or of the tool answered with its sentence, a failure
-     * 500 ({@see self::attempt()}).
+     * shop, the tool run, and its answer; a refusal of the registry or of the tool answered with its sentence, a
+     * failure 500 ({@see self::attempt()}).
      *
      * @param list<string> $keys The body's keys beyond action, owner, once and data.
      * @param callable(string, string, array<string, mixed>, array<string, mixed>): array<string, mixed> $call The run:
