@@ -7,9 +7,9 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
+use Alfa\Component\Alfa\Site\Helper\GetForm;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Uri\Uri;
 
 defined('_JEXEC') or die;
 
@@ -41,11 +41,8 @@ $loadingImageInline = $params->get('loadingImageInline', '');
             data-error="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_GENERAL'), ENT_QUOTES, 'UTF-8'); ?>"
             data-too-long="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_TOO_LONG'), ENT_QUOTES, 'UTF-8'); ?>">
 
-        <?php // A browser drops the query of a GET form's address, and with Search Engine Friendly URLs off the query is
-        // what names the page: it is sent as fields.?>
-        <?php foreach ((new Uri($formAction))->getQuery(true) as $name => $value) : ?>
-            <input type="hidden" name="<?php echo htmlspecialchars((string) $name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>">
-        <?php endforeach; ?>
+        <?php // What the address's query says, which a GET form's address loses.?>
+        <?php echo GetForm::addressFields($formAction); ?>
 
         <div class="search-container">
 

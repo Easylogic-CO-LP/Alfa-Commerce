@@ -75,10 +75,11 @@ namespace {
     $place = $installed
         ? ['layout' => $docroot . '/modules/mod_alfa_search/tmpl/default.php', 'search' => $docroot . '/media/mod_alfa_search/js/searchbar.js',
             'cart' => $docroot . '/media/mod_alfa_cart/js/cart.js', 'media' => $docroot . '/media/com_alfa',
-            'fragments' => $docroot . '/components/com_alfa/layouts/search/enhance_templates.php']
+            'fragments' => $docroot . '/components/com_alfa/layouts/search/enhance_templates.php', 'form' => $docroot . '/components/com_alfa/src/Helper/GetForm.php']
         : ['layout' => $component . '/modules/mod_alfa_search/tmpl/default.php', 'search' => $component . '/modules/mod_alfa_search/media/js/searchbar.js',
             'cart' => $component . '/modules/mod_alfa_cart/media/js/cart.js', 'media' => $component . '/media',
-            'fragments' => $component . '/site/layouts/search/enhance_templates.php'];
+            'fragments' => $component . '/site/layouts/search/enhance_templates.php', 'form' => $component . '/site/src/Helper/GetForm.php'];
+    require_once $place['form'];
 
     $pass = 0;
     $fail = 0;

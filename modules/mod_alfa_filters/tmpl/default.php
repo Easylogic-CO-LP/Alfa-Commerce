@@ -2,6 +2,7 @@
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Helper\GetForm;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Helper\ModuleHelper;
 use Joomla\CMS\Language\Text;
@@ -47,9 +48,12 @@ $ajaxAction = Route::_('index.php?option=com_alfa&tmpl=component&view=items'
 // on the listing whose products the button counted: on a listing page, this page, its menu
 // item and its category; anywhere else, the shop's listing.
 $onListing = $appInput->getCmd('option') === 'com_alfa' && $appInput->getCmd('view') === 'items';
-$formAction = Route::_('index.php?option=com_alfa&view=items'
-    . ($onListing && $ajaxCatId ? '&category_id=' . $ajaxCatId : '')
-    . ($onListing && $activeItemid ? '&Itemid=' . $activeItemid : ''));
+$formAction = Route::_(
+    'index.php?option=com_alfa&view=items'
+        . ($onListing && $ajaxCatId ? '&category_id=' . $ajaxCatId : '')
+        . ($onListing && $activeItemid ? '&Itemid=' . $activeItemid : ''),
+    false,
+);
 
 // Route::_ so the URL is language/SEF-aware and ROOTED (e.g. /en/?option=com_ajax...),
 // same as the item page's reloadUrl. The second arg false returns a clean "&"
@@ -117,7 +121,7 @@ $moduleId = $module->id;
             </div>
             <form
                     method="get"
-                    action="<?= $formAction; ?>"
+                    action="<?= htmlspecialchars($formAction, ENT_QUOTES, 'UTF-8'); ?>"
                     data-action="<?= $ajaxAction; ?>"
                     data-filters-action="<?= $updateFiltersAction; ?>"
                     id="filters-form-<?= $moduleId ?>"
@@ -125,6 +129,9 @@ $moduleId = $module->id;
                     class="mod-alfa-filters"
                     data-showon-scope
             >
+                <?php // What the address's query says, which a GET form's address loses. The script leaves these fields
+                      // out of the requests it makes while the results are filtered live.?>
+                <?= GetForm::addressFields($formAction); ?>
 
                 <div class="af-form-content">
                     <?php require ModuleHelper::getLayoutPath('mod_alfa_filters', 'default_form_content'); ?>

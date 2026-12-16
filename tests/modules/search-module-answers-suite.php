@@ -23,10 +23,9 @@
  *   [SQ6] ★ a template override made from the layout of 2.2: its request names its module, its results show, and the
  *         refusals are said.
  *
- * Joomla's own application, router, menu, language filter and modules from the docroot, on a database in memory: no
- * shop, nothing of one read or written. The catalogue's tables are not there, so a search that is let through finds
- * nothing. Each request runs in a process of its own (--request), since an answer ends it. The measurements run where
- * Chrome is (tests/harness/HeadlessChrome.php).
+ * Joomla's own application, router, menu, language filter and modules from the docroot, on a site with its database in
+ * memory (tests/harness/MemorySite.php). The catalogue's tables are not there, so a search that is let through finds
+ * nothing. The measurements run where Chrome is (tests/harness/HeadlessChrome.php).
  *
  *   php tests/modules/search-module-answers-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/modules/search-module-answers-suite.php
@@ -38,9 +37,6 @@
  */
 
 PHP_SAPI === 'cli' or exit;
-
-/** What stands before a process's answer. */
-const ANSWER = '@@ANSWER@@';
 
 $options = [];
 
@@ -57,6 +53,7 @@ if (!is_file($docroot . '/libraries/bootstrap.php')) {
 }
 
 require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
+require_once \dirname(__DIR__) . '/harness/MemorySite.php';
 ThisCopy::orRefuse(docroot: $docroot, parts: ['component', 'site', 'module:mod_alfa_search']);
 
 /** The settings of the site's modules, by their number. */
@@ -70,150 +67,14 @@ const MODULES = [
     16 => ['module' => 'mod_custom', 'menuid' => 0, 'params' => ['minCharacters' => '6']],
 ];
 
-if (isset($options['request'])) {
-    // ONE REQUEST: a visitor who is not signed in, on a site of the suite's own. What it does: draw the modules, answer
-    // the module's address, or read an address with the site's router.
-    $request = (array) json_decode((string) base64_decode($options['request'], true), true);
-
-    final class JConfig
-    {
-        public $dbtype = 'sqlite';
-        public $host = '';
-        public $user = '';
-        public $password = '';
-        public $db = ':memory:';
-        public $dbprefix = 'x_';
-        public $secret = 'search-module-answers-suite';
-        public $live_site = '';
-        public $debug = false;
-        public $session_handler = 'none';
-        public $lifetime = 15;
-        public $offset = 'UTC';
-        public $caching = 0;
-        public $cache_handler = 'file';
-        public $error_reporting = 'default';
-        public $sitename = 'Shop';
-        public $access = 1;
-        public $sef_rewrite = true;
-    }
-
-    $_SERVER['HTTP_HOST'] = 'shop.example';
-    $_SERVER['REQUEST_URI'] = '/';
-    $_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = '/index.php';
-    $_SERVER['SCRIPT_FILENAME'] = $docroot . '/index.php';
-
-    define('_JEXEC', 1);
-    define('JDEBUG', false);
-    define('JPATH_BASE', $docroot);
-    require $docroot . '/includes/defines.php';
-    require JPATH_LIBRARIES . '/bootstrap.php';
-    require_once \dirname(__DIR__) . '/harness/Components.php';
-    require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
-    JLoader::registerNamespace('Alfa\\Module\\AlfaSearch\\Site', $docroot . '/modules/mod_alfa_search/src');
-    JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $docroot . '/administrator/components/com_alfa/src');
-    JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $docroot . '/components/com_alfa/src');
-    JLoader::registerNamespace('Joomla\\Component\\Content\\Administrator', $docroot . '/administrator/components/com_content/src');
-    JLoader::registerNamespace('Joomla\\Component\\Content\\Site', $docroot . '/components/com_content/src');
-    JLoader::registerNamespace('Joomla\\Plugin\\System\\LanguageFilter', $docroot . '/plugins/system/languagefilter/src');
-
-    $db = new \Joomla\Database\Sqlite\SqliteDriver(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
-
-    foreach ([
-        'extensions' => 'extension_id INTEGER PRIMARY KEY, type TEXT, element TEXT, folder TEXT, client_id INTEGER, enabled INTEGER, state INTEGER, access INTEGER, params TEXT, custom_data TEXT, manifest_cache TEXT, name TEXT, ordering INTEGER',
-        'session' => 'session_id TEXT PRIMARY KEY, guest INTEGER, time INTEGER, userid INTEGER, username TEXT, client_id INTEGER, data TEXT',
-        'modules' => 'id INTEGER PRIMARY KEY, title TEXT, module TEXT, position TEXT, content TEXT, showtitle INTEGER, params TEXT, published INTEGER, client_id INTEGER, access INTEGER, language TEXT, ordering INTEGER, publish_up TEXT, publish_down TEXT',
-        'modules_menu' => 'moduleid INTEGER, menuid INTEGER',
-        'menu' => 'id INTEGER PRIMARY KEY, menutype TEXT, title TEXT, alias TEXT, note TEXT, path TEXT, link TEXT, type TEXT, level INTEGER, language TEXT, browserNav INTEGER, access INTEGER, params TEXT, home INTEGER, img TEXT, template_style_id INTEGER, component_id INTEGER, parent_id INTEGER, published INTEGER, client_id INTEGER, lft INTEGER, publish_up TEXT, publish_down TEXT',
-        'languages' => 'lang_id INTEGER PRIMARY KEY, lang_code TEXT, title TEXT, title_native TEXT, sef TEXT, image TEXT, sitename TEXT, published INTEGER, access INTEGER, ordering INTEGER',
-        'viewlevels' => 'id INTEGER PRIMARY KEY, title TEXT, ordering INTEGER, rules TEXT',
-        'usergroups' => 'id INTEGER PRIMARY KEY, parent_id INTEGER, lft INTEGER, rgt INTEGER, title TEXT',
-    ] as $table => $columns) {
-        $db->setQuery('CREATE TABLE ' . $db->quoteName('#__' . $table) . ' (' . $columns . ')')->execute();
-    }
-
-    $add = static function (string $table, array $row) use ($db): void {
-        $row = (object) $row;
-        $db->insertObject('#__' . $table, $row);
-    };
-
-    foreach (['com_alfa' => 1, 'com_content' => 2, 'com_languages' => 3, 'com_ajax' => 4] as $element => $id) {
-        $add('extensions', ['extension_id' => $id, 'type' => 'component', 'element' => $element, 'folder' => '', 'client_id' => 1, 'enabled' => 1, 'access' => 1, 'params' => '{}']);
-    }
-
-    foreach (['mod_alfa_search' => 11, 'mod_custom' => 12] as $element => $id) {
-        $add('extensions', ['extension_id' => $id, 'type' => 'module', 'element' => $element, 'folder' => '', 'client_id' => 0, 'enabled' => 1, 'access' => 1, 'params' => '{}']);
-    }
-
-    foreach (['en-GB' => 21, 'el-GR' => 22] as $element => $id) {
-        $add('extensions', ['extension_id' => $id, 'type' => 'language', 'element' => $element, 'folder' => '', 'client_id' => 0, 'enabled' => 1, 'state' => 0, 'access' => 1, 'params' => '{}', 'name' => $element]);
-    }
-
-    foreach (MODULES as $id => $one) {
-        $add('modules', ['id' => $id, 'title' => 'Module ' . $id, 'module' => $one['module'], 'position' => 'top', 'content' => '', 'showtitle' => 0, 'params' => (string) json_encode($one['params']),
-            'published' => $request['published'] ?? $one['published'] ?? 1, 'client_id' => 0, 'access' => $one['access'] ?? 1, 'language' => '*', 'ordering' => $id, 'publish_up' => null, 'publish_down' => $one['publish_down'] ?? null]);
-        $add('modules_menu', ['moduleid' => $id, 'menuid' => $one['menuid']]);
-    }
-
-    $pages = [101 => ['home', 'index.php?option=com_content&view=featured', 2, 1], 102 => ['shop', 'index.php?option=com_alfa&view=items&category_id=0', 1, 0]];
-
-    foreach (($request['noShop'] ?? false) ? [101 => $pages[101]] : $pages as $id => [$alias, $link, $component, $home]) {
-        $add('menu', ['id' => $id, 'menutype' => 'main', 'title' => $alias, 'alias' => $alias, 'note' => '', 'path' => $alias, 'link' => $link, 'type' => 'component', 'level' => 1, 'language' => '*',
-            'browserNav' => 0, 'access' => 1, 'params' => '{}', 'home' => $home, 'img' => '', 'template_style_id' => 0, 'component_id' => $component, 'parent_id' => 1, 'published' => 1, 'client_id' => 0, 'lft' => $id]);
-    }
-
-    foreach ([1 => ['en-GB', 'en'], 2 => ['el-GR', 'el']] as $id => [$tag, $sef]) {
-        $add('languages', ['lang_id' => $id, 'lang_code' => $tag, 'title' => $tag, 'title_native' => $tag, 'sef' => $sef, 'image' => '', 'sitename' => '', 'published' => 1, 'access' => 1, 'ordering' => $id]);
-    }
-
-    $add('viewlevels', ['id' => 1, 'title' => 'Public', 'ordering' => 0, 'rules' => '[1]']);
-    $add('viewlevels', ['id' => 3, 'title' => 'Special', 'ordering' => 1, 'rules' => '[8]']);
-    $add('usergroups', ['id' => 1, 'parent_id' => 0, 'lft' => 1, 'rgt' => 4, 'title' => 'Public']);
-    $add('usergroups', ['id' => 8, 'parent_id' => 1, 'lft' => 2, 'rgt' => 3, 'title' => 'Special']);
-
-    $container = \Joomla\CMS\Factory::getContainer();
-    $resources = new ReflectionProperty(\Joomla\DI\Container::class, 'resources');
-    $resources->setValue($container, [\Joomla\Database\DatabaseInterface::class => new \Joomla\DI\ContainerResource(
-        $container,
-        $db,
-        \Joomla\DI\ContainerResource::SHARE | \Joomla\DI\ContainerResource::PROTECT,
-    )] + $resources->getValue($container));
-    $container->alias('session', 'session.cli')
-        ->alias('JSession', 'session.cli')
-        ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
-        ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
-    $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
-    \Joomla\CMS\Factory::$application = $app;
-    $app->set('sef', (int) ($request['sef'] ?? 1));
-    $app->set('log_path', (string) $request['logs']);
-    $components = ['com_alfa' => 1, 'com_content' => 2, 'com_languages' => 3, 'com_ajax' => 4];
-    Components::set(array_combine(array_keys($components), array_map(static fn (string $option): \Joomla\CMS\Component\ComponentRecord => new \Joomla\CMS\Component\ComponentRecord(
-        ['id' => $components[$option], 'option' => $option, 'enabled' => 1, 'params' => '{"site":"en-GB"}'],
-    ), array_keys($components))));
-    $app->loadIdentity(new \Joomla\CMS\User\User());
-    $app->loadLanguage();
-    $app->loadDocument();
-    SiteTemplate::pin(app: $app, db: $db);
-    $router = $container->get(\Joomla\CMS\Router\SiteRouter::class);
-
-    if ($request['languages'] ?? false) {
-        // Joomla's own language filter, its rules on the site's router as it puts them there.
-        $app->setLanguageFilter(true);
-        $filter = new \Joomla\Plugin\System\LanguageFilter\Extension\LanguageFilter(['params' => new \Joomla\Registry\Registry()], $app, $container->get(\Joomla\CMS\Language\LanguageFactoryInterface::class));
-        (new ReflectionProperty($filter, 'current_lang'))->setValue($filter, 'en-GB');
-        $filter->setSiteRouter($router);
-        $filter->onAfterInitialise(new \Joomla\CMS\Event\Application\AfterInitialiseEvent('onAfterInitialise', ['subject' => $app]));
-        $router->detachRule('parse', [$filter, 'setLanguageApplicationState'], \Joomla\CMS\Router\Router::PROCESS_BEFORE);
-    }
-
-    // An address as the site reads it; index.php is the file the web server runs.
-    $read = static function (string $address) use ($router): array {
-        $uri = new \Joomla\CMS\Uri\Uri('http://shop.example' . preg_replace('~^/index\.php~', '/', $address));
-
-        return $router->parse($uri);
-    };
+if (($request = MemorySite::requested()) !== null) {
+    // ONE REQUEST: draw a module, answer the module's address, or read an address with the site's router.
+    $site = MemorySite::start(docroot: $docroot, request: $request, modules: MODULES);
+    $app = $site->app;
+    $db = $site->db;
 
     if ($request['do'] === 'open') {
-        echo ANSWER . json_encode($read($request['address']));
+        MemorySite::answer($site->page);
         exit(0);
     }
 
@@ -221,7 +82,7 @@ if (isset($options['request'])) {
         $row = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__modules') . ' WHERE id = ' . (int) $request['module'])->loadObject();
 
         if (!isset($request['layout'])) {
-            echo ANSWER . json_encode(\Joomla\CMS\Helper\ModuleHelper::renderRawModule($row, new \Joomla\Registry\Registry($row->params)));
+            MemorySite::answer(\Joomla\CMS\Helper\ModuleHelper::renderRawModule($row, new \Joomla\Registry\Registry($row->params)));
             exit(0);
         }
 
@@ -233,14 +94,12 @@ if (isset($options['request'])) {
             extract($data);
             include $layout;
         })($request['layout'], $data);
-        echo ANSWER . json_encode(ob_get_clean());
+        MemorySite::answer(ob_get_clean());
         exit(0);
     }
 
     // The module's request, answered by com_ajax: the answer ends the process, and is read as it ends.
-    foreach ($read($request['address']) + ['query' => $request['query']] as $name => $value) {
-        $app->getInput()->set($name, $value);
-    }
+    $app->getInput()->set('query', $request['query']);
 
     if ($request['broken'] ?? false) {
         $db->setQuery('DROP TABLE ' . $db->quoteName('#__modules'))->execute();
@@ -249,7 +108,7 @@ if (isset($options['request'])) {
     register_shutdown_function(static function () use ($request): void {
         $body = (string) ob_get_clean();
         $log = $request['logs'] . '/mod_alfa_search.php';
-        echo ANSWER . json_encode(['status' => http_response_code() ?: 200, 'body' => $body, 'log' => is_file($log) ? preg_grep('~^\d{4}-~', file($log)) : []]);
+        MemorySite::answer(['status' => http_response_code() ?: 200, 'body' => $body, 'log' => is_file($log) ? preg_grep('~^\d{4}-~', file($log)) : []]);
     });
     ob_start();
     require JPATH_SITE . '/components/com_ajax/ajax.php';
@@ -281,21 +140,10 @@ $run = sys_get_temp_dir() . '/alfa-search-answers-' . bin2hex(random_bytes(4));
 ProcessEnd::folder($run);
 mkdir($run);
 
-/** One request in a process of its own: its answer, or what the process said when it gave none. */
-$request = static function (array $what) use ($docroot, $run): mixed {
-    static $made = 0;
-
-    $logs = $run . '/' . ++$made;
-    mkdir($logs);
-    $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'request=' . base64_encode((string) json_encode($what + ['logs' => $logs]))], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    $said = (string) stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
-    proc_close($process);
-
-    return str_contains($said, ANSWER) ? json_decode(substr($said, strpos($said, ANSWER) + \strlen(ANSWER)), true) : 'no answer: ' . substr($said, 0, 400);
-};
+$request = static fn (array $what): mixed => MemorySite::ask(docroot: $docroot, request: $what, folder: $run);
 /** An attribute of the form a layout draws. */
 $attribute = static fn (mixed $html, string $name): string => preg_match('~<form\b[^>]*\s' . $name . '="([^"]*)"~', (string) $html, $found) === 1 ? html_entity_decode($found[1], ENT_QUOTES) : 'none';
-$ask = static fn (string $address, mixed $query, array $more = []): mixed => $request($more + ['do' => 'ask', 'address' => $address, 'query' => $query]);
+$ask = static fn (string $address, mixed $query, array $more = []): mixed => $request($more + ['do' => 'ask', 'page' => $address, 'query' => $query]);
 /** An answer as the script reads it: its status, whether it succeeded, and its sentence. */
 $answer = static function (mixed $given): mixed {
     $body = \is_array($given) ? json_decode((string) $given['body'], true) : null;
@@ -339,8 +187,8 @@ $places = [
     'friendly URLs off, a language in the address' => ['sef' => 0, 'languages' => true],
     'friendly URLs on' => ['sef' => 1],
     'friendly URLs on, a language in the address' => ['sef' => 1, 'languages' => true],
-    'friendly URLs on, no page of the menu for the products' => ['sef' => 1, 'noShop' => true],
-    'friendly URLs off, no page of the menu for the products' => ['sef' => 0, 'noShop' => true],
+    'friendly URLs on, no page of the menu for the products' => ['sef' => 1, 'menu' => [101]],
+    'friendly URLs off, no page of the menu for the products' => ['sef' => 0, 'menu' => [101]],
 ];
 
 if (HeadlessChrome::binary() === '') {
@@ -356,9 +204,9 @@ if (HeadlessChrome::binary() === '') {
 
             return (string) $tab->evaluate('window.opened');
         });
-        $read = $request(['do' => 'open', 'address' => str_replace('file://', '', (string) $opened)] + $site);
+        $read = $request(['do' => 'open', 'page' => str_replace('file://', '', (string) $opened)] + $site);
         $check("[SQ3] ★ Enter in the box, {$place}: the shop's products for the words typed", \is_array($read) ? [$read['option'] ?? '', $read['view'] ?? '', (string) ($read['category_id'] ?? '0'), $read['filter'] ?? null, $read['lang'] ?? ''] : $read, [
-            'com_alfa', 'items', '0', ['search' => 'red & tée'], isset($site['languages']) ? 'en-GB' : '',
+            'com_alfa', 'items', '0', ['search' => 'red & tée'], isset($site['languages']) ? ($site['sef'] === 0 ? 'en' : 'en-GB') : '',
         ]);
     }
 }

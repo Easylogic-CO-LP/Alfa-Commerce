@@ -91,6 +91,7 @@ require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
+use Alfa\Component\Alfa\Site\Model\UrlListModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Layout\FileLayout;
@@ -418,9 +419,24 @@ foreach ($layouts as $id => [$base, $data, $wanted]) {
 // The listing's filter form, as a module's listing draws it: its form with the enhanced search.
 $filters = new Form('asset-registry-suite-filters');
 $filters->load('<form><fields name="filter"><field name="search" type="text" data-search-enhance="1"/></fields></form>');
-$view = new class ($filters, $app->getDocument()) {
-    public function __construct(public Form $filterForm, public object $document)
+$list = new class () extends UrlListModel {
+    public function __construct()
     {
+    }
+
+    public function getAddress(): string
+    {
+        return '/index.php?option=com_alfa&view=items';
+    }
+};
+$view = new class ($filters, $app->getDocument(), $list) {
+    public function __construct(public Form $filterForm, public object $document, private readonly UrlListModel $list)
+    {
+    }
+
+    public function getModel(): UrlListModel
+    {
+        return $this->list;
     }
 
     public function __call(string $name, array $arguments): mixed
