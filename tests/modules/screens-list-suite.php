@@ -15,12 +15,13 @@
  *         emptied list as no rows.
  *   [SL4] a row that cannot be used is refused with a sentence that names its place and the reason, every such row in
  *         one answer; the storefront reads the same list without it.
- *   [SL5] in headless Chrome, with Joomla's own repeatable rows: the buttons of the module's card settings and of a
+ *   [SL5] the module's dispatcher puts the rules of its own list on the page: the grids', the sliders' and the cards'.
+ *   [SL6] in headless Chrome, with Joomla's own repeatable rows: the buttons of the module's card settings and of a
  *         tab's follow the list while it is edited (another name, another width, a row added, a row removed, a tab
  *         added); what is set for a row not saved yet is under its key in the value submitted, what was set for a
  *         removed one is not; the form so posted, saved by the module's own form, reads back on the storefront with
  *         each setting on its own screen.
- *   [SL6] in headless Chrome, two modules of different lists on one page: on each width each slider shows the cards, the
+ *   [SL7] in headless Chrome, two modules of different lists on one page: on each width each slider shows the cards, the
  *         arrows and the dots of its own module's screen.
  *
  * Joomla's forms, fields and layouts from the docroot, no shop and no database: nothing is read of one or written.
@@ -117,6 +118,7 @@ use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\User\User;
+use Joomla\CMS\WebAsset\WebAssetItem;
 use Joomla\Database\Sqlite\SqliteDriver;
 use Joomla\Registry\Registry;
 
@@ -243,13 +245,29 @@ foreach (MODULES as $module => $own) {
     $check('[SL4] every such row in one answer', $refused($row('a', '', 'smaller', 700), $row('b', 'B', 'larger', 300)), 'Screens, row 2: the name is missing. Screens, row 3: the widest Up to screen ends at 1023 pixels, so a From screen starts at 1025 or wider.');
     $check('[SL4] the storefront reads such a list without the row', array_column($screens::of(new Registry(['screens' => $rows($row('tablet', 'Tablet', 'smaller', 1023), $row('a', '', 'smaller', 700), $row('b', 'B', 'larger', 300))])), 'key'), ['', 'tablet']);
 
+    // SL5
+    $helper = $own['namespace'] . '\\Helper\\' . $own['helper'];
+    $look = $own['namespace'] . '\\Helper\\CardLook';
+    $cards = json_encode(['base' => ['display' => 'slider', 'radius' => 3], 'bp' => ['screen-0a0b0c0d' => ['columns' => 6, 'radius' => 9]]]);
+    $params = new Registry(['screens' => $own2, 'card' => $cards, 'tabs' => ['tabs0' => ['card' => '']]]);
+    $tabs = [['key' => 'tab-0', 'kind' => 'categories', 'display' => 'slider', 'look' => []], ['key' => 'tab-1', 'kind' => 'categories', 'display' => 'grid', 'look' => $look::fromValue('{"base":{"display":"grid"}}')]];
+    $rules = [$helper::responsiveCss(51, $params, $tabs), $helper::sliderCss(51, $params, $tabs), $helper::lookCss(51, $params, $tabs)];
+    $runner = new ($own['namespace'] . '\\Dispatcher\\Dispatcher')((object) ['id' => 51, 'module' => $module, 'params' => ''], $app, $app->getInput());
+    (new ReflectionProperty($runner, 'groups'))->setValue($runner, $tabs);
+    (new ReflectionMethod($runner, 'registerAssets'))->invoke($runner, $params, 51);
+    $inline = array_map(static fn (WebAssetItem $asset): string => (string) $asset->getOption('content'), $app->getDocument()->getWebAssetManager()->getAssets('style'));
+    $check('[SL5] ★ the dispatcher puts the rules of the module\'s own list on the page', array_map(
+        static fn (string $css): array => [str_contains($css, '(max-width:500px)') || str_contains($css, '(min-width:1600px)'), str_contains($css, '767') || str_contains($css, '1023'), \in_array($css, $inline, true)],
+        $rules,
+    ), array_fill(0, 3, [true, false, true]));
+
     if (HeadlessChrome::binary() === '') {
-        $unmeasured = ['SL5', 'SL6'];
+        $unmeasured = ['SL6', 'SL7'];
 
         continue;
     }
 
-    // SL5
+    // SL6
     $card = json_encode(['base' => ['columns' => 5], 'bp' => ['tablet' => ['columns' => 3], 'mobile' => ['radius' => 2]]]);
     $form = screens_form($module, ['card' => $card, 'tabs' => ['tabs0' => ['card' => json_encode(['bp' => ['mobile' => ['gap' => 4], 'tablet' => ['gap' => 6]]])]]]);
     $inputs = implode('', array_map(static fn (string $name): string => '<div id="' . $name . '">' . $form->getInput($name, 'params') . '</div>', ['tabs', 'card', 'screens']));
@@ -328,33 +346,31 @@ foreach (MODULES as $module => $own) {
     $seen = HeadlessChrome::session($page, static fn (HeadlessChromeTab $tab): mixed => $tab->evaluate($steps));
     $read = static fn (string $what): mixed => $seen[$what] ?? ($seen['error'] ?? null);
     $key = (string) ($seen['key'] ?? '');
-    $check('[SL5] the buttons of the module\'s card settings and of the tab\'s are the list\'s rows', $read('start'), [['All', 'Tablet', 'Mobile'], ['All', 'Tablet', 'Mobile']]);
-    $check('[SL5] ★ another name and width: the buttons follow at once, the settings stay', [$read('renamed'), $read('columnsBefore'), $read('columnsAfter'), $read('note')], [
+    $check('[SL6] the buttons of the module\'s card settings and of the tab\'s are the list\'s rows', $read('start'), [['All', 'Tablet', 'Mobile'], ['All', 'Tablet', 'Mobile']]);
+    $check('[SL6] ★ another name and width: the buttons follow at once, the settings stay', [$read('renamed'), $read('columnsBefore'), $read('columnsAfter'), $read('note')], [
         [['All', 'Small "laptops" <b>', 'Mobile'], ['All', 'Small "laptops" <b>', 'Mobile']], '3', '3',
         'Screens up to 1100px: what you fill in here changes there; the rest stays as on wider screens.',
     ]);
-    $check('[SL5] ★ a new row has its button once it has a name and a width, and a key of its own', [$read('addedEmpty'), $read('added'), preg_match('/^screen-[0-9a-f]{8}$/', $key)], [3, [['All', 'Small "laptops" <b>', 'Mobile', 'Wide'], ['All', 'Small "laptops" <b>', 'Mobile', 'Wide']], 1]);
-    $check('[SL5] a From screen says what it covers and follows All screens', [$read('wideNote'), $read('wideColumns'), $read('wideChoice')], [
+    $check('[SL6] ★ a new row has its button once it has a name and a width, and a key of its own', [$read('addedEmpty'), $read('added'), preg_match('/^screen-[0-9a-f]{8}$/', $key)], [3, [['All', 'Small "laptops" <b>', 'Mobile', 'Wide'], ['All', 'Small "laptops" <b>', 'Mobile', 'Wide']], 1]);
+    $check('[SL6] a From screen says what it covers and follows All screens', [$read('wideNote'), $read('wideColumns'), $read('wideChoice')], [
         'Screens from 1600px: what you fill in here changes there; the rest stays as on narrower screens.', '5', '- As on narrower screens -',
     ]);
-    $check('[SL5] a row without its name for a while keeps what was set for it', [$read('unnamed'), $read('wallColumns')], [3, '7']);
-    $check('[SL5] a tab added before the save has the screens as they stand', $read('newTab'), ['All', 'Small "laptops" <b>', 'Mobile', 'Wall']);
-    $check('[SL5] ★ a removed row: its button goes everywhere, its settings leave the values submitted, the others stay', [$read('removed'), $read('tabDevice'), $read('values')], [
+    $check('[SL6] a row without its name for a while keeps what was set for it', [$read('unnamed'), $read('wallColumns')], [3, '7']);
+    $check('[SL6] a tab added before the save has the screens as they stand', $read('newTab'), ['All', 'Small "laptops" <b>', 'Mobile', 'Wall']);
+    $check('[SL6] ★ a removed row: its button goes everywhere, its settings leave the values submitted, the others stay', [$read('removed'), $read('tabDevice'), $read('values')], [
         array_fill(0, 3, ['All', 'Small "laptops" <b>', 'Wall']), '',
         [['base' => ['columns' => 5], 'bp' => ['tablet' => ['columns' => 3], $key => ['columns' => 7]]], ['base' => [], 'bp' => ['tablet' => ['gap' => 6], $key => ['gap' => 30]]]],
     ]);
     parse_str((string) $read('posted'), $posted);
     $params = $saved($posted['jform']['params'] ?? []);
-    $check('[SL5] ★ the module\'s form saves what was posted: the rows with their keys', \is_array($params) ? array_map(static fn (array $one): array => [$one['key'], $one['name'], $one['side'], $one['width']], array_values($params['screens'])) : $params, [
+    $check('[SL6] ★ the module\'s form saves what was posted: the rows with their keys', \is_array($params) ? array_map(static fn (array $one): array => [$one['key'], $one['name'], $one['side'], $one['width']], array_values($params['screens'])) : $params, [
         ['tablet', 'Small "laptops"', 'smaller', 1100], [$key, 'Wall', 'larger', 1600],
     ]);
     $registry = new Registry(\is_array($params) ? $params : []);
-    $css = ($own['namespace'] . '\\Helper\\' . $own['helper'])::responsiveCss(42, $registry, [['key' => 'tab-0', 'display' => 'grid', 'look' => ($own['namespace'] . '\\Helper\\CardLook')::fromValue($params['tabs']['tabs0']['card'] ?? '')]]);
-    $check('[SL5] ★ and the storefront has each setting on its own screen', preg_replace(['/\.mod-[^{]*\{/', '/--mod-[a-z-]*-(gap|columns)/'], ['{', '$1'], $css), '{gap:16px;columns:5}@media (max-width:1100px){{gap:6px;columns:3}}@media (min-width:1600px){{gap:30px;columns:7}}');
+    $css = $helper::responsiveCss(42, $registry, [['key' => 'tab-0', 'display' => 'grid', 'look' => $look::fromValue($params['tabs']['tabs0']['card'] ?? '')]]);
+    $check('[SL6] ★ and the storefront has each setting on its own screen', preg_replace(['/\.mod-[^{]*\{/', '/--mod-[a-z-]*-(gap|columns)/'], ['{', '$1'], $css), '{gap:16px;columns:5}@media (max-width:1100px){{gap:6px;columns:3}}@media (min-width:1600px){{gap:30px;columns:7}}');
 
-    // SL6
-    $helper = $own['namespace'] . '\\Helper\\' . $own['helper'];
-    $look = $own['namespace'] . '\\Helper\\CardLook';
+    // SL7
     $lists = [
         42 => ['screens' => $rows($row('mobile', 'Phone', 'smaller', 600), $row('screen-0a0b0c0d', 'Wide', 'larger', 1600)), 'card' => json_encode(['base' => ['display' => 'slider', 'perView' => 2, 'dots' => '1'], 'bp' => ['mobile' => ['dots' => '0'], 'screen-0a0b0c0d' => ['perView' => 4]]])],
         43 => ['card' => json_encode(['base' => ['display' => 'slider', 'dots' => '1'], 'bp' => ['tablet' => ['arrows' => '0'], 'mobile' => ['arrows' => '1', 'dots' => '0']]])],
@@ -390,7 +406,7 @@ foreach (MODULES as $module => $own) {
         return $out;
     });
     // Cards side by side, arrows shown, dots shown: the first module is at 600 and from 1600, the second at 1023 and 767.
-    $check('[SL6] ★ two modules of different lists on one page: each slider keeps to the screens of its own', $measured, [
+    $check('[SL7] ★ two modules of different lists on one page: each slider keeps to the screens of its own', $measured, [
         1700 => ['4 0 0', '3 1 1'], 1600 => ['4 0 0', '3 1 1'], 1599 => ['2 1 1', '3 1 1'], 1024 => ['2 1 1', '3 1 1'], 1023 => ['2 1 1', '2 0 1'],
         800 => ['2 1 1', '2 0 1'], 767 => ['2 1 1', '1 1 0'], 601 => ['2 1 1', '1 1 0'], 600 => ['1 1 0', '1 1 0'], 400 => ['1 1 0', '1 1 0'],
     ]);
