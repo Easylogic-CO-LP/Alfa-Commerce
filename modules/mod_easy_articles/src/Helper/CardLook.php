@@ -231,17 +231,26 @@ final class CardLook
         'imageRadius' => [['style' => ['standard']]],
     ];
 
+    // The place adds no weight to any of the three: a look's rule weighs what the stylesheet's own for the same part
+    // does and wins by coming after it, and the Custom CSS, which comes after both, wins the same way.
+
     /**
-     * @var string A card inside the module (`%s` = its place, as attribute selectors).
+     * @var string A card inside the module, and what is directly in it (`%s` = its place, as attribute selectors).
      * @since  1.0.0
      */
-    private const CARD = '.mod-easy-articles .teaser%s';
+    private const CARD = '.mod-easy-articles .teaser:where(%s)';
+
+    /**
+     * @var string The card around one of its named parts (`%s` = the place).
+     * @since  3.0.0
+     */
+    private const CARD_PART = '.mod-easy-articles :where(.teaser%s)';
 
     /**
      * @var string A slider's track around the cards of a place (`%s` = the place): shadows need room inside it.
      * @since  1.0.0
      */
-    private const TRACK = '.mod-easy-articles .slider:has(.teaser%s) .track';
+    private const TRACK = '.mod-easy-articles .slider:where(:has(.teaser%s)) .track';
 
     /**
      * @var array<string, string> The part of the card each switch shows or hides.
@@ -701,7 +710,11 @@ final class CardLook
 
             foreach ($body['blocks'] as $index => $changes) {
                 foreach ($changes as $selector => $declarations) {
-                    $rule = ($selector === '@track' ? sprintf(self::TRACK, $place) : sprintf(self::CARD, $place) . $selector) . '{';
+                    $rule = match ($selector) {
+                        '@track' => sprintf(self::TRACK, $place),
+                        '', ' > *' => sprintf(self::CARD, $place) . $selector,
+                        default => sprintf(self::CARD_PART, $place) . $selector,
+                    } . '{';
 
                     foreach ($declarations as $property => $value) {
                         $rule .= $property . ':' . $value . ';';
