@@ -17,10 +17,12 @@ namespace Alfa\Component\Alfa\Administrator\Service\Outbound;
  * routable, never loopback, private, link-local (a cloud's metadata address), unique-local, shared address space or
  * reserved. An IPv6 address that carries an IPv4 address is refused whatever it carries (IPv4-mapped, IPv4-compatible,
  * IPv4-translated, NAT64 64:ff9b::/96 and 64:ff9b:1::/48, 6to4 and Teredo): the IPv4 address it reaches is not judged
- * through it, so none of them leads inside. The caller connects to the address vetted here and to no other (the
- * connection is pinned to it), so a DNS answer that changes between the check and the connection cannot point
- * inside; its transport uses no proxy, whatever the environment names, and follows no redirect by itself: a redirect's
- * address, where the caller follows one at all, is vetted here as a new one.
+ * through it, so none of them leads inside. One is left out instead: the address a network with DNS64 adds to a name,
+ * which is the name's own IPv4 address written as 64:ff9b::/96; that IPv4 address is judged, and is the one connected
+ * to. The caller connects to the address vetted here and to no other (the connection is pinned to it), so a DNS answer
+ * that changes between the check and the connection cannot point inside; its transport uses no proxy, whatever the
+ * environment names, and follows no redirect by itself: a redirect's address, where the caller follows one at all, is
+ * vetted here as a new one.
  *
  * @since  3.0.0
  */
@@ -94,22 +96,52 @@ final class OutboundAddressGuard
             return [];
         }
 
-        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            $addresses = [$host];
-        } else {
-            $addresses = [];
+        return self::judged(addresses: filter_var($host, FILTER_VALIDATE_IP) !== false ? [$host] : self::resolved(name: $host));
+    }
 
-            foreach (@dns_get_record($host, DNS_A | DNS_AAAA) ?: [] as $record) {
-                $addresses[] = (string) ($record['ip'] ?? $record['ipv6'] ?? '');
-            }
+    /**
+     * Every address a name resolves to, as DNS and the system's resolver give them.
+     *
+     * @param string $name The name.
+     *
+     * @return string[]
+     *
+     * @since  3.0.0
+     */
+    private static function resolved(string $name): array
+    {
+        $addresses = [];
 
-            // The system resolver as well, which reads the host's own table of names (localhost among them).
-            foreach (@gethostbynamel($host) ?: [] as $address) {
-                $addresses[] = (string) $address;
-            }
-
-            $addresses = array_values(array_unique(array_filter($addresses)));
+        foreach (@dns_get_record($name, DNS_A | DNS_AAAA) ?: [] as $record) {
+            $addresses[] = (string) ($record['ip'] ?? $record['ipv6'] ?? '');
         }
+
+        // The system resolver as well, which reads the host's own table of names (localhost among them).
+        foreach (@gethostbynamel($name) ?: [] as $address) {
+            $addresses[] = (string) $address;
+        }
+
+        return array_values(array_unique(array_filter($addresses)));
+    }
+
+    /**
+     * The addresses of one host that may be connected to: all of them when every one is public, none when any is not.
+     * An address of 64:ff9b::/96 whose IPv4 address is in the list too is left out before they are judged, the
+     * translation of that one, which is judged itself.
+     *
+     * @param string[] $addresses Every address the host has.
+     *
+     * @return string[]
+     *
+     * @since  3.0.0
+     */
+    public static function judged(array $addresses): array
+    {
+        $addresses = array_values(array_filter($addresses, static function (string $address) use ($addresses): bool {
+            $translates = self::translatedIpv4(address: $address);
+
+            return $translates === null || !\in_array($translates, $addresses, true);
+        }));
 
         foreach ($addresses as $address) {
             if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE | FILTER_FLAG_GLOBAL_RANGE) === false
@@ -119,6 +151,24 @@ final class OutboundAddressGuard
         }
 
         return $addresses;
+    }
+
+    /**
+     * The IPv4 address an address of NAT64's well-known prefix (64:ff9b::/96) stands for; null for any other address.
+     *
+     * @param string $address A valid address.
+     *
+     * @since  3.0.0
+     */
+    private static function translatedIpv4(string $address): ?string
+    {
+        $bytes = (string) @inet_pton($address);
+
+        if (\strlen($bytes) !== 16 || substr($bytes, 0, 12) !== "\x00\x64\xff\x9b" . str_repeat("\0", 8)) {
+            return null;
+        }
+
+        return (string) inet_ntop(substr($bytes, 12));
     }
 
     /**
@@ -143,7 +193,7 @@ final class OutboundAddressGuard
         return ($zeros(0, 10) && substr($bytes, 10, 2) === "\xff\xff")
             || $zeros(0, 12)
             || ($zeros(0, 8) && substr($bytes, 8, 2) === "\xff\xff" && $zeros(10, 2))
-            || (substr($bytes, 0, 4) === "\x00\x64\xff\x9b" && $zeros(4, 8))
+            || self::translatedIpv4(address: $address) !== null
             || substr($bytes, 0, 6) === "\x00\x64\xff\x9b\x00\x01"
             || substr($bytes, 0, 2) === "\x20\x02"
             || substr($bytes, 0, 4) === "\x20\x01\x00\x00";
