@@ -38,6 +38,10 @@ $says = $displayData['deleted']['count'] === 0 ? [] : array_filter([
 ]);
 $esc = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 ?>
+<?php if ($says !== []) : ?>
+    <?php // First, so it is in sight on a small screen too, where the rest of the popup scrolls. ?>
+    <p><?php echo Text::_('COM_ALFA_DELETE_NO_UNDO'); ?></p>
+<?php endif; ?>
 <?php foreach ($groups as $heading => $group) : ?>
     <p class="fw-bold mb-1"><?php echo Text::sprintf($heading, $group['count']); ?></p>
     <?php // A long list scrolls on its own, so the other list and what goes with an order stay in sight. ?>
@@ -74,10 +78,9 @@ $esc = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTE
     <p><?php echo Text::_('COM_ALFA_ORDERS_DELETE_KEPT_WHY'); ?></p>
 <?php endif; ?>
 <?php if ($says !== []) : ?>
-    <ul class="mb-2 ps-3">
+    <ul class="mb-0 ps-3">
         <?php foreach ($says as $sentence) : ?>
             <li><?php echo Text::_($sentence); ?></li>
         <?php endforeach; ?>
     </ul>
-    <p class="fw-bold mb-0"><?php echo Text::_('COM_ALFA_DELETE_NO_UNDO'); ?></p>
 <?php endif; ?>

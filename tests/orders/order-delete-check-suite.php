@@ -291,8 +291,8 @@ $k->check('[OD2] ★ [OD6] ★ each order is shown with its number, customer, to
     [$row($mine, 'Maria <b>Pa</b> & "Co"', '124.50', $takes), $row($guest, 'George', '39.90', 'Check reserves ' . $k->run)],
     [$row($paid, 'Eleni <b>D</b>', '1250.00', $takes, 'Payment #' . $payment . ' (Completed), document OD-<b>1</b>.')],
 ], 0]);
-$k->check('[OD2] ★ [OD5] it says how many of each, why one is kept, what goes with an order, and that it cannot be undone', [$said['words'], $said['says']], [
-    ['Will be deleted: 2', 'Cannot be deleted: 1', $why, $undone], [$records, $guests, $stocks, $accounts],
+$k->check('[OD2] ★ [OD5] it says how many of each, why one is kept, what goes with an order, and that it cannot be undone, first', [$said['words'], $said['says']], [
+    [$undone, 'Will be deleted: 2', 'Cannot be deleted: 1', $why], [$records, $guests, $stocks, $accounts],
 ]);
 
 // [OD7] the question, then [OD3] the delete of what it named.
