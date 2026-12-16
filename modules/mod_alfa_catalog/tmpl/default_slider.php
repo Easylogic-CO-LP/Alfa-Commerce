@@ -7,11 +7,11 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * One Keen slider of cards, of any kind. Arrows and dots are rendered here and driven by
- * catalog.js through their data-action hooks; the slider's settings on every screen,
- * wide, tablet (up to 1023px) and mobile (up to 767px), travel as one data attribute.
+ * catalog.js through their data-action hooks; the slider's settings on every screen of
+ * the module (Screens) travel as one data attribute.
  *
  * @var object[] $records       The tab's records, one card each
- * @var array $slider        The slider's settings on every device, widest first (CardLook::bands)
+ * @var array $slider        The slider's settings on every screen (CardLook::bands)
  * @var array $display       Module-wide settings, with `place`: the name of the tab's cards
  * @var \Joomla\Registry\Registry $params Module parameters
  * @var array $group         The tab (its key, kind and query)
@@ -25,7 +25,8 @@ use Joomla\CMS\Language\Text;
 
 // Where every card fits there is nothing to slide to, and the module or the tab may switch
 // the arrows or the dots off on a screen: the screens each goes without are listed for the
-// module's CSS, which hides it there. One no screen shows is not drawn at all.
+// rules the module writes (AlfaCatalogHelper::sliderCss), which hide it there. One no screen
+// shows is not drawn at all.
 $count = \count($records);
 $without = ['arrows' => [], 'dots' => []];
 
@@ -40,7 +41,7 @@ foreach ($slider as $band) {
 $arrows = \count($without['arrows']) < \count($slider);
 $dots = \count($without['dots']) < \count($slider);
 $esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-// What the script reads: each device's width and its cards per view, spacing, autoplay and loop.
+// What the script reads: each screen's width and its cards per view, spacing, autoplay and loop.
 $bands = array_map(static fn (array $band): array => array_diff_key($band, ['key' => 1, 'arrows' => 1, 'dots' => 1]), $slider);
 ?>
 <div class="slider"

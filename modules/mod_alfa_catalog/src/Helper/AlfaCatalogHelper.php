@@ -47,27 +47,6 @@ use stdClass;
 final class AlfaCatalogHelper
 {
     /**
-     * @var int Screens up to this width are tablets: the second column count / slides-per-view applies.
-     * @since  3.0.0
-     */
-    public const TABLET = 1023;
-
-    /**
-     * @var int Screens up to this width are phones: the third column count / slides-per-view applies.
-     * @since  3.0.0
-     */
-    public const MOBILE = 767;
-
-    /**
-     * @var array<int, array{key: string, max: int}> The module's two breakpoints, widest first: what a card setting may be set again for.
-     * @since  3.0.0
-     */
-    public const BREAKPOINTS = [
-        ['key' => 'tablet', 'max' => self::TABLET],
-        ['key' => 'mobile', 'max' => self::MOBILE],
-    ];
-
-    /**
      * @var string Group key prefix of a tab (followed by its row index).
      * @since  3.0.0
      */
@@ -153,7 +132,7 @@ final class AlfaCatalogHelper
         foreach ($rows as $index => $row) {
             $kind = Providers::kind($row['kind'] ?? '');
             $look = CardLook::level($row);
-            $display = (string) CardLook::resolve(levels: [$module, $look], breakpoints: [])['']['display'];
+            $display = (string) CardLook::resolve(levels: [$module, $look], screens: [Screens::ALL])['']['display'];
             $auto = $kind === Providers::KIND_PRODUCTS ? self::auto($row) : '';
             $subjects = $auto !== '' ? Subjects::names(type: $auto, ids: Providers::ids($row[self::AUTO[$auto][0]] ?? [])) : [];
 
@@ -467,12 +446,13 @@ final class AlfaCatalogHelper
             return '';
         }
 
-        // The tab: the module's settings, then its own; for a slider, its settings on every device. Every card of
+        // The tab: the module's settings, then its own; for a slider, its settings on every screen. Every card of
         // it is named after its place: the module and the tab.
-        $resolved = CardLook::resolve(levels: [CardLook::level($params->toArray()), $group['look'] ?? []], breakpoints: self::BREAKPOINTS);
+        $screens = Screens::of($params);
+        $resolved = CardLook::resolve(levels: [CardLook::level($params->toArray()), $group['look'] ?? []], screens: $screens);
         $display = [
             'mode' => (string) ($group['display'] ?? $resolved['']['display']),
-            'bands' => CardLook::bands($resolved, self::BREAKPOINTS),
+            'bands' => CardLook::bands(resolved: $resolved, screens: $screens),
             'place' => (int) $module->id . '-' . $group['key'],
         ];
         $moduleId = (int) $module->id;
@@ -613,20 +593,21 @@ final class AlfaCatalogHelper
     public static function lookCss(int $moduleId, Registry $params, array $tabs): string
     {
         $level = CardLook::level($params->toArray());
+        $screens = Screens::of($params);
         $places = [];
 
         foreach ($tabs as $tab) {
             if ($tab['display'] !== 'list') {
-                $places[$moduleId . '-' . $tab['key']] = CardLook::resolve(levels: [$level, $tab['look'] ?? []], breakpoints: self::BREAKPOINTS);
+                $places[$moduleId . '-' . $tab['key']] = CardLook::resolve(levels: [$level, $tab['look'] ?? []], screens: $screens);
             }
         }
 
-        return CardLook::css(places: $places, breakpoints: self::BREAKPOINTS);
+        return CardLook::css(places: $places, screens: $screens);
     }
 
     /**
-     * The per-instance CSS of the grids: every grid tab's gap and columns on wide screens, then what changes at the
-     * module's two widths (per tab, since a tab may set its own).
+     * The per-instance CSS of the grids: every grid tab's gap and columns, then what changes on each of the module's
+     * other screens (per tab, since a tab may set its own).
      *
      * @param int $moduleId Module instance id.
      * @param Registry $params Module parameters.
@@ -639,6 +620,7 @@ final class AlfaCatalogHelper
     public static function responsiveCss(int $moduleId, Registry $params, array $tabs): string
     {
         $level = CardLook::level($params->toArray());
+        $screens = Screens::of($params);
         $rules = [];
 
         foreach ($tabs as $tab) {
@@ -648,37 +630,70 @@ final class AlfaCatalogHelper
 
             // The child combinator: a panel of this module's own, never one of a module nested inside it.
             $selector = '.mod-alfa-catalog-' . $moduleId . ' > [data-panel="' . preg_replace('/[^A-Za-z0-9_-]/', '', (string) $tab['key']) . '"]';
-            $before = [];
+            $resolved = CardLook::resolve(levels: [$level, $tab['look'] ?? []], screens: $screens);
+            $declared = [];
 
-            foreach (CardLook::resolve(levels: [$level, $tab['look'] ?? []], breakpoints: self::BREAKPOINTS) as $device => $there) {
+            foreach ($screens as $screen) {
+                $there = $resolved[$screen['key']];
                 $now = ['--mod-alfa-catalog-gap' => (int) $there['gap'] . 'px', '--mod-alfa-catalog-columns' => (string) (int) $there['columns']];
                 $rule = '';
 
-                foreach (array_diff_assoc($now, $before) as $property => $value) {
+                foreach (array_diff_assoc($now, $declared[$screen['parent']] ?? []) as $property => $value) {
                     $rule .= $property . ':' . $value . ';';
                 }
 
                 // Tabs that say the same share the rule.
                 if ($rule !== '') {
-                    $rules[$device][rtrim($rule, ';')][] = $selector;
+                    $rules[$screen['key']][rtrim($rule, ';')][] = $selector;
                 }
 
-                $before = $now;
+                $declared[$screen['key']] = $now;
             }
         }
 
         $out = '';
 
-        foreach (array_merge([['key' => '', 'max' => 0]], self::BREAKPOINTS) as $breakpoint) {
+        foreach ($screens as $screen) {
             $css = '';
 
-            foreach ($rules[$breakpoint['key']] ?? [] as $body => $selectors) {
+            foreach ($rules[$screen['key']] ?? [] as $body => $selectors) {
                 $css .= implode(',', $selectors) . '{' . $body . '}';
             }
 
-            if ($css !== '') {
-                $out .= (int) $breakpoint['max'] > 0 ? '@media (max-width:' . (int) $breakpoint['max'] . 'px){' . $css . '}' : $css;
-            }
+            $out .= Screens::onwards($screen, $css);
+        }
+
+        return $out;
+    }
+
+    /**
+     * The per-instance CSS of the sliders: the arrows and the dots are hidden on each screen a slider lists as going
+     * without them (the slider's layout). The same for every slider of the module, fetched yet or not, and for no
+     * other module's. A module with no other screens draws neither where they are not wanted.
+     *
+     * @param int $moduleId Module instance id.
+     * @param Registry $params Module parameters.
+     * @param array $tabs The module's tabs (definitions() or getGroups()).
+     *
+     * @return string CSS.
+     *
+     * @since  3.0.0
+     */
+    public static function sliderCss(int $moduleId, Registry $params, array $tabs): string
+    {
+        $screens = Screens::of($params);
+
+        if (\count($screens) === 1 || !\in_array('slider', array_column($tabs, 'display'), true)) {
+            return '';
+        }
+
+        // A slider is this module's by its cards: one of a module nested inside it has others.
+        $rule = ':where(.mod-alfa-catalog-' . $moduleId . ') .slider[data-no-%s~="%s"]:where(:has([data-look^="' . $moduleId . '-"])) > %s';
+        $out = '';
+
+        foreach ($screens as $screen) {
+            $name = $screen['key'] === '' ? 'desktop' : $screen['key'];
+            $out .= Screens::alone($screen, sprintf($rule, 'arrows', $name, '.arrow') . ',' . sprintf($rule, 'dots', $name, '.dots') . '{display:none}');
         }
 
         return $out;

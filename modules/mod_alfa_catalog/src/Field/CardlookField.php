@@ -10,8 +10,8 @@
 namespace Alfa\Module\AlfaCatalog\Site\Field;
 
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
-use Alfa\Module\AlfaCatalog\Site\Helper\AlfaCatalogHelper;
 use Alfa\Module\AlfaCatalog\Site\Helper\CardLook;
+use Alfa\Module\AlfaCatalog\Site\Helper\Screens;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Language\Text;
@@ -28,8 +28,8 @@ use Throwable;
 /**
  * The card settings of one level (the module, or a tab) as one editor: the
  * settings in groups, and a device switch that sets any of them again for one
- * breakpoint. The form submits a single value, the level as CardLook reads it
- * (`{"base": {...}, "bp": {"<breakpoint>": {...}}}`), holding only what is set.
+ * screen. The form submits a single value, the level as CardLook reads it
+ * (`{"base": {...}, "bp": {"<screen>": {...}}}`), holding only what is set.
  *
  *     <field name="card" type="cardlook" level="module"/>
  *     <field name="card" type="cardlook" level="tab"/>
@@ -176,7 +176,6 @@ class CardlookField extends FormField
         $keys = array_merge(...array_values(array_intersect_key(CardLook::GROUPS, array_flip($groups))));
         // A switch is a choice between '1' and '0' in the editor.
         $forEditor = static fn (array $settings): array => array_map(static fn ($setting) => \is_bool($setting) ? ($setting ? '1' : '0') : $setting, array_intersect_key($settings, array_flip($keys)));
-        $breakpoints = self::breakpoints();
         $inherit = Text::_('MOD_ALFA_CATALOG_LOOK_INHERIT_' . strtoupper($level));
 
         return (new FileLayout('field.cardlook', JPATH_ROOT . '/modules/mod_alfa_catalog/layouts'))->render([
@@ -185,7 +184,6 @@ class CardlookField extends FormField
             'level' => $level,
             'groups' => $groups,
             'controls' => self::controls($level),
-            'breakpoints' => $breakpoints,
             'inherit' => $inherit,
             'value' => json_encode(['base' => (object) $forEditor($stored['base']), 'bp' => (object) array_filter(array_map($forEditor, $stored['bp']))]),
             'config' => [
@@ -198,13 +196,13 @@ class CardlookField extends FormField
                 'perDevice' => CardLook::PER_DEVICE,
                 'groups' => CardLook::GROUPS,
                 'when' => CardLook::WHEN,
-                'breakpoints' => $breakpoints,
-                'live' => false,
                 'labels' => [
                     'inherit' => $inherit,
                     'wider' => Text::_('MOD_ALFA_CATALOG_LOOK_INHERIT_WIDER'),
+                    'narrower' => Text::_('MOD_ALFA_CATALOG_LOOK_INHERIT_NARROWER'),
                     'everyScreen' => Text::_('MOD_ALFA_CATALOG_LOOK_NOTE_EVERY_SCREEN'),
                     'upTo' => Text::_('MOD_ALFA_CATALOG_LOOK_NOTE_UP_TO'),
+                    'from' => Text::_('MOD_ALFA_CATALOG_LOOK_NOTE_FROM'),
                     'fixed' => Text::_('MOD_ALFA_CATALOG_LOOK_FIXED'),
                 ],
             ],
@@ -304,10 +302,10 @@ class CardlookField extends FormField
                 }
             }
 
-            foreach (array_column(self::breakpoints(), 'max', 'key') as $key => $max) {
+            foreach (Screens::DEFAULTS as $screen) {
                 foreach (CardLook::PER_DEVICE as $setting) {
-                    if (!isset($held['bp'][$key][$setting]) && ($all['bp'][$key][$setting] ?? null) === CardLook::deviceDefault(key: $setting, max: (int) $max)) {
-                        unset($all['bp'][$key][$setting]);
+                    if (!isset($held['bp'][$screen['key']][$setting]) && ($all['bp'][$screen['key']][$setting] ?? null) === CardLook::deviceDefault(key: $setting, screen: $screen)) {
+                        unset($all['bp'][$screen['key']][$setting]);
                     }
                 }
             }
@@ -316,21 +314,6 @@ class CardlookField extends FormField
         }
 
         return $all['base'] === [] && $all['bp'] === [] ? '' : (string) json_encode($all);
-    }
-
-    /**
-     * The module's breakpoints, as the editor lists them: its two fixed widths.
-     *
-     * @return array<int, array{key: string, label: string, max: int}>
-     *
-     * @since  1.0.0
-     */
-    private static function breakpoints(): array
-    {
-        return array_map(
-            static fn (array $breakpoint): array => $breakpoint + ['label' => Text::_('MOD_ALFA_CATALOG_LOOK_DEVICE_' . strtoupper($breakpoint['key']))],
-            AlfaCatalogHelper::BREAKPOINTS,
-        );
     }
 
     /**

@@ -155,9 +155,9 @@
    rules reach it. What sits in a product's buy form (the price, the stock line, add to cart,
    variant and option choices) the catalogue draws and styles.
 
-   This is the default card. What a module, a tab sets instead (on every screen,
-   or for one breakpoint) is written as rules for the card's place (`data-look`) by
-   CardLook::css, from the same list of declarations, so every property a setting can
+   This is the default card. What a module, a tab sets instead (on every screen, or for
+   one screen of the module's list) is written as rules for the card's place (`data-look`)
+   by CardLook::css, from the same list of declarations, so every property a setting can
    change is declared here. */
 
 :where(.mod-alfa-catalog) .item-card {
@@ -462,29 +462,8 @@
     background: var(--mod-alfa-catalog-accent);
 }
 
-/* A slider goes without its arrows or its dots on a screen where its cards all fit (
-   there is nothing to slide to) or where they are switched off: the server lists those
-   screens. */
-@media (min-width: 1024px) {
-    :where(.mod-alfa-catalog) .slider[data-no-arrows~="desktop"] > .arrow,
-    :where(.mod-alfa-catalog) .slider[data-no-dots~="desktop"] > .dots {
-        display: none;
-    }
-}
-
-@media (min-width: 768px) and (max-width: 1023px) {
-    :where(.mod-alfa-catalog) .slider[data-no-arrows~="tablet"] > .arrow,
-    :where(.mod-alfa-catalog) .slider[data-no-dots~="tablet"] > .dots {
-        display: none;
-    }
-}
-
-@media (max-width: 767px) {
-    :where(.mod-alfa-catalog) .slider[data-no-arrows~="mobile"] > .arrow,
-    :where(.mod-alfa-catalog) .slider[data-no-dots~="mobile"] > .dots {
-        display: none;
-    }
-}
+/* A slider goes without its arrows or its dots on a screen where its cards all fit (there is nothing to slide to) or
+   where they are switched off: the module writes those rules, for the screens of its own list. */
 
 @media (max-width: 767px) {
     :where(.mod-alfa-catalog) .arrow-prev {
