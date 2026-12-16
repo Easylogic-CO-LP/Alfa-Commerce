@@ -18,6 +18,8 @@
  *         typed; drawn again by a filters module's request (tmpl=component) too, and then it names no template.
  *   [GF4] ★ the source: every GET form of the component's site part and of the modules sends its address's query, by
  *         the one helper (GetForm). The search module's form is measured by search-module-answers-suite.php.
+ *   [GF5] ★ the filters module's settings by its number: those of a module the visitor is served, the first one of the
+ *         page for one not published, for other visitors, not begun, over, or of another kind.
  *
  * Joomla's own application, router, menu and language filter, on a site with its database in memory
  * (tests/harness/MemorySite.php) that has one category and no product. The measurements run where Chrome is
@@ -60,8 +62,17 @@ require_once \dirname(__DIR__) . '/harness/ThisCopy.php';
 require_once \dirname(__DIR__) . '/harness/MemorySite.php';
 ThisCopy::orRefuse(docroot: $docroot, parts: ['component', 'site', 'media', 'module:mod_alfa_filters']);
 
-/** The site's modules. */
-const MODULES = [21 => ['module' => 'mod_alfa_filters', 'menuid' => 0, 'params' => []]];
+/** The settings of the site's modules, by their number: each says which it is by its subcategory depth. */
+const MODULES = [
+    21 => ['module' => 'mod_alfa_filters', 'menuid' => 0, 'params' => ['subcatecory_depth' => '1']],
+    22 => ['module' => 'mod_alfa_filters', 'menuid' => 0, 'params' => ['subcatecory_depth' => '2']],
+    23 => ['module' => 'mod_alfa_filters', 'menuid' => 0, 'published' => 0, 'params' => ['subcatecory_depth' => '3']],
+    24 => ['module' => 'mod_alfa_filters', 'menuid' => 0, 'access' => 3, 'params' => ['subcatecory_depth' => '4']],
+    25 => ['module' => 'mod_alfa_filters', 'menuid' => 0, 'publish_up' => '2999-01-01 00:00:00', 'params' => ['subcatecory_depth' => '5']],
+    26 => ['module' => 'mod_alfa_filters', 'menuid' => 0, 'publish_down' => '2020-01-01 00:00:00', 'params' => ['subcatecory_depth' => '6']],
+    27 => ['module' => 'mod_custom', 'menuid' => 0, 'params' => ['subcatecory_depth' => '7']],
+    28 => ['module' => 'mod_alfa_filters', 'menuid' => 0, 'publish_up' => '2020-01-01 00:00:00', 'publish_down' => '2999-01-01 00:00:00', 'params' => ['subcatecory_depth' => '8']],
+];
 
 /** One category, open to every visitor: /shop/tops. */
 const TABLES = [
@@ -103,6 +114,11 @@ if (($request = MemorySite::requested()) !== null) {
             $view->filterForm->load('<form><fields name="filter"><field name="search" type="text"/></fields><fields name="list"><field name="fullordering" type="text"/></fields></form>');
 
             return Layout::render('list.filter_form', ['view' => $view]);
+        })(),
+        'settings' => (static function () use ($request): string {
+            $_SERVER['HTTP_X_MODULE_ID'] = $request['module'];
+
+            return (string) (new ReflectionMethod(AlfaFiltersHelper::class, 'getParams'))->invoke(null)->get('subcatecory_depth');
         })(),
         default => 'no such request',
     });
@@ -264,6 +280,11 @@ ksort($forms);
 $check('[GF4] ★ every GET form of the component\'s site part and of the modules sends its address\'s query, by the one helper', $forms, [
     'components/com_alfa/layouts/list/filter_form.php' => 0, 'modules/mod_alfa_filters/tmpl/default.php' => 0, 'modules/mod_alfa_search/tmpl/default.php' => 0,
 ]);
+
+// GF5
+$settings = static fn (array $numbers): array => array_map(static fn (string $number): mixed => $request(['do' => 'settings', 'module' => $number]), $numbers);
+$check('[GF5] ★ the filters module\'s settings by its number: each module the visitor is served by its own', $settings(['21', '22', '28']), ['1', '2', '8']);
+$check('[GF5] ★ one not published, for other visitors, not begun, over, of another kind, and no number: the first one of the page', $settings(['23', '24', '25', '26', '27', '99', '']), array_fill(0, 7, '1'));
 
 echo "\nstorefront GET forms: {$pass} passed, {$fail} failed\n";
 exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

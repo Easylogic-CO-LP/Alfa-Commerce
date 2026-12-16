@@ -12,6 +12,8 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Helper\ModuleHelper;
 use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Response\JsonResponse;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 use Joomla\Registry\Registry;
 
 defined('_JEXEC') or die;
@@ -32,8 +34,9 @@ class AlfaFiltersHelper
     private static array $paramsCache = [];
 
     /**
-     * Get module parameters
-     * Loads from database on first call, returns cached on subsequent calls
+     * The settings of the module that asks, read once a request: com_ajax calls this helper with no module of its own,
+     * and the module's number comes in the X-Module-Id header. It is read among the published ones this visitor may see;
+     * any other number, or none, has the settings of the first filters module Joomla gives the page, or the default ones.
      */
     private static function getParams(): Registry
     {
@@ -43,28 +46,30 @@ class AlfaFiltersHelper
             return self::$paramsCache[$moduleId];
         }
 
-        // com_ajax calls this helper directly, so no module context is populated;
-        // the instance id arrives in the X-Module-Id header. Scope the lookup to a
-        // published site instance of this module so an arbitrary id cannot read
-        // another module's params.
         if ($moduleId > 0) {
-            $db = Factory::getContainer()->get('DatabaseDriver');
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $now = Factory::getDate()->toSql();
             $query = $db->getQuery(true)
                 ->select($db->quoteName('params'))
                 ->from($db->quoteName('#__modules'))
-                ->where($db->quoteName('id') . ' = ' . $moduleId)
-                ->where($db->quoteName('module') . ' = ' . $db->quote('mod_alfa_filters'))
-                ->where($db->quoteName('published') . ' = 1')
-                ->where($db->quoteName('client_id') . ' = 0');
-            $db->setQuery($query);
-            $paramsJson = $db->loadResult();
+                ->where([
+                    $db->quoteName('id') . ' = :id',
+                    $db->quoteName('module') . ' = ' . $db->quote('mod_alfa_filters'),
+                    $db->quoteName('published') . ' = 1',
+                    $db->quoteName('client_id') . ' = 0',
+                    '(' . $db->quoteName('publish_up') . ' IS NULL OR ' . $db->quoteName('publish_up') . ' <= :up)',
+                    '(' . $db->quoteName('publish_down') . ' IS NULL OR ' . $db->quoteName('publish_down') . ' >= :down)',
+                ])
+                ->bind(':id', $moduleId, ParameterType::INTEGER)
+                ->bind([':up', ':down'], $now)
+                ->whereIn($db->quoteName('access'), array_map('intval', Factory::getApplication()->getIdentity()->getAuthorisedViewLevels()));
+            $params = $db->setQuery($query)->loadResult();
 
-            if ($paramsJson) {
-                return self::$paramsCache[$moduleId] = new Registry($paramsJson);
+            if ($params !== null) {
+                return self::$paramsCache[$moduleId] = new Registry($params);
             }
         }
 
-        // Fallback to first matching module
         $module = ModuleHelper::getModule('mod_alfa_filters');
         return self::$paramsCache[0] = new Registry($module->params);
     }
