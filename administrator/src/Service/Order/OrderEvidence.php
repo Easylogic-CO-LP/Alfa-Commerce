@@ -42,9 +42,9 @@ use Joomla\Database\DatabaseDriver;
  * money first, then a dispute and a parcel, and the documents last.
  *
  * Asked by the one delete of orders (OrderModel::delete(): the list, the edit screen, the REST API) before any plugin
- * is asked and again under the orders' lock, and by the REST API before it looks for the order in the trash. The
- * ledgers ask it for their own rows by the same rule, so a record that makes an order evidence is not taken out of the
- * order first.
+ * is asked and again under the orders' lock, by the REST API before it looks for the order in the trash, and by the
+ * list's delete popup before it opens ({@see OrderDeleteCheck}). The ledgers ask it for their own rows by the same
+ * rule, so a record that makes an order evidence is not taken out of the order first.
  * Read only.
  *
  * @since  3.0.0
@@ -69,8 +69,11 @@ final class OrderEvidence
     /** The history entries of a changed row, each with the field that holds its status. */
     private const CHANGES = ['payment.edited' => 'transaction_status', 'shipment.edited' => 'status'];
 
-    /** How many orders a refusal names, each with {@see StaffWords::FEW} records, before it says how many more. */
-    private const ORDERS_NAMED = 10;
+    /**
+     * How many orders a refusal names, each with {@see StaffWords::FEW} records, before it says how many more; the
+     * popup that asks before the delete ({@see OrderDeleteCheck}) the same.
+     */
+    public const ORDERS_NAMED = 10;
 
     /** How many orders are read at once: a trash of thousands takes no more memory than these. */
     private const ORDERS_READ = 500;
@@ -88,15 +91,12 @@ final class OrderEvidence
      */
     public static function refusal(array $orderIds, int $selected = 1, bool $locked = false): ?DeleteRefusedException
     {
-        $orderIds = array_unique(array_filter(array_map('intval', $orderIds), static fn (int $id): bool => $id > 0));
         $kept = 0;
         $sentences = [];
 
-        foreach (array_chunk($orderIds, self::ORDERS_READ) as $some) {
-            foreach (self::ofOrders(orderIds: $some, locked: $locked) as $orderId => $records) {
-                if (++$kept <= self::ORDERS_NAMED) {
-                    $sentences[] = Text::sprintf('COM_ALFA_ORDER_KEPT_HAS', $orderId, StaffWords::few($records));
-                }
+        foreach (self::records(orderIds: $orderIds, locked: $locked) as $orderId => $records) {
+            if (++$kept <= self::ORDERS_NAMED) {
+                $sentences[] = Text::sprintf('COM_ALFA_ORDER_KEPT_HAS', $orderId, StaffWords::few($records));
             }
         }
 
@@ -115,6 +115,26 @@ final class OrderEvidence
 
         // The back office prints a model's error as HTML, and a document's number is the shop's own text.
         return new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal);
+    }
+
+    /**
+     * Which of these orders are evidence, each with its records in words: the one reader of the rule, for the refusal
+     * and for the popup that asks before the delete ({@see OrderDeleteCheck}). Read some hundreds of orders at a time.
+     *
+     * @param list<int> $orderIds The orders.
+     * @param bool $locked As {@see self::refusal()} takes it.
+     *
+     * @return iterable<int, list<string>> Keyed by order; an order that is no evidence is not in it.
+     *
+     * @since  3.0.0
+     */
+    public static function records(array $orderIds, bool $locked = false): iterable
+    {
+        $orderIds = array_unique(array_filter(array_map('intval', $orderIds), static fn (int $id): bool => $id > 0));
+
+        foreach (array_chunk($orderIds, self::ORDERS_READ) as $some) {
+            yield from self::ofOrders(orderIds: $some, locked: $locked);
+        }
     }
 
     /**

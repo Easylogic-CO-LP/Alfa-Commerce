@@ -347,6 +347,24 @@ class OrderTotalHelper
     }
 
     /**
+     * The totals of several orders, tax included, for a screen that lists them: the figure of
+     * {@see self::getExactBreakdown()} for each, read with four queries however many orders there are.
+     *
+     * @param list<int> $orderIds The orders.
+     *
+     * @return array<int, string> Each order's grand total as a plain decimal text, keyed by order.
+     *
+     * @since  3.0.0
+     */
+    public static function getExactTotals(array $orderIds): array
+    {
+        return array_map(
+            static fn (array $rows): string => self::exactFromArrays(items: $rows[0], shipments: $rows[1], discounts: $rows[2], contributions: $rows[3])->grand_total_tax_incl,
+            self::rowsOf(orderIds: $orderIds),
+        );
+    }
+
+    /**
      * The rows an order's totals are summed from: its lines (from memory when the
      * order is loaded), its active shipments, its frozen cart rules and its
      * contributions.
@@ -360,55 +378,61 @@ class OrderTotalHelper
      */
     private static function loadRows(int $orderId, ?object $order): array
     {
-        $db = self::db();
+        $items = $order->items ?? [];
+        $rows = self::rowsOf(orderIds: [$orderId], items: empty($items))[$orderId];
 
-        // Load items from memory or DB
-        if ($order && !empty($order->items)) {
-            $items = $order->items;
-        } else {
-            $query = $db->getQuery(true)
-                ->select(['total_price_tax_incl', 'total_price_tax_excl'])
-                ->from('#__alfa_order_items')
-                ->where('id_order = ' . (int) $orderId);
-            $db->setQuery($query);
-            $items = $db->loadObjectList() ?: [];
+        return empty($items) ? $rows : [$items, $rows[1], $rows[2], $rows[3]];
+    }
+
+    /**
+     * The rows the totals of some orders are summed from, as {@see self::loadRows()} gives them for one.
+     *
+     * @param list<int> $orderIds The orders.
+     * @param bool $items Whether the lines are read: not when they are already in memory.
+     *
+     * @return array<int, array{0: list<object>, 1: list<object>, 2: list<object>, 3: list<object>}> Keyed by order.
+     *
+     * @since  3.0.0
+     */
+    private static function rowsOf(array $orderIds, bool $items = true): array
+    {
+        $rows = array_fill_keys($orderIds, [[], [], [], []]);
+
+        if ($rows === []) {
+            return [];
         }
 
-        // Load shipments from DB; cancelled/returned shipments must NOT count toward
-        // the total, or a cancel-and-replace double-charges the shipping cost.
-        $query = $db->getQuery(true)
-            ->select(['shipping_cost_tax_incl', 'shipping_cost_tax_excl'])
-            ->from('#__alfa_order_shipments')
-            ->where('id_order = ' . (int) $orderId)
-            ->where(self::activeShipmentsWhere($db));
-        $db->setQuery($query);
-        $shipments = $db->loadObjectList() ?: [];
+        $db = self::db();
+        $of = static fn (string $table, array $columns): \Joomla\Database\QueryInterface => $db->getQuery(true)
+            ->select($db->quoteName([...$columns, 'id_order']))
+            ->from($db->quoteName($table))
+            ->whereIn($db->quoteName('id_order'), $orderIds);
 
-        // Load discounts from DB: the FULL frozen row. Selecting only
-        // value_tax_excl silently degraded computeFromArrays: the incl figure
-        // fell back to excl (overstating the grand total by the discount's tax)
-        // and discount_class defaulted to 'order' (shipping benefits inflated
-        // the Discount row instead of reducing Shipping). Emails paid for both.
-        // In row order: stacked shipping-class rules are clamped one after
-        // another, and OrderChargeLines::remaining() reads them in the same order.
-        $query = $db->getQuery(true)
-            ->select(['name', 'code', 'value_tax_excl', 'value_tax_incl', 'discount_class', 'free_shipping'])
-            ->from('#__alfa_order_cart_rule')
-            ->where('id_order = ' . (int) $orderId)
-            ->where('deleted = 0')
-            ->order('id_order_cart_rule ASC');
-        $db->setQuery($query);
-        $discounts = $db->loadObjectList() ?: [];
+        $reads = [
+            $items ? $of('#__alfa_order_items', ['total_price_tax_incl', 'total_price_tax_excl']) : null,
+            // Cancelled and returned shipments must NOT count toward the total, or a cancel-and-replace double-charges
+            // the shipping cost.
+            $of('#__alfa_order_shipments', ['shipping_cost_tax_incl', 'shipping_cost_tax_excl'])
+                ->where(self::activeShipmentsWhere($db)),
+            // The FULL frozen row. Selecting only value_tax_excl silently degraded computeFromArrays: the incl figure
+            // fell back to excl (overstating the grand total by the discount's tax) and discount_class defaulted to
+            // 'order' (shipping benefits inflated the Discount row instead of reducing Shipping). Emails paid for both.
+            // In row order: stacked shipping-class rules are clamped one after another, and
+            // OrderChargeLines::remaining() reads them in the same order.
+            $of('#__alfa_order_cart_rule', ['name', 'code', 'value_tax_excl', 'value_tax_incl', 'discount_class', 'free_shipping'])
+                ->where($db->quoteName('deleted') . ' = 0')
+                ->order($db->quoteName('id_order_cart_rule') . ' ASC'),
+            // The frozen cart contributions.
+            $of('#__alfa_order_contributions', ['amount_tax_incl', 'amount_tax_excl']),
+        ];
 
-        // Load frozen cart contributions from DB
-        $query = $db->getQuery(true)
-            ->select(['amount_tax_incl', 'amount_tax_excl'])
-            ->from('#__alfa_order_contributions')
-            ->where('id_order = ' . (int) $orderId);
-        $db->setQuery($query);
-        $contributions = $db->loadObjectList() ?: [];
+        foreach (array_filter($reads) as $part => $query) {
+            foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+                $rows[(int) $row->id_order][$part][] = $row;
+            }
+        }
 
-        return [$items, $shipments, $discounts, $contributions];
+        return $rows;
     }
 
     //  COMPONENT TOTALS: Individual queries (for payment amount resolution)

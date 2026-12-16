@@ -11,15 +11,19 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderDeleteCheck;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\AdminController;
+use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Router\Route;
 use Throwable;
 
@@ -30,6 +34,7 @@ use Throwable;
  */
 class OrdersController extends AdminController
 {
+    use JsonRefusalTrait;
     use UnlocksRows;
 
     /**
@@ -56,6 +61,43 @@ class OrdersController extends AdminController
     public function getModel($name = 'Order', $prefix = 'Administrator', $config = ['ignore_request' => true]): object
     {
         return parent::getModel($name, $prefix, $config);
+    }
+
+    /**
+     * The list's Delete Permanently, asked the moment it is pressed (AJAX, a POST of cid with the form token, for a
+     * user who may view and delete orders): which of the ticked orders can be deleted, and the popup that says what
+     * goes with them ({@see OrderDeleteCheck::answer()}), as JSON. Nothing is written and no plugin is asked here; the
+     * delete judges the orders again.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  3.0.0
+     */
+    public function deleteCheck(): void
+    {
+        $this->requireToken();
+
+        $app = WebApp::of($this->app);
+        $user = $app->getIdentity();
+
+        $this->requirePermission(
+            AlfaHelper::can(section: 'orders', action: 'view', user: $user) && AlfaHelper::can(section: 'orders', action: 'delete', user: $user),
+        );
+
+        try {
+            $answer = new JsonResponse(OrderDeleteCheck::answer(orderIds: array_map('intval', array_values((array) $this->input->post->get('cid', [], 'int')))));
+        } catch (Throwable $e) {
+            Log::add('Orders list: what the delete of the ticked orders would do could not be read: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+            $app->setHeader('status', '500', true);
+            $answer = new JsonResponse(null, Text::_('COM_ALFA_DELETE_UNANSWERED'), true);
+        }
+
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
+
+        echo $answer;
+
+        $app->close();
     }
 
     /**

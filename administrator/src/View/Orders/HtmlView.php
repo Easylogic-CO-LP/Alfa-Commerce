@@ -166,7 +166,7 @@ class HtmlView extends BaseHtmlView
 
         // Emptying the trash is a delete and needs nothing else.
         if ($isTrashed && $canDelete) {
-            DeleteButton::fromTrash(toolbar: $toolbar, task: 'orders.delete', asks: 'COM_ALFA_DELETE_ASKS_ENTRIES');
+            DeleteButton::checked(toolbar: $toolbar, task: 'orders.delete', check: 'index.php?option=com_alfa&task=orders.deleteCheck&format=json');
         }
 
         // Options opens com_config, which itself requires core.admin.
