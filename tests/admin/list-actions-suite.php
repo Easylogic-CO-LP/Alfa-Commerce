@@ -29,6 +29,12 @@
  *         when, the name as text.
  *   [LA8] ★ what is said after: Unlock says unlocked, and why not in words of its own; the orders speak of orders, and one
  *         restored is not said to be published. No count leaves a language key on the page.
+ *   [LA10] ★ every list of the component's: each task its page offers has a text for each of its answers, with nothing
+ *         ticked, one or more done, and refused; no language key is shown.
+ *   [LA11] ★ Unlock on records of the run: it says how many were locked and are released, not how many were ticked, and
+ *         none when none was; one another user has open stays locked and the ones after it are released, and both are
+ *         said; for a user with Global Check-in all are released. Without the permission, or with an id that is no
+ *         record, nothing is released, and why.
  *   [LA9] every table of the shop holds the rows it held, and no statement of the run named one.
  *
  * The screens are whole pages of the administrator on a run of its own tables, with two records of the run's own in
@@ -71,10 +77,13 @@ foreach (['IsolatedRun', 'BackgroundTables', 'Languages', 'ApiCall', 'AdminPages
 use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Controller\LabelsController;
 use Alfa\Component\Alfa\Administrator\Controller\OrdersController;
+use Alfa\Component\Alfa\Administrator\Model\LabelModel;
+use Alfa\Component\Alfa\Administrator\Service\ListUnlock;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\MVC\Controller\AdminController;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Input\Input;
@@ -179,7 +188,7 @@ foreach (LOCKING as $list) {
     $queries[$list . ' trash'] = $alfa . $list . ($list === 'orders' ? '&filter[show_trashed]=1' : '&filter[state]=-2');
 }
 
-foreach (['documentseries', 'documenttypes', 'locations', 'outbound', 'stockalerts', 'tasks', 'webhooks'] as $list) {
+foreach (['documentseries', 'documenttypes', 'locations', 'outbound', 'stockalerts', 'tasks', 'usergroups', 'users', 'webhooks'] as $list) {
     $queries[$list] = $alfa . $list;
 }
 
@@ -225,6 +234,13 @@ $buttonsOf = static function (string $address): array {
     return $found;
 };
 
+/** The tasks on ticked rows that a list's page offers, in its toolbar or on a row: labels.unpublish is unpublish. */
+$tasksOf = static function (string $address, string $list): array {
+    preg_match_all('/\b' . $list . '\.(publish|unpublish|archive|trash|delete|checkin|featured|unfeatured)\b/', (string) file_get_contents($address), $found);
+
+    return array_values(array_unique($found[1]));
+};
+
 $pages = AdminPages::serve(userId: $api->userId);
 $languages = array_values(array_filter(['en-GB', 'el-GR'], static fn (string $tag): bool => $tag === 'en-GB' || Languages::packInstalled($tag)));
 $drawn = [];
@@ -233,7 +249,7 @@ $broken = [];
 foreach ($languages as $language) {
     foreach ($pages->make(queries: $language === 'en-GB' ? $queries : array_filter($queries, static fn (string $name): bool => \in_array(strtok($name, ' '), LOCKING, true), ARRAY_FILTER_USE_KEY), language: $language) as $name => $page) {
         $page['problem'] === '' || $broken[] = $language . ' ' . $name . ': ' . $page['problem'];
-        $drawn[$language][$name] = ['address' => $page['address'], 'buttons' => $buttonsOf($page['address'])];
+        $drawn[$language][$name] = ['address' => $page['address'], 'buttons' => $buttonsOf($page['address']), 'tasks' => $tasksOf($page['address'], strtok($name, ' '))];
     }
 }
 
@@ -304,6 +320,14 @@ $check('[LA3] ★ the orders\' Delete asks the server first', $popups['orders.de
     'unanswered' => 'The server did not say which of the selected records can be deleted. Try again.',
 ]);
 
+// The pages are made again with the setting off, on the run's own copy of the options.
+$db->setQuery("UPDATE `#__extensions` SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_full_deletion', '0') WHERE type = 'component' AND element = 'com_alfa'")->execute();
+$kept = $pages->make(queries: ['items trash' => $queries['items trash']], language: 'en-GB')['items trash'];
+$db->setQuery("UPDATE `#__extensions` SET params = JSON_REMOVE(params, '$.media_full_deletion') WHERE type = 'component' AND element = 'com_alfa'")->execute();
+$check('[LA3] ★ the products\' popup with Complete Media Deletion off: the files of their images stay on the server', $buttonsOf($kept['address'])['items.delete']['popup']['says'] ?? null, [
+    'Their variants, prices, texts and downloadable files go with them, and the carts that hold them lose them. The files of their images stay on the server. A product that was sold on an order is not deleted: it is archived.', $undone,
+]);
+
 // [LA4]
 $component = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $own = ['src/Toolbar/DeleteButton.php', 'src/Toolbar/ListActions.php', 'src/Button/RowLock.php'];
@@ -320,14 +344,6 @@ foreach (['src', 'tmpl', 'layouts'] as $folder) {
         preg_match_all('/JTOOLBAR_(?:CHECKIN|UNTRASH|EMPTY_TRASH|TRASH)\b|jgrid\.checkedout|ToolbarHelper::(?:deleteList|trash|checkin)\(|\$(?:toolbar|childBar|bar|this->toolbar)->(?:delete|trash|checkin)\(/', SourceFile::code((string) $file), $found);
 
         foreach ($found[0] as $call) {
-// The pages are made again with the setting off, on the run's own copy of the options.
-$db->setQuery("UPDATE `#__extensions` SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_full_deletion', '0') WHERE type = 'component' AND element = 'com_alfa'")->execute();
-$kept = $pages->make(queries: ['items trash' => $queries['items trash']], language: 'en-GB')['items trash'];
-$db->setQuery("UPDATE `#__extensions` SET params = JSON_REMOVE(params, '$.media_full_deletion') WHERE type = 'component' AND element = 'com_alfa'")->execute();
-$check('[LA3] ★ the products\' popup with Complete Media Deletion off: the files of their images stay on the server', $buttonsOf($kept['address'])['items.delete']['popup']['says'] ?? null, [
-    'Their variants, prices, texts and downloadable files go with them, and the carts that hold them lose them. The files of their images stay on the server. A product that was sold on an order is not deleted: it is archived.', $undone,
-]);
-
             $elsewhere[] = $path . ': ' . $call;
         }
     }
@@ -499,9 +515,10 @@ $model = static fn (array $answers): object => new class ($answers) extends \Joo
     {
     }
 
-    public function checkin($pks = []): bool
+    /** @param list<int> $ids */
+    public function unlock(array $ids): ListUnlock
     {
-        return $this->answers['error'] === '';
+        return $this->answers['error'] === '' ? new ListUnlock(released: \count($ids)) : new ListUnlock(refused: $this->answers['error']);
     }
 
     public function publish(array &$pks, int $value): bool
@@ -525,67 +542,57 @@ $model = static fn (array $answers): object => new class ($answers) extends \Joo
     {
         return array_filter([$this->answers['error']]);
     }
+
+    public function featured(array $pks, int $value): bool
+    {
+        return $this->answers['error'] === '';
+    }
 };
-/** What a list's task says: the message it redirects with, or the one it queued. */
-$says = static function (string $class, string $task, array $answers, int $rows = 2) use ($app, $model): string {
-    $controller = new class ($class, $app) {
-        public function __construct(public string $class, public AdministratorApplication $app)
+/** Joomla's warnings to the operator (its "jerror" log), which the site shows with the page's messages. */
+$warnings = new class () extends \Psr\Log\AbstractLogger {
+    /** @var list<string> */
+    public array $said = [];
+
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        $this->said[] = (string) $message;
+    }
+};
+/**
+ * What a list's task says of so many rows, or of the ones named: the warnings, the messages it queued and the one it
+ * redirects with. The model answers as told, or is the one given.
+ */
+$says = static function (string $class, string $task, array|object $answers, int|array $rows = 2) use ($app, $model, $warnings): string {
+    $factory = new class (\is_array($answers) ? $model($answers) : $answers) extends \Joomla\CMS\MVC\Factory\MVCFactory {
+        public function __construct(private object $told)
         {
+            parent::__construct('Alfa\\Component\\Alfa');
+        }
+
+        public function createModel($name, $prefix = '', array $config = [])
+        {
+            return $this->told;
         }
     };
-    $input = new Input(['cid' => $rows === 0 ? [] : range(1, $rows)]);
-    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
-    $config = ['option' => 'com_alfa', 'base_path' => JPATH_ADMINISTRATOR . '/components/com_alfa'];
-    $made = $controller->class === OrdersController::class
-        ? new class ($config, $factory, $app, $input) extends OrdersController {
-            public object $told;
-
-            public function getModel($name = 'Order', $prefix = 'Administrator', $config = []): object
-            {
-                return $this->told;
-            }
-
-            public function checkToken($method = 'post', $redirect = true)
-            {
-                return true;
-            }
-
-            public function said(): string
-            {
-                return (string) $this->message;
-            }
-        }
-        : new class ($config, $factory, $app, $input) extends LabelsController {
-            public object $told;
-
-            public function getModel($name = 'Label', $prefix = 'Administrator', $config = []): object
-            {
-                return $this->told;
-            }
-
-            public function checkToken($method = 'post', $redirect = true)
-            {
-                return true;
-            }
-
-            public function said(): string
-            {
-                return (string) $this->message;
-            }
-        };
-    $made->told = $model($answers);
+    $app->getInput()->post->set(Session::getFormToken(), '1');
     $app->getMessageQueue(true);
-    $made->execute($task);
+    $warnings->said = [];
+    $controller = new $class(['option' => 'com_alfa', 'base_path' => JPATH_ADMINISTRATOR . '/components/com_alfa'], $factory, $app, new Input(['cid' => \is_array($rows) ? $rows : ($rows === 0 ? [] : range(1, $rows))]));
+    $controller->setLogger($warnings);
+    $controller->execute($task);
+    $redirected = (string) (new ReflectionProperty(\Joomla\CMS\MVC\Controller\BaseController::class, 'message'))->getValue($controller);
 
-    return implode(' ', array_filter([...array_column($app->getMessageQueue(true), 'message'), $made->said()]));
+    return implode(' ', array_filter([...$warnings->said, ...array_column($app->getMessageQueue(true), 'message'), $redirected]));
 };
 $fine = ['error' => ''];
+$heldOne = 'Not unlocked: another user has a selected record open. Only that user, or one with access to Joomla\'s Global Check-in, can unlock it.';
+$heldTwo = 'Not unlocked: 2 selected records that another user has open. Only the user who has a record open, or one with access to Joomla\'s Global Check-in, can unlock it.';
 $check('[LA8] ★ Unlock says unlocked, of the list\'s own records', [
     $says(LabelsController::class, 'checkin', $fine), $says(LabelsController::class, 'checkin', $fine, 1), $says(OrdersController::class, 'checkin', $fine), $says(OrdersController::class, 'checkin', $fine, 1),
 ], ['2 items unlocked.', '1 item unlocked.', '2 orders unlocked.', '1 order unlocked.']);
 $check('[LA8] ★ a lock not released says why, in the button\'s words', [
-    $says(LabelsController::class, 'checkin', ['error' => Text::_('JLIB_APPLICATION_ERROR_CHECKIN_USER_MISMATCH')]), $says(OrdersController::class, 'checkin', ['error' => 'the row is gone']),
-], ['Not unlocked: another user has a selected record open. Only that user, or one with access to Joomla\'s Global Check-in, can unlock it.', 'Not unlocked: the row is gone']);
+    $says(OrdersController::class, 'checkin', ['error' => 'the row is gone']), (new ListUnlock(released: 2, held: [9], refused: 'the row is gone'))->sentence(textPrefix: 'COM_ALFA_ORDERS'),
+], ['Not unlocked: the row is gone', '2 orders unlocked. ' . $heldOne . ' Not unlocked: the row is gone']);
 $check('[LA8] ★ the orders speak of orders: moved to the trash, restored from it, deleted; one that stays in the trash is not said to be published', [
     $says(OrdersController::class, 'trash', $fine), $says(OrdersController::class, 'trash', $fine, 1), $says(OrdersController::class, 'publish', $fine), $says(OrdersController::class, 'publish', $fine, 1),
     $says(OrdersController::class, 'publish', ['error' => 'kept', 'left' => 0]), $says(OrdersController::class, 'delete', $fine), $says(OrdersController::class, 'delete', $fine, 1),
@@ -602,6 +609,83 @@ foreach (['COM_ALFA_ORDERS_N_ITEMS_PUBLISHED', 'COM_ALFA_ORDERS_N_ITEMS_FAILED_P
 }
 
 $check('[LA8] ★ no count leaves a language key on the page, and the orders\' messages all name orders', $raw, []);
+
+// [LA10]
+$lists = [];
+
+foreach (glob($component . '/src/Controller/*Controller.php') ?: [] as $file) {
+    $class = 'Alfa\\Component\\Alfa\\Administrator\\Controller\\' . basename($file, '.php');
+
+    if (is_subclass_of($class, AdminController::class)) {
+        $lists[strtolower(basename($file, 'Controller.php'))] = $class;
+    }
+}
+
+$raw = [];
+$silent = [];
+$asked = 0;
+
+foreach ($lists as $list => $class) {
+    $offered = array_unique(array_merge($drawn['en-GB'][$list]['tasks'] ?? [], $drawn['en-GB'][$list . ' trash']['tasks'] ?? []));
+
+    foreach ($offered as $task) {
+        foreach (['nothing ticked' => [$fine, 0], 'one' => [$fine, 1], 'several' => [$fine, 2], 'refused' => [['error' => 'why'], 2], 'refused, none left' => [['error' => 'why', 'left' => 0], 2]] as $how => [$answers, $rows]) {
+            $sentence = $says($class, $task, $answers, $rows);
+            $asked++;
+            str_contains($sentence, 'COM_ALFA') && $raw[] = "{$list}.{$task}, {$how}: {$sentence}";
+            $sentence === '' && !str_starts_with($how, 'refused') && $silent[] = "{$list}.{$task}, {$how}";
+        }
+    }
+}
+
+$check('[LA10] ★ every list of the component\'s is drawn, and its tasks say what they did in words, whatever they answer (' . $asked . ')', [
+    array_values(array_filter(array_keys($lists), static fn (string $list): bool => !isset($drawn['en-GB'][$list]))), $raw, $silent, $asked > 400,
+], [[], [], [], true]);
+
+// [LA11]
+$labels = [];
+
+foreach (range(1, 5) as $n) {
+    $label = (object) ['state' => 1, 'modified' => '2026-03-04 09:00:00', 'ordering' => 900 + $n];
+    $db->insertObject('#__alfa_labels', $label, 'id');
+    $labels[] = (int) $label->id;
+}
+
+$records = implode(',', $labels);
+/** Who has each of the five labels open, 0 for nobody: set, and read back. */
+$holders = static function (array $set = []) use ($db, $labels, $records): array {
+    foreach ($set as $at => $holder) {
+        $db->setQuery('UPDATE `#__alfa_labels` SET checked_out = ' . ($holder ?: 'NULL') . ', checked_out_time = ' . ($holder === 0 ? 'NULL' : "'2026-03-04 09:30:00'") . ' WHERE id = ' . $labels[$at])->execute();
+    }
+
+    return array_map('intval', $db->setQuery("SELECT COALESCE(checked_out, 0) FROM `#__alfa_labels` WHERE id IN ({$records}) ORDER BY id")->loadColumn());
+};
+/** The list's Unlock of these labels by a user with these rights (the reader, number 5). */
+$unlocks = static function (array $rights, array $ids) use ($app, $reader, $says): string {
+    $own = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Label', 'Administrator', ['ignore_request' => true]);
+
+    if (!$own instanceof LabelModel) {
+        throw new RuntimeException('The labels\' model is not there.');
+    }
+
+    // The controller gives its model the person signed in.
+    $was = $app->getIdentity();
+    $app->loadIdentity($reader($rights));
+    $said = $says(LabelsController::class, 'checkin', $own, $ids);
+    $app->loadIdentity($was);
+
+    return $said;
+};
+$edits = ['core.manage', 'alfa.labels.edit'];
+$holders([5, 0, 7, 0, 5]);
+$check('[LA11] ★ five ticked: the two of this user\'s own are released, also the one after a record another user has open, which stays locked; both are said', [$unlocks($edits, $labels), $holders()], ['2 items unlocked. ' . $heldOne, [0, 0, 7, 0, 0]]);
+$check('[LA11] ★ only records another user has open: none is released, and how many', [$unlocks($edits, $labels), $holders([7]), $unlocks($edits, $labels), $holders()], [$heldOne, [7, 0, 7, 0, 0], $heldTwo, [7, 0, 7, 0, 0]]);
+$check('[LA11] ★ ticked records nobody has open: none was unlocked, and no reason is made up', $unlocks($edits, [$labels[1], $labels[3]]), 'No items unlocked.');
+$check('[LA11] ★ a user with Global Check-in releases another user\'s, and the number is the locked ones\'', [$unlocks([...$edits, 'checkin core.manage'], $labels), $holders()], ['2 items unlocked.', [0, 0, 0, 0, 0]]);
+$holders([5]);
+$check('[LA11] ★ without the permission, or with an id that is no record: nothing is released, and why', [
+    $unlocks(['core.manage'], $labels), $unlocks($edits, [$labels[0], $labels[4] + 1000]), $holders(),
+], ['Not unlocked: ' . Text::_('JERROR_ALERTNOAUTHOR'), 'Not unlocked: there is no record ' . ($labels[4] + 1000) . ' to name here.', [5, 0, 0, 0, 0]]);
 
 // [LA9]
 $counted = BackgroundTables::judge(before: $before, after: BackgroundTables::census(db: $oracle, prefix: $shop), prefix: $shop);
