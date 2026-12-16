@@ -17,13 +17,13 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SignUpHelper;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -109,9 +109,9 @@ final class MenuProvisioningService
      *
      * @return array<int, array{id: int, view: string, title: string}> What was created.
      *
-     * @throws RuntimeException When the site has no menu to create items in, or a row
-     *                          refuses to store: surfaced, never swallowed: a half
-     *                          provisioned storefront must be visible.
+     * @throws FailedException When the site has no menu to create items in, or a row
+     *                         refuses to store: surfaced, never swallowed: a half
+     *                         provisioned storefront must be visible.
      *
      * @since  2.0.0
      */
@@ -191,7 +191,7 @@ final class MenuProvisioningService
                 ];
 
                 if (!$table->bind($data) || !$table->check() || !$table->store()) {
-                    throw new RuntimeException('Could not create the "' . $title . '" menu item: ' . $table->getError());
+                    throw self::failed('Could not create the "' . $title . '" menu item: ' . $table->getError());
                 }
 
                 $table->rebuildPath((int) $table->id);
@@ -335,7 +335,7 @@ final class MenuProvisioningService
      *
      * @return string The {@see self::MENUTYPE} value.
      *
-     * @throws RuntimeException When the menu type cannot be stored.
+     * @throws FailedException When the menu type cannot be stored.
      *
      * @since  2.0.0
      */
@@ -363,10 +363,23 @@ final class MenuProvisioningService
         ];
 
         if (!$table->bind($data) || !$table->check() || !$table->store()) {
-            throw new RuntimeException('Could not create the Alfa Commerce menu: ' . $table->getError());
+            throw self::failed('Could not create the Alfa Commerce menu: ' . $table->getError());
         }
 
         return self::MENUTYPE;
+    }
+
+    /**
+     * A menu or a menu item Joomla did not store: the card prints the reason, which may be the database's, and the REST
+     * API says that the fix did not finish. {@see SetupHelper::provision()} logs the reason.
+     *
+     * @param string $reason The reason, in words.
+     *
+     * @since  3.0.0
+     */
+    private static function failed(string $reason): FailedException
+    {
+        return new FailedException(sentence: Text::_('COM_ALFA_API_NOT_FINISHED'), markup: $reason);
     }
 
     /**

@@ -15,6 +15,9 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Setup\CoreSetupProvider;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SetupChecklistStore;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
@@ -520,7 +523,12 @@ final class SetupHelper
      * @param array<string, string> $answers The merchant's answers to the check's own questions, by name: each a value
      *                                       of the question's list, kept as a command word (letters, digits, _ . -).
      *
-     * @return array{ok: bool, error: string, unknown: bool} unknown when no step of the checklist with a fix has the id.
+     * @return array{ok: bool, error: string, unknown: bool, refusal: Refusal|null} unknown when no step of the
+     *                                                                              checklist with a fix has the id;
+     *                                                                              error what the card prints; refusal
+     *                                                                              when the fix said no in its own
+     *                                                                              words, null when it failed (the
+     *                                                                              reason is logged).
      *
      * @since  2.0.0
      */
@@ -539,18 +547,24 @@ final class SetupHelper
                 SetupChecklistStore::markStale();
                 self::checkAgain();
 
-                return ['ok' => true, 'error' => '', 'unknown' => false];
+                return ['ok' => true, 'error' => '', 'unknown' => false, 'refusal' => null];
             } catch (Throwable $e) {
                 // Whatever half-happened, the next run must look again.
                 SetupChecklistStore::markStale();
                 self::checkAgain();
                 Log::add('SetupHelper: provision ' . $checkId . ' failed: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.setup');
 
-                return ['ok' => false, 'error' => ErrorText::of($e), 'unknown' => false];
+                $words = DocumentWords::refused($e);
+
+                return ['ok' => false, 'error' => ErrorText::of($e), 'unknown' => false, 'refusal' => match (true) {
+                    $e instanceof RefusedException => $e->refusal,
+                    $words !== '' => new Refusal(code: 'refused', sentence: $words, status: Refusal::CONFLICT),
+                    default => null,
+                }];
             }
         }
 
-        return ['ok' => false, 'error' => 'No provisionable check: ' . $checkId, 'unknown' => true];
+        return ['ok' => false, 'error' => 'No provisionable check: ' . $checkId, 'unknown' => true, 'refusal' => null];
     }
 
     /**
