@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task\Job;
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Background\Enqueued;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAuditActions;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityReader;
@@ -189,6 +190,12 @@ final class StockRepairJob implements JobHandler
             try {
                 $result = $service->reconcile(itemId: $itemId, sourceType: InventoryAuditActions::REPAIR_SOURCE, sourceId: $itemId, context: $context);
             } catch (RuntimeException $e) {
+                // The database's failure is the step's, not the product's refusal: the runner tries the step again, and
+                // what it stores of it names nothing of the database's.
+                if (MysqlError::stopped($e)) {
+                    throw $e;
+                }
+
                 // The first refusal ends the run; what was repaired before it stands, and the products checked before it
                 // are counted.
                 $checkpoint['checked'] = (int) $checkpoint['checked'] + $walked;

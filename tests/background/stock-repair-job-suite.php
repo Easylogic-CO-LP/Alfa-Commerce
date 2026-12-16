@@ -11,7 +11,9 @@
  *   B2   one job per selection: the scope is the digest of the sorted products, so the same selection in any order
  *        joins the job that waits;
  *   B3   the handler stops at the first product that refuses, as the inline repair does: the result names that
- *        product and why, counts nothing as repaired, and the chunk ends the job;
+ *        product and why, counts nothing as repaired, and the chunk ends the job; ★ a failure of the database is not
+ *        a product's refusal: it is the step's, for the runner to try again, and the line stored of it is the plain
+ *        one;
  *   B4   the Background screen reads the finished row: its state of work, its label, what it covers and the report
  *        lines that say how far it got and where it stopped; its list model finds the row under Finished and under
  *        its kind, and not under Running now; the deliveries list compiles;
@@ -186,6 +188,23 @@ $check('B3b the chunk ends the job at the first product, which does not exist', 
 $check('B3c the result counts the products and none repaired', [$result['total'] ?? null, $result['repaired'] ?? null, $result['corrected'] ?? null, $result['released'] ?? null], [3, 0, 0, 0]);
 $check('B3d the result names the product it stopped at, gone', [$result['refused']['item'] ?? null, $result['refused']['gone'] ?? null], [$items[0], true]);
 $check('B3e the checkpoint stays at that product', [$chunk->checkpoint['next'] ?? null, $chunk->checkpoint['checked'] ?? null], [0, 0]);
+
+// The copy of the products' table without a column the repair reads.
+$db->setQuery("ALTER TABLE `{$p}alfa_items` RENAME COLUMN manage_stock TO manage_stock_gone")->execute();
+$stopped = null;
+
+try {
+    $handler->chunk(run: $run, units: 5);
+} catch (\RuntimeException $e) {
+    $stopped = $e;
+} finally {
+    $db->setQuery("ALTER TABLE `{$p}alfa_items` RENAME COLUMN manage_stock_gone TO manage_stock")->execute();
+}
+
+$stored = $stopped === null ? '' : Tasks::failureLine($stopped, $queued->id);
+$check('B3f ★ a failure of the database is the step\'s, and the line stored of it names nothing of the database\'s', [
+    $stopped === null ? '' : str_contains($stopped->getMessage(), 'manage_stock'), Tasks::errorText($stored),
+], [true, Text::_('COM_ALFA_TASKS_ERROR_DATABASE')]);
 
 // ── B4: the Background screen reads the finished row ─────────────────────────
 echo "B4 the Background screen reads it\n";
