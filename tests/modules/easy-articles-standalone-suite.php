@@ -563,7 +563,7 @@ $check('[EA8] and no Alfa class was asked for', $askedAlfa, []);
 
 // [EA9] The Custom CSS over the card settings, and the card settings over the stylesheet.
 echo "EA9 the custom CSS and the card settings\n";
-require_once \dirname(__DIR__) . '/harness/HeadlessChrome.php';
+require_once \dirname(__DIR__) . '/harness/CardLooks.php';
 require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
 $unmeasured = [];
 
@@ -572,63 +572,28 @@ if (HeadlessChrome::binary() === '') {
 } else {
     $all = ['category' => '1', 'author' => '1'];
     $looks = [
-        ['base' => $all + ['titleSize' => '30px', 'titleWeight' => '800', 'titleLines' => 1, 'metaSize' => '20px', 'introSize' => '21px', 'introLines' => 2, 'moreSize' => '22px', 'bodyPadding' => 9, 'border' => 3, 'radius' => 11, 'imageRadius' => 5, 'shadow' => '0 1px 2px red', 'fit' => 'contain', 'ratio' => '1-1'],
+        'set' => ['base' => $all + ['titleSize' => '30px', 'titleWeight' => '800', 'titleLines' => 1, 'metaSize' => '20px', 'introSize' => '21px', 'introLines' => 2, 'moreSize' => '22px', 'bodyPadding' => 9, 'border' => 3, 'radius' => 11, 'imageRadius' => 5, 'shadow' => '0 1px 2px red', 'fit' => 'contain', 'ratio' => '1-1'],
             'bp' => ['mobile' => ['titleSize' => '19px', 'titleLines' => 0, 'showIntro' => '0', 'date' => '0', 'image' => 'none']]],
-        ['base' => $all + ['style' => 'overlay', 'textPosition' => 'middle', 'overlayBackground' => 'rgb(1 2 3 / 0.5)'], 'bp' => ['mobile' => ['style' => 'standard', 'readmore' => '0']]],
-        ['base' => $all + ['imagePosition' => 'left', 'imageWidth' => 30, 'fit' => 'natural', 'imageHeight' => 60], 'bp' => ['mobile' => ['imagePosition' => 'bottom', 'fit' => 'cover', 'focus' => 'left']]],
+        'overlay' => ['base' => $all + ['style' => 'overlay', 'textPosition' => 'middle', 'overlayBackground' => 'rgb(1 2 3 / 0.5)'], 'bp' => ['mobile' => ['style' => 'standard', 'readmore' => '0']]],
+        'beside' => ['base' => $all + ['imagePosition' => 'left', 'imageWidth' => 30, 'fit' => 'natural', 'imageHeight' => 60], 'bp' => ['mobile' => ['imagePosition' => 'bottom', 'fit' => 'cover', 'focus' => 'left']]],
     ];
     $screens = Screens::of(new Registry());
-    $places = $declared = $cards = [];
-
-    foreach ($looks as $index => $look) {
-        $places['7-tab-' . $index] = CardLook::resolve(levels: [CardLook::fromValue($look)], screens: $screens);
-        $declared[$index] = [1400 => CardLook::declarations($places['7-tab-' . $index]['']), 500 => CardLook::declarations($places['7-tab-' . $index]['mobile'])];
-
-        // The card under the module's rules, and the same card with its settings written on its elements instead: the
-        // wide screen's first, then the phone's over them, as the rules are.
-        foreach (['7-tab-' . $index, 'written'] as $place) {
-            $cards[] = '<div class="slider"><div class="track" data-part="@track"><article class="teaser" data-part="" data-look="' . $place . '"><div class="teaser-image"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="300" alt="">'
-                . '</div><div class="teaser-body"><h3 class="teaser-title"><a href="#">A title of some words</a></h3><p class="teaser-meta"><time class="teaser-date">1 May</time><span class="teaser-category">News</span><span class="teaser-author">Ann</span></p>'
-                . '<p class="teaser-intro">' . str_repeat('Words of the text. ', 20) . '</p><span class="teaser-more">Read more</span></div></article></div></div>';
-        }
-    }
-
-    $page = static fn (string $custom): string => '<!doctype html><meta charset="utf-8"><style>' . file_get_contents($docroot . '/media/mod_easy_articles/css/articles.min.css') . '</style><style>'
-        . CardLook::css(places: $places, screens: $screens) . '</style><style>.teaser { transition: none !important; }' . $custom . '</style><div class="mod-easy-articles mod-easy-articles-7">' . implode('', $cards) . '</div>';
-    $measured = HeadlessChrome::session($page(''), static function (HeadlessChromeTab $tab) use ($declared): array {
-        $told = [];
-
-        foreach ([1400, 500] as $width) {
-            $tab->call('Emulation.setDeviceMetricsOverride', ['width' => $width, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false]);
-            $tab->wait(100);
-            $told[] = $tab->evaluate('((looks) => { const told = []; let properties = 0; const sliders = [...document.querySelectorAll(".slider")];'
-                . ' const of = (slider, selector) => selector === "@track" ? [slider.querySelector(".track")] : selector === "" ? [slider.querySelector(".teaser")] : [...slider.querySelectorAll(selector === " > *" ? ".teaser > *" : ".teaser" + selector)];'
-                . ' looks.forEach((look, index) => { const [ruled, written] = sliders.slice(index * 2, index * 2 + 2);'
-                . ' for (const [selector, rules] of Object.entries(look)) { for (const element of of(written, selector)) { for (const [property, value] of Object.entries(rules)) { element.style.setProperty(property, value); } } }'
-                . ' const here = [...ruled.querySelectorAll("*")], there = [...written.querySelectorAll("*")];'
-                . ' here.forEach((element, at) => { const one = getComputedStyle(element), other = getComputedStyle(there[at]); for (const property of one) { if (property.startsWith("--")) { continue; } properties++; if (one.getPropertyValue(property) !== other.getPropertyValue(property)) { told.push([index, element.className, property, one.getPropertyValue(property), other.getPropertyValue(property)].join(" ")); } } }); });'
-                . ' return [told.slice(0, 5), properties > 9000]; })(' . json_encode(array_map(static fn (array $widths): array => $widths[$width], $declared)) . ')');
-        }
-
-        return $told;
-    });
-    $check('[EA9] ★ every card setting shows over the stylesheet, on a wide screen and on a phone: as it would if it were written on the card itself', $measured, [[[], true], [[], true]]);
-
-    $wanted = ['font-size' => '33px', 'color' => 'rgb(4, 5, 6)', 'background-color' => 'rgb(1, 2, 3)', 'padding-top' => '7px', 'display' => 'table', 'opacity' => '0.5', 'align-self' => 'baseline', 'max-height' => '777px'];
-    $parts = ['.teaser', '.teaser-image', '.teaser-image img', '.teaser-body', '.teaser-title', '.teaser-meta', '.teaser-date', '.teaser-intro', '.teaser-more'];
-    $custom = implode('', array_map(static fn (string $part): string => '.mod-easy-articles-7 ' . $part . '{' . implode(';', array_map(static fn (string $property, string $value): string => $property . ':' . $value, array_keys($wanted), $wanted)) . '}', $parts));
-    $lost = HeadlessChrome::session($page($custom), static function (HeadlessChromeTab $tab) use ($parts, $wanted): array {
-        $lost = [];
-
-        foreach ([1400, 500] as $width) {
-            $tab->call('Emulation.setDeviceMetricsOverride', ['width' => $width, 'height' => 900, 'deviceScaleFactor' => 1, 'mobile' => false]);
-            $tab->wait(100);
-            $lost[] = $tab->evaluate('(() => { const lost = new Set(); for (const part of ' . json_encode($parts) . ') { for (const element of document.querySelectorAll("[data-look^=\'7-\']" + (part === ".teaser" ? "" : " " + part))) { const style = getComputedStyle(element); for (const [property, value] of Object.entries(' . json_encode($wanted) . ')) { if (style.getPropertyValue(property) !== value) { lost.add(part + " " + property); } } } } return [...lost]; })()');
-        }
-
-        return $lost;
-    });
-    $check('[EA9] ★ a rule of the form the help of the Custom CSS shows, for the card and each part of it, shows over the card settings', $lost, [[], []]);
+    $places = array_map(static fn (array $look): array => CardLook::resolve(levels: [CardLook::fromValue($look)], screens: $screens), $looks);
+    $drawn = new CardLooks(
+        css: file_get_contents($docroot . '/media/mod_easy_articles/css/articles.min.css') . CardLook::css(places: $places, screens: $screens),
+        root: 'mod-easy-articles',
+        card: '.teaser',
+        draw: static fn (string $place): string => '<div class="slider"><div class="track"><article class="teaser" data-look="' . $place . '"><div class="teaser-image"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="300" alt="">'
+            . '</div><div class="teaser-body"><h3 class="teaser-title"><a href="#">A title of some words</a></h3><p class="teaser-meta"><time class="teaser-date">1 May</time><span class="teaser-category">News</span><span class="teaser-author">Ann</span></p>'
+            . '<p class="teaser-intro">' . str_repeat('Words of the text. ', 20) . '</p><span class="teaser-more">Read more</span></div></article></div></div>',
+    );
+    $check('[EA9] ★ every card setting shows over the stylesheet, on a wide screen and on a phone: as it would if it were written on the card itself', $drawn->differences(
+        array_map(static fn (array $card): array => array_combine(CardLooks::WIDTHS, [CardLook::declarations($card['']), CardLook::declarations($card['mobile'])]), $places),
+    ), []);
+    $check('[EA9] ★ a rule of the form the help of the Custom CSS shows, for the card and each part of it, shows over the card settings', $drawn->outweighed(
+        places: array_keys($places),
+        parts: ['.teaser-image', '.teaser-image img', '.teaser-body', '.teaser-title', '.teaser-meta', '.teaser-date', '.teaser-intro', '.teaser-more'],
+    ), []);
 }
 
 ProcessEnd::removeTree($logs);

@@ -228,17 +228,20 @@ final class CardLook
      */
     public const CARDS = ['grid', 'slider'];
 
+    // The place adds no weight to either: a look's rule weighs no more than a rule of the Custom CSS for the same part,
+    // which comes after it and wins.
+
     /**
      * @var string A card inside the module (`%s` = its place, as attribute selectors).
      * @since  1.0.0
      */
-    private const CARD = ':where(.mod-alfa-catalog) .item-card%s';
+    private const CARD = ':where(.mod-alfa-catalog) .item-card:where(%s)';
 
     /**
      * @var string A slider's track around the cards of a place (`%s` = the place): shadows need room inside it.
      * @since  1.0.0
      */
-    private const TRACK = ':where(.mod-alfa-catalog) .slider:has(.item-card%s) .track';
+    private const TRACK = ':where(.mod-alfa-catalog) .slider:where(:has(.item-card%s)) .track';
 
     /**
      * What a card may declare that the stylesheet has no value for, so a narrower
