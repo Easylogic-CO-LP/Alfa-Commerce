@@ -321,8 +321,9 @@
                     signal: this.state.abortController.signal
                 });
 
-                // Check response status
-                if (!response.ok) {
+                // A failure is said in the layout's words; a refusal (400, 404) is read like any answer, and says why
+                // in its own sentence.
+                if (response.status >= 500) {
                     throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                 }
 

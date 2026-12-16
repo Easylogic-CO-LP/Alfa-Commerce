@@ -9,14 +9,18 @@
 
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Uri\Uri;
 
 defined('_JEXEC') or die;
 
-// to keep the functionallity do not change the ids search-container-input , search-container-popup , search-container-loading-img
+// The module's script finds its parts by class, inside .alfasearch-wrapper: .searchbar in a form, .searchbar-popup,
+// .loading-img, and the status line by data-search-status. It reads the form's data-minchars, data-action, data-error
+// and data-too-long.
 
 // $formAction and $ajaxAction are provided by the module Dispatcher
 // (getLayoutData) and extracted into this layout, built there once with Route::_
 // so the com_ajax URL is rooted + SEF/language-aware (no duplicate build here).
+// $ajaxAction names the module, whose settings the answer follows.
 
 // SAME FLOOR THE HELPER ENFORCES: the client gate and the server gate must agree, or
 // the module fires a request its own validator is guaranteed to reject: below two
@@ -36,6 +40,12 @@ $loadingImageInline = $params->get('loadingImageInline', '');
             data-action="<?php echo htmlspecialchars($ajaxAction, ENT_QUOTES, 'UTF-8'); ?>"
             data-error="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_GENERAL'), ENT_QUOTES, 'UTF-8'); ?>"
             data-too-long="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_TOO_LONG'), ENT_QUOTES, 'UTF-8'); ?>">
+
+        <?php // A browser drops the query of a GET form's address, and with Search Engine Friendly URLs off the query is
+        // what names the page: it is sent as fields.?>
+        <?php foreach ((new Uri($formAction))->getQuery(true) as $name => $value) : ?>
+            <input type="hidden" name="<?php echo htmlspecialchars((string) $name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>">
+        <?php endforeach; ?>
 
         <div class="search-container">
 
