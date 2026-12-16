@@ -20,10 +20,11 @@ use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 
 /**
  * A list's Change status over the REST API, the one of every resource whose list has one (ApiListActions): the states
- * its buttons set (Publish 1, Unpublish 0, Archive 2, Trash -2, as each list offers them: a webhook's Enable and Pause
- * are 1 and 0, an order's Trash and Restore -2 and 1) and, where the list has them, Feature and Unfeature. Each runs the
- * model the list's buttons run through the method they call, AdminModel::publish() for a state and the model's
- * featured() for the flag, with the permission they ask, Change State alone ({@see HasApiGuards::taskActions()}).
+ * its buttons set (Publish 1, Unpublish 0, Archive 2, Move to trash -2, as each list offers them: a webhook's Enable
+ * and Pause are 1 and 0, an order's Move to trash and Restore from the trash -2 and 1) and, where the list has them,
+ * Feature and Unfeature. Each runs the model the list's buttons run through the method they call, AdminModel::publish()
+ * for a state and the model's featured() for the flag, with the permission they ask, Change State alone
+ * ({@see HasApiGuards::taskActions()}).
  *
  * POST v1/alfa/<resource>/state takes {"cid": [12, 14], "state": 0}, POST v1/alfa/<resource>/featured takes
  * {"cid": [12, 14], "featured": 1}: the records ticked, as the list posts them, by id. A value the list does not set, an
@@ -47,7 +48,7 @@ trait RunsListStatus
     private const STATE_WORDS = [1 => 'published', 0 => 'unpublished', 2 => 'archived', -2 => 'trashed'];
 
     /**
-     * Give the records the state, as the list's Publish, Unpublish, Archive and Trash do.
+     * Give the records the state, as the list's Publish, Unpublish, Archive and Move to trash do.
      *
      * @return static
      *

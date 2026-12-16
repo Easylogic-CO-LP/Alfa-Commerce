@@ -63,7 +63,7 @@ use Tobscure\JsonApi\Exception\InvalidParameterException;
  *      the stored translations of a required multilingual field it leaves out.
  *
  * Every controller answers as {@see AnswersFromServices} writes, and has the
- * one list's Batch ({@see RunsListBatch}), the one list's Check-in
+ * one list's Batch ({@see RunsListBatch}), the one list's Unlock
  * ({@see RunsListCheckin}) and the one list's Change status
  * ({@see RunsListStatus}), each routed only for a resource whose list has it.
  *
@@ -169,11 +169,11 @@ trait HasApiGuards
     }
 
     /**
-     * Whether a record of this resource is deleted from the trash only: true where the
-     * administrator's list moves a record to the trash before it deletes it, its Delete being the trashed view's Empty
-     * trash. A DELETE of a record in any other state then answers 409 and deletes nothing; the list's Trash, POST
-     * <resource>/state with state -2, moves it there first. Resources the administrator deletes without a trash step keep
-     * their one-call delete.
+     * Whether a record of this resource is deleted from the trash only: true where the administrator's list moves a
+     * record to the trash before it deletes it, its Delete being the trash's Delete Permanently. A DELETE of a record
+     * in any other state then answers 409 and deletes nothing; the list's Move to trash, POST <resource>/state with
+     * state -2, moves it there first. Resources the administrator deletes without a trash step keep their one-call
+     * delete.
      *
      * @since  2.2.1
      */
@@ -375,11 +375,11 @@ trait HasApiGuards
             // The list's Batch (RunsListBatch), routed only for a resource whose list has one: the list's Batch button
             // asks Edit.
             'batch' => ['edit'],
-            // The list's Check-in (RunsListCheckin), routed only for a resource whose list has one: the list's
-            // Check-in button shows to Edit.
+            // The list's Unlock (RunsListCheckin), routed only for a resource whose list has one: the list's button
+            // shows to Edit.
             'checkin' => ['edit'],
             // The list's Change status (RunsListStatus), routed only for a resource whose list has one: its Publish,
-            // Unpublish, Archive, Trash, Feature and Unfeature ask Change State alone.
+            // Unpublish, Archive, Move to trash, Feature and Unfeature ask Change State alone.
             'changeState' => ['edit.state'],
             'changeFeatured' => ['edit.state'],
         ];

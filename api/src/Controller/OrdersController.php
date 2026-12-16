@@ -122,8 +122,8 @@ class OrdersController extends ApiController
 
     /**
      * The tasks of an order and what each asks: the tasks every Alfa resource maps (view, create, edit, delete), and
-     * the Orders list's Trash and Restore (RunsListStatus, POST v1/alfa/orders/state), which ask Change State alone, as
-     * the list's buttons do, and the list's Check-in, which asks Edit.
+     * the Orders list's Move to trash and Restore from the trash (RunsListStatus, POST v1/alfa/orders/state), which ask
+     * Change State alone, as the list's buttons do, and the list's Unlock, which asks Edit.
      *
      * @return array<string, list<string>>
      *
@@ -138,7 +138,7 @@ class OrdersController extends ApiController
             'edit' => ['edit'],
             'delete' => ['delete'],
             'changeState' => ['edit.state'],
-            // The list's Check-in (RunsListCheckin): the Orders list's Check-in button shows to Edit.
+            // The list's Unlock (RunsListCheckin): the Orders list's button shows to Edit.
             'checkin' => ['edit'],
         ];
     }
@@ -312,9 +312,9 @@ class OrdersController extends ApiController
         }
 
         // The resource publishes state, the order row's trash flag, which the order's screen does not write: the Orders
-        // list's Trash and Restore change it, over REST their route.
+        // list's Move to trash and Restore from the trash change it, over REST their route.
         if (array_key_exists('state', $rawBody) || array_key_exists('state', $bodyData)) {
-            throw new Save('state cannot be changed via PATCH; use POST v1/alfa/orders/state with {"cid": [<order id>], "state": -2} to move the order to the trash, or 1 to take it out, as the Orders list\'s Trash and Restore do. Nothing was saved.', 422);
+            throw new Save('state cannot be changed via PATCH; use POST v1/alfa/orders/state with {"cid": [<order id>], "state": -2} to move the order to the trash, or 1 to take it out, as the Orders list\'s Move to trash and Restore from the trash do. Nothing was saved.', 422);
         }
 
         $this->refuseUnshapedDetails();
