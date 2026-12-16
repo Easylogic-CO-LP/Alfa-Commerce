@@ -1638,7 +1638,7 @@ $R = $isolated(static function () use ($makeOrder, $payStub, $stub, $money, $del
     ];
 });
 $check(
-    '[RQ23] an order with a gateway\'s refund request in flight is not deleted (the model, as the admin list, the edit screen and the REST API use it): the sentence names the reservation; nor one with a typed refund not settled; once the request is released its payment that came in keeps it, and a settled refund keeps its order (OrderEvidence)',
+    '[RQ23] an order with a gateway\'s refund request in flight is not deleted (the model, as the admin list and the REST API use it): the sentence names the reservation; nor one with a typed refund not settled; once the request is released its payment that came in keeps it, and a settled refund keeps its order (OrderEvidence)',
     $R,
     [[false, true, true], [false, true, true], [false, true, true], [false, true, true]],
 );
@@ -1749,6 +1749,8 @@ $R = $isolated(static function () use ($makeOrder, $payStub, $stub, $money, $del
     P262StubGateway::$deleteAsked = 0;
     [$refused] = $deleteOrder($order);
     $askedWhileRefused = P262StubGateway::deleteAsked();
+    // An order is deleted from the trash only.
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET state = -2 WHERE id = {$unpaid}")->execute();
     [$deleted] = $deleteOrder($unpaid);
 
     return [$refused, $askedWhileRefused, $orderExists($order), $deleted, P262StubGateway::deleteAsked() > 0, $orderExists($unpaid)];

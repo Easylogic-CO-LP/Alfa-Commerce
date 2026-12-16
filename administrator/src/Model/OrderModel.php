@@ -64,6 +64,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderPlacedFollowUp;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderRuleShares;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderTrash;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
@@ -5841,11 +5842,13 @@ class OrderModel extends AlfaAdminModel
     private array $deleteRefusals = [];
 
     /**
-     * Delete the selected orders. An order that is evidence (a document, a
-     * payment that was completed or is authorized, a refund, a dispute, a
-     * parcel that left: {@see OrderEvidence}) is never deleted and holds back
-     * the whole selection: answered before any plugin is asked, and decided
-     * again under the order lock. Each order's payment and shipment plugins get
+     * Delete the selected orders, from the trash only. An order that is evidence
+     * (a document, a payment that was completed or is authorized, a refund, a
+     * dispute, a parcel that left: {@see OrderEvidence}) is never deleted, and
+     * one that is not in the trash, as when somebody restored it meanwhile
+     * ({@see OrderTrash}), is not either. Each holds back the whole selection:
+     * answered before any plugin is asked, and decided again under the order
+     * lock. Each order's payment and shipment plugins get
      * the onAdminOrderDelete event; if any plugin vetoes (returns false) that
      * order is skipped. Under the lock the delete is refused when a payment or
      * shipment changed after its plugins were asked. Surviving orders have
@@ -5914,6 +5917,18 @@ class OrderModel extends AlfaAdminModel
                     return false;
                 }
             }
+        }
+
+        // Nor is an order that is not in the trash: the list deletes from its
+        // trash, and an order restored since it was ticked is a live one. Asked
+        // after the other two, so an order that could not be deleted from the
+        // trash either is not first sent there.
+        $restored = OrderTrash::refusal(orderIds: $pks, selected: $selected);
+
+        if ($restored !== null) {
+            $this->setError(error: $restored);
+
+            return false;
         }
 
         foreach ($pks as $pk) {
@@ -6048,11 +6063,13 @@ class OrderModel extends AlfaAdminModel
                 . ' ORDER BY ' . $db->quoteName('id') . ' FOR UPDATE',
             )->loadColumn();
 
-            $evidence = OrderEvidence::refusal(orderIds: $pks, selected: $selected, locked: true);
+            // A restore waits for this lock too, or was before it and is seen.
+            $refused = OrderEvidence::refusal(orderIds: $pks, selected: $selected, locked: true)
+                ?? OrderTrash::refusal(orderIds: $pks, selected: $selected, locked: true);
 
-            if ($evidence !== null) {
+            if ($refused !== null) {
                 TransactionState::rollBackLevel($db);
-                $this->setError(error: $evidence);
+                $this->setError(error: $refused);
 
                 return false;
             }

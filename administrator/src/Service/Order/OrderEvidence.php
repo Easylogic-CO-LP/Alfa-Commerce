@@ -41,7 +41,7 @@ use Joomla\Database\DatabaseDriver;
  * The refusal names the first ten of the orders, each with its first five records, and says how many more there are:
  * money first, then a dispute and a parcel, and the documents last.
  *
- * Asked by the one delete of orders (OrderModel::delete(): the list, the edit screen, the REST API) before any plugin
+ * Asked by the one delete of orders (OrderModel::delete(): the list, the REST API) before any plugin
  * is asked and again under the orders' lock, by the REST API before it looks for the order in the trash, and by the
  * list's delete popup before it opens ({@see OrderDeleteCheck}). The ledgers ask it for their own rows by the same
  * rule, so a record that makes an order evidence is not taken out of the order first.

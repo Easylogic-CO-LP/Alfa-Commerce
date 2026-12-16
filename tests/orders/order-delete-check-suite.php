@@ -27,6 +27,11 @@
  *   [OD9] ★ the task: with the token, by a user who may view and delete orders, it answers the popup; with a bad token,
  *         or without either right, it is refused (403); orders that are gone, or none, delete nothing; when the orders
  *         cannot be read it says so (500), with none of the database's words.
+ *   [OD10] ★ an order is deleted from the trash only: one that somebody restored after it was ticked is kept by the
+ *         popup and by the delete, which says that it is no longer in the trash and deletes none of the selection;
+ *         over REST too. One restored between the question and the orders' lock is kept under the lock, also when the
+ *         delete runs in a transaction that began before the restore. Records that keep an order are named first, in
+ *         the trash or not.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * What the list's page does with the answer (the popup, the ticks, the post) is tests/admin/list-actions-suite.php's.
@@ -45,6 +50,7 @@
 PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/../disputes/DisputeKit.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/AccountColumns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
@@ -228,7 +234,7 @@ $records = 'An order\'s products, payments, shipments, notes and history go with
 $guests = 'The details a guest gave go too, unless another order or a cart uses them.';
 $stocks = 'The stock an order still holds goes back: what was taken for it returns, and what is reserved for it is released.';
 $accounts = 'The customer\'s account stays.';
-$why = 'An order with such records is kept. Cancel it instead.';
+$why = 'An order with such records is kept. It can be cancelled, not deleted.';
 $undone = 'This cannot be undone.';
 
 // [OD1]
@@ -424,5 +430,61 @@ try {
 $k->check('[OD9] ★ orders that cannot be read: 500, said in plain words, none of the database\'s', [$failed[0], $failed[1], $failed[2], $failed[3], preg_match('/SELECT |alfa_order|SQLSTATE/', $failed[4])],
     [500, false, 'The server did not say which of the selected records can be deleted. Try again.', null, 0]);
 $k->check('[OD9] the task writes nothing: its order is still there', $exists($id), true);
+
+// [OD10]
+$restore = static fn (int $o): bool => $db->setQuery("UPDATE `{$p}alfa_orders` SET state = 1 WHERE id = {$o}")->execute() !== false;
+$gone = static fn (int ...$o): string => \count($o) === 1 ? "Order #{$o[0]} is no longer in the trash." : 'Orders #' . implode(', #', $o) . ' are no longer in the trash.';
+$stays = $order($taking);
+$live = $order($taking);
+$held = $stock();
+$restore($live);
+$before = $shop();
+$answer = OrderDeleteCheck::answer([$stays, $live]);
+$said = $read($answer['html']);
+$k->check('[OD10] ★ an order restored meanwhile: the popup keeps it and says that it is no longer in the trash, and offers the other', [
+    $answer['title'], $answer['deletable'], str_ends_with($said['lists'][1][0] ?? '', ' ' . $gone($live)), $said['words'],
+], ['Delete 1 order permanently?', [$stays], true, [$undone, 'Will be deleted: 1', 'Cannot be deleted: 1']]);
+$k->check('[OD10] ★ the delete says the same of it, alone and in a selection, of which it deletes none; nothing is written', [
+    $delete([$live]), $delete([$stays, $live]), array_keys(array_diff_assoc($before, $shop())),
+], [[false, $gone($live)], [false, 'None of the selected orders were deleted. ' . $gone($live)], []]);
+$outside = array_map(static fn (int $at): int => $order($taking), range(1, 7));
+array_map($restore, $outside);
+$k->check('[OD10] of seven restored, five are named and how many more', $delete($outside), [false, 'None of the selected orders were deleted. Orders #' . implode(', #', \array_slice($outside, 0, 5)) . ' and 2 more are no longer in the trash.']);
+$payment = $pay($live, 'completed');
+$k->check('[OD10] ★ restored, and kept by its records: the records are what both name', [
+    str_ends_with($read(OrderDeleteCheck::answer([$live])['html'])['lists'][0][0] ?? '', ' Payment #' . $payment . ' (Completed).'), str_contains($delete([$live])[1], 'Order #' . $live . ' has payment #' . $payment . ' (Completed).'),
+], [true, true]);
+
+// Joomla's onContentBeforeDelete is asked after the first judgement and before the orders' lock: the restore lands
+// there.
+$late = $order($taking);
+$held = $stock();
+$restores = static function () use ($restore, $late): void {
+    $restore($late);
+};
+$app->getDispatcher()->addListener('onContentBeforeDelete', $restores);
+$answered = $delete([$late]);
+$app->getDispatcher()->removeListener('onContentBeforeDelete', $restores);
+$k->check('[OD10] ★ restored between the question and the lock: kept under the lock, its stock as it was', [$answered, $exists($late), $stock() === $held], [[false, $gone($late)], true, true]);
+
+// A transaction that read before the restore still sees the order in the trash: the judgement under the lock does not.
+$late = $order($taking);
+$other = BackgroundTables::second();
+$db->transactionStart();
+
+try {
+    $seen = (int) $scalar("SELECT state FROM `{$p}alfa_orders` WHERE id = {$late}");
+    $other->setQuery("UPDATE `{$p}alfa_orders` SET state = 1 WHERE id = {$late}")->execute();
+    $still = (int) $scalar("SELECT state FROM `{$p}alfa_orders` WHERE id = {$late}");
+    $answered = $delete([$late]);
+} finally {
+    $db->transactionRollback();
+    $other->disconnect();
+}
+
+$k->check('[OD10] ★ the same in a transaction that began before the restore and still reads the order in the trash', [$seen, $still, $answered, $exists($late)], [-2, -2, [false, $gone($late)], true]);
+$api = ApiCall::open($db, (string) $app->get('secret'));
+$rest = $api->request('DELETE', 'v1/alfa/orders/' . $late, raw: true);
+$k->check('[OD10] over REST it is refused too (409)', [(int) $rest['status'], $exists($late)], [409, true]);
 
 $k->finish();

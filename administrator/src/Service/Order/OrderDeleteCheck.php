@@ -27,9 +27,10 @@ use Joomla\CMS\Layout\LayoutHelper;
  *
  *   deleted    the orders that can be deleted, each with its number, date, customer, total and status
  *   kept       the orders that cannot, each with the records that keep it ({@see OrderEvidence::records()}) or, when it
- *              names no currency, that ({@see OrderCurrency::refusal()})
+ *              names no currency, that ({@see OrderCurrency::refusal()}) or, when somebody restored it meanwhile, that
+ *              it is no longer in the trash ({@see OrderTrash})
  *
- * The two rules are the delete's own (OrderModel::delete()), read from where it reads them, so the popup and the delete
+ * The rules are the delete's own (OrderModel::delete()), read from where it reads them, so the popup and the delete
  * say the same of an order. The delete refuses a selection whole for one order that is kept, so the popup's red button
  * sends the others alone. The delete judges again, under the orders' lock, and asks the payment and shipping plugins:
  * they are not asked here.
@@ -62,7 +63,12 @@ final class OrderDeleteCheck
 
         $evidence = iterator_to_array(OrderEvidence::records(orderIds: array_keys($orders)));
         $currencies = self::currencies(orders: $orders);
-        $kept = array_filter($orders, static fn (int $id): bool => isset($evidence[$id]) || $currencies[$id] === null, ARRAY_FILTER_USE_KEY);
+        $restored = array_flip(OrderTrash::outside(orderIds: array_keys($orders)));
+        $kept = array_filter(
+            $orders,
+            static fn (int $id): bool => isset($evidence[$id]) || $currencies[$id] === null || isset($restored[$id]),
+            ARRAY_FILTER_USE_KEY,
+        );
         $deleted = array_diff_key($orders, $kept);
 
         $named = \array_slice($deleted, 0, OrderEvidence::ORDERS_NAMED, true) + \array_slice($kept, 0, OrderEvidence::ORDERS_NAMED, true);
@@ -83,6 +89,7 @@ final class OrderDeleteCheck
                 'kept' => match (true) {
                     isset($evidence[$id]) => StaffWords::alone(StaffWords::few($evidence[$id])),
                     $currency === null => OrderCurrency::refusal(),
+                    isset($restored[$id]) => OrderTrash::sentence(orderIds: [$id]),
                     default => '',
                 },
             ];

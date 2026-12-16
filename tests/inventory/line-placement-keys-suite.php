@@ -207,7 +207,8 @@ try {
         $refusedByKey($recordFor($goneLine, $edited['order_id'], $item)), $placement($goneLine),
     ], [true, null]);
 
-    // [LK4] an order deleted.
+    // [LK4] an order deleted, from the trash as every order is.
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET state = -2 WHERE id = {$removed['order_id']}")->execute();
     $pks = [$removed['order_id']];
     $orderDeleted = (bool) $orderModel()->delete($pks);
     $app->getMessageQueue(true);

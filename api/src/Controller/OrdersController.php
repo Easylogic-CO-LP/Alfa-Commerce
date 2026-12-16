@@ -560,7 +560,7 @@ class OrdersController extends ApiController
     /**
      * Delete an order, unless it is evidence: a document, a payment that was completed or is authorized, a
      * refund, a dispute or a parcel that left keeps it for good ({@see OrderEvidence}), and the answer is 409 with the
-     * sentence that names them and says to cancel instead.
+     * sentence that names them and says that it can be cancelled.
      *
      * Asked here first, so it is the answer whether the order is in the trash or not: putting it there would not make
      * it deletable. The model asks again, under the order's lock, and is the real guard; its refusal, like that of an
