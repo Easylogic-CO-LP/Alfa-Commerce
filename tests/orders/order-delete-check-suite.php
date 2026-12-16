@@ -423,7 +423,7 @@ $k->check('[OD8] ★ the totals read together are the ones each order reads alon
 /** One request of the task: [status, the answer's success, its message, its data]. */
 $request = static function (array $orders, array $rights, bool $token = true) use ($app): array {
     $input = new Input([]);
-    $asking = (new OrderDeleteCheckRequest($input, new Registry(['secret' => 'order-delete-check', 'live_site' => '', 'session_handler' => 'none']), null, Factory::getContainer()))->holding($rights);
+    $asking = (new OrderDeleteCheckRequest($input, new Registry(['secret' => 'order-delete-check', 'live_site' => '', 'session_handler' => 'none', 'offset' => $app->get('offset')]), null, Factory::getContainer()))->holding($rights);
     $asking->loadLanguage($app->getLanguage());
     SiteTemplate::pin($asking);
     Factory::$application = $asking;

@@ -149,8 +149,9 @@ $loggedSince = static function (array $before) use ($logFiles): string {
 
     return $since;
 };
-// The work of one request while the database has a table's copy renamed, or a constraint on it keeps every new row out,
-// or, where the work changes the table itself, a view of it stands in its place.
+// The work of one request while the database has a table's copy renamed, or a constraint on it keeps the request's row
+// out, or, where the work changes the table itself, a view of it stands in its place. The copies hold the shop's rows,
+// and the database takes no constraint that a row already there breaks, so each constraint names the run's own record.
 $without = static function (string $table, string $keepsOut, callable $work) use ($db, $p): array {
     [$raise, $end] = match ($keepsOut) {
         '' => [["RENAME TABLE `{$p}{$table}` TO `{$p}{$table}_gone`"], ["RENAME TABLE `{$p}{$table}_gone` TO `{$p}{$table}`"]],
@@ -266,6 +267,15 @@ try {
     $hookId = (int) $hook->id;
     $status = $count("SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$plain}");
     $k->check('[SF0] the fixtures of the buttons: a task held, a file to download, a webhook, the order\'s status', [$held > 0, $download > 0, $hookId > 0, $status > 0], [true, true, true, true]);
+
+    // What a shop in use holds beside the run's records: a category under another, a field's settings on another
+    // product, and that product's file, named as the one a request below sends.
+    $under = (int) ($ask('POST', 'v1/alfa/categories', $named($run . ' shelf') + ['parent_id' => (int) ($ask('POST', 'v1/alfa/categories', $named($run . ' aisle') + ['parent_id' => 0, 'state' => 0])['json']['data']['id'] ?? 0), 'state' => 0])['json']['data']['id'] ?? 0);
+    $db->setQuery("INSERT INTO `{$p}alfa_item_field_overrides` (item_id, field_id, params) VALUES ({$k->item}, {$operandId}, '{}')")->execute();
+    $db->setQuery("INSERT INTO `{$p}alfa_item_downloads` (item_id, title, storage_key, original_filename) VALUES ({$k->item}, " . $db->quote($run) . ", '" . hash('sha256', $run) . "', 'second.txt')")->execute();
+    $k->check('[SF0] the rows of a shop in use: a category under another, a field\'s settings and a file of another product', [
+        $count("SELECT COUNT(*) FROM `{$p}alfa_categories` WHERE id = {$under} AND parent_id > 0"), $count("SELECT COUNT(*) FROM `{$p}alfa_item_field_overrides` WHERE item_id = {$k->item}"), $count("SELECT COUNT(*) FROM `{$p}alfa_item_downloads` WHERE item_id = {$k->item}"),
+    ], [1, 1, 1]);
     $k->check('[SF0] the fixtures: a category, a product, two fields, a discount, the customer\'s credit, three documents, a replacement and a correction offered', [
         $category > 0, $product > 0, \count(array_filter($fieldIds)), $discountId > 0, $count("SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions`"),
         \count(array_filter([$toVoid, $toReplace, $toCorrect])), $added['status'], $replacement['available'] ?? null, $correction['available'] ?? null,
@@ -308,21 +318,21 @@ try {
     $routes = [
         'a price row previewed' => ['POST', "v1/alfa/items/{$product}/prices/preview", ['currency_id' => $currency, 'quantity_start' => 1], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
         'the prices of a product not saved yet' => ['POST', 'v1/alfa/items/prices/preview', ['currency_id' => $currency, 'id_category_default' => $category, 'categories' => [$category]], 'alfa_taxes', '', 'COM_ALFA_PRICES_PREVIEW_FAILED', 200],
-        'a field\'s visibility rule' => ['PUT', "v1/alfa/items/{$product}/fields/{$fieldId}/visibility", ['rule' => $rule], 'alfa_item_field_overrides', 'params IS NULL', 'COM_ALFA_FORMFIELD_VISIBILITY_FAILED', 200],
+        'a field\'s visibility rule' => ['PUT', "v1/alfa/items/{$product}/fields/{$fieldId}/visibility", ['rule' => $rule], 'alfa_item_field_overrides', "item_id <> {$product}", 'COM_ALFA_FORMFIELD_VISIBILITY_FAILED', 200],
         'an order\'s product previewed' => ['POST', "v1/alfa/orders/{$unpaid}/lines/preview", $line, 'alfa_taxes', '', 'COM_ALFA_ORDER_ITEM_PREVIEW_FAILED', 200],
         'a payment\'s action' => ['POST', "v1/alfa/orders/{$plain}/payments/{$payment}/actions/view_details", ['once' => $run . '-action'], 'alfa_order_shipments', '', $notFinished, null],
         'an order served first' => ['POST', 'v1/alfa/inventoryaudit/serve-first', ['order_id' => $unpaid, 'reason' => $run], 'alfa_inventory_reservations', '', $notFinished, null],
         'Reset to default' => ['POST', 'v1/alfa/reset-defaults', ['confirm' => true], 'alfa_usergroups', '', $notFinished, null],
         'a tool' => ['POST', 'v1/alfa/tools/run', ['action' => 'pricing.check'], 'alfa_items_price_index', '', $notFinished, 200],
         'a download\'s file' => ['POST', "v1/alfa/items/{$product}/downloads", $upload, 'alfa_item_downloads', "title <> '{$run} manual'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 201],
-        'a download\'s file replaced' => ['POST', "v1/alfa/items/{$product}/downloads/{$download}/file", $newFile, 'alfa_item_downloads', "original_filename <> 'second.txt'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 200],
+        'a download\'s file replaced' => ['POST', "v1/alfa/items/{$product}/downloads/{$download}/file", $newFile, 'alfa_item_downloads', "item_id <> {$product} OR original_filename <> 'second.txt'", 'COM_ALFA_DOWNLOADS_NOT_STORED', 200],
         'a credit entry' => ['POST', $credit, ['amount' => '5.00', 'reason' => $run . ' more'], 'alfa_customer_credit_transactions', '', 'COM_ALFA_USER_CREDIT_NOT_RECORDED', 200],
         'a discount\'s reach' => ['POST', "v1/alfa/discounts/{$discountId}/reach", null, 'alfa_items_categories', '', 'COM_ALFA_DISCOUNT_REACH_FAILED', 200],
         'a document issued' => ['POST', "v1/alfa/orders/{$plain}/documents", $issueBody($plain), 'alfa_document_items', '', $documents, 200],
         'an order\'s correction' => ['POST', "v1/alfa/orders/{$corrected}/correction", ['fingerprint' => (string) ($correction['fingerprint'] ?? '')], 'alfa_document_series', '', $documents, 200],
         'a document voided' => ['POST', "v1/alfa/documents/{$toVoid}/void", ['reason' => $run], 'alfa_order_activity_log', '', $documents, 200],
         'a document replaced' => ['POST', "v1/alfa/documents/{$toReplace}/replace", ['reason' => $run, 'fingerprint' => (string) ($replacement['fingerprint'] ?? '')], 'alfa_document_series', '', $documents, 200],
-        'a category saved' => ['POST', 'v1/alfa/categories', $named($run . ' under') + ['parent_id' => $category, 'state' => 0], 'alfa_categories', 'parent_id = 0', $notFinished, 201],
+        'a category saved' => ['POST', 'v1/alfa/categories', $named($run . ' under') + ['parent_id' => $category, 'state' => 0], 'alfa_categories', "parent_id <> {$category}", $notFinished, 201],
         'a currency saved' => ['PATCH', "v1/alfa/currencies/{$currency}", ['name' => $run], 'alfa_currencies', "name <> '{$run}'", $notFinished, 200],
         'a product saved' => ['POST', 'v1/alfa/items', $named($run . ' more') + ['sku' => $run . 'M', 'manage_stock' => 0] + $record, 'alfa_items', "sku <> '{$run}M'", 'COM_ALFA_ITEM_SAVE_ROLLED_BACK', 201],
         'a product copied' => ['POST', "v1/alfa/items/{$product}/copy", null, 'alfa_items_prices', "item_id <= {$product}", 'COM_ALFA_ITEM_SAVE_ROLLED_BACK', 201],
@@ -332,8 +342,8 @@ try {
             static fn (callable $text): string => 'lines[0]: ' . $text('COM_ALFA_INVENTORY_FAILED_DATABASE') . ' ' . $text('COM_ALFA_INVENTORY_NOTHING_CHANGED'), 200, ['Idempotency-Key' => $run . '-adjust']],
         'a checkout field\'s column renamed' => ['PATCH', "v1/alfa/formfields/{$checkoutField}", ['field_name' => 'sf_two'], 'alfa_user_info', 'a view',
             static fn (callable $text): string => sprintf($text('COM_ALFA_FORMFIELD_SAVE_COLUMN_FAILED'), 'sf_two', $text('COM_ALFA_LOG_SAYS_WHY')), 200],
-        'a product added to an order' => ['POST', "v1/alfa/orders/{$edited}/lines", ['id_item' => $k->item, 'quantity' => 7] + $line, 'alfa_order_items', 'quantity < 7', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
-        'an order\'s product changed' => ['PATCH', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[0] ?? 0), ['quantity' => 8], 'alfa_order_items', 'quantity < 8', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        'a product added to an order' => ['POST', "v1/alfa/orders/{$edited}/lines", ['id_item' => $k->item, 'quantity' => 7] + $line, 'alfa_order_items', "id_order <> {$edited} OR quantity < 7", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
+        'an order\'s product changed' => ['PATCH', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[0] ?? 0), ['quantity' => 8], 'alfa_order_items', "id_order <> {$edited} OR quantity < 8", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
         'an order\'s product removed' => ['DELETE', "v1/alfa/orders/{$edited}/lines/" . ($editedLines[1] ?? 0), null, 'alfa_order_activity_log', '', 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
         'an order changed' => ['PATCH', "v1/alfa/orders/{$edited}", ['note' => $run], 'alfa_orders', "note <> '{$run}'", 'COM_ALFA_ERROR_ORDER_SAVE_FAILED', 200],
         'a step of the setup fixed' => ['POST', 'v1/alfa/setup/provision', ['check' => 'storefront.menu'], 'menu_types', "menutype <> 'alfa-storefront'", $notFinished, null],
