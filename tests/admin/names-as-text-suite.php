@@ -58,6 +58,12 @@ $_SERVER['HTTP_HOST'] = 'localhost';
 $_SERVER['REQUEST_URI'] = '/';
 $_SERVER['SCRIPT_NAME'] = '/index.php';
 $_SERVER['REQUEST_METHOD'] = 'GET';
+
+if (!is_file(JPATH_BASE . '/includes/defines.php')) {
+    echo "skipped: no Joomla here, run it from a docroot\n";
+    exit(2);
+}
+
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 

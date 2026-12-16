@@ -6,8 +6,10 @@
  * they could not measure on a SKIP line and exited 0, so the runner counted them as passed; admin/fold-steps looked for
  * Chrome by itself, in other places than the suites' helper, and exited 0 too.
  *   [CA1] ★ one helper runs Chrome for the suites (tests/harness/HeadlessChrome.php): no suite outside it names
- *         Chrome's flags or the places it installs, and each suite that measures in it ends through its exitCode().
- *         The suites are found here by what they run, never listed: a new one is asked the same
+ *         Chrome's flags or the places it installs, and each suite that measures in it ends through its exitCode(),
+ *         handed the failures it counted and the checks it did not measure, whatever it calls them; 0 in their place
+ *         only before anything is counted. The suites are found here by what they run, never listed: a new one is
+ *         asked the same
  *   [CA2] ★ its ending: a check that failed fails the suite, with Chrome or without; without Chrome and no failure,
  *         the last line says "skipped: environment" and the checks not measured, exit 2; with Chrome, 0
  *   [CA3] ★ run by tests/run-suites.php where there is no Chrome (CHROME_BIN=none): each of them SKIPPED, exit 2, its
@@ -75,12 +77,77 @@ ksort($suites);
 // measures nothing.
 $measuring = array_keys(array_filter($suites, static fn (string $code): bool => preg_match('~HeadlessChrome::(?:dom|picture|session)\(~', $code) === 1));
 
+/**
+ * Whether a suite's code ends through the helper: an exit() on HeadlessChrome::exitCode() that is handed a count and a
+ * list. The count is a variable of the suite's, or 0 where nothing is counted yet (no ++ stands before it); the list is
+ * a variable of the suite's, or written out with a check in it.
+ */
+$ends = static function (string $code): bool {
+    $tokens = array_values(array_filter(PhpToken::tokenize($code), static fn (PhpToken $token): bool => !$token->isIgnorable()));
+    $text = array_map(static fn (PhpToken $token): string => $token->text, $tokens);
+    $counted = false;
+
+    foreach ($tokens as $at => $token) {
+        $counted = $counted || $token->is(T_INC);
+
+        if (!$token->is(T_EXIT) || ltrim($text[$at + 2] ?? '', '\\') !== 'HeadlessChrome' || [$text[$at + 1], ...\array_slice($text, $at + 3, 3)] !== ['(', '::', 'exitCode', '(']) {
+            continue;
+        }
+
+        // The two arguments, by their names or their places, each as its tokens.
+        $given = [[]];
+        $end = $at + 6;
+
+        for ($depth = 1; isset($tokens[$end]); $end++) {
+            $depth += \in_array($text[$end], ['(', '['], true) ? 1 : (\in_array($text[$end], [')', ']'], true) ? -1 : 0);
+
+            if ($depth === 0) {
+                break;
+            }
+
+            $depth === 1 && $text[$end] === ',' ? $given[] = [] : $given[\count($given) - 1][] = $tokens[$end];
+        }
+
+        $handed = [];
+
+        foreach ($given as $place => $argument) {
+            $named = ($argument[1]->text ?? '') === ':';
+            $handed[$named ? $argument[0]->text : (['fail', 'unmeasured'][$place] ?? $place)] = $named ? \array_slice($argument, 2) : $argument;
+        }
+
+        $holds = static fn (array $argument, int $kind): bool => array_filter($argument, static fn (PhpToken $one): bool => $one->is($kind)) !== [];
+        $fail = $handed['fail'] ?? [];
+        $list = $handed['unmeasured'] ?? [];
+
+        if (($text[$end + 1] ?? '') === ')' && ($holds($fail, T_VARIABLE) || (!$counted && \count($fail) === 1 && $fail[0]->text === '0')) && ($holds($list, T_VARIABLE) || $holds($list, T_CONSTANT_ENCAPSED_STRING))) {
+            return true;
+        }
+    }
+
+    return false;
+};
+
 // CA1
 echo "CA1 one helper runs Chrome\n";
 $check('[CA1] ★ the suites that measure in Chrome, each ending through the helper', array_combine($measuring, array_map(
-    static fn (string $path): bool => preg_match('~exit\(HeadlessChrome::exitCode\((?:fail: )?\$fail, (?:unmeasured: )?\$unmeasured\)\);~', $suites[$path]) === 1,
+    static fn (string $path): bool => $ends($suites[$path]),
     $measuring,
 )), array_fill_keys($measuring, true));
+$forms = [
+    'exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));' => true,
+    'exit(\HeadlessChrome::exitCode($failed, $left));' => true,
+    '$bad++; exit(HeadlessChrome::exitCode(unmeasured: $unmeasured, fail: Tally::$fail));' => true,
+    'if (!$chrome) { exit(HeadlessChrome::exitCode(0, [\'[X1]\', \'[X2]\'])); } $fail++; exit($fail === 0 ? 0 : 1);' => true,
+    '$fail++; exit(HeadlessChrome::exitCode(0, $unmeasured));' => false,
+    'exit(HeadlessChrome::exitCode(1, $unmeasured));' => false,
+    'exit(HeadlessChrome::exitCode($fail, []));' => false,
+    'exit(HeadlessChrome::exitCode($fail));' => false,
+    'exit(HeadlessChrome::exitCode($fail, $unmeasured) * 0);' => false,
+    'HeadlessChrome::exitCode($fail, $unmeasured); exit(0);' => false,
+    'exit(Another::exitCode($fail, $unmeasured));' => false,
+    '// exit(HeadlessChrome::exitCode($fail, $unmeasured));' => false,
+];
+$check('[CA1] ★ an ending is judged by the call and by what it is handed: the names are the suite\'s own', array_combine(array_keys($forms), array_map(static fn (string $code): bool => $ends('<?php ' . $code), array_keys($forms))), $forms);
 $check('[CA1] they are found by what they run, the helper: there are some', $measuring !== [], true);
 $check('[CA1] ★ no suite outside the helper names Chrome\'s flags or the places it installs', array_keys(array_filter(
     $suites,
@@ -147,7 +214,7 @@ foreach ($measuring as $at => $path) {
         continue;
     }
 
-    if (!$installed && preg_match('~^SKIPPED\s+' . preg_quote($path, '~') . ': exit 2, ~', $line) === 1 && !str_contains($line, 'skipped: environment')) {
+    if (!$installed && preg_match('~^SKIPPED\s+' . preg_quote($path, '~') . ': exit 2, ~', $line) === 1 && !str_contains($line, 'no headless Chrome here')) {
         $refused[] = $path;
 
         continue;
