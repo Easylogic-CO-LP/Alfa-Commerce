@@ -11,15 +11,9 @@ namespace Easy\Module\EasyArticles\Site\Field;
 
 use Easy\Module\EasyArticles\Site\Helper\CardLook;
 use Easy\Module\EasyArticles\Site\Helper\EasyArticlesHelper;
-use Easy\Module\EasyArticles\Site\Helper\Screens;
-use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
-use Joomla\Database\DatabaseInterface;
-use Joomla\Database\ParameterType;
-use Joomla\Registry\Registry;
-use Throwable;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;
@@ -139,12 +133,6 @@ class CardlookField extends FormField
     ];
 
     /**
-     * @var Registry|null The stored parameters of the module being edited, read once per request.
-     * @since  1.0.0
-     */
-    private static ?Registry $stored = null;
-
-    /**
      * Render the editor of this level.
      *
      * @return string
@@ -160,7 +148,7 @@ class CardlookField extends FormField
         return self::editor(
             id:     (string) $this->id,
             name:   (string) $this->name,
-            value:  self::withBefore(value: \is_string($this->value) ? trim($this->value) : '', level: $level, name: (string) $this->name),
+            value:  $this->value,
             level:  $level,
             groups: $groups,
         );
@@ -289,88 +277,5 @@ class CardlookField extends FormField
         }
 
         return $controls;
-    }
-
-    /**
-     * The field's value with what the level was stored in before it became one value,
-     * a form field per setting, read from the stored module (CardLook::level), so
-     * opening the form and saving it keeps them. On the module's own level, where those
-     * fields stored every setting, a value that is the default anyway is left out.
-     *
-     * @param string $value The field's value.
-     * @param string $level module | tab.
-     * @param string $name The field's name: a tab's carries its row's position (`...[tabs][tabs0][card]`).
-     *
-     * @return string JSON, or '' while the level sets nothing.
-     *
-     * @since  1.0.0
-     */
-    private static function withBefore(string $value, string $level, string $name): string
-    {
-        $stored = self::stored()->toArray();
-
-        if ($level === 'tab') {
-            // The form renders the stored rows in their order under fresh names (tabs0, tabs1...):
-            // the row's number is its position, not a key of the stored list.
-            $rows = array_values((array) ($stored['tabs'] ?? []));
-            $stored = preg_match('/\[tabs(\d+)\]\[[a-z_]+\]$/', $name, $match) ? (array) ($rows[(int) $match[1]] ?? []) : [];
-        }
-
-        $held = CardLook::fromValue($value);
-        $all = CardLook::level(['card' => $value] + $stored);
-
-        if ($level === 'module') {
-            foreach ($all['base'] as $key => $setting) {
-                if (!\array_key_exists($key, $held['base']) && $setting === CardLook::DEFAULTS[$key]) {
-                    unset($all['base'][$key]);
-                }
-            }
-
-            foreach (Screens::DEFAULTS as $screen) {
-                foreach (CardLook::PER_DEVICE as $setting) {
-                    if (!isset($held['bp'][$screen['key']][$setting]) && ($all['bp'][$screen['key']][$setting] ?? null) === CardLook::deviceDefault(key: $setting, screen: $screen)) {
-                        unset($all['bp'][$screen['key']][$setting]);
-                    }
-                }
-            }
-
-            $all['bp'] = array_filter($all['bp']);
-        }
-
-        return $all['base'] === [] && $all['bp'] === [] ? '' : (string) json_encode($all);
-    }
-
-    /**
-     * The stored parameters of the module being edited (none for a new one).
-     *
-     *
-     * @since  1.0.0
-     */
-    private static function stored(): Registry
-    {
-        if (self::$stored !== null) {
-            return self::$stored;
-        }
-
-        self::$stored = new Registry();
-
-        try {
-            $id = Factory::getApplication()->getInput()->getInt('id', 0);
-
-            if ($id > 0) {
-                $db = Factory::getContainer()->get(DatabaseInterface::class);
-                $query = $db->getQuery(true)
-                    ->select($db->quoteName('params'))
-                    ->from($db->quoteName('#__modules'))
-                    ->where($db->quoteName('id') . ' = :id')
-                    ->where($db->quoteName('module') . ' = ' . $db->quote('mod_easy_articles'))
-                    ->bind(':id', $id, ParameterType::INTEGER);
-                self::$stored = new Registry((string) $db->setQuery($query)->loadResult());
-            }
-        } catch (Throwable $e) {
-            // A new module: nothing stored.
-        }
-
-        return self::$stored;
     }
 }
