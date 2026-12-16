@@ -1092,7 +1092,9 @@ abstract class AlfaAdminModel extends AdminModel
      * it at its field with its words, and a failure where the save failed ({@see self::alfaSaveFailure()}).
      *
      * onContentBeforeSave is heard where Joomla raises it, through a name of its own for the call, so what a listener
-     * throws is kept whole and a listener's refusal is told from what the store says after it.
+     * throws is kept whole and a listener's refusal is told from what the store says after it. A listener that refuses
+     * with no words, on the table or in a message of its own, is said to have given none, as one asked before a delete
+     * is.
      *
      * @param array $data The form data.
      *
@@ -1105,10 +1107,15 @@ abstract class AlfaAdminModel extends AdminModel
         $plugins = AlfaPluginHelper::get();
         $name = $this->event_before_save;
         $refused = false;
+        $said = false;
         $thrown = null;
-        $ask = function (BeforeSaveEvent $raised) use ($plugins, $name, &$refused, &$thrown): void {
+        $ask = function (BeforeSaveEvent $raised) use ($plugins, $name, &$refused, &$said, &$thrown): void {
+            $app = Factory::getApplication();
+            $told = \count($app->getMessageQueue());
+
             try {
                 $refused = \in_array(false, $plugins->dispatch(new BeforeSaveEvent($name, $raised->getArguments()))->getArgument('result', []), true);
+                $said = \count($app->getMessageQueue()) > $told;
             } catch (Throwable $e) {
                 $thrown = $e;
             }
@@ -1139,7 +1146,11 @@ abstract class AlfaAdminModel extends AdminModel
         $stated = $this->alfaTableError();
 
         if ($saved || ($refused && !$stated instanceof RefusedException)) {
-            // Saved, or a plugin's refusal in the words it gave the table.
+            // Saved, or a plugin's refusal in the words it gave the table or the page.
+            if (!$saved && !$said && trim(RefusedException::textOf($stated)) === '') {
+                $this->setError(Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON'));
+            }
+
             return $saved;
         }
 

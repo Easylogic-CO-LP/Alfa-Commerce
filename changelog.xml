@@ -273,6 +273,7 @@
             <item>An order whose payment or shipping plugin refuses its delete is said with the order's number, the plugin's name and the plugin's reason, or that it gave none, on the list and over the REST API (409). Alone it was answered "Could not delete the order", and among other orders nothing was said of it. A plugin that fails while it is asked is a failure in plain words (500), nothing is deleted and the log says why. One that is enabled for a view level the account does not hold cannot be asked: the order is named there too, with what to change.</item>
             <item>When several plugins refuse one delete, each one's reason is said, where only the last one's was.</item>
             <item>A parcel whose products cannot be written is not saved, and a parcel that is changed keeps the products it had. It was saved without them, and said to be saved.</item>
+            <item>A save that a plugin refuses without a reason says so, on the edit screens and over the REST API. The message ended where the reason should be.</item>
             <item>REST API: an update that is refused or that fails gives its record back. The record stayed locked by the API's user, so the next person who opened it found it locked by somebody who was not there. A record its account already has open on a screen stays locked for it, after a saved update too.</item>
         </fix>
 

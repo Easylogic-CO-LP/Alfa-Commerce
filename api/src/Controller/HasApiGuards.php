@@ -710,8 +710,8 @@ trait HasApiGuards
     }
 
     /**
-     * The error messages queued after the first $told of the queue, in plain words, one sentence after another; ''
-     * when none was queued.
+     * The error messages queued after the first $told of the queue, in plain words, one sentence after another; with no
+     * error among them the others, for a plugin may say why as a warning; '' when none was queued.
      *
      * An administrator model may tell a refusal as its edit screen shows one, an error message queued for the page, and
      * set no error of its own. The REST API shows no queue, so where it reads a model's refusal it reads these too.
@@ -722,17 +722,17 @@ trait HasApiGuards
      */
     protected function queuedRefusal(int $told): string
     {
-        $sentences = [];
+        $sentences = ['errors' => [], 'others' => []];
 
         foreach (\array_slice($this->app->getMessageQueue(), $told) as $message) {
-            $sentence = (string) ($message['type'] ?? '') === 'error' ? self::plain(text: (string) ($message['message'] ?? '')) : '';
+            $sentence = self::plain(text: (string) ($message['message'] ?? ''));
 
             if ($sentence !== '') {
-                $sentences[] = preg_match('/[.!?]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
+                $sentences[(string) ($message['type'] ?? '') === 'error' ? 'errors' : 'others'][] = preg_match('/[.!?]$/u', $sentence) === 1 ? $sentence : $sentence . '.';
             }
         }
 
-        return implode(' ', $sentences);
+        return implode(' ', $sentences['errors'] ?: $sentences['others']);
     }
 
     /**

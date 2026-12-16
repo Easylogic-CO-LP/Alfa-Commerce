@@ -39,7 +39,8 @@
  *         second record. A code that holds markup is escaped in the sentence a page prints
  *   [SF9] ★ a plugin asked before a save (onAlfaAdminValidate, onAlfaAdminBeforeSave, Joomla's onContentBeforeSave):
  *         one that throws is 500 in the shop's sentence, its reason in the log; a refusal it throws is the refusal, at
- *         its field; nothing is saved each time
+ *         its field; one that answers false with no words is said to have given no reason, on the screen and over REST,
+ *         and one that says why keeps its words; nothing is saved each time
  *   [SF10] ★ a step of the setup whose fix a plugin gives: one that says no (a typed refusal, or in a plain sentence of
  *         its own) is 409 with its words; one that fails is 500 in plain words, its reason in the log
  *   [SF11] ★ combinations asked of other fields than the product's have: 409 with the generator's sentence, none made
@@ -74,6 +75,7 @@ use Alfa\Component\Alfa\Api\Controller\ProductfieldsController;
 use Alfa\Component\Alfa\Api\Controller\SetupController;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Event\Model\BeforeSaveEvent;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
@@ -571,6 +573,69 @@ try {
             $fails, str_contains($since, $p . 'sf_gone'), $refuses, $row() === $stood,
         ], ['500 ' . Text::_('COM_ALFA_SAVE_LISTENER_FAILED'), true, RefusedException::class . ' 422 ' . $run . ' keeps its name.', true]);
     }
+
+    // [SF9] The screen prints the model's error in the same sentence of Joomla's that the API answers (400: core throws
+    // it with no code).
+    $app->getLanguage()->load('lib_joomla', JPATH_ADMINISTRATOR);
+    $stopsWith = static function (callable $listener) use ($saves, $app, $category): array {
+        $app->getMessageQueue(true);
+        $rest = $saves('onContentBeforeSave', $listener);
+        $app->getMessageQueue(true);
+        $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Category', 'Administrator', ['ignore_request' => true]);
+        $app->getDispatcher()->addListener('onContentBeforeSave', $listener);
+
+        try {
+            $saved = $model->save(['id' => $category, 'ordering' => 990003]);
+        } finally {
+            $app->getDispatcher()->removeListener('onContentBeforeSave', $listener);
+        }
+
+        return [$rest, $saved, (string) $model->getError(), array_column($app->getMessageQueue(true), 'message')];
+    };
+    $core = static fn (string $said): string => '0 ' . Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', $said);
+    $noReason = Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON');
+    $k->check('[SF9] ★ a plugin that answers onContentBeforeSave with false and no words is said to have given no reason, on the screen and over REST; one that says why on the record, or in a message, keeps its words; nothing saved', [
+        $stopsWith(static fn (BeforeSaveEvent $event) => $event->addResult(false)),
+        $stopsWith(static function (BeforeSaveEvent $event) use ($run): void {
+            $event->getItem()->setError($run . ' says no.');
+            $event->addResult(false);
+        }),
+        $stopsWith(static function (BeforeSaveEvent $event) use ($run, $app): void {
+            $app->enqueueMessage($run . ' says no.', 'error');
+            $event->addResult(false);
+        }),
+        $stopsWith(static function (BeforeSaveEvent $event) use ($run, $app): void {
+            $app->enqueueMessage($run . ' warns.', 'warning');
+            $event->addResult(false);
+        }),
+        $row() === $stood,
+    ], [
+        [$core($noReason), false, $noReason, []], [$core($run . ' says no.'), false, $run . ' says no.', []], [$core($run . ' says no.'), false, '', [$run . ' says no.']],
+        [$core($run . ' warns.'), false, '', [$run . ' warns.']], true,
+    ]);
+
+    // An order's save tells the two apart again, inside its transaction.
+    $savesOrder = static function (callable $listener) use ($app, $edited): array {
+        $orders = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
+        $app->getMessageQueue(true);
+        $app->getDispatcher()->addListener('onContentBeforeSave', $listener);
+
+        try {
+            $saved = $orders->save($orders->prefillData($edited, ['note' => 'SF9']));
+        } finally {
+            $app->getDispatcher()->removeListener('onContentBeforeSave', $listener);
+        }
+
+        return [$saved, $orders->getError(null, false), array_column($app->getMessageQueue(true), 'message')];
+    };
+    $k->check('[SF9] ★ an order a plugin refuses to save, with no words or with a message: the refusal, not a failure; the order as it was', [
+        $savesOrder(static fn (BeforeSaveEvent $event) => $event->addResult(false)),
+        $savesOrder(static function (BeforeSaveEvent $event) use ($run, $app): void {
+            $app->enqueueMessage($run . ' says no.', 'error');
+            $event->addResult(false);
+        }),
+        $count("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$edited} AND note = 'SF9'"),
+    ], [[false, $noReason, []], [false, false, [$run . ' says no.']], 0]);
 
     // [SF13] Each record, its table, a write that is saved, the writes that are refused once the record is checked out,
     // and the constraint that makes the saved one fail, its value not stored yet.

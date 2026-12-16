@@ -5424,10 +5424,10 @@ class OrderModel extends AlfaAdminModel
                     'com_alfa.orders',
                 );
 
-                if ($stopped instanceof FailedException || RefusedException::textOf($stopped) === '') {
+                if ($stopped instanceof FailedException) {
                     $this->setError(new FailedException(
                         sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'),
-                        previous: $stopped instanceof Throwable ? $stopped : null,
+                        previous: $stopped,
                     ));
                 }
 
