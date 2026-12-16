@@ -117,8 +117,11 @@ mkdir($run);
 $request = static fn (array $what): mixed => MemorySite::ask(docroot: $docroot, request: $what, folder: $run);
 
 // CW1
-$check('[CW1] no alias is made of a name of signs alone, nor where a language has no name; one is made, unique in its parent, of a name with a letter',
-    $request(['do' => 'made', 'of' => [[6, 'en_gb'], [9, 'en_gb'], [7, 'en_gb'], [10, 'en_gb']]]), ['', '', '', 'tops']);
+$check(
+    '[CW1] no alias is made of a name of signs alone, nor where a language has no name; one is made, unique in its parent, of a name with a letter',
+    $request(['do' => 'made', 'of' => [[6, 'en_gb'], [9, 'en_gb'], [7, 'en_gb'], [10, 'en_gb']]]),
+    ['', '', '', 'tops'],
+);
 
 // CW2
 $links = [
