@@ -27,7 +27,10 @@
  *        verifying no more; a replaced secret stopped before its overlap ends signs no more, and stopping it again
  *        finds nothing to stop; a planned change keeps no old secret the site can no longer open;
  *   S9   the address guard refuses every IPv6 form that carries an IPv4 address (NAT64 64:ff9b::/96 and 64:ff9b:1::/48,
- *        IPv4-translated, IPv4-mapped, 6to4, Teredo), and lets a public IPv6 address through;
+ *        IPv4-translated, IPv4-mapped, 6to4, Teredo), and lets a public IPv6 address through. Of the addresses a name
+ *        has (the lists are given, no resolver is asked), one of 64:ff9b::/96 that stands for an IPv4 address the name
+ *        has too is left out, and the connection goes to that IPv4 address; one that stands for another IPv4 address,
+ *        the local 64:ff9b:1::/48, every other form and a name with a private IPv4 address stay refused;
  *   S10  a proxy the environment names (http_proxy, HTTPS_PROXY, ALL_PROXY) is not used: the request goes straight to
  *        the address;
  *   S11  a 301 is not followed (one request, none to its Location) and not retried: the change stays due with no
@@ -449,6 +452,30 @@ try {
         ]),
         [...array_fill(0, 7, OutboundAddressRefused::NOT_PUBLIC), 'allowed'],
     );
+    $check('S9b the translation of an IPv4 address the name has is left out, wherever it stands and however it is written: what is connected to is the IPv4 address, or a public IPv6 address of the name', [
+        OutboundAddressGuard::judged(addresses: ['93.184.215.14', '64:ff9b::5db8:d70e']), OutboundAddressGuard::judged(addresses: ['64:ff9b::5db8:d70e', '93.184.215.14']),
+        OutboundAddressGuard::judged(addresses: ['64:FF9B:0:0:0:0:93.184.215.14', '93.184.215.14']),
+        OutboundAddressGuard::judged(addresses: ['64:ff9b::808:808', '93.184.215.14', '64:ff9b::5db8:d70e', '8.8.8.8']),
+        OutboundAddressGuard::judged(addresses: ['2606:4700:4700::1111', '64:ff9b::101:101', '1.1.1.1']),
+    ], [['93.184.215.14'], ['93.184.215.14'], ['93.184.215.14'], ['93.184.215.14', '8.8.8.8'], ['2606:4700:4700::1111', '1.1.1.1']]);
+    $check('S9c every other list stays refused', array_keys(array_filter(array_map(static fn (array $addresses): array => OutboundAddressGuard::judged(addresses: $addresses), [
+        'the translation alone' => ['64:ff9b::5db8:d70e'],
+        'of an IPv4 address the name does not have' => ['93.184.215.14', '64:ff9b::808:808'],
+        'of a private one the name does not have' => ['93.184.215.14', '64:ff9b::5db8:d70e', '64:ff9b::a00:5'],
+        'of a private one the name has' => ['10.0.0.5', '64:ff9b::a00:5'],
+        'of the loopback the name has' => ['64:ff9b::7f00:1', '127.0.0.1'],
+        'a private one beside a public one and its translation' => ['93.184.215.14', '64:ff9b::5db8:d70e', '10.0.0.5'],
+        'a cloud\'s metadata address beside them' => ['93.184.215.14', '64:ff9b::5db8:d70e', '169.254.169.254'],
+        'a private IPv6 address beside them' => ['93.184.215.14', '64:ff9b::5db8:d70e', 'fd00::1'],
+        'the local prefix' => ['93.184.215.14', '64:ff9b:1::5db8:d70e'],
+        'IPv4-mapped' => ['93.184.215.14', '::ffff:93.184.215.14'],
+        'IPv4-compatible' => ['93.184.215.14', '::93.184.215.14'],
+        'IPv4-translated' => ['93.184.215.14', '::ffff:0:5db8:d70e'],
+        '6to4' => ['93.184.215.14', '2002:5db8:d70e::'],
+        'Teredo' => ['93.184.215.14', '2001:0:5db8:d70e::'],
+        'no address' => [],
+    ]))), []);
+    $check('S9d and a public list is allowed whole', OutboundAddressGuard::judged(addresses: ['93.184.215.14', '2606:4700:4700::1111']), ['93.184.215.14', '2606:4700:4700::1111']);
 
     // ── S10: no proxy from the environment ──────────────────────────────────
     echo "S10 no proxy from the environment\n";
