@@ -12,8 +12,8 @@
  * without its handle; one that comes first asks the engine itself. With no field value selected the listing reads no
  * facet before its own search.
  *
- *   [LE1] ★ the first page: one query, the search intent, the context at 0, its handle on the result set; no facet read
- *         before it.
+ *   [LE1] ★ the first page: one query, the search intent, the context at 0, its handle on the result set, which counts
+ *         every product answered; no facet read before it.
  *   [LE2] ★ a later page on the result: one query, the continuation intent, the context at the page's start; its handle
  *         on the result set, its cards the page's own.
  *   [LE3] ★ a start past the last page: two queries, the count at the start asked for, then the cards at the last
@@ -24,11 +24,13 @@
  *         listing's own read then asks with its context and keeps the handle it is given.
  *
  * The page size is the smallest one a visitor may ask for (the shop's page sizes, else the stock ones), and the starts
- * are on its pages, as pagination writes them.
+ * are on its pages, as pagination writes them. The products are the run's own (harness OwnProduct), two pages and one
+ * more, made in this process's copies of the catalogue (harness HeldCatalogue), the work sealed: every arm runs on a
+ * shop that holds no product, and the shop's own products are in no answer.
  *
  * The engine is a probe registered for this run (an alfa-search plugin as installed engines are, made in this process
- * and selected in the Options for this process alone): it answers every published product for any keyword, and a handle
- * named after the number of queries it has answered for any query that carries a context. Nothing is written.
+ * and selected in the Options for this process alone): it answers the run's products for any keyword, and a handle
+ * named after the number of queries it has answered for any query that carries a context.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/later-page-engine-suite.php
  *
@@ -53,6 +55,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Search\CollectSearchEnginesEvent;
 use Alfa\Component\Alfa\Administrator\Field\ListLimitboxField;
@@ -91,7 +96,6 @@ $app->loadIdentity(new User(0));
 \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
 $db = $container->get('DatabaseDriver');
-$p = $db->getPrefix();
 $pass = 0;
 $fail = 0;
 
@@ -117,19 +121,20 @@ $stopped = static function (string $name, \Throwable $e) use (&$fail): void {
 
 echo "A page of a product search asks an attributing engine once\n", str_repeat('=', 70), "\n";
 
-/** The probe engine: the shop's published products for any keyword, a handle per query that carries a context. */
+/** The probe engine: the run's products for any keyword, a handle per query that carries a context. */
 final class LaterPageProbeProvider implements SearchProviderInterface
 {
+    /** @var list<int> The run's products, which it answers. */
+    public static array $ids = [];
+
     /** @var list<array{intent: string, context: ?string}> */
     public static array $queries = [];
 
     public function search(SearchQuery $query): SearchResult
     {
         self::$queries[] = ['intent' => $query->intent->value, 'context' => $query->context?->key()];
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $ids = array_map('intval', $db->setQuery('SELECT id FROM ' . $db->quoteName('#__alfa_items') . ' WHERE state = 1 ORDER BY id')->loadColumn() ?: []);
 
-        return new SearchResult(ids: $ids, eventId: $query->context !== null ? 'h-' . \count(self::$queries) : null);
+        return new SearchResult(ids: self::$ids, eventId: $query->context !== null ? 'h-' . \count(self::$queries) : null);
     }
 }
 
@@ -169,6 +174,11 @@ final class LaterPageProbePlugin extends CMSPlugin
     }
 }
 
+// The catalogue, this process's copies from here, the work sealed. First: the copies give the process its extensions
+// and the component its settings anew (ProcessSeam), so the probe is registered and selected after them.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
+
 $probe = new LaterPageProbePlugin(['name' => 'laterpageprobe', 'type' => 'alfa-search', 'params' => '{}']);
 $probe->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['laterpageprobe:alfa-search'] = $probe;
@@ -200,8 +210,7 @@ $listing = static function (array $request) use ($mvc, $input): object {
 
     return $mvc->createModel('Items', 'Site');
 };
-$keyword = (string) $db->setQuery('SELECT name FROM ' . $db->quoteName($p . 'alfa_items_' . str_replace('-', '_', strtolower($app->getLanguage()->getTag()))) . ' WHERE name != \'\' ORDER BY id_item', 0, 1)->loadResult();
-$keyword = $keyword !== '' ? mb_substr($keyword, 0, 4) : 'item';
+$keyword = 'later' . bin2hex(random_bytes(3));
 
 try {
     // The smallest page size a visitor may ask for: a size the listing does not offer is not taken from the request.
@@ -210,65 +219,70 @@ try {
     $size = (int) ($sizes[0] ?? 25);
     $ids = static fn (array $items): array => array_map(static fn (object $item): int => (int) $item->id, $items);
     $page = static fn (int $start): object => $listing(['filter' => ['search' => $keyword], 'list' => ['limit' => $size], 'limitstart' => $start ?: null]);
-    echo "  page size {$size}\n";
+
+    // Two pages and one more: a page on the result that is not its last, and a last page of its own.
+    for ($made = 0; $made < 2 * $size + 1; $made++) {
+        LaterPageProbeProvider::$ids[] = OwnProduct::make(db: $db, tag: $keyword);
+    }
+
+    $total = \count(LaterPageProbeProvider::$ids);
+    echo "  page size {$size}, {$total} products of the run's own\n";
 
     // [LE1] The first page.
     echo "\n[LE1] the first page\n";
     $first = $page(0);
     $firstIds = $ids($first->getItems() ?: []);
-    $total = (int) $first->getTotal();
-    $check('[LE1] ★ the first page asks once, as the search, at 0, with no facet read before it, and carries that handle', [
-        LaterPageProbeProvider::$queries, $first->getResultAttribution()?->handle, \count($firstIds),
-    ], [[['intent' => 'search', 'context' => 'relevance@0']], 'h-1', min($size, $total)]);
+    $check('[LE1] ★ the first page asks once, as the search, at 0, with no facet read before it, carries that handle, and counts every product answered', [
+        LaterPageProbeProvider::$queries, $first->getResultAttribution()?->handle, \count($firstIds), (int) $first->getTotal(),
+    ], [[['intent' => 'search', 'context' => 'relevance@0']], 'h-1', $size, $total]);
 
-    if ($total <= $size) {
-        echo "  skip [LE2] [LE3] [LE4] [LE5] a later page needs more than {$size} products the guest is shown; this site shows {$total}\n";
-    } else {
-        // [LE2] A later page on the result.
-        echo "\n[LE2] a later page on the result\n";
-        $later = $page($size);
-        $laterIds = $ids($later->getItems() ?: []);
-        $check('[LE2] ★ page 2 asks once, as the search continued: its count and its cards share the answer at the page\'s start, whose handle the result set carries', [
-            LaterPageProbeProvider::$queries, $later->getResultAttribution()?->handle, \count($laterIds), array_intersect($laterIds, $firstIds),
-        ], [[['intent' => 'continuation', 'context' => 'relevance@' . $size]], 'h-1', min($size, $total - $size), []]);
+    // [LE2] A later page on the result.
+    echo "\n[LE2] a later page on the result\n";
+    $later = $page($size);
+    $laterIds = $ids($later->getItems() ?: []);
+    $check('[LE2] ★ page 2 asks once, as the search continued: its count and its cards share the answer at the page\'s start, whose handle the result set carries', [
+        LaterPageProbeProvider::$queries, $later->getResultAttribution()?->handle, \count($laterIds), array_intersect($laterIds, $firstIds),
+    ], [[['intent' => 'continuation', 'context' => 'relevance@' . $size]], 'h-1', $size, []]);
 
-        // [LE3] A start past the last page.
-        echo "\n[LE3] a start past the last page\n";
-        $asked = (intdiv($total, $size) + 2) * $size;
-        $lastStart = intdiv($total - 1, $size) * $size;
-        $lastIds = $ids($page($lastStart)->getItems() ?: []);
-        $past = $page($asked);
-        $pastIds = $ids($past->getItems() ?: []);
-        $check('[LE3] ★ a start past the last page asks twice: the count at the start asked for, then the cards at the last page\'s offset; the result set carries the second handle, and the cards are the last page\'s', [
-            LaterPageProbeProvider::$queries, $past->getResultAttribution()?->handle, $pastIds === $lastIds, \count($pastIds),
-        ], [[['intent' => 'continuation', 'context' => 'relevance@' . $asked], ['intent' => 'continuation', 'context' => 'relevance@' . $lastStart]], 'h-2', true, $total - $lastStart]);
+    // [LE3] A start past the last page.
+    echo "\n[LE3] a start past the last page\n";
+    $asked = (intdiv($total, $size) + 2) * $size;
+    $lastStart = intdiv($total - 1, $size) * $size;
+    $lastIds = $ids($page($lastStart)->getItems() ?: []);
+    $past = $page($asked);
+    $pastIds = $ids($past->getItems() ?: []);
+    $check('[LE3] ★ a start past the last page asks twice: the count at the start asked for, then the cards at the last page\'s offset; the result set carries the second handle, and the cards are the last page\'s', [
+        LaterPageProbeProvider::$queries, $past->getResultAttribution()?->handle, $pastIds === $lastIds, \count($pastIds),
+    ], [[['intent' => 'continuation', 'context' => 'relevance@' . $asked], ['intent' => 'continuation', 'context' => 'relevance@' . $lastStart]], 'h-2', true, $total - $lastStart]);
 
-        // [LE4] A facet re-read after the listing's read.
-        echo "\n[LE4] a facet re-read after the listing\n";
-        $listed = $page($size);
-        $listed->getItems();
-        $after = $listed->createFilterSubModel(['filter.manufacturer']);
-        $after->getItems();
-        $check('[LE4] ★ a facet re-read after the listing asks the engine nothing: it reads the listing\'s products (the whole result) and no handle, and the listing keeps its own', [
-            LaterPageProbeProvider::$queries, $after->getResultAttribution(), (int) $after->getTotal(), $listed->getResultAttribution()?->handle,
-        ], [[['intent' => 'continuation', 'context' => 'relevance@' . $size]], null, $total, 'h-1']);
+    // [LE4] A facet re-read after the listing's read.
+    echo "\n[LE4] a facet re-read after the listing\n";
+    $listed = $page($size);
+    $listed->getItems();
+    $after = $listed->createFilterSubModel(['filter.manufacturer']);
+    $after->getItems();
+    $check('[LE4] ★ a facet re-read after the listing asks the engine nothing: it reads the listing\'s products (the whole result) and no handle, and the listing keeps its own', [
+        LaterPageProbeProvider::$queries, $after->getResultAttribution(), (int) $after->getTotal(), $listed->getResultAttribution()?->handle,
+    ], [[['intent' => 'continuation', 'context' => 'relevance@' . $size]], null, $total, 'h-1']);
 
-        // [LE5] A facet re-read before the listing's read.
-        echo "\n[LE5] a facet re-read before the listing\n";
-        $unread = $page($size);
-        $before = $unread->createFilterSubModel(['filter.manufacturer']);
-        $before->getItems();
-        $unread->getItems();
-        $check('[LE5] a facet re-read before the listing asks the engine itself, with no context, and gets no handle; the listing then asks with its own context and keeps the handle it is given', [
-            LaterPageProbeProvider::$queries, $before->getResultAttribution(), $unread->getResultAttribution()?->handle,
-        ], [[['intent' => 'continuation', 'context' => null], ['intent' => 'continuation', 'context' => 'relevance@' . $size]], null, 'h-2']);
-    }
+    // [LE5] A facet re-read before the listing's read.
+    echo "\n[LE5] a facet re-read before the listing\n";
+    $unread = $page($size);
+    $before = $unread->createFilterSubModel(['filter.manufacturer']);
+    $before->getItems();
+    $unread->getItems();
+    $check('[LE5] a facet re-read before the listing asks the engine itself, with no context, and gets no handle; the listing then asks with its own context and keeps the handle it is given', [
+        LaterPageProbeProvider::$queries, $before->getResultAttribution(), $unread->getResultAttribution()?->handle,
+    ], [[['intent' => 'continuation', 'context' => null], ['intent' => 'continuation', 'context' => 'relevance@' . $size]], null, 'h-2']);
 } catch (\Throwable $e) {
     $stopped('LE', $e);
 } finally {
     $params->set('search_engine', $engineBefore);
     (new \ReflectionProperty(MemoizedSearchProvider::class, 'cache'))->setValue(null, []);
+    ProcessSeam::unseal();
 }
+
+$check('[LE] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nlater page engine: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
