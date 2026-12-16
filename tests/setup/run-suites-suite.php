@@ -9,7 +9,9 @@
  *   [RS1] ★ the rules: a count line of no failure after exit 0 passed; exit 1, or a count line of a failure, failed;
  *         exit 2 skipped, for its environment; exit 0 before the count line, any other code, or a run stopped at its
  *         time incomplete; the last line skips the fixture ids trailer; FAIL, ENV and SKIP lines are kept whole (a star
- *         and Greek letters too)
+ *         and Greek letters too); a suite that passed nothing is never passed, whatever it exits with: skipped when it
+ *         skipped something, named by why in place of its count line, incomplete when it counted nothing at all (builds
+ *         104 to 109: two suites that tested nothing counted as passed)
  *   [RS2] ★ a run past its time is stopped, and says so
  *   [RS3] ★ the runner on a site's installed tests folder: each suite from the site's root, one line each, a failure's
  *         labels and another writer's changes under it, the count line keeping the four apart, each suite's output in
@@ -75,6 +77,20 @@ $check('[RS1] ★ the last line skips the trailer; FAIL, ENV and SKIP lines are 
     'env' => ['product 12 changed by user 40 at 10:02'],
     'skips' => ['[S1] no order here'],
 ]);
+$none = "  SKIP the plugin is not installed here\ng: 0 passed, 0 failed, 1 skipped\n";
+$check('[RS1] ★ a suite that passed nothing is never passed: skipped when it skipped something, incomplete when it counted nothing; one arm that passed or failed decides as before', [
+    $state(0, $none),
+    $state(0, "g: 0 passed, 0 failed, 1 skipped\n"),
+    $state(0, "g: 0 passed, 0 failed\n"),
+    $state(0, "g: 0/0 passed\n"),
+    $state(0, "  SKIP [G2] no browser\ng: 3 passed, 0 failed, 1 skipped\n"),
+    $state(0, "  SKIP [G2] no browser\ng: 0 passed, 1 failed, 1 skipped\n"),
+], [SuiteRun::SKIPPED, SuiteRun::SKIPPED, SuiteRun::INCOMPLETE, SuiteRun::INCOMPLETE, SuiteRun::PASSED, SuiteRun::FAILED]);
+$check('[RS1] ★ it is named by why it was skipped, whether it exits 0 or 2; one that passed an arm by its count line', [
+    SuiteRun::verdict(code: 0, output: $none)['last'],
+    SuiteRun::verdict(code: 2, output: $none)['last'],
+    SuiteRun::verdict(code: 2, output: "  SKIP [G2] no browser\ng: 3 passed, 0 failed, 1 skipped\n")['last'],
+], ['the plugin is not installed here', 'the plugin is not installed here', 'g: 3 passed, 0 failed, 1 skipped']);
 
 // ── RS2 ─────────────────────────────────────────────────────────────────────
 echo "RS2 a run past its time\n";
@@ -104,6 +120,7 @@ $write($tests . '/harness/not-a-suite.php', "<?php\nexit(1);\n");
 $write($tests . '/a/green-suite.php', "<?php\necho is_file('administrator/components/com_alfa/tests/a/green-suite.php') ? \"  ok   from the root\\n\" : \"  FAIL [G1] not from the site's root\\n\";\necho \"green: 1 passed, 0 failed\\n\";\n");
 $write($tests . '/a/red-suite.php', "<?php\necho \"  FAIL [R1] \u{2605} the red one\\n\";\necho \"red: 1 passed, 1 failed\\n\";\nexit(1);\n");
 $write($tests . '/b/env-suite.php', "<?php\necho \"  ENV   product 7 changed by user 3 at 09:00\\n\";\necho \"env: 2 passed, 0 failed\\n\";\n");
+$write($tests . '/b/none-suite.php', "<?php\necho \"  SKIP the plugin is not installed here\\n\\nnone: 0 passed, 0 failed, 1 skipped\\n\";\n");
 $write($tests . '/b/skip-suite.php', "<?php\necho \"MySQL is needed: the run makes its own tables.\\n\";\nexit(2);\n");
 $write($tests . '/c/fatal-suite.php', "<?php\necho \"c: starting\\n\";\nexit(255);\n");
 $write('list.txt', "# the green ones\na/green-suite.php\n\nb/env-suite.php\n");
@@ -120,18 +137,19 @@ $check('[RS3] ★ each suite one line, a failure\'s labels and another writer\'s
     "           FAIL [R1] \u{2605} the red one",
     'ok         b/env-suite.php: exit 0, env: 2 passed, 0 failed',
     '           ENV  product 7 changed by user 3 at 09:00',
+    'SKIPPED    b/none-suite.php: exit 0, the plugin is not installed here',
     'SKIPPED    b/skip-suite.php: exit 2, MySQL is needed: the run makes its own tables.',
     'INCOMPLETE c/fatal-suite.php: exit 255, c: starting',
-    '5 suites: 2 passed, 1 failed, 1 skipped (environment), 1 incomplete; 1 with changes of other writers meanwhile (ENV, not counted)',
+    '6 suites: 2 passed, 1 failed, 2 skipped (environment), 1 incomplete; 1 with changes of other writers meanwhile (ENV, not counted)',
 ]]);
 $files = glob($root . '/out/*.txt') ?: [];
 sort($files);
 $check('[RS3] each suite\'s whole output in its own file', [array_map('basename', $files), (string) file_get_contents($root . '/out/a_red-suite.txt')], [
-    ['a_green-suite.txt', 'a_red-suite.txt', 'b_env-suite.txt', 'b_skip-suite.txt', 'c_fatal-suite.txt'],
+    ['a_green-suite.txt', 'a_red-suite.txt', 'b_env-suite.txt', 'b_none-suite.txt', 'b_skip-suite.txt', 'c_fatal-suite.txt'],
     "  FAIL [R1] \u{2605} the red one\nred: 1 passed, 1 failed\n",
 ]);
 [$code, $lines] = $runner(['only=b/', 'out=' . $root . '/out-b']);
-$check('[RS3] only= keeps the suites of a folder; a skipped one fails nothing', [$code, end($lines)], [0, '2 suites: 1 passed, 0 failed, 1 skipped (environment), 0 incomplete; 1 with changes of other writers meanwhile (ENV, not counted)']);
+$check('[RS3] only= keeps the suites of a folder; a skipped one fails nothing', [$code, end($lines)], [0, '3 suites: 1 passed, 0 failed, 2 skipped (environment), 0 incomplete; 1 with changes of other writers meanwhile (ENV, not counted)']);
 [$code, $lines] = $runner(['only=c/', 'out=' . $root . '/out-c']);
 $check('[RS3] a suite that stopped before its end alone fails the run', [$code, end($lines)], [1, '1 suites: 0 passed, 0 failed, 0 skipped (environment), 1 incomplete']);
 [$code, $lines] = $runner(['list=' . $root . '/list.txt', 'out=' . $root . '/out-list']);

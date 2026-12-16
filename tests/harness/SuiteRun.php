@@ -6,12 +6,13 @@
  * The runner of the suites (tests/run-suites.php) and the comparison of a clean install with an update
  * (tests/harness/InstallCompare.php) both run suites this way and read their results by the same rules:
  *
- *   - passed      it exits 0 and its last line is its count line ("N passed, 0 failed", "N/N passed");
+ *   - passed      it exits 0 and its last line is its count line ("N passed, 0 failed", "N/N passed"), N above 0;
  *   - failed      it exits 1, or its count line counts a failure;
  *   - skipped     it exits 2: it cannot run here, and its last line says why (no browser, no MySQL, a file only the
- *                 repository holds); an environment, never a pass and never a failure;
- *   - incomplete  it exits 0 before its count line, stops with any other code (a fatal error exits 255), or runs past
- *                 its time and is stopped.
+ *                 repository holds); an environment, never a pass and never a failure. So is one that exits 0 having
+ *                 passed nothing and skipped something: its first SKIP line says why, in place of its count line;
+ *   - incomplete  it exits 0 before its count line, or with a count line of nothing at all ("0 passed, 0 failed"),
+ *                 stops with any other code (a fatal error exits 255), or runs past its time and is stopped.
  *
  * Its last line is its last line that is not empty, the harness's "fixture ids:" trailer aside. A FAIL line is a
  * failure's label, an ENV line a change another writer made meanwhile (tests/harness/ShopChanges.php and
@@ -244,17 +245,25 @@ final class SuiteRun
             }
         }
 
-        $counted = preg_match('~(\d+) passed, (\d+) failed|(\d+)/(\d+) passed~', $last, $count) === 1;
+        $counted = preg_match('~(\d+) passed, (\d+) failed(?:, (\d+) skipped)?|(\d+)/(\d+) passed~', $last, $count, PREG_UNMATCHED_AS_NULL) === 1;
         $error = self::firstError(output: $output);
-        $failedCount = $counted && (($count[2] ?? '') !== '' ? (int) $count[2] > 0 : (int) $count[3] !== (int) $count[4]);
+        $failedCount = $counted && (isset($count[2]) ? (int) $count[2] > 0 : (int) $count[4] !== (int) $count[5]);
+        $nothingPassed = $counted && !$failedCount && (int) ($count[1] ?? $count[4]) === 0;
+        $skippedSome = $skips !== [] || (int) ($count[3] ?? 0) > 0;
         $state = match (true) {
             $timedOut => self::INCOMPLETE,
             $code === 2 => self::SKIPPED,
             $code === 1 => self::FAILED,
             $code !== 0, !$counted => self::INCOMPLETE,
             $failedCount => self::FAILED,
+            $nothingPassed => $skippedSome ? self::SKIPPED : self::INCOMPLETE,
             default => self::PASSED,
         };
+
+        // A suite that passed nothing is named by why it was skipped, not by a count line of zeros.
+        if ($state === self::SKIPPED && $nothingPassed && $skips !== []) {
+            $last = $skips[0];
+        }
 
         // A run that stopped before its count line is named by its first error, not by its last line (a dump's closing
         // brace, build 88): the runner's line and the comparison's say what stopped it.

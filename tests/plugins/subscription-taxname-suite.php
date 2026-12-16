@@ -120,7 +120,7 @@ if (!is_dir($pluginRoot) || !PluginHelper::isEnabled('alfa', 'subscriptions')) {
     echo "  SKIP the subscriptions plugin is not installed or not enabled on this install\n";
     echo "\nsubscription tax name: 0 passed, 0 failed, 1 skipped\n";
 
-    exit(0);
+    exit(2);
 }
 
 // ── 1. the declared widths ──────────────────────────────────────────────────

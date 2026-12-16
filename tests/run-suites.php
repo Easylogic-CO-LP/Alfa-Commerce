@@ -5,12 +5,12 @@
  * not finish, then one count line that keeps them apart.
  *
  * Each suite runs in a process of its own, at most SuiteRun::TIMEOUT seconds, and is read by the rules of
- * tests/harness/SuiteRun.php: passed, FAILED, SKIPPED (it cannot run here: its environment, said in its last line) or
- * INCOMPLETE (it stopped before its count line, or was stopped at its time). A change another person or the shop's own
- * work made while a suite ran is printed as its ENV lines and never counted against it. What the default seal refused
- * in a suite's processes (a write to a table of the shop's outside a run or the seam's copies, harness DefaultSeal) is
- * printed as its SEAL lines; the refusal is thrown in the suite, which fails or stops by it. Only a failed or
- * incomplete suite makes the run fail.
+ * tests/harness/SuiteRun.php: passed, FAILED, SKIPPED (it cannot run here: its environment, said in its last line, or
+ * in its first SKIP line when it passed nothing) or INCOMPLETE (it stopped before its count line, counted nothing at
+ * all, or was stopped at its time). A change another person or the shop's own work made while a suite ran is printed as
+ * its ENV lines and never counted against it. What the default seal refused in a suite's processes (a write to a table
+ * of the shop's outside a run or the seam's copies, harness DefaultSeal) is printed as its SEAL lines; the refusal is
+ * thrown in the suite, which fails or stops by it. Only a failed or incomplete suite makes the run fail.
  *
  * On a site, from its root, the installed copy's suites:
  *

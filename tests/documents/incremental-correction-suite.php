@@ -152,7 +152,6 @@ $censusBefore = $census();
 
 $pass = 0;
 $fail = 0;
-$skip = 0;
 
 $check = static function (string $what, $got, $want) use (&$pass, &$fail): void {
     if ($got === $want) {
@@ -166,11 +165,6 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     echo "  FAIL {$what}\n";
     echo '       got:  ', var_export($got, true), "\n";
     echo '       want: ', var_export($want, true), "\n";
-};
-
-$skipped = static function (string $what, string $why) use (&$skip): void {
-    $skip++;
-    echo "  skip {$what}\n       {$why}\n";
 };
 
 $codeOf = static fn (string $path): string => SourceFile::code($path);
@@ -243,10 +237,9 @@ try {
     }
 
     if (!DocumentHelper::isIssuerEnabled()) {
-        $skipped('[I0] the whole suite', 'documents_issuer is not com_alfa on this site');
-        echo "\nincremental correction: {$pass} passed, {$fail} failed, {$skip} skipped\n";
+        echo "\nskipped: documents_issuer is not com_alfa on this site, so no document is issued here\n";
 
-        exit(0);
+        exit(2);
     }
 
     $superId = OwnShop::superUser($db, 'incremental-correction');
@@ -269,13 +262,6 @@ try {
         ];
         $db->insertObject('#__alfa_document_series', $rowFx, 'id');
         $typeFx === $fxSales ? $salesSeries = (int) $rowFx->id : $creditSeries = (int) $rowFx->id;
-    }
-
-    if ($superId <= 0 || $itemId <= 0 || $quietStatus <= 0 || $salesSeries <= 0 || $creditSeries <= 0) {
-        $skipped('[I0] the whole suite', 'this install lacks a Super User, an item or a status, or this run\'s fixture series could not be made');
-        echo "\nincremental correction: {$pass} passed, {$fail} failed, {$skip} skipped\n";
-
-        exit(0);
     }
 
     $check('[I0b] the order lines name a product of this run\'s own: unpublished, managing no stock, never a shop product',
@@ -2837,6 +2823,6 @@ $check('[T1] every table of the shop\'s holds exactly the rows it held (' . \cou
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
-echo "\nincremental correction: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
+echo "\nincremental correction: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);
