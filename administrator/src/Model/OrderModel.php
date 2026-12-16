@@ -74,6 +74,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
@@ -3981,8 +3982,10 @@ class OrderModel extends AlfaAdminModel
         }
 
         Log::add('A product of an order was not written: ' . $thrown::class . ': ' . $words, Log::ERROR, 'com_alfa.orders');
-        $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), previous: $thrown, markup: $said));
-        Factory::getApplication()->enqueueMessage(htmlspecialchars($said, ENT_QUOTES, 'UTF-8'), 'error');
+        // Escaped for the page: a failure's words can quote a value the order holds or was sent.
+        $markup = htmlspecialchars($said, ENT_QUOTES, 'UTF-8');
+        $this->setError(new FailedException(sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'), previous: $thrown, markup: $markup));
+        Factory::getApplication()->enqueueMessage($markup, 'error');
     }
 
     /**
@@ -5216,16 +5219,21 @@ class OrderModel extends AlfaAdminModel
 
                 return false;
             } catch (Exception $e) {
+                // What the stock or a plugin refused is answered as a refusal (409), in its words.
                 $refusal = DocumentWords::refused($e);
 
-                if ($refusal === '') {
-                    Log::add('An order was not created; nothing of it was kept: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+                if ($refusal !== '') {
+                    $this->setError(RefusedException::ofModel(refusal: new Refusal(code: 'refused', sentence: $refusal, status: Refusal::CONFLICT)));
+
+                    return false;
                 }
 
-                $this->setError($refusal !== '' ? $refusal : new FailedException(
+                $reason = ErrorText::of($e);
+                Log::add('An order was not created; nothing of it was kept: ' . $e::class . ': ' . $reason, Log::ERROR, 'com_alfa.orders');
+                $this->setError(new FailedException(
                     sentence: Text::_('COM_ALFA_ERROR_ORDER_SAVE_FAILED'),
                     previous: $e,
-                    markup: ErrorText::of($e),
+                    markup: htmlspecialchars($reason, ENT_QUOTES, 'UTF-8'),
                 ));
 
                 return false;

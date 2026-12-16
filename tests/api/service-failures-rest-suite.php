@@ -36,7 +36,7 @@
  *         says why, with nothing of the database's
  *   [SF8] ★ a code another record has (a currency's, sent new and by a change; a coupon's; a document series' of one
  *         document type): 422 at /code with the sentence that names it, where the database's own was answered; no
- *         second record
+ *         second record. A code that holds markup is escaped in the sentence a page prints
  *   [SF9] ★ a plugin asked before a save (onAlfaAdminValidate, onAlfaAdminBeforeSave, Joomla's onContentBeforeSave):
  *         one that throws is 500 in the shop's sentence, its reason in the log; a refusal it throws is the refusal, at
  *         its field; nothing is saved each time
@@ -444,6 +444,20 @@ try {
 
     $k->check('[SF8] ★ a code another record has: 422 at /code in a sentence that names it, and no second record', [$first['status'], $taken, $counted()], [
         201, array_fill_keys(array_keys($taken), [422, '/code', 'its sentence']), $had,
+    ]);
+
+    // The page prints the same refusal: the code is the value staff typed.
+    $marked = strtoupper('<b>' . $run . '</b>');
+    $ruleSaved = static function () use ($app, $marked, $run): array {
+        $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Cartrule', 'Administrator', ['ignore_request' => true]);
+        $saved = $model->save(['id' => 0, 'name' => $run . ' marked', 'code' => $marked, 'discount_class' => 'order', 'action_value' => 5, 'state' => 0]);
+        $stated = $model->getError(null, false);
+
+        return [$saved, (string) $model->getError(), $stated instanceof RefusedException ? $stated->refusal->sentence : $stated];
+    };
+    $takenSentence = Text::sprintf('COM_ALFA_ERROR_CARTRULE_CODE_TAKEN', $marked);
+    $k->check('[SF8] ★ a taken code that holds markup: the page prints it escaped, the API reads it as it was typed', [$ruleSaved()[0], $ruleSaved()], [
+        true, [false, htmlspecialchars($takenSentence, ENT_QUOTES, 'UTF-8'), $takenSentence],
     ]);
 
     // [SF9] The plugin is heard in this process, so the API's controller runs here, on the run's category.
