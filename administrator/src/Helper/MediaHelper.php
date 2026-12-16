@@ -487,6 +487,17 @@ class MediaHelper
     }
 
     /**
+     * Whether an image's file leaves the server with its record, when the image is removed or what it belongs to is
+     * deleted: Options, Images, Complete Media Deletion, on by default.
+     *
+     * @since  3.0.0
+     */
+    public static function deletesFiles(): bool
+    {
+        return (bool) ComponentHelper::getParams('com_alfa')->get('media_full_deletion', 1);
+    }
+
+    /**
      * Delete all media belonging to the given entities (rows always; files only
      * when the `media_full_deletion` setting is on, mirroring the per-image
      * delete in saveMedia). Call from an entity's delete() so removing a
@@ -536,10 +547,7 @@ class MediaHelper
 
         self::$mediaRead = [];
 
-        // The single "Complete Media Deletion" setting (media_full_deletion) governs
-        // whether removing media also deletes the file from disk: both here (whole
-        // entity deleted) and in saveMedia (a single image removed). On by default.
-        $withFiles = (bool) ComponentHelper::getParams('com_alfa')->get('media_full_deletion', 1);
+        $withFiles = self::deletesFiles();
 
         PostCommit::defer(
             db: $db,
@@ -1446,7 +1454,7 @@ class MediaHelper
                 }
 
                 $toDelete = isset($media['delete']) && $media['delete'] == 1;
-                $isFullDelete = (bool) $params->get('media_full_deletion', 1);
+                $isFullDelete = self::deletesFiles();
 
                 if ($toDelete && $copied) {
                     // A copy does not take an image its tile removes; the original keeps its row and its files.

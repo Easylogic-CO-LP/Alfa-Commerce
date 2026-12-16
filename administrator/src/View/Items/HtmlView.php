@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
@@ -298,7 +299,7 @@ class HtmlView extends BaseHtmlView
 
         // Emptying the trash is a delete, whatever the user may do to states.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            DeleteButton::fromTrash(toolbar: $toolbar, task: 'items.delete', asks: 'COM_ALFA_DELETE_ASKS_ITEMS', says: 'COM_ALFA_DELETE_SAYS_ITEMS');
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'items.delete', asks: 'COM_ALFA_DELETE_ASKS_ITEMS', says: MediaHelper::deletesFiles() ? 'COM_ALFA_DELETE_SAYS_ITEMS' : 'COM_ALFA_DELETE_SAYS_ITEMS_IMAGES_STAY');
         }
 
         // Options are com_config's screen, which asks core.admin itself.

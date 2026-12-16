@@ -15,7 +15,8 @@
  *   [LA2] ★ no two buttons of a list share a word or an icon, in English and in Greek.
  *   [LA3] ★ every Delete of the lists and of the order's and the cart's windows: what its popup asks and says, the red
  *         button's word, how many are selected for a list alone. No question stands in the body, and what cannot be undone
- *         is said once.
+ *         is said once. The products' says that the files of their images stay on the server while Complete Media
+ *         Deletion is off.
  *   [LA4] ★ the sweep: no view draws a delete, a check-in, a trash or a restore another way, or with Joomla's words, and
  *         no list draws Joomla's lock.
  *   [LA5] ★ in Chrome, on a list: the button waits for a tick; its popup has the question in the header, the count and
@@ -319,6 +320,14 @@ foreach (['src', 'tmpl', 'layouts'] as $folder) {
         preg_match_all('/JTOOLBAR_(?:CHECKIN|UNTRASH|EMPTY_TRASH|TRASH)\b|jgrid\.checkedout|ToolbarHelper::(?:deleteList|trash|checkin)\(|\$(?:toolbar|childBar|bar|this->toolbar)->(?:delete|trash|checkin)\(/', SourceFile::code((string) $file), $found);
 
         foreach ($found[0] as $call) {
+// The pages are made again with the setting off, on the run's own copy of the options.
+$db->setQuery("UPDATE `#__extensions` SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_full_deletion', '0') WHERE type = 'component' AND element = 'com_alfa'")->execute();
+$kept = $pages->make(queries: ['items trash' => $queries['items trash']], language: 'en-GB')['items trash'];
+$db->setQuery("UPDATE `#__extensions` SET params = JSON_REMOVE(params, '$.media_full_deletion') WHERE type = 'component' AND element = 'com_alfa'")->execute();
+$check('[LA3] ★ the products\' popup with Complete Media Deletion off: the files of their images stay on the server', $buttonsOf($kept['address'])['items.delete']['popup']['says'] ?? null, [
+    'Their variants, prices, texts and downloadable files go with them, and the carts that hold them lose them. The files of their images stay on the server. A product that was sold on an order is not deleted: it is archived.', $undone,
+]);
+
             $elsewhere[] = $path . ': ' . $call;
         }
     }
