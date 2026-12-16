@@ -1056,10 +1056,7 @@ class CategoryModel extends AlfaAdminModel
 
         // Permission first: the guards below query the tree and explain refusals, which a
         // user who may not delete categories must neither trigger nor read.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

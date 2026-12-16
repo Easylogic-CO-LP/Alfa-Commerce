@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Model\InventoryauditModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
@@ -22,7 +21,6 @@ use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use RuntimeException;
 
 /**
  * The stock check (the inventory audit page) over the REST API, with its page's permission (Super User): the result its
@@ -261,7 +259,9 @@ class InventoryauditController extends ApiController
      *
      * @return static
      *
-     * @throws Save When the action fails otherwise (500), in its words.
+     * @throws RefusedException When the action is refused: the request's values 422 at their pointer, the stock's state
+     *                          409.
+     * @throws Save When the action fails (500, {@see self::attempt()}).
      *
      * @since  3.0.0
      */
@@ -270,13 +270,11 @@ class InventoryauditController extends ApiController
         $body = $this->bodyObject(example: $example);
         $warnings = $this->unknownKeys(body: $body, keys: $keys, what: 'this action');
 
-        try {
-            $done = $call(new InventoryAuditActions(userId: (int) $this->app->getIdentity()->id), $body);
-        } catch (RefusedException $e) {
-            return $this->refuse(refusals: [$e->refusal]);
-        } catch (RuntimeException $e) {
-            throw new Save(ErrorText::of($e), 500, $e);
-        }
+        $done = $this->attempt(
+            work: fn (): array => $call(new InventoryAuditActions(userId: (int) $this->app->getIdentity()->id), $body),
+            what: 'An action of the inventory audit was not finished over REST',
+            category: 'com_alfa.inventory',
+        );
 
         $message = (string) $done['message'];
         unset($done['message']);

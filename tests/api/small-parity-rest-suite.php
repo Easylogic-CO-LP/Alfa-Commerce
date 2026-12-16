@@ -94,18 +94,19 @@
  *   [SP22] ★ gap 54, the Options' Permissions tab read: the rules stored (what PATCH v1/config/com_alfa takes),
  *          every permission once with its title, each group with what it holds
  *   [SP23] ★ gap 56, a list's Check-in: the run's order status, locked as its form locks it, released (one checked
- *          in, the list's sentence), asked again nothing to release; refused with nothing released: an id that is
- *          not one, a record that does not exist (its sentence names it), cid not a list (422 at their pointers).
- *          Every list with a Check-in has the route, asking Edit as its button; the lists without one (customers,
- *          customer groups, stock locations, webhooks) have none. It is Joomla's check-in, as an article's: a record
- *          locked by someone else is released for a user who may use Global Check-in (the run's user, a Super User,
- *          releases a lock another user holds); for any other user the loop stops at that record. A list's padlock
- *          is clickable by the same rule (AlfaHelper::canCheckin()), never for a user without Edit. ★ System >
- *          Global Check-in covers Alfa Commerce: every Alfa table with both checked_out and checked_out_time, one
- *          row of each locked by another user, is listed by com_checkin's model and released by it, in the run's
- *          tables, last, once the census is done: no lock of the shop's is set or released; every list with a
- *          Check-in is on such a table. A table with a lock column but not both is named (com_checkin passes it
- *          over)
+ *          in, the list's sentence; an order's speaks of orders), asked again nothing to release; refused with
+ *          nothing released: an id that is not one, a record that does not exist (its sentence names it), cid not a
+ *          list (422 at their pointers). Every list with a Check-in has the route, asking Edit as its button; the
+ *          lists without one (customers, customer groups, stock locations, webhooks) have none. It is Joomla's
+ *          check-in, as an article's: a record locked by someone else is released for a user who may use Global
+ *          Check-in (the run's user, a Super User, releases a lock another user holds); for any other user that
+ *          record stays locked, named in meta.checkin, and the ones after it are released: 200 with both said, 409
+ *          when nothing was released. A list's padlock is clickable by the same rule (AlfaHelper::canCheckin()),
+ *          never for a user without Edit. ★ System > Global Check-in covers Alfa Commerce: every Alfa table with both
+ *          checked_out and checked_out_time, one row of each locked by another user, is listed by com_checkin's model
+ *          and released by it, in the run's tables, last, once the census is done: no lock of the shop's is set or
+ *          released; every list with a Check-in is on such a table. A table with a lock column but not both is named
+ *          (com_checkin passes it over)
  *   [SP24] ★ two checkout fields named alike, the name ending in a number (Field <run> 2026), made by POST: the first
  *          has the column field-<run>-2026, the second field-<run>-2026-2 after it, never field-<run>-2027; both
  *          columns are in the customers' table. ★ A field whose column name is left empty takes it from its name, cut
@@ -799,9 +800,9 @@ try {
     $lockedAfterCheckin = $lockOf();
     $checkedInAgain = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId]]);
     $check('[SP23] ★ gap 56: the list\'s Check-in releases the run\'s locked status (200, one checked in, the list\'s sentence); asked again, there is nothing to release (0)', [
-        $checkedIn['status'], $checkedIn['json']['meta']['checkin'] ?? null, (string) ($checkedIn['json']['meta']['message'] ?? '') !== '', $lockedAfterCheckin,
-        $checkedInAgain['status'], $checkedInAgain['json']['meta']['checkin']['checked_in'] ?? null,
-    ], [200, ['cid' => [$statusId], 'checked_in' => 1], true, 0, 200, 0]);
+        $checkedIn['status'], $checkedIn['json']['meta']['checkin'] ?? null, \in_array($checkedIn['json']['meta']['message'] ?? '', str_replace('%d', '1', $sentences('COM_ALFA_N_ITEMS_CHECKED_IN_1')), true), $lockedAfterCheckin,
+        $checkedInAgain['status'], $checkedInAgain['json']['meta']['checkin']['checked_in'] ?? null, \in_array($checkedInAgain['json']['meta']['message'] ?? '', $sentences('COM_ALFA_N_ITEMS_CHECKED_IN_0'), true),
+    ], [200, ['cid' => [$statusId], 'checked_in' => 1, 'kept' => []], true, 0, 200, 0, true]);
     $check('[SP23] refused with nothing released: an id that is not one (422 /cid/1), a record that does not exist (422 /cid/1, named), cid not a list (422 /cid)', [
         $errors($checkinNotId), $errors($checkinNoRecord), str_contains(ApiCall::errorTitle($checkinNoRecord), (string) $missingStatus), $errors($checkinNoList), $lockedAfterRefusals,
     ], [['422 /cid/1'], ['422 /cid/1'], true, ['422 /cid'], (int) $api->userId]);
@@ -818,6 +819,50 @@ try {
     $check('[SP23] ★ a lock another user holds is released for a user who may use Global Check-in (one checked in), as Joomla releases an article\'s', [
         $apiUser->authorise('core.manage', 'com_checkin'), $othersReleased['status'], $othersReleased['json']['meta']['checkin']['checked_in'] ?? null, $lockOf(),
     ], [true, 200, 1, 0]);
+    // The same lock for a person who may edit order statuses and not use Global Check-in: an account of the run's in
+    // the Manager group, which the run gives the permission, the API sign-in and its token.
+    $manager = 6;
+
+    foreach (['root.1' => ['core.login.api'], 'com_alfa' => ['core.manage', 'alfa.orderstatuses.view', 'alfa.orderstatuses.edit']] as $asset => $actions) {
+        $rules = (array) json_decode((string) $db->setQuery("SELECT rules FROM `{$p}assets` WHERE name = " . $db->quote($asset))->loadResult(), true);
+
+        foreach ($actions as $action) {
+            $rules[$action] = [$manager => 1] + (array) ($rules[$action] ?? []);
+        }
+
+        $db->setQuery("UPDATE `{$p}assets` SET rules = " . $db->quote((string) json_encode($rules)) . ' WHERE name = ' . $db->quote($asset))->execute();
+    }
+
+    $db->setQuery("UPDATE `{$p}extensions` SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.allowedUserGroups', JSON_ARRAY({$manager}, 8)) WHERE folder = 'user' AND element = 'token'")->execute();
+    $person = ApiCall::signedIn($db, (string) $app->get('secret'), OwnShop::account($db, 'parity-manager', [$manager]));
+    $asPerson = static function (array $cid) use ($person, &$logs): array {
+        $answer = $person->request('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => $cid], raw: true);
+        $logs[] = $answer['log'];
+
+        return $answer;
+    };
+    $locks = static fn (): array => array_map('intval', $db->setQuery("SELECT COALESCE(checked_out, 0) FROM `{$p}alfa_orders_statuses` WHERE id IN ({$statusId}, {$quietId}) ORDER BY id = {$quietId}")->loadColumn());
+    OwnRows::update($db, 'alfa_orders_statuses', ['checked_out' => $otherUser, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $statusId]);
+    OwnRows::update($db, 'alfa_orders_statuses', ['checked_out' => $person->userId, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $quietId]);
+    $some = $asPerson([$statusId, $quietId]);
+    $someLocks = $locks();
+    $none = $asPerson([$statusId, $quietId]);
+    $both = [];
+
+    foreach (str_replace('%d', '1', $sentences('COM_ALFA_N_ITEMS_CHECKED_IN_1')) as $one) {
+        foreach ($sentences('COM_ALFA_UNLOCK_HELD_BY_ANOTHER_1') as $two) {
+            $both[] = $one . ' ' . $two;
+        }
+    }
+
+    $check('[SP23] ★ for a person without Global Check-in another user\'s lock stays and the record after it is released: 200, both said, the kept one named; with nothing to release but that one 409, the list\'s sentence', [
+        $some['status'], $some['json']['meta']['checkin'] ?? null, \in_array($some['json']['meta']['message'] ?? '', $both, true), $someLocks,
+        $none['status'], $refusedWith($none, 'COM_ALFA_UNLOCK_HELD_BY_ANOTHER_1'), $locks(),
+    ], [200, ['cid' => [$statusId, $quietId], 'checked_in' => 1, 'kept' => [$statusId]], true, [$otherUser, 0], 409, true, [$otherUser, 0]]);
+    OwnRows::update($db, 'alfa_orders_statuses', ['checked_out' => null, 'checked_out_time' => null], ['id' => $statusId]);
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET checked_out = {$api->userId}, checked_out_time = UTC_TIMESTAMP() WHERE id = {$orderId}")->execute();
+    $orderFree = $ask('POST', 'v1/alfa/orders/checkin', ['cid' => [$orderId]]);
+    $check('[SP23] ★ an order\'s check-in speaks of orders, as its list', [$orderFree['status'], \in_array($orderFree['json']['meta']['message'] ?? '', str_replace('%d', '1', $sentences('COM_ALFA_ORDERS_N_ITEMS_CHECKED_IN_1')), true)], [200, true]);
     $check('[SP23] the list\'s padlock of another user\'s lock is clickable for that user, as on Joomla\'s articles list; never for a visitor without Edit', [
         AlfaHelper::canCheckin(section: 'orderstatuses', holder: $otherUser, user: $apiUser), AlfaHelper::canCheckin(section: 'orderstatuses', holder: 0, user: new User()),
     ], [true, false]);

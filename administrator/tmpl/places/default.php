@@ -16,6 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 
@@ -139,7 +140,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 							<?php // In the tree order a place sits under its parent, one step in a level; in any other, or found by a search or a filter, its trail says where it is. ?>
 							<td class="has-context"<?php echo $treeOrder && (int) $item->depth > 0 ? ' style="padding-inline-start: ' . (0.5 + 1.5 * min(8, (int) $item->depth)) . 'rem;"' : ''; ?> data-places-depth="<?php echo (int) $item->depth; ?>">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'places.', AlfaHelper::canCheckin(section: 'places', holder: (int) $item->checked_out, user: $user)); ?>
+									<?php echo RowLock::icon(index: $i, row: $item, list: 'places', user: $user); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=place.edit&id='.(int) $item->id); ?>"><?php echo $this->escape($item->name); ?></a>

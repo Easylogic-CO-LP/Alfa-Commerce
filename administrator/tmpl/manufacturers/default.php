@@ -12,6 +12,7 @@
     use Joomla\CMS\HTML\HTMLHelper;
 
     use Alfa\Component\Alfa\Administrator\Button\FeaturedButton;
+    use Alfa\Component\Alfa\Administrator\Button\RowLock;
     use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
     use Joomla\CMS\Factory;
     use Joomla\CMS\Router\Route;
@@ -156,7 +157,7 @@
 
                             <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'manufacturers.', AlfaHelper::canCheckin(section: 'manufacturers', holder: (int) $item->checked_out, user: $user)); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'manufacturers', user: $user); ?>
                                 <?php endif; ?>
                                 <?php echo LayoutHelper::render('inline.field', [
                                     'view'     => 'manufacturer',

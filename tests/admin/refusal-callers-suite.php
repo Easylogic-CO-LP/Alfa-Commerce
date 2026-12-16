@@ -106,6 +106,9 @@ const CALLERS = [
         ['.then(Alfa.refusal.read, function () { return null; })', "? result.message || Joomla.Text._('COM_ALFA_ORDERS_STATUS_NOT_SAVED')"], []],
     ['Order::getOrderActions', 'media/js/admin/orders-list.js', 'fetch(url)', 1,
         ['.then(Alfa.refusal.read)', 'said(result.message);'], ['Alfa.refusal.show(el, message);']],
+    // The orders list's Delete Permanently: said in the popup, which then has no red button.
+    ['Orders::deleteCheck', 'media/js/admin/delete-button.js', 'fetch(popup.check', 1,
+        ['.then(Alfa.refusal.read)', 'return Alfa.alert(answer.message, { title: popup.title });'], []],
     ['Order::searchProducts', 'media/js/admin/order-item.js', "fetch(searchUrl + '&q='", 1,
         ['.then(Alfa.refusal.read)', 'Alfa.refusal.show(searchResults, data.message);'], []],
     ['Order::previewOrderItem', 'media/js/admin/order-item.js', 'fetch(options.previewUrl', 1,

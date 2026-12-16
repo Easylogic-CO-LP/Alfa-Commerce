@@ -21,6 +21,7 @@ use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Exception;
@@ -783,9 +784,7 @@ class HtmlView extends BaseHtmlView
 
         // Delete button (only for existing payments): removing a payment is an order edit
         if (!$isNew && AlfaHelper::can(section: 'orders', action: 'edit', user: $user)) {
-            $toolbar->delete('order.deletePayment')
-                ->text('JTOOLBAR_DELETE')
-                ->message('JGLOBAL_CONFIRM_DELETE');
+            DeleteButton::add(toolbar: $toolbar, task: 'order.deletePayment', asks: 'COM_ALFA_DELETE_ASKS_PAYMENT', ofList: false);
         }
 
         // Cancel button
@@ -819,9 +818,7 @@ class HtmlView extends BaseHtmlView
 
         // Delete button (only for existing shipments): removing a shipment is an order edit
         if (!$isNew && AlfaHelper::can(section: 'orders', action: 'edit', user: $user)) {
-            $toolbar->delete('order.deleteShipment')
-                ->text('JTOOLBAR_DELETE')
-                ->message('JGLOBAL_CONFIRM_DELETE');
+            DeleteButton::add(toolbar: $toolbar, task: 'order.deleteShipment', asks: 'COM_ALFA_DELETE_ASKS_SHIPMENT', says: 'COM_ALFA_DELETE_SAYS_SHIPMENT', ofList: false);
         }
 
         // Cancel button
@@ -964,9 +961,7 @@ class HtmlView extends BaseHtmlView
 
         // Delete button (only for existing items): removing an order line is an order edit
         if (!$isNew && AlfaHelper::can(section: 'orders', action: 'edit', user: $user)) {
-            $toolbar->delete('order.deleteOrderItem')
-                ->text('JTOOLBAR_DELETE')
-                ->message('JGLOBAL_CONFIRM_DELETE');
+            DeleteButton::add(toolbar: $toolbar, task: 'order.deleteOrderItem', asks: 'COM_ALFA_DELETE_ASKS_ORDER_ITEM', says: 'COM_ALFA_DELETE_SAYS_ORDER_ITEM', ofList: false);
         }
 
         // Cancel button

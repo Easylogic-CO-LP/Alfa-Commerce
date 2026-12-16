@@ -33,6 +33,9 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
+use Alfa\Component\Alfa\Administrator\Service\ListUnlock;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
@@ -514,20 +517,73 @@ abstract class AlfaAdminModel extends AdminModel
      */
     public function checkin($pks = [])
     {
-        $user = $this->getCurrentUser();
         $keys = array_values(array_map('intval', (array) $pks));
 
-        if (array_filter($keys) === []) {
-            return parent::checkin($pks);
+        return array_filter($keys) === [] || $this->mayUnlock(ids: $keys) ? parent::checkin($pks) : false;
+    }
+
+    /**
+     * Unlock the selected records of a list, as its Unlock button and the REST API's check-in do, by the rules of
+     * {@see self::checkin()}: refused whole for a user without the permission and for an id that is no record. A record
+     * another user has open stays locked, unless this user may use Global Check-in, and the ones after it are still
+     * released.
+     *
+     * @param list<int> $ids The records.
+     *
+     * @return ListUnlock How many were released, which another user keeps, and why it stopped; a refusal at its place
+     *                    in the selection is the model's error too (a RefusedException).
+     *
+     * @since  3.0.0
+     */
+    public function unlock(array $ids): ListUnlock
+    {
+        $ids = array_values(array_unique($ids));
+
+        if ($ids !== [] && !$this->mayUnlock(ids: $ids)) {
+            return new ListUnlock(refused: (string) $this->getError());
         }
 
-        if (!AlfaHelper::mayReleaseLocks(section: $this->alfaEntity, user: $user)) {
+        $released = 0;
+        $held = [];
+
+        foreach ($ids as $id) {
+            $done = parent::checkin([$id]);
+
+            if ($done !== false) {
+                $released += (int) $done;
+
+                continue;
+            }
+
+            $holder = $this->listValues(ids: [$id], column: 'checked_out')[$id] ?? 0;
+
+            if (AlfaHelper::canCheckin(section: $this->alfaEntity, holder: $holder, user: $this->getCurrentUser())) {
+                return new ListUnlock(released: $released, held: $held, refused: (string) $this->getError() ?: Text::_('JERROR_AN_ERROR_HAS_OCCURRED'));
+            }
+
+            $held[] = $id;
+        }
+
+        return new ListUnlock(released: $released, held: $held);
+    }
+
+    /**
+     * Whether this user may release locks of the entity and every id is a record of it; the refusal is the model's
+     * error.
+     *
+     * @param list<int> $ids The records.
+     *
+     * @since  3.0.0
+     */
+    private function mayUnlock(array $ids): bool
+    {
+        if (!AlfaHelper::mayReleaseLocks(section: $this->alfaEntity, user: $this->getCurrentUser())) {
             $this->setError(Text::_('JERROR_ALERTNOAUTHOR'));
 
             return false;
         }
 
-        [, $refusals] = $this->judgeSelection(records: $keys);
+        [, $refusals] = $this->judgeSelection(records: $ids);
 
         if ($refusals !== []) {
             $this->setError(RefusedException::ofModel(refusal: $refusals[0]));
@@ -535,7 +591,7 @@ abstract class AlfaAdminModel extends AdminModel
             return false;
         }
 
-        return parent::checkin($pks);
+        return true;
     }
 
     /**
@@ -959,10 +1015,7 @@ abstract class AlfaAdminModel extends AdminModel
         // Permission first: a refused delete must not reach the contributors' before-delete
         // handlers, which may do work of their own. The per-record check in parent::delete()
         // still runs, with each model's business rules.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -1018,6 +1071,48 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
+     * Whether the current user may delete records of this entity, asked by every delete() before anything is read of
+     * the records or told of them. Refused, the refusal is the model's error and no id is left to delete.
+     *
+     * @param mixed &$pks The primary keys asked for, emptied by a refusal.
+     *
+     * @return bool False when the user may not.
+     *
+     * @since  3.0.0
+     */
+    protected function alfaMayDelete(mixed &$pks): bool
+    {
+        if (AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
+            return true;
+        }
+
+        $pks = [];
+        $this->setError(RefusedException::ofModel(refusal: new Refusal(
+            code: 'forbidden',
+            sentence: Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'),
+            status: 403,
+        )));
+
+        return false;
+    }
+
+    /**
+     * Why a record is never deleted, in the trash or out of it, as far as the model's own rules say: what holds it is
+     * there for good, or it may not be moved to the trash either. A caller that deletes from the trash only (the REST
+     * API) asks this before it sends anybody there. The model's delete() asks the same rule again, and is the guard.
+     *
+     * @param int $id The record.
+     *
+     * @return DeleteRefusedException|null Null for a record no such rule keeps, as of every entity without one.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        return null;
+    }
+
+    /**
      * Ask every delete veto before the model's transaction or lock: Alfa's (onAlfaAdminBeforeDelete) and Joomla's
      * (onContentBeforeDelete, for each record as AdminModel::delete() asks it). A model that deletes inside a
      * transaction or a lock of its own asks this before it opens it, then sets {@see self::$alfaDeleteAsked} just
@@ -1038,7 +1133,8 @@ abstract class AlfaAdminModel extends AdminModel
 
     /**
      * Ask Joomla's before-delete event about each record, as AdminModel::delete() would: a listener that answers false
-     * refuses the whole delete. A listener that throws refuses it too ({@see self::alfaDeleteRefusedBy()}).
+     * refuses the whole delete, in the words it set as the record's error or, with none, in no words at all. A listener
+     * that throws stops it too ({@see self::alfaListenerThrew()}).
      *
      * @param list<int> $pks The records.
      *
@@ -1062,13 +1158,17 @@ abstract class AlfaAdminModel extends AdminModel
                 $event = new BeforeDeleteEvent($this->event_before_delete, ['context' => $this->option . '.' . $this->name, 'subject' => $table]);
 
                 if (\in_array(false, $plugins->dispatch($event)->getArgument('result', []), true)) {
-                    $this->setError($table->getError());
+                    $words = (string) $table->getError();
+
+                    if ($words !== '') {
+                        $this->setError(DeleteRefusedException::inWords(markup: $words));
+                    }
 
                     return false;
                 }
             }
         } catch (Throwable $e) {
-            $this->alfaDeleteRefusedBy(failure: $e, pks: $pks);
+            $this->alfaListenerThrew(thrown: $e, pks: $pks);
 
             return false;
         }
@@ -1077,27 +1177,46 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
-     * A before-delete listener threw: the delete is refused with its words, as AdminModel::delete() refuses it, and the
-     * words are logged. A model may say it in its own words.
+     * A before-delete listener threw: nothing is deleted, and the model's error says which of the two it was. A refusal
+     * thrown as one ({@see RefusedException}, {@see DeleteRefusedException}) stays a refusal in its own words; anything
+     * else is the listener's failure ({@see self::alfaDeleteFailure()}).
      *
-     * @param Throwable $failure What the listener threw.
+     * @param Throwable $thrown What the listener threw.
      * @param list<int> $pks The records.
      *
-     * @since  2.1.4
+     * @since  3.0.0
      */
-    protected function alfaDeleteRefusedBy(Throwable $failure, array $pks): void
+    private function alfaListenerThrew(Throwable $thrown, array $pks): void
+    {
+        $this->setError(match (true) {
+            $thrown instanceof RefusedException => RefusedException::ofModel(refusal: $thrown->refusal),
+            $thrown instanceof DeleteRefusedException => $thrown,
+            default => $this->alfaDeleteFailure(failure: $thrown, pks: $pks),
+        });
+    }
+
+    /**
+     * The model's error for a delete that a failure stopped with nothing deleted: the reason is written to the log,
+     * staff read it on the page and the REST API answers a plain sentence. A model may say it in its own words.
+     *
+     * @param Throwable $failure What failed.
+     * @param list<int> $pks The records.
+     *
+     * @since  3.0.0
+     */
+    protected function alfaDeleteFailure(Throwable $failure, array $pks): FailedException
     {
         try {
             Log::add(
-                entry: ucfirst($this->alfaEntity) . ' ' . implode(separator: ', ', array: $pks) . ' not deleted; a before-delete listener refused: ' . ErrorText::of($failure),
-                priority: Log::WARNING,
+                entry: ucfirst($this->alfaEntity) . ' ' . implode(separator: ', ', array: $pks) . ' not deleted; a before-delete listener failed: ' . ErrorText::of($failure),
+                priority: Log::ERROR,
                 category: 'com_alfa',
             );
         } catch (Throwable) {
             // An unwritable log changes nothing that happened.
         }
 
-        $this->setError(ErrorText::of($failure));
+        return new FailedException(sentence: Text::_('COM_ALFA_DELETE_LISTENER_FAILED'), previous: $failure, markup: ErrorText::of($failure));
     }
 
     /**
@@ -1257,20 +1376,52 @@ abstract class AlfaAdminModel extends AdminModel
         try {
             self::alfaRaise(new AdminBeforeDeleteEvent($context));
         } catch (Throwable $e) {
-            $this->setError(ErrorText::of($e));
+            $this->alfaListenerThrew(thrown: $e, pks: $context->ids);
 
             return false;
         }
 
+        // Each objection is a refusal, in the plugin's words.
         if ($context->hasErrors()) {
             foreach ($context->errors as $error) {
-                $this->setError($error);
+                $this->setError(DeleteRefusedException::inWords(markup: $error));
             }
 
             return false;
         }
 
         return true;
+    }
+
+    /**
+     * Say what the model's own rules keep out of a list's change. With records left to change, a warning for each one
+     * kept, beside the number of those changed; with none left the whole change is refused, and the refusal is the
+     * model's error: the list shows it alone and the REST API answers 409 with it.
+     *
+     * @param array $left The records left to change.
+     * @param list<string> $refusals Why each of the others stays as it is, plain text.
+     * @param bool $delete Whether the change is a delete.
+     *
+     * @return bool Whether records are left to change.
+     *
+     * @since  3.0.0
+     */
+    protected function alfaKeepsOut(array $left, array $refusals, bool $delete = false): bool
+    {
+        if ($left !== []) {
+            foreach ($refusals as $refusal) {
+                Factory::getApplication()->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'warning');
+            }
+
+            return true;
+        }
+
+        if ($refusals !== []) {
+            $refusal = new Refusal(code: 'refused', sentence: implode(' ', $refusals), status: Refusal::CONFLICT);
+            $this->setError($delete ? DeleteRefusedException::of(sentence: $refusal->sentence) : RefusedException::ofModel(refusal: $refusal));
+        }
+
+        return false;
     }
 
     /**

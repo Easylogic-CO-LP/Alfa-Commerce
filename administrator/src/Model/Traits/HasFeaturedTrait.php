@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Administrator\Model\Traits;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\RecordChange;
@@ -42,7 +41,9 @@ trait HasFeaturedTrait
      * @param int[] $pks The records.
      * @param int $value 1 featured, 0 not featured.
      *
-     * @return bool True when the records hold the value; false with the reason as the model's error, nothing written.
+     * @return bool True when the records hold the value; false when it was refused, the reason the model's error.
+     *
+     * @throws Throwable What failed; nothing is written.
      *
      * @since  3.0.0
      */
@@ -97,9 +98,8 @@ trait HasFeaturedTrait
             TransactionState::commitLevel(db: $db);
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
-            $this->setError(ErrorText::of($e));
 
-            return false;
+            throw $e;
         }
 
         $this->cleanCache();

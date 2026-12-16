@@ -523,7 +523,6 @@ class OrderstatusModel extends AlfaAdminModel
         // may not change state must not be shown. Refused the way AdminModel::publish() refuses.
         if (!AlfaHelper::can(section: $this->alfaEntity, action: 'edit.state', user: $this->getCurrentUser())) {
             Log::add(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), Log::WARNING, 'jerror');
-            $pks = [];
 
             return false;
         }
@@ -537,11 +536,7 @@ class OrderstatusModel extends AlfaAdminModel
                 refusals:     $refusals,
             );
 
-            foreach ($refusals as $refusal) {
-                Factory::getApplication()->enqueueMessage($refusal, 'warning');
-            }
-
-            if (empty($pks)) {
+            if (!$this->alfaKeepsOut(left: $pks, refusals: $refusals)) {
                 return false;
             }
         }
@@ -574,10 +569,7 @@ class OrderstatusModel extends AlfaAdminModel
     {
         // Permission first: the role and in-use guards below read the statuses and their order
         // counts and name them in their messages, which a user who may not delete must not see.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -592,20 +584,9 @@ class OrderstatusModel extends AlfaAdminModel
             refusals:   $refusals,
         );
 
-        if (empty($pks)) {
-            // Every status asked for is the last holder of a role. A model error, not a queued message: the
-            // back office prints it, and the REST delete answers 409 with the sentence instead of 204 for a
-            // row that is still there.
-            if ($refusals !== []) {
-                $this->setError(new DeleteRefusedException(implode(' ', $refusals)));
-            }
-
+        // The last holder of a role is kept; the others go.
+        if (!$this->alfaKeepsOut(left: $pks, refusals: $refusals, delete: true)) {
             return false;
-        }
-
-        // Some of them were kept for their role: the others go, and each kept one is named.
-        foreach ($refusals as $refusal) {
-            Factory::getApplication()->enqueueMessage($refusal, 'warning');
         }
 
         // IN-USE GUARD: a status referenced by orders is part of their
@@ -643,6 +624,25 @@ class OrderstatusModel extends AlfaAdminModel
         }
 
         return $result;
+    }
+
+    /**
+     * The last status that holds a role is never deleted, and the last published one of a role is not moved to the
+     * trash either.
+     *
+     * @param int $id The status.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        $refusals = [];
+
+        if ($this->removableStatuses(pks: [$id], messageKey: 'COM_ALFA_ORDERSTATUS_DELETE_LAST_ROLE_HOLDER', refusals: $refusals) !== []) {
+            $this->removableStatuses(pks: [$id], messageKey: 'COM_ALFA_ORDERSTATUS_PUBLISH_LAST_ROLE_HOLDER', requireState: 1, refusals: $refusals);
+        }
+
+        return $refusals === [] ? null : DeleteRefusedException::of(sentence: implode(' ', $refusals));
     }
 
     /**

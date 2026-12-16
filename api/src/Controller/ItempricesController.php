@@ -14,13 +14,14 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PricePreview;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\Database\DatabaseInterface;
-use RuntimeException;
+use Throwable;
 
 /**
  * The prices editor's live preview over the REST API, through the code the editor asks (PricePreview): what one price
@@ -123,8 +124,8 @@ class ItempricesController extends ApiController
     }
 
     /**
-     * Read the body and answer the preview, or the refusal: the form's product without a category, or a preview that
-     * could not be made, 422 with the editor's sentence; a stored product's refusal 409.
+     * Read the body and answer the preview, or the refusal: the form's product without a category, or a variant that is
+     * not the product's, 422 with its sentence; a preview that could not be worked out is a failure, 500.
      *
      * @return static
      *
@@ -173,30 +174,32 @@ class ItempricesController extends ApiController
             'discount_rules' => $body['discount_rules'] ?? 1,
         ] : null;
 
-        try {
-            $preview = PricePreview::answer(
-                itemId: $itemId,
-                row: [
-                    'currency_id' => (int) ($body['currency_id'] ?? 0),
-                    'country_id' => (int) ($body['country_id'] ?? 0),
-                    'usergroup_id' => (int) ($body['usergroup_id'] ?? 0),
-                    'user_id' => (int) ($body['user_id'] ?? 0),
-                    'quantity_start' => (string) ($body['quantity_start'] ?? ''),
-                    'quantity_end' => (string) ($body['quantity_end'] ?? ''),
-                ],
-                form: $form,
-                combinationId: (int) ($body['combination_id'] ?? 0),
-                variantRules: \array_key_exists('variant_rules', $body) && $body['variant_rules'] !== null ? (string) $body['variant_rules'] : null,
-            );
-        } catch (InvalidArgumentException $e) {
-            return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: ErrorText::of($e))]);
-        } catch (RuntimeException $e) {
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), status: Refusal::CONFLICT)]);
-        }
+        $preview = $this->attempt(
+            work: static function () use ($itemId, $body, $form): array {
+                $preview = PricePreview::answer(
+                    itemId: $itemId,
+                    row: [
+                        'currency_id' => (int) ($body['currency_id'] ?? 0),
+                        'country_id' => (int) ($body['country_id'] ?? 0),
+                        'usergroup_id' => (int) ($body['usergroup_id'] ?? 0),
+                        'user_id' => (int) ($body['user_id'] ?? 0),
+                        'quantity_start' => (string) ($body['quantity_start'] ?? ''),
+                        'quantity_end' => (string) ($body['quantity_end'] ?? ''),
+                    ],
+                    form: $form,
+                    combinationId: (int) ($body['combination_id'] ?? 0),
+                    variantRules: \array_key_exists('variant_rules', $body) && $body['variant_rules'] !== null ? (string) $body['variant_rules'] : null,
+                );
 
-        if ($preview instanceof RuntimeException) {
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($preview))]);
-        }
+                return \is_array($preview) ? $preview : throw $preview;
+            },
+            what: 'Item #' . $itemId . ': a price row was not previewed over REST',
+            failed: 'COM_ALFA_PRICES_PREVIEW_FAILED',
+            // A variant of another product, or a choice that is none of the switch's.
+            refusal: static fn (Throwable $e): ?RefusedException => $e instanceof InvalidArgumentException
+                ? RefusedException::invalid(code: 'invalid', sentence: ErrorText::of($e)) : null,
+            category: 'com_alfa.prices',
+        );
 
         return $this->answer(data: ['id' => $itemId] + $preview, warnings: $warnings);
     }

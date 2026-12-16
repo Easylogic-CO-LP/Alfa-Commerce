@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
 use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
@@ -50,6 +51,7 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -438,9 +440,13 @@ final class CoreToolProvider
     }
 
     /**
-     * Run one of the component's own tools.
+     * Run one of the component's own tools. A tool that cannot do its work says so in its own words (setError()); what
+     * fails is thrown and reaches whoever ran the tool: the page prints it, the REST API writes it to the log and
+     * answers in plain words.
      *
      * @param ExecuteToolActionEvent $event The execution event.
+     *
+     * @throws Throwable What failed, the database's error for one.
      *
      *
      * @since  2.0.0
@@ -498,31 +504,27 @@ final class CoreToolProvider
      */
     private function applyStockEffects(ExecuteToolActionEvent $event): void
     {
-        try {
-            if ($event->isPlanning()) {
-                $joined = self::activeJob(scope: StockEffectsDrainJob::NAME) !== null;
-                // Staff asked: every failed movement is tried now, those waiting for their next automatic try included.
-                InventoryEffectOutbox::reopenFailed();
-                StockEffectsDrainJob::enqueue();
-                $event->setTotal(max(1, InventoryEffectOutbox::outstandingCount()));
-                self::followJob(event: $event, scope: StockEffectsDrainJob::NAME, joined: $joined);
+        if ($event->isPlanning()) {
+            $joined = self::activeJob(scope: StockEffectsDrainJob::NAME) !== null;
+            // Staff asked: every failed movement is tried now, those waiting for their next automatic try included.
+            InventoryEffectOutbox::reopenFailed();
+            StockEffectsDrainJob::enqueue();
+            $event->setTotal(max(1, InventoryEffectOutbox::outstandingCount()));
+            self::followJob(event: $event, scope: StockEffectsDrainJob::NAME, joined: $joined);
 
-                return;
-            }
-
-            $this->stepJob(event: $event, scope: StockEffectsDrainJob::NAME, done: static function (): string {
-                $remaining = InventoryEffectOutbox::owedCount();
-                $message = $remaining === 0
-                    ? Text::_('COM_ALFA_TOOLS_STOCK_EFFECTS_DONE')
-                    : Text::sprintf('COM_ALFA_TOOLS_STOCK_EFFECTS_REMAINING', $remaining);
-                // Refused movements are never claimed again; every one on record is reported on its own.
-                $refused = InventoryEffectOutbox::refusedCount();
-
-                return $refused > 0 ? $message . ' ' . Text::sprintf('COM_ALFA_TOOLS_STOCK_EFFECTS_REFUSED', $refused) : $message;
-            });
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+            return;
         }
+
+        $this->stepJob(event: $event, scope: StockEffectsDrainJob::NAME, done: static function (): string {
+            $remaining = InventoryEffectOutbox::owedCount();
+            $message = $remaining === 0
+                ? Text::_('COM_ALFA_TOOLS_STOCK_EFFECTS_DONE')
+                : Text::sprintf('COM_ALFA_TOOLS_STOCK_EFFECTS_REMAINING', $remaining);
+            // Refused movements are never claimed again; every one on record is reported on its own.
+            $refused = InventoryEffectOutbox::refusedCount();
+
+            return $refused > 0 ? $message . ' ' . Text::sprintf('COM_ALFA_TOOLS_STOCK_EFFECTS_REFUSED', $refused) : $message;
+        });
     }
 
     /**
@@ -536,46 +538,42 @@ final class CoreToolProvider
      */
     private function runOutstandingTasks(ExecuteToolActionEvent $event): void
     {
-        try {
-            if ($event->isPlanning()) {
-                $event->setTotal(max(1, Tasks::dueCount()));
+        if ($event->isPlanning()) {
+            $event->setTotal(max(1, Tasks::dueCount()));
 
-                return;
-            }
-
-            $offset = $event->getOffset();
-            $stats = Tasks::sweepSingles(budgetMs: self::TASKS_CHUNK_MS, trigger: 'tools');
-            $remaining = Tasks::dueCount();
-
-            $event->setTotal($offset + $stats['claimed'] + $remaining);
-
-            if ($stats['claimed'] > 0 && $remaining > 0) {
-                $event->setNextOffset($offset + $stats['claimed']);
-
-                return;
-            }
-
-            TaskAttention::sync();
-
-            $message = $remaining === 0
-                ? Text::_('COM_ALFA_TOOLS_TASKS_RUN_DONE')
-                : Text::sprintf('COM_ALFA_TOOLS_TASKS_RUN_REMAINING', $remaining);
-            $waiting = Tasks::waitingCount();
-            $attention = TaskStaff::attentionTotal();
-
-            if ($waiting > 0) {
-                $message .= ' ' . Text::sprintf('COM_ALFA_TOOLS_TASKS_RUN_WAITING', $waiting);
-            }
-
-            if ($attention > 0) {
-                $message .= ' ' . Text::sprintf('COM_ALFA_TOOLS_TASKS_RUN_ATTENTION', $attention);
-            }
-
-            $event->setMessage($message);
-            $event->setRefresh();
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+            return;
         }
+
+        $offset = $event->getOffset();
+        $stats = Tasks::sweepSingles(budgetMs: self::TASKS_CHUNK_MS, trigger: 'tools');
+        $remaining = Tasks::dueCount();
+
+        $event->setTotal($offset + $stats['claimed'] + $remaining);
+
+        if ($stats['claimed'] > 0 && $remaining > 0) {
+            $event->setNextOffset($offset + $stats['claimed']);
+
+            return;
+        }
+
+        TaskAttention::sync();
+
+        $message = $remaining === 0
+            ? Text::_('COM_ALFA_TOOLS_TASKS_RUN_DONE')
+            : Text::sprintf('COM_ALFA_TOOLS_TASKS_RUN_REMAINING', $remaining);
+        $waiting = Tasks::waitingCount();
+        $attention = TaskStaff::attentionTotal();
+
+        if ($waiting > 0) {
+            $message .= ' ' . Text::sprintf('COM_ALFA_TOOLS_TASKS_RUN_WAITING', $waiting);
+        }
+
+        if ($attention > 0) {
+            $message .= ' ' . Text::sprintf('COM_ALFA_TOOLS_TASKS_RUN_ATTENTION', $attention);
+        }
+
+        $event->setMessage($message);
+        $event->setRefresh();
     }
 
     /**
@@ -595,41 +593,37 @@ final class CoreToolProvider
      */
     private function runPending(ExecuteToolActionEvent $event): void
     {
-        try {
-            if ($event->isPlanning()) {
-                PendingRun::start();
-                // Only what is pending: a movement that failed waits for its own next try, which Apply pending stock
-                // movements alone brings forward.
-                StockEffectsDrainJob::enqueue();
-                (new PriceIndexSyncService())->queueWaitingContexts();
-                $event->setTotal(max(1, Tasks::dueCount() + InventoryEffectOutbox::outstandingCount() + self::pricesWaiting()));
+        if ($event->isPlanning()) {
+            PendingRun::start();
+            // Only what is pending: a movement that failed waits for its own next try, which Apply pending stock
+            // movements alone brings forward.
+            StockEffectsDrainJob::enqueue();
+            (new PriceIndexSyncService())->queueWaitingContexts();
+            $event->setTotal(max(1, Tasks::dueCount() + InventoryEffectOutbox::outstandingCount() + self::pricesWaiting()));
 
-                return;
-            }
-
-            [$advanced, $stopped, $erred] = $this->pendingStep();
-
-            // Steps that only fail stop the run at the safety limit; a step with progress starts the count again.
-            if (PendingRun::errorStreak(erredOnly: $erred && !$advanced) >= PendingRun::ERROR_STEPS_MAX) {
-                $advanced = false;
-                $stopped = true;
-            }
-
-            $pending = Tasks::dueCount() + InventoryEffectOutbox::owedCount() + self::pricesWaiting();
-            $event->setTotal(max(PendingRun::done() + $pending, PendingRun::done() + 1));
-
-            if ($advanced) {
-                $event->setNextOffset(PendingRun::done());
-
-                return;
-            }
-
-            TaskAttention::sync();
-            $event->setMessage(PendingRun::finish(pending: $pending, stopped: $stopped || $pending > 0));
-            $event->setRefresh();
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+            return;
         }
+
+        [$advanced, $stopped, $erred] = $this->pendingStep();
+
+        // Steps that only fail stop the run at the safety limit; a step with progress starts the count again.
+        if (PendingRun::errorStreak(erredOnly: $erred && !$advanced) >= PendingRun::ERROR_STEPS_MAX) {
+            $advanced = false;
+            $stopped = true;
+        }
+
+        $pending = Tasks::dueCount() + InventoryEffectOutbox::owedCount() + self::pricesWaiting();
+        $event->setTotal(max(PendingRun::done() + $pending, PendingRun::done() + 1));
+
+        if ($advanced) {
+            $event->setNextOffset(PendingRun::done());
+
+            return;
+        }
+
+        TaskAttention::sync();
+        $event->setMessage(PendingRun::finish(pending: $pending, stopped: $stopped || $pending > 0));
+        $event->setRefresh();
     }
 
     /**
@@ -738,31 +732,27 @@ final class CoreToolProvider
      */
     private function pruneFinishedTasks(ExecuteToolActionEvent $event): void
     {
-        try {
-            if ($event->isPlanning()) {
-                $event->setTotal(max(1, TaskRetention::eligibleCount()));
+        if ($event->isPlanning()) {
+            $event->setTotal(max(1, TaskRetention::eligibleCount()));
 
-                return;
-            }
-
-            $offset = $event->getOffset();
-            $deleted = TaskRetention::prune(budgetMs: self::TASKS_CHUNK_MS);
-            $remaining = $deleted > 0 ? TaskRetention::eligibleCount() : 0;
-
-            $event->setTotal($offset + $deleted + $remaining);
-
-            if ($deleted > 0 && $remaining > 0) {
-                $event->setNextOffset($offset + $deleted);
-
-                return;
-            }
-
-            $total = $offset + $deleted;
-            $event->setMessage($total === 0 ? Text::_('COM_ALFA_TOOLS_TASKS_PRUNE_NONE') : Text::plural('COM_ALFA_TOOLS_TASKS_PRUNE_DONE', $total));
-            $event->setRefresh();
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+            return;
         }
+
+        $offset = $event->getOffset();
+        $deleted = TaskRetention::prune(budgetMs: self::TASKS_CHUNK_MS);
+        $remaining = $deleted > 0 ? TaskRetention::eligibleCount() : 0;
+
+        $event->setTotal($offset + $deleted + $remaining);
+
+        if ($deleted > 0 && $remaining > 0) {
+            $event->setNextOffset($offset + $deleted);
+
+            return;
+        }
+
+        $total = $offset + $deleted;
+        $event->setMessage($total === 0 ? Text::_('COM_ALFA_TOOLS_TASKS_PRUNE_NONE') : Text::plural('COM_ALFA_TOOLS_TASKS_PRUNE_DONE', $total));
+        $event->setRefresh();
     }
 
     /**
@@ -786,21 +776,17 @@ final class CoreToolProvider
      */
     private function rebuildProjections(ExecuteToolActionEvent $event): void
     {
-        try {
-            if ($event->isPlanning()) {
-                $joined = self::activeJob(scope: CatalogueRebuildJob::NAME) !== null;
-                ProjectionManager::markAllForRebuild();
-                CatalogueRebuildJob::enqueue();
-                $event->setTotal(max(1, ProjectionManager::markedCount()));
-                self::followJob(event: $event, scope: CatalogueRebuildJob::NAME, joined: $joined);
+        if ($event->isPlanning()) {
+            $joined = self::activeJob(scope: CatalogueRebuildJob::NAME) !== null;
+            ProjectionManager::markAllForRebuild();
+            CatalogueRebuildJob::enqueue();
+            $event->setTotal(max(1, ProjectionManager::markedCount()));
+            self::followJob(event: $event, scope: CatalogueRebuildJob::NAME, joined: $joined);
 
-                return;
-            }
-
-            $this->stepJob(event: $event, scope: CatalogueRebuildJob::NAME, done: static fn (array $job): string => Text::sprintf('COM_ALFA_TOOLS_PROJECTIONS_DONE', $job['done']));
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+            return;
         }
+
+        $this->stepJob(event: $event, scope: CatalogueRebuildJob::NAME, done: static fn (array $job): string => Text::sprintf('COM_ALFA_TOOLS_PROJECTIONS_DONE', $job['done']));
     }
 
     /**
@@ -817,47 +803,43 @@ final class CoreToolProvider
      */
     private function checkPriceIndex(ExecuteToolActionEvent $event): void
     {
-        try {
-            $check = (new PriceIndexSyncService())->completeness();
-            $short = 0;
-            $stale = 0;
+        $check = (new PriceIndexSyncService())->completeness();
+        $short = 0;
+        $stale = 0;
 
-            foreach ($check['contexts'] as $context) {
-                $short += max(0, $context['expected'] - $context['covering']);
-                $stale += $context['stale'];
-            }
-
-            $message = $check['complete']
-                ? Text::sprintf('COM_ALFA_TOOLS_PRICE_INDEX_CHECK_COMPLETE', \count($check['contexts']), $check['units'])
-                : Text::sprintf(
-                    'COM_ALFA_TOOLS_PRICE_INDEX_CHECK_INCOMPLETE',
-                    \count($check['contexts']),
-                    $short,
-                    $stale,
-                    $check['gaps'],
-                    $check['pointers']['count'],
-                    implode(', ', $check['pointers']['items']) ?: '-',
-                );
-
-            // The index's size: its rows, and its data and keys as the database reports them.
-            $size = PriceIndexSyncService::size();
-            $message .= ' ' . Text::sprintf('COM_ALFA_TOOLS_PRICE_INDEX_CHECK_SIZE', $size['rows'], number_format($size['bytes'] / 1048576, 1));
-
-            // The products whose pricing throws, listed with no price until a write can price them.
-            if ($check['leftOut'] !== []) {
-                $message .= ' ' . Text::sprintf('COM_ALFA_TOOLS_PRICE_INDEX_CHECK_LEFT_OUT', \count($check['leftOut']), '#' . implode(', #', \array_slice($check['leftOut'], 0, 20)));
-            }
-
-            // While the index is built after the update, the storefront reads the previous one and this check counts
-            // what is built so far.
-            if (PriceIndexSyncService::buildStartedAt() !== null) {
-                $message = Text::_('COM_ALFA_TOOLS_PRICE_INDEX_CHECK_DURING_BUILD') . ' ' . $message;
-            }
-
-            $event->setMessage($message);
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+        foreach ($check['contexts'] as $context) {
+            $short += max(0, $context['expected'] - $context['covering']);
+            $stale += $context['stale'];
         }
+
+        $message = $check['complete']
+            ? Text::sprintf('COM_ALFA_TOOLS_PRICE_INDEX_CHECK_COMPLETE', \count($check['contexts']), $check['units'])
+            : Text::sprintf(
+                'COM_ALFA_TOOLS_PRICE_INDEX_CHECK_INCOMPLETE',
+                \count($check['contexts']),
+                $short,
+                $stale,
+                $check['gaps'],
+                $check['pointers']['count'],
+                implode(', ', $check['pointers']['items']) ?: '-',
+            );
+
+        // The index's size: its rows, and its data and keys as the database reports them.
+        $size = PriceIndexSyncService::size();
+        $message .= ' ' . Text::sprintf('COM_ALFA_TOOLS_PRICE_INDEX_CHECK_SIZE', $size['rows'], number_format($size['bytes'] / 1048576, 1));
+
+        // The products whose pricing throws, listed with no price until a write can price them.
+        if ($check['leftOut'] !== []) {
+            $message .= ' ' . Text::sprintf('COM_ALFA_TOOLS_PRICE_INDEX_CHECK_LEFT_OUT', \count($check['leftOut']), '#' . implode(', #', \array_slice($check['leftOut'], 0, 20)));
+        }
+
+        // While the index is built after the update, the storefront reads the previous one and this check counts
+        // what is built so far.
+        if (PriceIndexSyncService::buildStartedAt() !== null) {
+            $message = Text::_('COM_ALFA_TOOLS_PRICE_INDEX_CHECK_DURING_BUILD') . ' ' . $message;
+        }
+
+        $event->setMessage($message);
     }
 
     /**
@@ -945,31 +927,27 @@ final class CoreToolProvider
      */
     private function recreateThumbnails(ExecuteToolActionEvent $event, string $mode): void
     {
-        try {
-            if ($event->isPlanning()) {
-                $joined = self::activeJob(scope: ThumbnailsRecreateJob::NAME) !== null;
-                ThumbnailRecreation::request(mode: $mode);
-                $event->setTotal(max(1, ThumbnailRecreation::rowCount()));
-                self::followJob(event: $event, scope: ThumbnailsRecreateJob::NAME, joined: $joined);
+        if ($event->isPlanning()) {
+            $joined = self::activeJob(scope: ThumbnailsRecreateJob::NAME) !== null;
+            ThumbnailRecreation::request(mode: $mode);
+            $event->setTotal(max(1, ThumbnailRecreation::rowCount()));
+            self::followJob(event: $event, scope: ThumbnailsRecreateJob::NAME, joined: $joined);
 
-                return;
+            return;
+        }
+
+        $this->stepJob(event: $event, scope: ThumbnailsRecreateJob::NAME, done: static function (array $job): string {
+            $report = ThumbnailRecreation::lastReport() ?? ThumbnailRecreation::emptyReport();
+            $done = Text::sprintf('COM_ALFA_TOOLS_THUMBNAILS_DONE', (int) $report['made'], (int) $report['kept'], (int) $report['missing'], (int) $report['failed']);
+
+            // Of the made thumbnails: those the box rule wrote again (a media plugin had made them too large), and
+            // those whose stored image is smaller than the thumbnail size (a larger upload makes them sharper).
+            foreach (['guarded' => 'COM_ALFA_TOOLS_THUMBNAILS_GUARDED', 'small' => 'COM_ALFA_TOOLS_THUMBNAILS_SMALL'] as $count => $key) {
+                $done .= (int) $report[$count] > 0 ? ' ' . Text::plural($key, (int) $report[$count]) : '';
             }
 
-            $this->stepJob(event: $event, scope: ThumbnailsRecreateJob::NAME, done: static function (array $job): string {
-                $report = ThumbnailRecreation::lastReport() ?? ThumbnailRecreation::emptyReport();
-                $done = Text::sprintf('COM_ALFA_TOOLS_THUMBNAILS_DONE', (int) $report['made'], (int) $report['kept'], (int) $report['missing'], (int) $report['failed']);
-
-                // Of the made thumbnails: those the box rule wrote again (a media plugin had made them too
-                // large), and those whose stored image is smaller than the thumbnail size (a larger upload makes them sharper).
-                foreach (['guarded' => 'COM_ALFA_TOOLS_THUMBNAILS_GUARDED', 'small' => 'COM_ALFA_TOOLS_THUMBNAILS_SMALL'] as $count => $key) {
-                    $done .= (int) $report[$count] > 0 ? ' ' . Text::plural($key, (int) $report[$count]) : '';
-                }
-
-                return $done;
-            });
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
-        }
+            return $done;
+        });
     }
 
     /**
@@ -982,41 +960,37 @@ final class CoreToolProvider
      */
     private function preparePriceSets(ExecuteToolActionEvent $event): void
     {
-        try {
-            $waiting = PriceIndexSyncService::preparationState()['waiting'];
+        $waiting = PriceIndexSyncService::preparationState()['waiting'];
 
-            if ($event->isPlanning()) {
-                (new PriceIndexSyncService())->queueWaitingContexts();
-                $event->setTotal(max(1, array_sum(array_map(static fn (array $set): int => $set['products'] - $set['done'], $waiting))));
+        if ($event->isPlanning()) {
+            (new PriceIndexSyncService())->queueWaitingContexts();
+            $event->setTotal(max(1, array_sum(array_map(static fn (array $set): int => $set['products'] - $set['done'], $waiting))));
+
+            return;
+        }
+
+        $next = null;
+
+        foreach ($waiting as $set) {
+            if (\in_array($set['job']['state'] ?? '', [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], true)) {
+                $next = $set['job'];
+
+                break;
+            }
+        }
+
+        if ($next !== null) {
+            $tick = Runner::tick(trigger: 'tools', budgetMs: self::JOB_STEP_MS, onlyJob: $next['id']);
+
+            if ($tick->chunks > 0) {
+                $event->setNextOffset($event->getOffset() + max(1, $tick->units));
 
                 return;
             }
-
-            $next = null;
-
-            foreach ($waiting as $set) {
-                if (\in_array($set['job']['state'] ?? '', [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], true)) {
-                    $next = $set['job'];
-
-                    break;
-                }
-            }
-
-            if ($next !== null) {
-                $tick = Runner::tick(trigger: 'tools', budgetMs: self::JOB_STEP_MS, onlyJob: $next['id']);
-
-                if ($tick->chunks > 0) {
-                    $event->setNextOffset($event->getOffset() + max(1, $tick->units));
-
-                    return;
-                }
-            }
-
-            $event->setMessage($this->priceSetsState()['text']);
-            $event->setRefresh();
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
         }
+
+        $event->setMessage($this->priceSetsState()['text']);
+        $event->setRefresh();
     }
 
     /**
@@ -1132,24 +1106,20 @@ final class CoreToolProvider
      */
     private function syncLanguages(ExecuteToolActionEvent $event): void
     {
-        try {
-            $result = SyncHelper::syncLanguageSchema();
-            $created = 0;
+        $result = SyncHelper::syncLanguageSchema();
+        $created = 0;
 
-            foreach ($result['tables'] as $tableSummary) {
-                $created += \count($tableSummary['created'] ?? []);
-            }
-
-            $message = Text::sprintf('COM_ALFA_SYNC_LANGUAGES_DONE', \count($result['tables']), $created);
-
-            if (!empty($result['errors'])) {
-                $message .= ' ' . Text::sprintf('COM_ALFA_SYNC_LANGUAGES_ERRORS', implode(', ', array_keys($result['errors'])));
-            }
-
-            $event->setMessage($message);
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+        foreach ($result['tables'] as $tableSummary) {
+            $created += \count($tableSummary['created'] ?? []);
         }
+
+        $message = Text::sprintf('COM_ALFA_SYNC_LANGUAGES_DONE', \count($result['tables']), $created);
+
+        if (!empty($result['errors'])) {
+            $message .= ' ' . Text::sprintf('COM_ALFA_SYNC_LANGUAGES_ERRORS', implode(', ', array_keys($result['errors'])));
+        }
+
+        $event->setMessage($message);
     }
 
     /**
@@ -1186,97 +1156,93 @@ final class CoreToolProvider
      */
     private function backfillTranslations(ExecuteToolActionEvent $event): void
     {
-        try {
-            if ($event->isPlanning()) {
-                $sync = SyncHelper::syncLanguageSchema();
+        if ($event->isPlanning()) {
+            $sync = SyncHelper::syncLanguageSchema();
 
-                if (!empty($sync['errors'])) {
-                    $event->setError(Text::sprintf('COM_ALFA_SYNC_LANGUAGES_ERRORS', implode(', ', array_keys($sync['errors']))));
-
-                    return;
-                }
-            }
-
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $schema = SyncHelper::backfillSchema();
-            $plan = [];
-            $total = 0;
-
-            foreach ($schema as $table => $definition) {
-                $count = (int) $db->setQuery(
-                    $db->getQuery(true)->select('COUNT(*)')->from($db->quoteName($db->replacePrefix($table))),
-                )->loadResult();
-
-                $plan[] = ['table' => $table, 'definition' => $definition, 'total' => $count];
-                $total += $count;
-            }
-
-            if ($event->isPlanning()) {
-                $event->setTotal($total);
+            if (!empty($sync['errors'])) {
+                $event->setError(Text::sprintf('COM_ALFA_SYNC_LANGUAGES_ERRORS', implode(', ', array_keys($sync['errors']))));
 
                 return;
             }
+        }
 
-            $offset = $event->getOffset();
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $schema = SyncHelper::backfillSchema();
+        $plan = [];
+        $total = 0;
+
+        foreach ($schema as $table => $definition) {
+            $count = (int) $db->setQuery(
+                $db->getQuery(true)->select('COUNT(*)')->from($db->quoteName($db->replacePrefix($table))),
+            )->loadResult();
+
+            $plan[] = ['table' => $table, 'definition' => $definition, 'total' => $count];
+            $total += $count;
+        }
+
+        if ($event->isPlanning()) {
             $event->setTotal($total);
 
-            if ($offset >= $total) {
-                // Reaching here with offset STRICTLY past the total means tables shrank
-                // while the run was walking: rows shifted under the cursor and some
-                // were not examined. Finish honestly: this run is over, and the message
-                // says a re-run is owed instead of reporting untruthful completeness.
-                $event->setMessage(Text::_(
-                    $offset > $total ? 'COM_ALFA_TOOLS_BACKFILL_RERUN' : 'COM_ALFA_TOOLS_BACKFILL_DONE',
-                ));
-                ContentLanguageAddedNotice::afterBackfill();
-
-                return;
-            }
-
-            // Map the global cursor onto (table, local offset).
-            $cursor = $offset;
-
-            foreach ($plan as $entry) {
-                if ($cursor >= $entry['total']) {
-                    $cursor -= $entry['total'];
-
-                    continue;
-                }
-
-                $step = min(self::BACKFILL_CHUNK, $entry['total'] - $cursor);
-                $result = MultilingualHelper::backfillEmptyTranslations(
-                    tableName:         $entry['table'],
-                    primaryColumnName: $entry['definition']['pk'],
-                    fields:            $entry['definition']['fields'],
-                    aliasFields:       $entry['definition']['aliasFields'],
-                    aliasUniqueScope:  $entry['definition']['aliasScope'],
-                    offset:            $cursor,
-                    limit:             $step,
-                    defaultOnly:       $entry['definition']['defaultOnly'],
-                );
-
-                if (($result['written'] ?? 0) > 0) {
-                    $this->refreshAfterBackfill($entry['table'], $cursor, $step);
-                }
-
-                $next = $offset + $step;
-
-                if ($next < $total) {
-                    $event->setNextOffset($next);
-                } else {
-                    $event->setMessage(Text::_('COM_ALFA_TOOLS_BACKFILL_DONE'));
-                    ContentLanguageAddedNotice::afterBackfill();
-                }
-
-                return;
-            }
-
-            // Every table boundary consumed the cursor: the catalogue shrank mid-run.
-            $event->setMessage(Text::_('COM_ALFA_TOOLS_BACKFILL_DONE'));
-            ContentLanguageAddedNotice::afterBackfill();
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+            return;
         }
+
+        $offset = $event->getOffset();
+        $event->setTotal($total);
+
+        if ($offset >= $total) {
+            // Reaching here with offset STRICTLY past the total means tables shrank
+            // while the run was walking: rows shifted under the cursor and some
+            // were not examined. Finish honestly: this run is over, and the message
+            // says a re-run is owed instead of reporting untruthful completeness.
+            $event->setMessage(Text::_(
+                $offset > $total ? 'COM_ALFA_TOOLS_BACKFILL_RERUN' : 'COM_ALFA_TOOLS_BACKFILL_DONE',
+            ));
+            ContentLanguageAddedNotice::afterBackfill();
+
+            return;
+        }
+
+        // Map the global cursor onto (table, local offset).
+        $cursor = $offset;
+
+        foreach ($plan as $entry) {
+            if ($cursor >= $entry['total']) {
+                $cursor -= $entry['total'];
+
+                continue;
+            }
+
+            $step = min(self::BACKFILL_CHUNK, $entry['total'] - $cursor);
+            $result = MultilingualHelper::backfillEmptyTranslations(
+                tableName:         $entry['table'],
+                primaryColumnName: $entry['definition']['pk'],
+                fields:            $entry['definition']['fields'],
+                aliasFields:       $entry['definition']['aliasFields'],
+                aliasUniqueScope:  $entry['definition']['aliasScope'],
+                offset:            $cursor,
+                limit:             $step,
+                defaultOnly:       $entry['definition']['defaultOnly'],
+            );
+
+            if (($result['written'] ?? 0) > 0) {
+                $this->refreshAfterBackfill($entry['table'], $cursor, $step);
+            }
+
+            $next = $offset + $step;
+
+            if ($next < $total) {
+                $event->setNextOffset($next);
+            } else {
+                $event->setMessage(Text::_('COM_ALFA_TOOLS_BACKFILL_DONE'));
+                ContentLanguageAddedNotice::afterBackfill();
+            }
+
+            return;
+        }
+
+        // Every table boundary consumed the cursor: the catalogue shrank mid-run.
+        $event->setMessage(Text::_('COM_ALFA_TOOLS_BACKFILL_DONE'));
+        ContentLanguageAddedNotice::afterBackfill();
     }
 
     /**
@@ -1363,23 +1329,17 @@ final class CoreToolProvider
      */
     private function reseedTours(ExecuteToolActionEvent $event): void
     {
-        try {
-            $result = \Alfa\Component\Alfa\Administrator\Setup\TourSeeder::seedAll(force: true);
+        $result = \Alfa\Component\Alfa\Administrator\Setup\TourSeeder::seedAll(force: true);
 
-            if ($result['errors'] !== []) {
-                $event->setError(implode('; ', $result['errors']));
-
-                return;
-            }
-
-            $event->setMessage(Text::sprintf(
-                'COM_ALFA_TOOLS_TOURS_RESEED_DONE',
-                \count($result['seeded']),
-                \count($result['removed']),
-            ));
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+        if ($result['errors'] !== []) {
+            throw new RuntimeException(implode('; ', $result['errors']));
         }
+
+        $event->setMessage(Text::sprintf(
+            'COM_ALFA_TOOLS_TOURS_RESEED_DONE',
+            \count($result['seeded']),
+            \count($result['removed']),
+        ));
     }
 
     /**
@@ -1392,13 +1352,9 @@ final class CoreToolProvider
      */
     private function exportTours(ExecuteToolActionEvent $event): void
     {
-        try {
-            $written = \Alfa\Component\Alfa\Administrator\Setup\TourSeeder::exportAll();
+        $written = \Alfa\Component\Alfa\Administrator\Setup\TourSeeder::exportAll();
 
-            $event->setMessage(Text::sprintf('COM_ALFA_TOOLS_TOURS_EXPORT_DONE', \count($written), implode(', ', $written)));
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
-        }
+        $event->setMessage(Text::sprintf('COM_ALFA_TOOLS_TOURS_EXPORT_DONE', \count($written), implode(', ', $written)));
     }
 
     /**
@@ -1412,17 +1368,13 @@ final class CoreToolProvider
      */
     private function syncUsers(ExecuteToolActionEvent $event): void
     {
-        try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
+        $db = Factory::getContainer()->get('DatabaseDriver');
 
-            $users = SyncHelper::bulkSyncUsers($db);
-            $gone = SyncHelper::removeGoneUsergroups($db);
-            $groups = SyncHelper::bulkSyncUsergroups($db);
+        $users = SyncHelper::bulkSyncUsers($db);
+        $gone = SyncHelper::removeGoneUsergroups($db);
+        $groups = SyncHelper::bulkSyncUsergroups($db);
 
-            $event->setMessage(Text::sprintf('COM_ALFA_SYNC_USERS_DONE', $users, $groups, $gone));
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
-        }
+        $event->setMessage(Text::sprintf('COM_ALFA_SYNC_USERS_DONE', $users, $groups, $gone));
     }
 
     /**
@@ -1477,7 +1429,13 @@ final class CoreToolProvider
                 return Text::sprintf('COM_ALFA_SEARCH_REBUILD_DONE', $job['done'], $scope === [] ? Text::_('COM_ALFA_SEARCH_REBUILD_CORE_ONLY') : implode(', ', $scope));
             });
         } catch (Throwable $e) {
-            $event->setError(Text::sprintf('COM_ALFA_SEARCH_REBUILD_FAILED', ErrorText::of($e)));
+            Log::add(entry: 'The search index could not be rebuilt: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR, category: 'com_alfa.search');
+
+            throw new FailedException(
+                sentence: Text::sprintf('COM_ALFA_SEARCH_REBUILD_FAILED', Text::_('COM_ALFA_LOG_SAYS_WHY')),
+                previous: $e,
+                markup: Text::sprintf('COM_ALFA_SEARCH_REBUILD_FAILED', ErrorText::of($e)),
+            );
         }
     }
 
@@ -1492,25 +1450,21 @@ final class CoreToolProvider
      */
     private function buildWordIndex(ExecuteToolActionEvent $event): void
     {
-        try {
-            if ($event->isPlanning()) {
-                $joined = self::activeJob(scope: WordIndexJob::NAME) !== null;
-                WordIndex::rebuild();
-                WordIndexJob::enqueue();
-                $event->setTotal(max(1, WordIndex::progress()['items']));
-                self::followJob(event: $event, scope: WordIndexJob::NAME, joined: $joined);
+        if ($event->isPlanning()) {
+            $joined = self::activeJob(scope: WordIndexJob::NAME) !== null;
+            WordIndex::rebuild();
+            WordIndexJob::enqueue();
+            $event->setTotal(max(1, WordIndex::progress()['items']));
+            self::followJob(event: $event, scope: WordIndexJob::NAME, joined: $joined);
 
-                return;
-            }
-
-            $this->stepJob(event: $event, scope: WordIndexJob::NAME, done: static function (array $job): string {
-                $progress = WordIndex::progress();
-
-                return Text::sprintf('COM_ALFA_TOOLS_SEARCH_WORDS_DONE', $progress['current'], $progress['items']);
-            });
-        } catch (Throwable $e) {
-            $event->setError(ErrorText::of($e));
+            return;
         }
+
+        $this->stepJob(event: $event, scope: WordIndexJob::NAME, done: static function (array $job): string {
+            $progress = WordIndex::progress();
+
+            return Text::sprintf('COM_ALFA_TOOLS_SEARCH_WORDS_DONE', $progress['current'], $progress['items']);
+        });
     }
 
     /**

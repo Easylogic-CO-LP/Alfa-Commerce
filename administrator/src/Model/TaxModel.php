@@ -24,7 +24,6 @@ use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
 use RuntimeException;
@@ -457,12 +456,7 @@ class TaxModel extends AlfaAdminModel
 
         // Permission first: the scope walk below reads every affected item, work a user who
         // may not delete taxes must not trigger.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            // The same refusal as AlfaAdminModel::delete(): a message the controller shows, and
-            // nothing reported as deleted.
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

@@ -84,9 +84,8 @@ class CurrencyModel extends AlfaAdminModel
      * their payment currency), order payments / shipments, product prices and
      * places, since those rows freeze or depend on the currency and would break
      * without it. Transient (cart) and rebuildable (price index) references are not
-     * guarded. In-use ids are dropped from the batch with a message; the rest delete. When every id asked for is in
-     * use, the refusal is the model's DeleteRefusedException: the back office prints the sentence, and the REST
-     * delete answers 409 with it instead of 204 for a currency that is still there.
+     * guarded. The default currency and the last published one are kept too. What is kept is dropped from the batch
+     * with a message and the rest delete; with nothing left the delete is refused ({@see self::alfaKeepsOut()}).
      *
      * @param array $pks The ids to delete.
      *
@@ -99,16 +98,13 @@ class CurrencyModel extends AlfaAdminModel
 
         // Permission first: the guards below read the store and name protected or in-use
         // currencies, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            // The same refusal as AlfaAdminModel::delete(): a message the controller shows, and
-            // nothing reported as deleted.
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
-        if (!$this->guardProtectedCurrencies($pks)) {
+        ['keep' => $pks, 'refusals' => $refusals] = $this->protectedCurrencies($pks);
+
+        if (!$this->alfaKeepsOut(left: $pks, refusals: $refusals, delete: true)) {
             return false;
         }
 
@@ -124,14 +120,10 @@ class CurrencyModel extends AlfaAdminModel
             $refusal = Text::sprintf('COM_ALFA_CURRENCY_IN_USE_CANNOT_DELETE', $this->currencyNames(ids: $blocked));
             $pks = array_values(array_diff($pks, $blocked));
 
-            if (!$pks) {
-                $this->setError(new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal));
-
+            // Those that are free go, and the ones in use are named.
+            if (!$this->alfaKeepsOut(left: $pks, refusals: [$refusal], delete: true)) {
                 return false;
             }
-
-            // Some of them are free: those go, and the ones in use are named.
-            Factory::getApplication()->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $deleted = $pks;
@@ -158,7 +150,7 @@ class CurrencyModel extends AlfaAdminModel
      * repository does not stamp it, because this is maintenance and not the
      * shopper's activity.
      *
-     * The default currency itself can never be in $ids: guardProtectedCurrencies()
+     * The default currency itself can never be in $ids: protectedCurrencies()
      * refuses to delete it.
      *
      * @param int[] $ids The currency ids that were deleted.
@@ -219,13 +211,12 @@ class CurrencyModel extends AlfaAdminModel
             if (!AlfaHelper::can(section: $this->alfaEntity, action: 'edit.state', user: $this->getCurrentUser())) {
                 Log::add(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), Log::WARNING, 'jerror');
 
-                // Nothing changed: an empty list keeps the controller from reporting a count.
-                $pks = [];
-
                 return false;
             }
 
-            if (!$this->guardProtectedCurrencies($pks)) {
+            ['keep' => $pks, 'refusals' => $refusals] = $this->protectedCurrencies($pks);
+
+            if (!$this->alfaKeepsOut(left: $pks, refusals: $refusals)) {
                 return false;
             }
         }
@@ -234,35 +225,23 @@ class CurrencyModel extends AlfaAdminModel
     }
 
     /**
-     * Drop protected ids from a take-out-of-service batch, with a message per rule:
-     * the DEFAULT currency (component Options) is never removable, and the batch may
-     * not take the LAST published currency out of service. Filters $pks in place;
-     * false when nothing survives (the caller refuses the whole operation).
+     * The store's default currency and the last published one are never deleted, and never moved to the trash either.
      *
-     * @param array &$pks The candidate ids, already normalised to ints.
+     * @param int $id The currency.
      *
-     * @return bool Whether any ids remain to operate on.
-     *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    protected function guardProtectedCurrencies(array &$pks): bool
+    public function keptForGood(int $id): ?DeleteRefusedException
     {
-        if (!$pks) {
-            return false;
-        }
+        $refusals = $this->protectedCurrencies([$id])['refusals'];
 
-        ['keep' => $pks, 'refusals' => $refusals] = $this->protectedCurrencies($pks);
-
-        foreach ($refusals as $refusal) {
-            Factory::getApplication()->enqueueMessage(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), 'error');
-        }
-
-        return $pks !== [];
+        return $refusals === [] ? null : DeleteRefusedException::of(sentence: implode(' ', $refusals));
     }
 
     /**
-     * The rules of {@see self::guardProtectedCurrencies()}, read once for the list's batch and for the edit form's save:
-     * which ids of a take-out-of-service request may go, and the sentence of each rule that keeps one standing.
+     * What may leave service, for the list's change, its delete and the edit form's save: the store's default currency
+     * (component Options) and the last published one may not. The ids that may go, and the sentence of each rule that
+     * keeps one standing.
      *
      * @param list<int> $pks The candidate ids, already normalised to ints.
      *

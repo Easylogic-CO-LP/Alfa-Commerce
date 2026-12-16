@@ -3,8 +3,8 @@
 /**
  * AN ORDER THAT IS EVIDENCE IS NEVER DELETED: IT CAN ONLY BE CANCELLED.
  *
- * One decision (OrderEvidence) answers every reason of an order at once, for the model's delete (the list, the edit
- * screen) and the REST API: before any plugin is asked, and again under the order's lock.
+ * One decision (OrderEvidence) answers every reason of an order at once, for the model's delete (the orders
+ * list) and the REST API: before any plugin is asked, and again under the order's lock.
  *
  * THE RUN. The disputes kit's (tests/disputes/DisputeKit.php): the suite is whole on tables of its own (harness
  * IsolatedRun), the orders, the product, its stock and every request's writes rows of the run, dropped with it; the
@@ -15,8 +15,8 @@
  *         captured authorization; a payment refunded in full; a refund not settled; a payment from the customer's
  *         credit, and credit the order holds with no payment saying so; a dispute won, lost (with its chargeback) and
  *         not decided; an unpaid order whose parcel was shipped, delivered or returned; a parcel of a status core does
- *         not write, or of none; a document, a voided one too. The sentence names the order and its records and says to
- *         cancel. Nothing is written: every table of the run reads the same before and after both.
+ *         not write, or of none; a document, a voided one too. The sentence names the order and its records and says
+ *         that it can be cancelled. Nothing is written: every table of the run reads the same before and after both.
  *   [OE2] ★ deleted from the trash as before, its rows gone and its stock back as it was, reserved and deducted: an
  *         order with no payment, with a payment pending, failed or cancelled, with an authorization given back, with a
  *         refund that failed, with a parcel not sent, held or cancelled. Over REST: 204.
@@ -168,7 +168,7 @@ $ask = static function (string $path) use ($api): array {
 };
 
 $rule = 'An order with a document, a payment that was completed or is authorized, a refund that was completed or is still open, a chargeback, a dispute or a shipment that left the shop is kept on record, also when a status was changed later.';
-$kept = static fn (int $order, string $records): string => 'This order cannot be deleted. Order #' . $order . ' has ' . $records . '. ' . $rule . ' Cancel the order instead.';
+$kept = static fn (int $order, string $records): string => 'This order cannot be deleted. Order #' . $order . ' has ' . $records . '. ' . $rule . ' It can be cancelled, not deleted.';
 
 /** The stock of the kit's product: on hand, reserved and for sale. */
 $stock = static fn (): array => [
@@ -314,7 +314,7 @@ $k->check('[OE3] ★ a selection with one paid order: none is deleted, the sente
     $refused, $untouched, $delete([$one, $two]), [$exists($one), $exists($paid), $exists($two)],
 ], [
     [false, 'None of the selected orders were deleted. Order #' . $paid . ' has payment #' . $payment . ' (Completed). ' . $rule
-        . ' Cancel these orders instead; the other selected orders can be deleted on their own.'],
+        . ' It can be cancelled, not deleted. The other selected orders can be deleted on their own.'],
     [], [true, ''], [false, true, false],
 ]);
 
@@ -684,7 +684,7 @@ $free = $order($taking);
 /** The refusal of a selection that holds these paid orders, and what it says of the ones it does not name. */
 $selection = static fn (array $orders, string $more): string => 'None of the selected orders were deleted. '
     . implode(' ', array_map(static fn (int $o): string => "Order #{$o} has payment #{$paid[$o]} (Completed).", $orders)) . $more . ' ' . $rule
-    . ' Cancel these orders instead; the other selected orders can be deleted on their own.';
+    . ' It can be cancelled, not deleted. The other selected orders can be deleted on their own.';
 $orders = array_keys($paid);
 $ten = \array_slice($orders, 0, 10);
 $k->check('[OE11] ★ twelve paid orders and a free one: ten are named, then how many more and how many in all; nothing is deleted', [$delete([$free, ...$orders]), $exists($free)], [

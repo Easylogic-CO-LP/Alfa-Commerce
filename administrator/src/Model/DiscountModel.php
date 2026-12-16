@@ -557,12 +557,7 @@ class DiscountModel extends AlfaAdminModel
 
         // Permission first: the scope walk below reads every affected item, work a user who
         // may not delete discounts must not trigger.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            // The same refusal as AlfaAdminModel::delete(): a message the controller shows, and
-            // nothing reported as deleted.
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

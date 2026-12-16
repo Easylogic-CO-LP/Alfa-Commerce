@@ -15,9 +15,6 @@ use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReferenceTakenException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
@@ -122,8 +119,8 @@ class OrdersController extends ApiController
 
     /**
      * The tasks of an order and what each asks: the tasks every Alfa resource maps (view, create, edit, delete), and
-     * the Orders list's Trash and Restore (RunsListStatus, POST v1/alfa/orders/state), which ask Change State alone, as
-     * the list's buttons do, and the list's Check-in, which asks Edit.
+     * the Orders list's Move to trash and Restore from the trash (RunsListStatus, POST v1/alfa/orders/state), which ask
+     * Change State alone, as the list's buttons do, and the list's Unlock, which asks Edit.
      *
      * @return array<string, list<string>>
      *
@@ -138,9 +135,19 @@ class OrdersController extends ApiController
             'edit' => ['edit'],
             'delete' => ['delete'],
             'changeState' => ['edit.state'],
-            // The list's Check-in (RunsListCheckin): the Orders list's Check-in button shows to Edit.
+            // The list's Unlock (RunsListCheckin): the Orders list's button shows to Edit.
             'checkin' => ['edit'],
         ];
+    }
+
+    /**
+     * The Orders list's messages speak of orders.
+     *
+     * @since  3.0.0
+     */
+    protected function listTextPrefix(): string
+    {
+        return 'COM_ALFA_ORDERS';
     }
 
     /**
@@ -302,9 +309,9 @@ class OrdersController extends ApiController
         }
 
         // The resource publishes state, the order row's trash flag, which the order's screen does not write: the Orders
-        // list's Trash and Restore change it, over REST their route.
+        // list's Move to trash and Restore from the trash change it, over REST their route.
         if (array_key_exists('state', $rawBody) || array_key_exists('state', $bodyData)) {
-            throw new Save('state cannot be changed via PATCH; use POST v1/alfa/orders/state with {"cid": [<order id>], "state": -2} to move the order to the trash, or 1 to take it out, as the Orders list\'s Trash and Restore do. Nothing was saved.', 422);
+            throw new Save('state cannot be changed via PATCH; use POST v1/alfa/orders/state with {"cid": [<order id>], "state": -2} to move the order to the trash, or 1 to take it out, as the Orders list\'s Move to trash and Restore from the trash do. Nothing was saved.', 422);
         }
 
         $this->refuseUnshapedDetails();
@@ -559,11 +566,12 @@ class OrdersController extends ApiController
 
     /**
      * Delete an order, unless it is evidence: a document, a payment that was completed or is authorized, a
-     * refund, a dispute or a parcel that left keeps it for good ({@see OrderEvidence}), and the answer is 409 with the
-     * sentence that names them and says to cancel instead.
+     * refund, a dispute or a parcel that left keeps it for good
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence}), and the answer is 409 with the
+     * sentence that names them and says that it can be cancelled, whether the order is in the trash or not: putting it
+     * there would not make it deletable. An order that names no currency is kept the same way.
      *
-     * Asked here first, so it is the answer whether the order is in the trash or not: putting it there would not make
-     * it deletable. The model asks again, under the order's lock, and is the real guard; its refusal, like that of an
+     * The model asks both again, under the order's lock, and is the real guard; its refusal, like that of an
      * order whose payment or shipping plugin of record cannot be asked, is a DeleteRefusedException, which the guards
      * answer 409 with its sentence. An id that names no order answers 404.
      *
@@ -579,22 +587,15 @@ class OrdersController extends ApiController
 
         if ($orderId > 0) {
             $this->refuseMissingOrder(orderId: $orderId);
-            $evidence = OrderEvidence::refusal(orderIds: [$orderId]);
-
-            if ($evidence !== null) {
-                throw new Save(message: $evidence->plain, code: 409);
-            }
-
-            $this->refuseOrderWithoutCurrency(orderId: $orderId);
         }
 
         $this->guardedDelete($id);
     }
 
     /**
-     * An order is deleted from the trash only, as the administrator's Orders list deletes it (Empty trash): a DELETE of
-     * an order that is not in the trash answers 409; the list's Trash, POST v1/alfa/orders/state with state -2, moves it
-     * there first.
+     * An order is deleted from the trash only, as the administrator's Orders list deletes it (Delete Permanently): a
+     * DELETE of an order that is not in the trash answers 409; the list's Move to trash, POST v1/alfa/orders/state
+     * with state -2, moves it there first.
      *
      * @since  3.0.0
      */
@@ -626,31 +627,6 @@ class OrdersController extends ApiController
 
         if ($found === 0) {
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
-        }
-    }
-
-    /**
-     * Answer 409 with the refusal's sentence when the order names no currency.
-     *
-     * The model refuses the delete too, and is the real guard. Raised here as
-     * a sentence of the model's error surfaces through the delete as a 500. An
-     * id that names no order is not this refusal's to answer.
-     *
-     * @param int $orderId The order id.
-     *
-     *
-     * @throws OrderCurrencyException When the order exists and names no currency.
-     *
-     * @since  2.0.0
-     */
-    private function refuseOrderWithoutCurrency(int $orderId): void
-    {
-        try {
-            OrderCurrency::of(orderId: $orderId);
-        } catch (OrderCurrencyException $e) {
-            if ($e->orderExists()) {
-                throw $e;
-            }
         }
     }
 

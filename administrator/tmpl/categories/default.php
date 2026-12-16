@@ -12,6 +12,7 @@
     use Joomla\CMS\HTML\HTMLHelper;
 
     use Alfa\Component\Alfa\Administrator\Button\FeaturedButton;
+    use Alfa\Component\Alfa\Administrator\Button\RowLock;
     use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
     use Joomla\CMS\Factory;
     use Joomla\CMS\Router\Route;
@@ -157,7 +158,7 @@
 
                             <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'categories.', AlfaHelper::canCheckin(section: 'categories', holder: (int) $item->checked_out, user: $user)); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'categories', user: $user); ?>
                                 <?php endif; ?>
                                 <?php // The depth prefix stays OUTSIDE the marker: inline-edit.js
                                       // replaces the marker's text after a save. The row is a flex

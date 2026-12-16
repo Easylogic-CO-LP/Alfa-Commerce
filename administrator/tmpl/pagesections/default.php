@@ -10,6 +10,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
@@ -121,7 +122,7 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                             </td>
                             <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'pagesections.', AlfaHelper::canCheckin(section: 'pagesections', holder: (int) $item->checked_out, user: $user)); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'pagesections', user: $user); ?>
                                 <?php endif; ?>
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=pagesection.edit&id=' . (int) $item->id); ?>"

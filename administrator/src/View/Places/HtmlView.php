@@ -24,6 +24,8 @@ use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PlaceNamesJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Factory;
@@ -156,21 +158,18 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('places.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('places.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'places.trash');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('places.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'places.checkin');
             }
         }
 
         // Emptying the trash is a delete: it needs the delete permission alone, not edit.state.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            $toolbar->delete('places.delete')
-            ->text('JTOOLBAR_EMPTY_TRASH')
-            ->message('JGLOBAL_CONFIRM_DELETE')
-            ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'places.delete', asks: 'COM_ALFA_DELETE_ASKS_PLACES', says: 'COM_ALFA_DELETE_SAYS_PLACES');
         }
 
         // Options opens com_config, which itself requires core.admin.

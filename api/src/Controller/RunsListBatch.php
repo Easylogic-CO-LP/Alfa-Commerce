@@ -11,10 +11,12 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiListActions;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
@@ -94,7 +96,8 @@ trait RunsListBatch
 
         // The messages the commands say are the batch's answer; the ones queued before are not.
         $told = \count($this->app->getMessageQueue());
-        $done = $model->batch($commands, $ids, $contexts);
+        $what = 'The batch of ' . $this->contentType . ' #' . StaffWords::few($ids, ', #') . ' was not done over REST';
+        $done = $this->attempt(work: static fn (): bool => (bool) $model->batch($commands, $ids, $contexts), what: $what);
         $messages = $this->listMessages(told: $told);
 
         if (!$done) {
@@ -102,6 +105,12 @@ trait RunsListBatch
 
             if ($error instanceof BatchRefusedException) {
                 return $this->refuse(refusals: $error->refusals);
+            }
+
+            $failure = self::failureOf(error: $error);
+
+            if ($failure !== null) {
+                throw $this->failed(failure: $failure, what: $what, sentence: Text::_('COM_ALFA_API_NOT_FINISHED'));
             }
 
             // The model's error, else the refusal it queued as its list shows one.
@@ -187,14 +196,14 @@ trait RunsListBatch
     /**
      * The sentence a list's model refused an action with, in plain words; $otherwise when it gave none.
      *
-     * @param mixed $error The model's error (a sentence or a throwable).
+     * @param mixed $error The model's error (a sentence or a refusal thrown as one; never a failure).
      * @param string $otherwise The sentence when the model gave none.
      *
      * @since  3.0.0
      */
     protected static function listRefusal(mixed $error, string $otherwise): string
     {
-        $sentence = self::plain(text: $error instanceof Throwable ? $error->getMessage() : (string) $error);
+        $sentence = $error instanceof Throwable ? RefusedException::textOf($error) : self::plain(text: (string) $error);
 
         return $sentence !== '' ? $sentence : $otherwise;
     }

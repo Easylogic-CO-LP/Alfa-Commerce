@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Model\TasksModel;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginAction;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
@@ -302,9 +303,7 @@ class HtmlView extends BaseHtmlView
 
         $this->addRunButton($toolbar);
 
-        $toolbar->delete('tasks.delete')
-            ->message('COM_ALFA_TASKS_DELETE_CONFIRM')
-            ->listCheck(true);
+        DeleteButton::add(toolbar: $toolbar, task: 'tasks.delete', asks: 'COM_ALFA_DELETE_ASKS_ENTRIES', says: 'COM_ALFA_TASKS_DELETE_CONFIRM');
 
         // The outgoing notifications, listed on their own screen; its way back is this page.
         $toolbar->link(Text::_('COM_ALFA_OUTBOUND_CARD_TITLE'), 'index.php?option=com_alfa&view=outbound&return=' . rawurlencode(AlfaHelper::returnPage()))

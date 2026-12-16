@@ -17,6 +17,8 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\CurrenciesModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -110,21 +112,18 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('currencies.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('currencies.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'currencies.trash');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('currencies.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'currencies.checkin');
             }
         }
 
         // Emptying the trash is a delete: it needs the delete permission alone, not edit.state.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            $toolbar->delete('currencies.delete')
-            ->text('JTOOLBAR_EMPTY_TRASH')
-            ->message('JGLOBAL_CONFIRM_DELETE')
-            ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'currencies.delete', asks: 'COM_ALFA_DELETE_ASKS_CURRENCIES', says: 'COM_ALFA_DELETE_SAYS_CURRENCIES');
         }
 
         // Options opens com_config, which itself requires core.admin.

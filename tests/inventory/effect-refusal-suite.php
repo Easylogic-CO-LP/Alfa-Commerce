@@ -344,6 +344,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -4598,6 +4599,20 @@ try {
         false,
     ]);
 
+    // The refused order by itself: nothing is left to restore.
+    $alone = [$waiting['order_id']];
+    $restored = $model->publish(pks: $alone, value: 1);
+    $error = $model->getError(null, false);
+
+    $check(label: '[E22] the refused order restored by itself: the refusal is the model\'s error, said nowhere else, its sentence plain for the REST API and escaped once for the page', got: [
+        $restored, $stateOf(orderId: $waiting['order_id']), $app->getMessageQueue(clear: true),
+        $error instanceof RefusedException ? [$error->refusal->status, $error->refusal->sentence, $error->getMessage()] : $error,
+    ], want: [false, -2, [], [
+        409,
+        Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED', $waiting['order_id'], $sentence),
+        htmlspecialchars(Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED', $waiting['order_id'], $sentence), ENT_QUOTES, 'UTF-8'),
+    ]]);
+
     // Once the variant tracks stock again the same order comes back.
     $fx->setManageStock(itemId: $product['item'], combinationId: $variant, value: 1);
     $app->getMessageQueue(clear: true);
@@ -4737,10 +4752,11 @@ try {
                 $closed,
             ]),
         'restore from trash' => $inOrder(code: $code['publish'], needles: [
-            'functionpublish(&$pks,$value=1){$pks=(array)$pks;if((int)$value!==-2){',
+            'functionpublish(&$pks,$value=1){$pks=(array)$pks;$refusals=[];if((int)$value!==-2){',
             'if(!$table->load(keys:(int)$pk)||!$this->canEditState(record:$table)){continue;}',
-            '$refusal=InventoryBridge::untrashRefusal(orderId:(int)$pk);if($refusal===null){continue;}unset($pks[$index]);',
-            "Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED',(int)\$pk,htmlspecialchars(string:\$refusal,flags:ENT_QUOTES,encoding:'UTF-8'),),",
+            '$refusal=InventoryBridge::untrashRefusal(orderId:(int)$pk);if($refusal!==null){unset($pks[$index]);$refusals[]=',
+            "Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED',(int)\$pk,\$refusal);",
+            'if($refusals!==[]&&!$this->alfaKeepsOut(left:$pks,refusals:$refusals)){returnfalse;}',
             'returnparent::publish(pks:$pks,value:$value);',
         ]) && !str_contains(haystack: $code['genericPublish'], needle: 'InventoryBridge')
             && $inOrder(code: $code['untrashRefusal'], needles: [

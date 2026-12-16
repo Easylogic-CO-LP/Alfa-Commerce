@@ -15,6 +15,7 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
@@ -155,7 +156,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 
                             <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'formfields.', AlfaHelper::canCheckin(section: 'formfields', holder: (int) $item->checked_out, user: $user)); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'formfields', user: $user); ?>
                                 <?php endif; ?>
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=formfield.edit&id='.(int) $item->id); ?>">
@@ -263,7 +264,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                 <?php echo $this->filterForm->renderControlFields(); ?>
 
                 <template id="joomla-dialog-batch"><?php echo $this->loadTemplate('batch_body'); ?></template>
-                <template id="joomla-dialog-delete"><?php echo $this->loadTemplate('delete_body'); ?></template>
             </div>
         </div>
     </div>

@@ -19,7 +19,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
-use RuntimeException;
 
 /**
  * The Formfields controller
@@ -185,7 +184,7 @@ class FormfieldsController extends ApiController
      * @return static
      *
      * @throws ResourceNotFound When the field does not exist (404).
-     * @throws Save When another user has the field open (409).
+     * @throws Save When it could not be set (500), logged.
      *
      * @since  3.0.0
      */
@@ -221,12 +220,11 @@ class FormfieldsController extends ApiController
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
         }
 
-        try {
-            $applied = $model->setVisibility(id: $id, section: $section, level: $level);
-        } catch (RuntimeException $e) {
-            // The field and the section were judged above: the one refusal left is another user's open form.
-            throw new Save(self::plain(text: $e->getMessage()) . ' Nothing was changed.', 409, $e);
-        }
+        $applied = $this->attempt(
+            work: static fn () => $model->setVisibility(id: $id, section: $section, level: $level),
+            what: 'Form field #' . $id . ': its visibility could not be set over REST',
+            failed: 'COM_ALFA_FORMFIELD_VISIBILITY_FAILED',
+        );
 
         $this->displayItem($id);
         $document = $this->app->getDocument();

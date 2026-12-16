@@ -16,6 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 
@@ -165,7 +166,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 
 							<td class="has-context">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'shipments.', AlfaHelper::canCheckin(section: 'shipments', holder: (int) $item->checked_out, user: $user)); ?>
+									<?php echo RowLock::icon(index: $i, row: $item, list: 'shipments', user: $user); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=shipment.edit&id='.(int) $item->id); ?>">

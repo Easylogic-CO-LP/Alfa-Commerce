@@ -11,19 +11,22 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiListActions;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
+use Joomla\CMS\MVC\Controller\Exception\Save;
 
 /**
  * A list's Change status over the REST API, the one of every resource whose list has one (ApiListActions): the states
- * its buttons set (Publish 1, Unpublish 0, Archive 2, Trash -2, as each list offers them: a webhook's Enable and Pause
- * are 1 and 0, an order's Trash and Restore -2 and 1) and, where the list has them, Feature and Unfeature. Each runs the
- * model the list's buttons run through the method they call, AdminModel::publish() for a state and the model's
- * featured() for the flag, with the permission they ask, Change State alone ({@see HasApiGuards::taskActions()}).
+ * its buttons set (Publish 1, Unpublish 0, Archive 2, Move to trash -2, as each list offers them: a webhook's Enable
+ * and Pause are 1 and 0, an order's Move to trash and Restore from the trash -2 and 1) and, where the list has them,
+ * Feature and Unfeature. Each runs the model the list's buttons run through the method they call, AdminModel::publish()
+ * for a state and the model's featured() for the flag, with the permission they ask, Change State alone
+ * ({@see HasApiGuards::taskActions()}).
  *
  * POST v1/alfa/<resource>/state takes {"cid": [12, 14], "state": 0}, POST v1/alfa/<resource>/featured takes
  * {"cid": [12, 14], "featured": 1}: the records ticked, as the list posts them, by id. A value the list does not set, an
@@ -47,7 +50,7 @@ trait RunsListStatus
     private const STATE_WORDS = [1 => 'published', 0 => 'unpublished', 2 => 'archived', -2 => 'trashed'];
 
     /**
-     * Give the records the state, as the list's Publish, Unpublish, Archive and Trash do.
+     * Give the records the state, as the list's Publish, Unpublish, Archive and Move to trash do.
      *
      * @return static
      *
@@ -78,8 +81,12 @@ trait RunsListStatus
         $column = $model->getTable()->getColumnAlias('published');
         $before = $model->listValues(ids: $ids, column: $column);
         $told = \count($this->app->getMessageQueue());
-        $pks = $ids;
-        $done = $model->publish($pks, $state);
+        $done = $this->attempt(
+            work: static function () use ($model, $ids, $state): bool {
+                return (bool) $model->publish($ids, $state);
+            },
+            what: $this->listWork(name: 'state', ids: $ids),
+        );
 
         return $this->answerListChange(model: $model, name: 'state', value: $state, done: $done, ids: $ids, before: $before, after: $model->listValues(ids: $ids, column: $column), told: $told, warnings: $warnings);
     }
@@ -113,7 +120,10 @@ trait RunsListStatus
 
         $before = $model->listValues(ids: $ids, column: 'featured');
         $told = \count($this->app->getMessageQueue());
-        $done = $model->featured($ids, $value);
+        $done = $this->attempt(
+            work: static fn (): bool => (bool) $model->featured($ids, $value),
+            what: $this->listWork(name: 'featured', ids: $ids),
+        );
 
         return $this->answerListChange(model: $model, name: 'featured', value: $value, done: $done, ids: $ids, before: $before, after: $model->listValues(ids: $ids, column: 'featured'), told: $told, warnings: $warnings);
     }
@@ -178,9 +188,23 @@ trait RunsListStatus
     }
 
     /**
+     * What a change of a list's records did not do, as the log says it when the change failed.
+     *
+     * @param string $name The value's name: state or featured.
+     * @param list<int> $ids The records.
+     *
+     * @since  3.0.0
+     */
+    private function listWork(string $name, array $ids): string
+    {
+        return 'The ' . $name . ' of ' . $this->contentType . ' #' . StaffWords::few($ids, ', #') . ' was not changed over REST';
+    }
+
+    /**
      * Answer a list's change: 409 with the model's sentence when it refused the change whole, or when every record it
-     * names was left as it was; otherwise 200 with meta.<name>: the records, the value, the ones changed now, the ones
-     * kept as they were and what the model said.
+     * names was left as it was, and that no reason was given when there is none; 500 when the model's error is a
+     * failure ({@see self::failureOf()}); otherwise 200 with meta.<name>: the records, the value, the ones changed now,
+     * the ones kept as they were and what the model said.
      *
      * @param AlfaAdminModel $model The list's model.
      * @param string $name The value's name: state or featured.
@@ -214,14 +238,26 @@ trait RunsListStatus
         }
 
         if (!$done || \count($kept) === \count($ids)) {
-            $said = implode(' ', array_column($messages, 'title'));
-
             $error = $model->getError(null, false);
+            $failure = self::failureOf(error: $error);
+
+            if ($failure !== null) {
+                throw $this->failed(failure: $failure, what: $this->listWork(name: $name, ids: $ids), sentence: Text::_('COM_ALFA_API_NOT_FINISHED'));
+            }
 
             // A model's own refusal (one that waits for a confirmation says how to send it) is answered as it is.
-            return $this->refuse(refusals: [$error instanceof RefusedException
-                ? $error->refusal
-                : new Refusal(code: 'refused', sentence: self::listRefusal(error: $error, otherwise: $said !== '' ? $said : 'Nothing was changed.'), status: Refusal::CONFLICT)]);
+            if ($error instanceof RefusedException) {
+                return $this->refuse(refusals: [$error->refusal]);
+            }
+
+            $sentence = self::listRefusal(error: $error, otherwise: implode(' ', array_column($messages, 'title')));
+
+            // A plugin that says no and nothing else.
+            if ($sentence === '') {
+                throw new Save(Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON'), Refusal::CONFLICT);
+            }
+
+            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: $sentence, status: Refusal::CONFLICT)]);
         }
 
         $document = $this->app->getDocument();

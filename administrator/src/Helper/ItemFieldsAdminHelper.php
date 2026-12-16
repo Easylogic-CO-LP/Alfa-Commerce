@@ -2661,12 +2661,11 @@ class ItemFieldsAdminHelper
         return [
             'allowed' => array_values(array_diff($ids, $held)),
             'refused' => true,
-            // The popup keeps the line breaks of what it shows: the layout's line breaks between its tags go.
-            'html' => trim((string) preg_replace('/>[ \t]*\R\s*</', '><', LayoutHelper::render('combinations.deleterefused', [
+            'html' => LayoutHelper::render('combinations.deleterefused', [
                 'product' => $refusals['product'],
                 'variants' => $refusals['variants'],
                 'labels' => $labels,
-            ], null, ['component' => 'com_alfa', 'client' => 1]))),
+            ], null, ['component' => 'com_alfa', 'client' => 1]),
         ];
     }
 

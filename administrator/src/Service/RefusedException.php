@@ -67,8 +67,28 @@ final class RefusedException extends RuntimeException
         return match (true) {
             $error instanceof self => $error->refusal->sentence,
             $error instanceof DeleteRefusedException => $error->plain,
+            $error instanceof FailedException => $error->sentence,
             $error instanceof Throwable => Refusal::fromMarkup(code: 'refused', markup: ErrorText::of($error))->sentence,
             default => Refusal::fromMarkup(code: 'refused', markup: \is_scalar($error) ? (string) $error : '')->sentence,
+        };
+    }
+
+    /**
+     * What a model's error says, for a page: a refusal as it was written for one, any other message with nothing of the
+     * database's or the server's own in it ({@see ErrorText}).
+     *
+     * @param mixed $error The model's error, as getError(null, false) gives it: a sentence, a failure, false for none.
+     *
+     * @return string The sentence; empty when the model gave none.
+     *
+     * @since  3.0.0
+     */
+    public static function markupOf(mixed $error): string
+    {
+        return match (true) {
+            $error instanceof self, $error instanceof DeleteRefusedException, $error instanceof FailedException => $error->getMessage(),
+            $error instanceof Throwable => ErrorText::of($error),
+            default => ErrorText::of(\is_scalar($error) ? (string) $error : ''),
         };
     }
 

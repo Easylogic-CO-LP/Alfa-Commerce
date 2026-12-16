@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Helper\PriceUnits;
 use Alfa\Component\Alfa\Site\Service\Pricing\ChargeableQuantity;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
@@ -24,7 +25,6 @@ use Alfa\Component\Alfa\Site\Service\Pricing\TaxChain;
 use DomainException;
 use InvalidArgumentException;
 use Joomla\CMS\Language\Text;
-use RuntimeException;
 
 /**
  * THE ORDER LINE'S MONEY, COMPUTED ONCE.
@@ -1189,15 +1189,14 @@ final class OrderLineMoney
      *
      * @return array<string, float|string|null>
      *
-     * @throws RuntimeException When the line may not be written; the message is the refusal, for the person
-     *                          writing the line.
+     * @throws RefusedException When the line may not be written (409); the sentence is for the person writing the line.
      *
      * @since  2.0.0
      */
     public function toColumns(): array
     {
         if ($this->refusal !== null) {
-            throw new RuntimeException($this->refusal);
+            throw RefusedException::conflict(code: 'refused', sentence: $this->refusal);
         }
 
         $unit = static fn (?string $text): ?string => $text === null ? null : StoredDecimal::of(ExactAmount::of($text));

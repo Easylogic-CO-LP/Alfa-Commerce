@@ -322,8 +322,8 @@ class MaintenanceController extends ApiController
      * v1/alfa/reset-defaults lists given back their defaults through Joomla's own Options save; the shop and its data
      * are kept. Answers how many Options and customer groups changed and the Options' keys, meta.message the page's
      * sentence; an audit record that could not be written is a warning, the settings reset all the same. Refused: no
-     * confirmation (422 at /confirm), the shop in maintenance (409); a save that failed is 500 with the page's
-     * sentence.
+     * confirmation (422 at /confirm), the shop in maintenance (409); a reset that failed is 500
+     * ({@see self::attempt()}).
      *
      * @return static
      *
@@ -340,24 +340,15 @@ class MaintenanceController extends ApiController
             return $this->refuse(refusals: [new Refusal(code: 'invalid', sentence: 'the reset of the settings GET v1/alfa/reset-defaults lists was not confirmed.', pointer: '/confirm', confirm: 'Send "confirm": true to reset them.')]);
         }
 
-        try {
-            $done = (new ResetToDefault())->apply(user: $this->app->getIdentity());
-        } catch (RuntimeException $e) {
-            if ($e->getCode() === 409 || $e->getCode() === 403) {
-                return $this->refuse(refusals: [new Refusal(code: $e->getCode() === 409 ? 'maintenance' : 'forbidden', sentence: $e->getMessage(), status: $e->getCode())]);
-            }
-
-            Log::add(entry: 'Reset to default failed: ' . ErrorText::of($e), priority: Log::ERROR, category: 'com_alfa');
-
-            throw new Save(Text::sprintf('COM_ALFA_RESET_FAILED', ErrorText::of($e)), 500, $e);
-        } catch (Throwable $e) {
-            Log::add(entry: 'Reset to default failed: ' . ErrorText::of($e), priority: Log::ERROR, category: 'com_alfa');
-
-            throw new Save(Text::sprintf('COM_ALFA_RESET_FAILED', ErrorText::of($e)), 500, $e);
-        }
+        // Joomla's save of the Options and the groups' price display are two writes: a failure may have come between.
+        $done = $this->attempt(
+            work: fn (): array => (new ResetToDefault())->apply(user: $this->app->getIdentity()),
+            what: 'Reset to default failed over REST',
+        );
 
         if ($done['audit'] !== null) {
-            $warnings[] = ['code' => 'audit_not_written', 'title' => Text::sprintf('COM_ALFA_RESET_AUDIT_FAILED', $done['audit']), 'pointer' => ''];
+            Log::add(entry: 'Reset to default over REST: the audit record could not be written: ' . $done['audit'], priority: Log::WARNING, category: 'com_alfa');
+            $warnings[] = ['code' => 'audit_not_written', 'title' => Text::_('COM_ALFA_API_RESET_AUDIT_FAILED'), 'pointer' => ''];
         }
 
         $this->contentType = 'resetdefaults';

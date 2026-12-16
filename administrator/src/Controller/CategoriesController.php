@@ -11,7 +11,9 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFeaturedTasks;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Joomla\CMS\MVC\Controller\AdminController;
 
 /**
@@ -21,7 +23,9 @@ use Joomla\CMS\MVC\Controller\AdminController;
  */
 class CategoriesController extends AdminController
 {
+    use AnswersListTasks;
     use HasFeaturedTasks;
+    use UnlocksRows;
 
     /**
      * Proxy for getModel.

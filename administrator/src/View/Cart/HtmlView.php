@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartActivity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSource;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -441,9 +442,7 @@ class HtmlView extends BaseHtmlView
         }
 
         if (!$isNew) {
-            $toolbar->delete('cart.removeLine')
-                ->text('JTOOLBAR_DELETE')
-                ->message('JGLOBAL_CONFIRM_DELETE');
+            DeleteButton::add(toolbar: $toolbar, task: 'cart.removeLine', asks: 'COM_ALFA_DELETE_ASKS_CART_ITEM', ofList: false);
         }
 
         CloseButton::add(toolbar: $toolbar, task: 'cart.cancelLine', isNew: $isNew);

@@ -19,7 +19,6 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaUrls;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
@@ -63,7 +62,7 @@ use Tobscure\JsonApi\Exception\InvalidParameterException;
  *      the stored translations of a required multilingual field it leaves out.
  *
  * Every controller answers as {@see AnswersFromServices} writes, and has the
- * one list's Batch ({@see RunsListBatch}), the one list's Check-in
+ * one list's Batch ({@see RunsListBatch}), the one list's Unlock
  * ({@see RunsListCheckin}) and the one list's Change status
  * ({@see RunsListStatus}), each routed only for a resource whose list has it.
  *
@@ -169,11 +168,11 @@ trait HasApiGuards
     }
 
     /**
-     * Whether a record of this resource is deleted from the trash only: true where the
-     * administrator's list moves a record to the trash before it deletes it, its Delete being the trashed view's Empty
-     * trash. A DELETE of a record in any other state then answers 409 and deletes nothing; the list's Trash, POST
-     * <resource>/state with state -2, moves it there first. Resources the administrator deletes without a trash step keep
-     * their one-call delete.
+     * Whether a record of this resource is deleted from the trash only: true where the administrator's list moves a
+     * record to the trash before it deletes it, its Delete being the trash's Delete Permanently. A DELETE of a record
+     * in any other state then answers 409 and deletes nothing; the list's Move to trash, POST <resource>/state with
+     * state -2, moves it there first. Resources the administrator deletes without a trash step keep their one-call
+     * delete.
      *
      * @since  2.2.1
      */
@@ -375,11 +374,11 @@ trait HasApiGuards
             // The list's Batch (RunsListBatch), routed only for a resource whose list has one: the list's Batch button
             // asks Edit.
             'batch' => ['edit'],
-            // The list's Check-in (RunsListCheckin), routed only for a resource whose list has one: the list's
-            // Check-in button shows to Edit.
+            // The list's Unlock (RunsListCheckin), routed only for a resource whose list has one: the list's button
+            // shows to Edit.
             'checkin' => ['edit'],
             // The list's Change status (RunsListStatus), routed only for a resource whose list has one: its Publish,
-            // Unpublish, Archive, Trash, Feature and Unfeature ask Change State alone.
+            // Unpublish, Archive, Move to trash, Feature and Unfeature ask Change State alone.
             'changeState' => ['edit.state'],
             'changeFeatured' => ['edit.state'],
         ];
@@ -746,20 +745,24 @@ trait HasApiGuards
      *
      * The resource's own delete permission was already required by {@see self::execute()} and is
      * required again by the model's canDelete(); core's check would add a Global Configuration
-     * right on top of both. Everything after that check is core's, except two answers: a
-     * record of a resource deleted from the trash only that is not in the trash answers 409
-     * ({@see self::deletesFromTrash()}), and a delete the model refused by its own rule
-     * (a category that still has children or is a product's default, an entity whose delete
-     * would widen a discount, tax or cart rule) answers 409 with the refusal's sentence as text.
-     * A delete the model reports done while it kept the record is answered with the record
-     * ({@see self::answerKept()}), never 204.
+     * right on top of both. Everything after that check is core's, except these answers:
+     *
+     * - A record its own rule keeps for good (an order that is evidence, the store's default currency, a system
+     *   checkout field) answers 409 with that rule's sentence, in the trash or out of it; any other record that is not
+     *   in the trash answers 409 that it goes there first ({@see self::refuseUntrashed()}).
+     * - A delete refused by the model's own rule or by a plugin answers 409 with the refusal's words as text (a
+     *   category that still has children, the default location, a plugin's objection), or that no reason was given.
+     * - A delete a failure stopped answers 500 in plain words, the reason in the log ({@see self::attempt()}).
+     * - A delete the model reports done while it kept the record is answered with the record
+     *   ({@see self::answerKept()}), never 204.
      *
      * @param int $id The primary key to delete item.
      *
      * @return void
      *
-     * @throws Save When the record is not in the trash, or the model refused the delete by its own rule; nothing was
-     *              deleted.
+     * @throws Save When the record is kept for good or not in the trash, or the model or a plugin refused the delete
+     *              (409); when the delete failed (500).
+     * @throws RefusedException When the model refused it with a status of its own.
      *
      * @since  2.0.0
      */
@@ -784,22 +787,31 @@ trait HasApiGuards
         // The ids the model reports deleted come back in $pks.
         $pks = [(int) $id];
         $told = \count($this->app->getMessageQueue());
+        $what = $this->contentType . ' #' . (int) $id . ' was not deleted over REST';
+        $deleted = $this->attempt(
+            work: static function () use ($model, &$pks): bool {
+                return (bool) $model->delete($pks);
+            },
+            what: $what,
+        );
 
-        if (!$model->delete($pks)) {
-            // Core's fallback handler would answer a bare 500 and hide the sentence.
-            $refusal = $model->getError(null, false);
+        if (!$deleted) {
+            $error = $model->getError(null, false);
+            $failure = self::failureOf(error: $error);
 
-            if ($refusal instanceof DeleteRefusedException) {
-                throw new Save($refusal->plain, 409);
+            if ($failure !== null) {
+                throw $this->failed(failure: $failure, what: $what, sentence: Text::_('COM_ALFA_API_NOT_FINISHED'));
             }
 
-            // A refusal of any other kind says its own status.
-            if ($refusal instanceof RefusedException) {
-                throw new RefusedException(refusal: $refusal->refusal);
+            // A refusal that says its own status.
+            if ($error instanceof RefusedException) {
+                throw new RefusedException(refusal: $error->refusal);
             }
 
-            if ($refusal !== false) {
-                throw new RuntimeException(RefusedException::textOf($refusal), 500);
+            $refusal = RefusedException::textOf($error);
+
+            if ($refusal !== '') {
+                throw new Save($refusal, 409);
             }
 
             // A refusal the model told only as its list shows one, a queued error message.
@@ -820,6 +832,11 @@ trait HasApiGuards
                     'message' => 'Resource not in state that can be deleted, must be trashed before it can be deleted',
                 ]);
                 $this->app->close();
+            }
+
+            // A plugin that says no and nothing else: the record is still there.
+            if (!$this->app->getSession()->get('http_status_code_404', false)) {
+                throw new Save(Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON'), 409);
             }
         }
 
@@ -881,8 +898,10 @@ trait HasApiGuards
 
     /**
      * Answer 409 when this resource is deleted from the trash only ({@see self::deletesFromTrash()}) and the record is
-     * not in the trash, before the model is asked: nothing is deleted, archived or checked. A record that does not
-     * exist is left to the delete, which answers 404.
+     * not in the trash, before the model is asked to delete: nothing is deleted or archived. A record the model keeps
+     * for good ({@see AlfaAdminModel::keptForGood()}) is answered with that first, whatever the resource: sent to the
+     * trash, it would be refused there. A record that does not exist is left to the delete, which answers 404, and one
+     * in the trash too, which asks the same rule.
      *
      * @param AdminModel $model The resource's model.
      * @param int $id The record.
@@ -907,6 +926,12 @@ trait HasApiGuards
 
         if ((int) $table->{$state} === AlfaComponent::CONDITION_TRASHED) {
             return;
+        }
+
+        $kept = $model instanceof AlfaAdminModel ? $model->keptForGood(id: $id) : null;
+
+        if ($kept !== null) {
+            throw new Save($kept->plain, 409);
         }
 
         throw new Save(

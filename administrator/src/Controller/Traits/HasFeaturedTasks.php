@@ -11,7 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller\Traits;
 
 \defined('_JEXEC') or die;
 
-use Joomla\CMS\Language\Text;
+use Alfa\Component\Alfa\Administrator\Model\AlfaAdminModel;
 
 /**
  * The Featured and Unfeatured tasks of a list whose records can be featured, as Joomla's lists of articles and contacts
@@ -20,7 +20,8 @@ use Joomla\CMS\Language\Text;
  * ({@see \Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait::featured()}) and asks the entity's edit.state
  * permission, as publishing does.
  *
- * Used by a list controller (an AdminController) whose getModel() answers the record model.
+ * Used beside {@see AnswersListTasks} by a list controller (an AdminController) whose getModel() answers the record
+ * model.
  *
  * @since  3.0.0
  */
@@ -49,38 +50,19 @@ trait HasFeaturedTasks
     }
 
     /**
-     * Write the flag on the selected records and say how many: a POST with the form token. A selection of no record
-     * says so; a refusal (no edit.state permission, a failed write) shows the model's reason, and nothing is written.
+     * Write the flag on the selected records and answer as the list's other tasks do: the number is of the records that
+     * took it, and a refusal (no edit.state permission) or a failed write says why.
      *
      * @param int $value 1 to feature, 0 to take off.
-     *
      *
      * @since  3.0.0
      */
     private function changeFeatured(int $value): void
     {
-        $this->checkToken();
-        $this->setRedirect(url: $this->getRedirectUrlToList());
-
-        $ids = array_values(array_filter(
-            array_map('intval', (array) $this->input->get(name: 'cid', default: [], filter: 'array')),
-            static fn (int $id): bool => $id > 0,
-        ));
-
-        if ($ids === []) {
-            $this->setMessage(text: Text::_('JGLOBAL_NO_ITEM_SELECTED'), type: 'warning');
-
-            return;
-        }
-
-        $model = $this->getModel();
-
-        if (!$model->featured(pks: $ids, value: $value)) {
-            $this->setMessage(text: (string) $model->getError(), type: 'error');
-
-            return;
-        }
-
-        $this->setMessage(text: Text::plural($this->text_prefix . ($value === 1 ? '_N_ITEMS_FEATURED' : '_N_ITEMS_UNFEATURED'), \count($ids)));
+        $this->answerTask(
+            run: static fn (AlfaAdminModel $model, array $ids): bool => method_exists($model, 'featured') && $model->featured($ids, $value),
+            done: static fn (AlfaAdminModel $model, array $ids): array => array_keys($model->listValues(ids: $ids, column: 'featured'), $value, true),
+            counted: $this->text_prefix . ($value === 1 ? '_N_ITEMS_FEATURED' : '_N_ITEMS_UNFEATURED'),
+        );
     }
 }

@@ -17,7 +17,6 @@ use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\CorrectionStrategies;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRenderer;
-use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\OrderDocumentIssue;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfLibraryMissingException;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
@@ -32,7 +31,6 @@ use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\ParameterType;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -151,7 +149,8 @@ class DocumentsController extends ApiController
      *
      * Gated on the edit.state permission ({@see self::taskActions()}), the same
      * one the administrator's void asks: it changes the document's status and
-     * nothing else.
+     * nothing else. A refusal answers 409 in its words; a failure is 500
+     * ({@see self::attemptDocument()}).
      *
      * @return static
      *
@@ -176,11 +175,10 @@ class DocumentsController extends ApiController
             throw RefusedException::invalid(code: 'invalid', sentence: 'reason must be 500 characters or fewer', pointer: '/reason');
         }
 
-        try {
-            DocumentIssuer::void($documentId, $reason, (int) $this->app->getIdentity()->id);
-        } catch (RuntimeException $e) {
-            throw new Save(DocumentWords::said($e), 409, $e);
-        }
+        $this->attemptDocument(
+            work: fn (): object => DocumentIssuer::void($documentId, $reason, (int) $this->app->getIdentity()->id),
+            what: 'Document #' . $documentId . ' was not voided over REST',
+        );
 
         return $this->displayItem($documentId);
     }
@@ -230,8 +228,9 @@ class DocumentsController extends ApiController
      * the customer's credit account goes there too, the account asked before it is numbered
      * (OrderDocumentIssue::accountTakesReplacement()), and it is paid in once the act is committed
      * (OrderDocumentIssue::payIn()). The replacement is issued only when its fingerprint is the preview's. A refusal
-     * answers 409 in the operator's words, nothing changed; an external issuer answers 409 too. Answers the
-     * replacement, with meta.credit_pay_in for a note paid in.
+     * answers 409 in the operator's words, nothing changed; an external issuer answers 409 too; a failure is 500 and
+     * sends the caller to the order's documents ({@see self::attemptDocument()}). Answers the replacement, with
+     * meta.credit_pay_in for a note paid in.
      *
      * @return static
      *
@@ -282,18 +281,17 @@ class DocumentsController extends ApiController
             return $this->refuse(refusals: $refusals);
         }
 
-        try {
-            $replacement = VoidAndReplace::execute(
+        $replacement = $this->attemptDocument(
+            work: fn (): object => VoidAndReplace::execute(
                 sourceId:        $documentId,
                 reason:          $reason,
                 fingerprint:     $body['fingerprint'],
                 user:            $this->app->getIdentity(),
                 buyer:           $buyer,
                 beforeNumbering: OrderDocumentIssue::accountTakesReplacement(...),
-            );
-        } catch (RuntimeException $e) {
-            throw new Save(DocumentWords::said($e), 409, $e);
-        }
+            ),
+            what: 'Document #' . $documentId . ' was not replaced over REST',
+        );
 
         $paidIn = ($replacement->credit_destination ?? null) === CustomerCreditLedger::CREDIT_NOTE_DESTINATION
             ? OrderDocumentIssue::payIn(document: $replacement)

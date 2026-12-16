@@ -17,6 +17,8 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\LabelsModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
 use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
@@ -110,21 +112,18 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('labels.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('labels.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'labels.trash');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('labels.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'labels.checkin');
             }
         }
 
         // Emptying the trash is a delete, whatever the user may do to states.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            $toolbar->delete('labels.delete')
-                ->text('JTOOLBAR_EMPTY_TRASH')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'labels.delete', asks: 'COM_ALFA_DELETE_ASKS_LABELS', says: 'COM_ALFA_DELETE_SAYS_LABELS');
         }
 
         // Options are com_config's screen, which asks core.admin itself.

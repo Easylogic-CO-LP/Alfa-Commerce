@@ -11,10 +11,15 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Joomla\CMS\MVC\Controller\AdminController;
 
 class FormfieldgroupsController extends AdminController
 {
+    use AnswersListTasks;
+    use UnlocksRows;
+
     /**
      * Get the model instance, defaulting to the singular Formfieldgroup model
      * with request data ignored.

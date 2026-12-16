@@ -55,6 +55,7 @@ const JSON_ENDPOINTS = [
     'Media::getSource',
     'Notifications::dismiss', 'Notifications::markRead',
     'Order::getOrderActions', 'Order::previewOrderItem', 'Order::searchProducts', 'Order::updateOrder',
+    'Orders::deleteCheck',
     'Pagesection::trial', 'Pagesection::variables',
     'Places::search',
     'Seo::getPreview',
@@ -137,7 +138,7 @@ if (isset($options['one'])) {
             return $this->memory;
         }
 
-        public function getIdentity()
+        public function getIdentity(): \Joomla\CMS\User\User
         {
             return new \Joomla\CMS\User\User();
         }
@@ -168,8 +169,12 @@ if (isset($options['one'])) {
     try {
         $controller = (new \Joomla\CMS\MVC\Factory\MVCFactory('Alfa\\Component\\Alfa'))->createController($controllerName, 'Administrator', ['option' => 'com_alfa'], $app, $input);
         $controller->execute($method);
+
         // A redirect the task set is followed as the dispatcher follows it (the application closes there).
-        $controller->redirect();
+        if ($controller instanceof \Joomla\CMS\MVC\Controller\BaseController) {
+            $controller->redirect();
+        }
+
         ($app::$report)('');
     } catch (\Throwable $e) {
         ($app::$report)($e::class . ': ' . $e->getMessage());

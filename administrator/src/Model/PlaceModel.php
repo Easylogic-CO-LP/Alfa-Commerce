@@ -347,10 +347,7 @@ class PlaceModel extends AlfaAdminModel
         // Permission first: the refusals below name rules and count a place's
         // orders and addresses, which a user who may not delete places must
         // neither trigger nor read.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -521,6 +518,29 @@ class PlaceModel extends AlfaAdminModel
         }
 
         return new DeleteRefusedException(implode(' ', $sentences), implode(' ', $plain));
+    }
+
+    /**
+     * A place that an order or a customer's address holds is never deleted: the record keeps the place it was saved
+     * with.
+     *
+     * @param int $id The place.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        $db = $this->alfaDriver();
+        $db->transactionStart(true);
+
+        try {
+            $holders = AddressPlaces::holdersOf(db: $db, placeIds: [$id]);
+        } finally {
+            // Only read here: what it locked is given back at once.
+            TransactionState::rollBackLevel(db: $db);
+        }
+
+        return $holders === [] ? null : $this->heldRefusal(db: $db, holders: $holders);
     }
 
     /**

@@ -74,6 +74,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -122,7 +123,9 @@ $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 
+/** @var int $pass */
 $pass = 0;
+/** @var int $fail */
 $fail = 0;
 
 function check(string $what, $got, $want): void
@@ -230,7 +233,7 @@ try {
             'done' => $done,
             'refused' => $error instanceof DeleteRefusedException,
             'scope' => $error instanceof ScopeDeleteRefusedException,
-            'plain' => $error instanceof DeleteRefusedException ? $error->plain : (\is_string($error) ? $error : ''),
+            'plain' => RefusedException::textOf($error),
             'html' => $error instanceof DeleteRefusedException ? $error->getMessage() : '',
         ];
     };

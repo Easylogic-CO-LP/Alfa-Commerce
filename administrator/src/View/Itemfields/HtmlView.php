@@ -19,6 +19,8 @@ use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemfieldsModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -129,17 +131,17 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('itemfields.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('itemfields.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'itemfields.trash');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('itemfields.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'itemfields.checkin');
             }
         }
 
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            ToolbarHelper::deleteList('COM_ALFA_ITEMFIELD_DELETE_CONFIRM', 'itemfields.delete', 'JTOOLBAR_EMPTY_TRASH');
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'itemfields.delete', asks: 'COM_ALFA_DELETE_ASKS_ITEMFIELDS', says: 'COM_ALFA_ITEMFIELD_DELETE_CONFIRM');
         }
 
         // Options are com_config's screen, which asks core.admin itself.

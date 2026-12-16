@@ -13,6 +13,8 @@ namespace Alfa\Component\Alfa\Administrator\Service\Pricing;
 
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Service\Pricing\UnsavedItem;
 use InvalidArgumentException;
 use Joomla\CMS\Language\Text;
@@ -31,14 +33,14 @@ use Throwable;
 final class PricePreview
 {
     /**
-     * The preview of a row, or the refusal the editor shows as such.
+     * The preview of a row, or what the editor shows in its place: the refusal, or the failure in its sentence.
      *
      * A product not saved yet ($itemId 0) is previewed as its form holds it ($form: its default category, categories,
      * manufacturers and discount rules switch), the preview the same product gives once saved with them; a saved
      * product with $form is previewed with those memberships, the rest of it as stored; without $form, as stored.
      * Without a category the form's product is answered with the reason (its with-tax price depends on the category's
      * taxes). Any other failure of the form's product's preview is answered with a fixed sentence, its exception logged
-     * (com_alfa.prices); a stored product's refusal is thrown.
+     * (com_alfa.prices); a stored product's is thrown.
      *
      * @param int $itemId The product; 0 for one not saved yet.
      * @param array{currency_id: int, country_id: int, usergroup_id: int, user_id: int, quantity_start: string, quantity_end: string} $row The row's dimensions.
@@ -48,14 +50,15 @@ final class PricePreview
      * @param string|null $variantRules The variant's discount rules switch as its Studio holds it ('' as the product, '1',
      *                                  '0'); null for the one it stores.
      *
-     * @return array|RuntimeException The preview, or the refusal to answer.
+     * @return array|RefusedException|FailedException The preview, the refusal, or the form's product's failure in its
+     *                                                sentence.
      *
-     * @throws RuntimeException When a stored product's preview is refused.
+     * @throws RuntimeException When a stored product's preview fails.
      * @throws InvalidArgumentException When the combination is not the product's, or the variant's choice is none of the three.
      *
      * @since  3.0.0
      */
-    public static function answer(int $itemId, array $row, ?array $form, int $combinationId = 0, ?string $variantRules = null): array|RuntimeException
+    public static function answer(int $itemId, array $row, ?array $form, int $combinationId = 0, ?string $variantRules = null): array|RefusedException|FailedException
     {
         $unsaved = $itemId > 0 && $form === null ? null : UnsavedItem::fromForm(
             defaultCategory: $form['id_category_default'] ?? '',
@@ -67,13 +70,13 @@ final class PricePreview
 
         if ($unsaved !== null && !$unsaved->hasCategory()) {
             // The form's product with no category yet: the one refusal the editor shows as such.
-            return new RuntimeException(Text::_('COM_ALFA_PRICES_FINAL_CATEGORY_FIRST'));
+            return RefusedException::invalid(code: 'refused', sentence: Text::_('COM_ALFA_PRICES_FINAL_CATEGORY_FIRST'));
         }
 
         try {
             return AlfapricesField::rowPreview(itemId: $itemId, row: $row, unsaved: $unsaved, combinationId: $combinationId, variantRules: $variantRules);
         } catch (RuntimeException $e) {
-            // A stored item's refusal stays the request's error; the form's product's is answered, and the editor shuts
+            // A stored item's failure stays the request's error; the form's product's is answered, and the editor shuts
             // its with-tax box.
             if ($unsaved === null) {
                 throw $e;
@@ -91,7 +94,7 @@ final class PricePreview
                 // The answer below holds whether or not the log can be written.
             }
 
-            return new RuntimeException(Text::_('COM_ALFA_PRICES_PREVIEW_FAILED'));
+            return new FailedException(Text::_('COM_ALFA_PRICES_PREVIEW_FAILED'), $e);
         }
     }
 }

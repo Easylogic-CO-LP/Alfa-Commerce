@@ -426,43 +426,18 @@ class ShipmentModel extends AlfaAdminModel implements KeepsProductMethodLists
     {
         // Permission first: the guards below read order counts and linked payment method names
         // and put them in their messages, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
         $pks = array_map('intval', (array) $pks);
         $db = $this->getDatabase();
 
-        // GUARD: orders and shipment rows. The mirror of PaymentModel's guard:
-        // this side had none at all, so a shipment method could be deleted out
-        // from under every order that used it. The row is the only place the
-        // plugin element lives; the orders freeze the NAME, which cannot boot
-        // a plugin.
-        foreach ($pks as $pk) {
-            $orders = (int) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__alfa_orders'))
-                    ->where($db->quoteName('id_shipment_method') . ' = ' . $pk),
-            )->loadResult();
-
-            $shipments = (int) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__alfa_order_shipments'))
-                    ->where($db->quoteName('id_shipment_method') . ' = ' . $pk),
-            )->loadResult();
-
-            if ($orders > 0 || $shipments > 0) {
-                // A model error, not a queued message: the back office prints it, and the REST delete answers
-                // 409 with the sentence instead of 204 for a method that is still there.
-                $this->setError(new DeleteRefusedException(Text::sprintf('COM_ALFA_SHIPMENT_DELETE_HAS_ORDERS', $pk, $orders, $shipments)));
-
-                return false;
-            }
+        // GUARD: orders and shipment rows, as a payment method's. The row is
+        // the only place the plugin element lives; the orders freeze the NAME,
+        // which cannot boot a plugin.
+        if (!$this->noOrderNames(pks: $pks)) {
+            return false;
         }
 
         // GUARD: payment methods offered only with this shipping method.
@@ -491,7 +466,7 @@ class ShipmentModel extends AlfaAdminModel implements KeepsProductMethodLists
                 // The method names are the shop's own text: escaped for the back office, which prints messages
                 // as HTML, and kept as written for the REST answer.
                 $refusal = Text::sprintf('COM_ALFA_SHIPMENT_DELETE_HAS_PAYMENTS', $pk, implode(', ', $names));
-                $this->setError(new DeleteRefusedException(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'), $refusal));
+                $this->setError(DeleteRefusedException::of(sentence: $refusal));
 
                 return false;
             }

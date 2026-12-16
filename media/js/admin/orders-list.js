@@ -145,7 +145,7 @@
     //  #alfa-app holds stable chrome as well as volatile data. Replacing
     //  it destroys the nodes Joomla bound listeners to at page load,
     //  most damagingly the boxchecked input, which every list-selection
-    //  <joomla-toolbar-button> (Trash, Restore, Check-in, Empty Trash,
+    //  <joomla-toolbar-button> (Move to trash, Restore, Unlock,
     //  the status dropdown) caches in connectedCallback and never re-reads.
     //  The toolbar sits outside #alfa-app, so it is never reconnected and
     //  those buttons freeze: worst case still enabled over an empty cid[].

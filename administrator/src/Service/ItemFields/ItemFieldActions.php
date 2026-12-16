@@ -17,12 +17,13 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseInterface;
-use RuntimeException;
 
 /**
  * An item field plugin's actions on a product (the configurator's save, and the like): who may run one, the actions a
@@ -121,8 +122,9 @@ final class ItemFieldActions
      *
      * @return ExecuteFieldActionEvent The event, its answer in it (toResponseArray()).
      *
-     * @throws RuntimeException When the request is not a POST for an action that changes state (405), or the field's
-     *                          plugin is not there or does not take actions; the handler's exception is the action's.
+     * @throws RefusedException When the request is not a POST for an action that changes state (405), or the field's
+     *                          plugin is not there or does not take actions (409); the handler's exception is the
+     *                          action's failure.
      *
      * @since  3.0.0
      */
@@ -133,7 +135,7 @@ final class ItemFieldActions
         $itemId = (int) ($data['item_id'] ?? 0);
 
         if (!$isPost && ActionRegistry::actionMutates(offered: self::offered(field: $field, scope: $scope, scopeId: $scopeId, itemId: $itemId), actionId: $action)) {
-            throw new RuntimeException(Text::_('COM_ALFA_PANEL_TASK_POST_ONLY'), 405);
+            throw new RefusedException(new Refusal(code: 'post_only', sentence: Text::_('COM_ALFA_PANEL_TASK_POST_ONLY'), status: 405));
         }
 
         // The field's own plugin, through the plugin helper (targeted): unavailable or without the hook, the action is
@@ -147,7 +149,7 @@ final class ItemFieldActions
         }
 
         if ($plugin === null || !$plugins->declares($plugin, 'onExecuteFieldAction')) {
-            throw new RuntimeException("Item-field plugin \"{$field->type}\" not found or outdated.");
+            throw RefusedException::conflict(code: 'refused', sentence: "Item-field plugin \"{$field->type}\" not found or outdated.");
         }
 
         $event = new ExecuteFieldActionEvent('onExecuteFieldAction', [

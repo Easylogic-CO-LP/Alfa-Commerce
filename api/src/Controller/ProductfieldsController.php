@@ -11,7 +11,7 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\ExecuteFieldActionEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldActions;
@@ -25,7 +25,6 @@ use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\DatabaseInterface;
-use RuntimeException;
 
 /**
  * A product's item fields over the REST API, as the product screen acts on them, through the code its buttons call:
@@ -131,11 +130,11 @@ class ProductfieldsController extends ApiController
 
         $text = \is_array($rule) && $rule !== [] ? (string) json_encode($rule, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '';
 
-        try {
-            $saved = ItemFieldsAdminHelper::saveVisibility(itemId: $itemId, fieldId: $fieldId, rule: $text);
-        } catch (RuntimeException $e) {
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), pointer: '/rule')]);
-        }
+        $saved = $this->attempt(
+            work: static fn (): array => ItemFieldsAdminHelper::saveVisibility(itemId: $itemId, fieldId: $fieldId, rule: $text),
+            what: 'Item #' . $itemId . ': the visibility rule of field #' . $fieldId . ' was not saved over REST',
+            failed: 'COM_ALFA_FORMFIELD_VISIBILITY_FAILED',
+        );
 
         if (!$saved['saved']) {
             return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: 'The rule was not saved: the product and the field must both be saved ones.', status: Refusal::CONFLICT)]);
@@ -186,8 +185,9 @@ class ProductfieldsController extends ApiController
     /**
      * Run one action of the field's plugin on a row of the product, as the screen's field action button runs it:
      * the body is the action's data, {"scope": "item", "scope_id": 12, ...the plugin's own keys}, the product the
-     * route's. Answered 200 with meta.action (message, refresh, payload, the plugin's answer), or 422 with the plugin's
-     * sentence when the plugin refuses it.
+     * route's. Answered 200 with meta.action (message, refresh, payload, the plugin's answer), 422 with the plugin's
+     * sentence when the plugin refuses it, 409 when the field's plugin is not there to run it; a plugin that fails
+     * while it runs is 500 ({@see self::attempt()}).
      *
      * @return static
      *
@@ -214,11 +214,10 @@ class ProductfieldsController extends ApiController
         $action = (string) $this->input->post->get('actionId', '', 'raw');
         $field = ItemFieldActions::field(fieldId: $fieldId) ?? throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
 
-        try {
-            $event = ItemFieldActions::run(field: $field, action: $action, data: $data, isPost: true);
-        } catch (RuntimeException $e) {
-            return $this->refuse(refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), status: $e->getCode() >= 400 && $e->getCode() < 500 ? $e->getCode() : Refusal::CONFLICT)]);
-        }
+        $event = $this->attempt(
+            work: static fn (): ExecuteFieldActionEvent => ItemFieldActions::run(field: $field, action: $action, data: $data, isPost: true),
+            what: 'Item #' . $itemId . ': the action ' . $action . ' of field #' . $fieldId . ' failed over REST',
+        );
 
         $answer = $event->toResponseArray();
 

@@ -470,8 +470,8 @@ try {
         $warning = htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 2), ENT_QUOTES, 'UTF-8');
         $asked = $setState([$a], 0);
         $check('[IS9] ★ unpublishing the only method of two products waits for a confirmation: nothing is changed', [$asked['done'], $stateOf($a)], [false, 1]);
-        $check('[IS9] ★ the operator is warned before, with how many products, and the model says why', [$toldOf($asked['told'], $warning), $asked['error']],
-            [true, Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 2)]);
+        $check('[IS9] ★ the operator is warned before, with how many products, once: the message with the button is all that is said', [$toldOf($asked['told'], $warning), \count($asked['told']), $asked['error']],
+            [true, 1, '']);
         $button = implode("\n", $asked['told']);
         $check('[IS9] ★ the warning carries the button that sends the same change again, confirmed, for the method chosen',
             [str_contains($button, 'name="task" value="shipments.unpublish"'), str_contains($button, 'name="confirm" value="1"'), str_contains($button, 'name="cid[]" value="' . $a . '"')],
@@ -506,8 +506,9 @@ try {
             [$oneOff['done'], $toldOf($oneOff['told'], htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 1), ENT_QUOTES, 'UTF-8'))], [true, false]);
         $setState([$f], 1);
         $bothAsked = $setState([$f, $g], 0);
-        $check('[IS9] ★ unpublishing the two together waits: they would leave the product with none', [$bothAsked['done'], $bothAsked['error'], $stateOf($f), $stateOf($g)],
-            [false, Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 1), 1, 1]);
+        $check('[IS9] ★ unpublishing the two together waits: they would leave the product with none', [
+            $bothAsked['done'], $toldOf($bothAsked['told'], htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 1), ENT_QUOTES, 'UTF-8')), $stateOf($f), $stateOf($g),
+        ], [false, true, 1, 1]);
         $bothOff = $setState([$f, $g], 0, true);
         $check('[IS9] ★ confirmed, both are unpublished', [$bothOff['done'], $stateOf($f), $stateOf($g)], [true, 0, 0]);
 
@@ -611,7 +612,7 @@ try {
             str_contains($confirms, "setState('delete.confirmed', RequestScalar::bool(\$this->input, 'force'))"),
         ], [[true, true], true]);
         $guards = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/HasApiGuards.php');
-        $check('[IS12] and a refused delete is answered 409 with the sentence', str_contains($guards, 'throw new Save($refusal->plain, 409);'), true);
+        $check('[IS12] and a refused delete is answered 409 with the sentence', preg_match('/\$refusal = RefusedException::textOf\(\$error\);\s+if \(\$refusal !== \'\'\) \{\s+throw new Save\(\$refusal, 409\);/', $guards), 1);
 
         // [IS13] the rule of the forms and of the writer.
         $check('[IS13] ★ "only these" with no method chosen is refused, with methods or as "all methods" it is not',

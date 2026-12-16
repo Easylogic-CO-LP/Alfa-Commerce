@@ -28,6 +28,7 @@ use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
@@ -829,16 +830,13 @@ class FormfieldModel extends AlfaAdminModel
     {
         // Permission first: the system-row and order-data checks below query the fields and
         // report on them, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
-        $pks = $this->withoutSystemRows(array_map('intval', (array) $pks));
+        $pks = array_map('intval', (array) $pks);
 
-        if ($pks === []) {
+        if (!$this->leavesSystemRowsOut(pks: $pks, delete: true)) {
             return false;
         }
 
@@ -915,19 +913,28 @@ class FormfieldModel extends AlfaAdminModel
                 throw $e;
             }
 
-            $reason = MysqlError::number($e) === 1205
-                ? Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT)
-                : ErrorText::of($e);
+            $says = static fn (string $reason): string => match (true) {
+                $removed => Text::sprintf('COM_ALFA_FORMFIELD_DELETE_NOT_COMMITTED', implode(', ', $removing), $reason),
+                $removing !== [] => Text::plural('COM_ALFA_FORMFIELD_DELETE_COLUMNS_FAILED', \count($removing), implode(', ', $removing), $reason),
+                default => Text::sprintf('COM_ALFA_FORMFIELD_DELETE_FAILED', $reason),
+            };
+            $busy = MysqlError::number($e) === 1205;
+            $reason = $busy ? Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT) : ErrorText::of($e);
 
-            if ($removed) {
-                $sentence = Text::sprintf('COM_ALFA_FORMFIELD_DELETE_NOT_COMMITTED', implode(', ', $removing), $reason);
-            } elseif ($removing !== []) {
-                $sentence = Text::plural('COM_ALFA_FORMFIELD_DELETE_COLUMNS_FAILED', \count($removing), implode(', ', $removing), $reason);
-            } else {
-                $sentence = Text::sprintf('COM_ALFA_FORMFIELD_DELETE_FAILED', $reason);
+            // The customers' details were in use: nothing was deleted, and the delete may be asked for again.
+            if ($busy && !$removed) {
+                return $this->refuseDelete(pks: $pks, sentence: $says($reason));
             }
 
-            return $this->refuseDelete(pks: $pks, sentence: $sentence);
+            Log::add('Checkout fields ' . implode(', ', array_keys($names)) . ' were not deleted: ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
+            $pks = [];
+            $this->setError(new FailedException(
+                sentence: $says(Text::_('COM_ALFA_LOG_SAYS_WHY')),
+                previous: $e,
+                markup: htmlspecialchars($says($reason), ENT_QUOTES, 'UTF-8'),
+            ));
+
+            return false;
         }
 
         $keptOfDeleted = array_values(array_intersect($kept, array_values(array_intersect_key($names, array_flip($pks)))));
@@ -956,7 +963,7 @@ class FormfieldModel extends AlfaAdminModel
     private function refuseDelete(array &$pks, string $sentence): bool
     {
         $pks = [];
-        $this->setError(new DeleteRefusedException(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8'), $sentence));
+        $this->setError(DeleteRefusedException::of(sentence: $sentence));
 
         return false;
     }
@@ -979,19 +986,14 @@ class FormfieldModel extends AlfaAdminModel
         // Refused the way AdminModel::publish() refuses.
         if (!AlfaHelper::can(section: $this->alfaEntity, action: 'edit.state', user: $this->getCurrentUser())) {
             Log::add(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), Log::WARNING, 'jerror');
-            $pks = [];
 
             return false;
         }
 
         $pks = array_map('intval', (array) $pks);
 
-        if ((int) $value !== 1) {
-            $pks = $this->withoutSystemRows($pks);
-
-            if ($pks === []) {
-                return false;
-            }
+        if ((int) $value !== 1 && !$this->leavesSystemRowsOut(pks: $pks)) {
+            return false;
         }
 
         return parent::publish($pks, $value);
@@ -1010,14 +1012,14 @@ class FormfieldModel extends AlfaAdminModel
      *
      * @return int The level actually stored.
      *
-     * @throws RuntimeException When the field, the section or the level is not one we know.
+     * @throws RefusedException When the section or the field is not one we know, or another user has the field open.
      *
      * @since  2.0.0
      */
     public function setVisibility(int $id, string $section, int $level): int
     {
         if (!\in_array($section, self::VISIBILITY_SECTIONS, true)) {
-            throw new RuntimeException(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
+            throw RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
         }
 
         $level = max(FieldsHelper::LEVEL_HIDDEN, min(FieldsHelper::LEVEL_REQUIRED, $level));
@@ -1025,12 +1027,12 @@ class FormfieldModel extends AlfaAdminModel
         $table = $this->getTable();
 
         if ($id <= 0 || !$table->load($id)) {
-            throw new RuntimeException(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
+            throw RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_FORMFIELD_VISIBILITY_INVALID'));
         }
 
         // Someone else is editing this row; their save would overwrite this.
         if (!empty($table->checked_out) && (int) $table->checked_out !== (int) $this->getCurrentUser()->id) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_CHECKIN_USER_MISMATCH'));
+            throw RefusedException::conflict(code: 'locked', sentence: Text::_('COM_ALFA_INLINE_LOCKED'));
         }
 
         if ((int) $table->is_system === 1) {
@@ -1088,33 +1090,63 @@ class FormfieldModel extends AlfaAdminModel
     }
 
     /**
-     * The given ids minus the SYSTEM rows, with a notice when any were dropped.
+     * Take the SYSTEM rows off a list's change, and say so.
      *
-     * @param int[] $pks The ids.
+     * @param list<int> $pks The ids; those of system rows are removed in place.
+     * @param bool $delete Whether the change is a delete.
      *
-     * @return int[]
+     * @return bool Whether fields are left to change.
      *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private function withoutSystemRows(array $pks): array
+    private function leavesSystemRowsOut(array &$pks, bool $delete = false): bool
     {
         if ($pks === []) {
-            return [];
+            return false;
         }
 
+        $locked = $this->systemRowsOf(pks: $pks);
+        $pks = array_values(array_diff($pks, $locked));
+
+        return $this->alfaKeepsOut(
+            left: $pks,
+            refusals: $locked === [] ? [] : [Text::_($pks === [] ? 'COM_ALFA_FORMFIELD_SYSTEM_KEPT' : 'COM_ALFA_FORMFIELD_SYSTEM_LOCKED')],
+            delete: $delete,
+        );
+    }
+
+    /**
+     * Which of the fields are SYSTEM rows, which are always published and neither trashed nor deleted.
+     *
+     * @param list<int> $pks The ids, at least one.
+     *
+     * @return list<int>
+     *
+     * @since  3.0.0
+     */
+    private function systemRowsOf(array $pks): array
+    {
         $db = $this->getDatabase();
-        $query = $db->getQuery(true)
-            ->select($db->quoteName('id'))
-            ->from($db->quoteName('#__alfa_form_fields'))
-            ->where($db->quoteName('is_system') . ' = 1')
-            ->whereIn($db->quoteName('id'), $pks);
-        $locked = array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
 
-        if ($locked !== []) {
-            Factory::getApplication()->enqueueMessage(Text::_('COM_ALFA_FORMFIELD_SYSTEM_LOCKED'), 'notice');
-        }
+        return array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__alfa_form_fields'))
+                ->where($db->quoteName('is_system') . ' = 1')
+                ->whereIn($db->quoteName('id'), $pks),
+        )->loadColumn() ?: []);
+    }
 
-        return array_values(array_diff($pks, $locked));
+    /**
+     * A SYSTEM row is never deleted, and never moved to the trash either.
+     *
+     * @param int $id The field.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        return $this->systemRowsOf(pks: [$id]) === [] ? null : DeleteRefusedException::of(sentence: Text::_('COM_ALFA_FORMFIELD_SYSTEM_KEPT'));
     }
 
     /**
