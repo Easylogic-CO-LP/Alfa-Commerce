@@ -125,7 +125,7 @@ final class ManufacturersProvider implements ProviderInterface
                 'id' => $id,
                 'name' => $name,
                 'link' => (string) ($toPage ? $row->details_link : $row->link),
-                'image' => (string) ($media->url ?? ''),
+                'image' => (string) ($media->thumbnail_url ?? ''),
                 // A logo always says whose it is: its own description, else the manufacturer's name.
                 'alt' => trim((string) ($media->alt ?? '')) ?: $name,
                 'count' => $productCounts === null ? null : (int) ($productCounts[$id] ?? 0),

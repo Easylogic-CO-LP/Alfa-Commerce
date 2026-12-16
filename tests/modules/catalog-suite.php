@@ -27,7 +27,8 @@
  *         read with the page, the others when opened; thirty chosen subjects are thirty tabs.
  *   [CT5] the three presentations draw for the three kinds: a grid of cards, a slider of cards, a list of rows; an
  *         image never has an empty description, also when the record has neither a description nor a name; a
- *         category's description is drawn as text, without its content plugins' tokens; a product's row draws under
+ *         category's description is drawn as text, without its content plugins' tokens; a manufacturer's logo is
+ *         its thumbnail, as on the shop's manufacturers page; a product's row draws under
  *         its name what a card draws by its title (the Title slot, its labels), from the product the listing read,
  *         with no read more.
  *   [CT6] the tree marks the visitor's category, opens its branch and no other, draws only the levels asked for,
@@ -346,7 +347,7 @@ namespace {
 
                     $rows[] = (object) [
                         'id' => $id, 'name' => $manufacturer['name'], 'link' => '/products?manufacturer=' . $id, 'details_link' => '/manufacturer/' . $id,
-                        'medias' => $manufacturer['logo'] ? [(object) ['url' => '/images/m' . $id . '.png', 'alt' => '']] : [],
+                        'medias' => $manufacturer['logo'] ? [(object) ['url' => '/images/m' . $id . '.png', 'thumbnail_url' => '/images/m' . $id . '-thumb.png', 'alt' => '']] : [],
                     ];
                 }
             }
@@ -1147,6 +1148,7 @@ namespace {
     $params = module_params(shown_as('grid', ['kind' => 'manufacturers', 'man_show' => 'logo']));
     $html = AlfaCatalogHelper::renderGroup($module, $params, AlfaCatalogHelper::getGroups($params, 42)[0]);
     is_true('[CT5] a logo alone is described by the manufacturer\'s name', str_contains($html, 'alt="Acme"'));
+    is_same('[CT5] ★ and is the logo\'s thumbnail, as on the shop\'s manufacturers page, never the file itself', [str_contains($html, 'src="/images/m1-thumb.png"'), str_contains($html, 'src="/images/m1.png"')], [true, false]);
     is_true('[CT5] and is the card\'s link, in the tab order', (bool) preg_match('/<a href="[^"]+">\s*<img[^>]*alt="Acme"/', $html));
     is_true('[CT5] a manufacturer without a logo shows its name', (bool) preg_match('/item-card-title">\s*<a[^>]*>Borealis</', $html));
     is_true('[CT5] a manufacturer without a name is named by its id', str_contains($html, 'alt="Manufacturer 4"'));
