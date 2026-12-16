@@ -11,10 +11,10 @@
  * one tab stop named by the article's title. The image carries its intrinsic
  * size where the media manager recorded it, and its frame keeps its ratio, so
  * nothing moves while it loads. The card names its place (`data-look`, in
- * $view['attributes']); how it looks there, on every screen and per breakpoint, is
+ * $view['attributes']); how it looks there, on every screen, is
  * in the rules the module writes for that place (CardLook::css). A part (the date,
  * the category, the author, the intro text, read more) is in the page when any
- * breakpoint shows it; those rules hide it elsewhere by its class.
+ * screen shows it; those rules hide it elsewhere by its class.
  *
  * @var object $article The article (a com_content ArticlesModel row)
  * @var array $view    Prepared card data (EasyArticlesHelper::cardData)

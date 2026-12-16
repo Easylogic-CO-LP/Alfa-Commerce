@@ -60,18 +60,6 @@ final class EasyArticlesHelper
     public const SOURCE_RECENTLY_READ = 'recently_read';
 
     /**
-     * @var int Screens up to this width are tablets: the second column count / slides-per-view applies.
-     * @since  1.0.0
-     */
-    public const TABLET = 1023;
-
-    /**
-     * @var int Screens up to this width are phones: the third column count / slides-per-view applies.
-     * @since  1.0.0
-     */
-    public const MOBILE = 767;
-
-    /**
      * @var string Session key of the visitor's recently read articles, shared by
      *             both article editions, so either reads what either recorded.
      * @since  1.0.0
@@ -102,15 +90,6 @@ final class EasyArticlesHelper
         'a.ordering DESC' => ['a.ordering', 'DESC'],
         'fp.ordering ASC' => ['fp.ordering', 'ASC'],
         'random' => ['', ''],
-    ];
-
-    /**
-     * @var array<int, array{key: string, max: int}> The module's two breakpoints, widest first: what a card setting may be set again for.
-     * @since  1.0.0
-     */
-    public const BREAKPOINTS = [
-        ['key' => 'tablet', 'max' => self::TABLET],
-        ['key' => 'mobile', 'max' => self::MOBILE],
     ];
 
     /**
@@ -666,11 +645,12 @@ final class EasyArticlesHelper
 
         $moduleId = (int) $module->id;
         $display = self::displayOptions($params);
-        // The tab: the module's settings, then its own - a grid or a slider, the slider's
-        // settings on every device, and its cards, named after their place.
-        $resolved = CardLook::resolve(levels: [$display['level'], $group['look'] ?? []], breakpoints: self::BREAKPOINTS);
+        // The tab: the module's settings, then its own, a grid or a slider, the slider's
+        // settings on every screen, and its cards, named after their place.
+        $screens = Screens::of($params);
+        $resolved = CardLook::resolve(levels: [$display['level'], $group['look'] ?? []], screens: $screens);
         $display['mode'] = $resolved['']['display'];
-        $display['bands'] = CardLook::bands($resolved, self::BREAKPOINTS);
+        $display['bands'] = CardLook::bands(resolved: $resolved, screens: $screens);
         $display['card'] = CardLook::shown($resolved) + ['place' => $moduleId . '-' . $group['key']];
 
         ob_start();
@@ -791,7 +771,7 @@ final class EasyArticlesHelper
     }
 
     /**
-     * The module's own settings (CardLook), for every screen and per breakpoint: how a
+     * The module's own settings (CardLook), on each of its screens: how a
      * tab shows its cards (a grid or a slider, its columns or cards per view, its gap)
      * and how the cards look. A tab lays its own over them.
      *
@@ -821,18 +801,19 @@ final class EasyArticlesHelper
     public static function lookCss(int $moduleId, Registry $params, array $groups): string
     {
         $level = self::displayOptions($params)['level'];
+        $screens = Screens::of($params);
         $places = [];
 
         foreach ($groups as $group) {
-            $places[$moduleId . '-' . $group['key']] = CardLook::resolve(levels: [$level, $group['look'] ?? []], breakpoints: self::BREAKPOINTS);
+            $places[$moduleId . '-' . $group['key']] = CardLook::resolve(levels: [$level, $group['look'] ?? []], screens: $screens);
         }
 
-        return CardLook::css(places: $places, breakpoints: self::BREAKPOINTS);
+        return CardLook::css(places: $places, screens: $screens);
     }
 
     /**
-     * The per-instance CSS of the grids: every tab's gap and columns on wide screens,
-     * then what changes at the module's two widths (per tab, since a tab may set its own).
+     * The per-instance CSS of the grids: every tab's gap and columns, then what changes on
+     * each of the module's other screens (per tab, since a tab may set its own).
      *
      * @param int $moduleId Module instance id.
      * @param Registry $params Module parameters.
@@ -845,42 +826,75 @@ final class EasyArticlesHelper
     public static function responsiveCss(int $moduleId, Registry $params, array $groups): string
     {
         $level = self::displayOptions($params)['level'];
+        $screens = Screens::of($params);
         $rules = [];
 
         foreach ($groups as $group) {
             // The child combinator: a panel of this module's own, never one of a module nested inside it.
             $selector = '.mod-easy-articles-' . $moduleId . ' > [data-panel="' . preg_replace('/[^A-Za-z0-9_-]/', '', (string) $group['key']) . '"]';
-            $before = [];
+            $resolved = CardLook::resolve(levels: [$level, $group['look'] ?? []], screens: $screens);
+            $declared = [];
 
-            foreach (CardLook::resolve(levels: [$level, $group['look'] ?? []], breakpoints: self::BREAKPOINTS) as $device => $there) {
+            foreach ($screens as $screen) {
+                $there = $resolved[$screen['key']];
                 $now = ['--mod-easy-articles-gap' => (int) $there['gap'] . 'px', '--mod-easy-articles-columns' => (string) (int) $there['columns']];
                 $rule = '';
 
-                foreach (array_diff_assoc($now, $before) as $property => $value) {
+                foreach (array_diff_assoc($now, $declared[$screen['parent']] ?? []) as $property => $value) {
                     $rule .= $property . ':' . $value . ';';
                 }
 
                 // Tabs that say the same share the rule.
                 if ($rule !== '') {
-                    $rules[$device][rtrim($rule, ';')][] = $selector;
+                    $rules[$screen['key']][rtrim($rule, ';')][] = $selector;
                 }
 
-                $before = $now;
+                $declared[$screen['key']] = $now;
             }
         }
 
         $out = '';
 
-        foreach (array_merge([['key' => '', 'max' => 0]], self::BREAKPOINTS) as $breakpoint) {
+        foreach ($screens as $screen) {
             $css = '';
 
-            foreach ($rules[$breakpoint['key']] ?? [] as $body => $selectors) {
+            foreach ($rules[$screen['key']] ?? [] as $body => $selectors) {
                 $css .= implode(',', $selectors) . '{' . $body . '}';
             }
 
-            if ($css !== '') {
-                $out .= (int) $breakpoint['max'] > 0 ? '@media (max-width:' . (int) $breakpoint['max'] . 'px){' . $css . '}' : $css;
-            }
+            $out .= Screens::onwards($screen, $css);
+        }
+
+        return $out;
+    }
+
+    /**
+     * The per-instance CSS of the sliders: the arrows and the dots are hidden on each screen a slider lists as going
+     * without them (the slider's layout). The same for every slider of the module, fetched yet or not, and for no
+     * other module's. A module with no other screens draws neither where they are not wanted.
+     *
+     * @param int $moduleId Module instance id.
+     * @param Registry $params Module parameters.
+     *
+     * @return string CSS.
+     *
+     * @since  3.0.0
+     */
+    public static function sliderCss(int $moduleId, Registry $params): string
+    {
+        $screens = Screens::of($params);
+
+        if (\count($screens) === 1 || !self::usesSlider($params)) {
+            return '';
+        }
+
+        // A slider is this module's by its cards: one of a module nested inside it has others.
+        $rule = '.mod-easy-articles-' . $moduleId . '[data-mod-easy-articles] .slider[data-no-%s~="%s"]:where(:has([data-look^="' . $moduleId . '-"])) > %s';
+        $out = '';
+
+        foreach ($screens as $screen) {
+            $name = $screen['key'] === '' ? 'desktop' : $screen['key'];
+            $out .= Screens::alone($screen, sprintf($rule, 'arrows', $name, '.arrow') . ',' . sprintf($rule, 'dots', $name, '.dots') . '{display:none}');
         }
 
         return $out;
@@ -900,7 +914,7 @@ final class EasyArticlesHelper
         $level = self::displayOptions($params)['level'];
 
         foreach (self::tabRows($params) as $row) {
-            if (CardLook::resolve(levels: [$level, $row['look']], breakpoints: [])['']['display'] === 'slider') {
+            if (CardLook::resolve(levels: [$level, $row['look']], screens: [Screens::ALL])['']['display'] === 'slider') {
                 return true;
             }
         }

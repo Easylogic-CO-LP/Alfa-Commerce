@@ -6,14 +6,15 @@
  *
  * The card settings editor (layouts/field/cardlook.php). A level is
  *
- *     { base: { setting: value... }, bp: { <breakpoint key>: { setting: value... } } }
+ *     { base: { setting: value... }, bp: { <screen key>: { setting: value... } } }
  *
  * holding only what is set. The device switch picks which of them the controls show
- * and edit: every screen (base) or one breakpoint. An empty control follows what is
- * above it (on a breakpoint the wider screens of this level, else the level above)
- * and says so in its placeholder. A setting that has no effect with the others as
- * they stand is hidden. The markup is all the layout's; this script only fills it,
- * toggles it and writes the level into the hidden input the form submits.
+ * and edit: every screen (base) or one screen of the module's list, as its rows stand
+ * in the form. An empty control follows what is above it (on one screen the ones it
+ * follows at this level, else the level above) and says so in its placeholder. A
+ * setting that has no effect with the others as they stand is hidden. The markup is
+ * all the layout's; this script only fills it, toggles it and writes the level into
+ * the hidden input the form submits.
  *
  * Everything is delegated on the document and an editor starts when it is first
  * touched or found, so rows added to a repeatable form need no start-up.
@@ -22,7 +23,18 @@
     'use strict';
 
     const ROOT = '[data-look-editor]';
+    const LIST = 'joomla-field-subform[name$="[screens]"]';
     const editors = new WeakMap();
+
+    /**
+     * The screens besides every screen, from the rows of the module's list in the form (Screens::of()): the smaller
+     * ones from the widest down, then the larger ones from the narrowest up, each with the key of the one it follows
+     * ('' is every screen). A row without a name or a width is not a screen yet.
+     */
+    let screens = [];
+
+    /** The keys of every row of the list, a screen yet or not; null in a form without the list. */
+    let rowKeys = null;
 
     const clampInt = (value, min, max) => {
         const n = parseInt(value, 10);
@@ -43,7 +55,7 @@
     }
 
     /**
-     * A level from anything stored: the shape above, a flat set from before breakpoints,
+     * A level from anything stored: the shape above, a flat set from before screens,
      * or nothing. `sides` names the settings that hold four numbers and their bounds: one
      * stored as a single number, from before they were four, is read as all four.
      */
@@ -116,15 +128,22 @@
         if (!editor) {
             const config = JSON.parse(root.dataset.config);
 
-            editor = { config, level: levelOf(root.querySelector('[data-look-store]').value, config.sides), device: '', breakpoints: config.breakpoints || [] };
+            editor = { config, level: levelOf(root.querySelector('[data-look-store]').value, config.sides), device: '' };
             editors.set(root, editor);
+            paintDevices(root);
             paint(root);
         }
 
         return editor;
     }
 
-    /** The settings being edited: every screen's, or the current breakpoint's. */
+    /** The screen being edited; undefined for every screen. */
+    const screenOf = (editor) => screens.find((screen) => screen.key === editor.device);
+
+    /** Whether a screen's row is still in the list: a removed one takes its settings with it. */
+    const listed = (key) => rowKeys === null || rowKeys.includes(key);
+
+    /** The settings being edited: every screen's, or the current screen's. */
     function current(editor, create) {
         if (editor.device === '') {
             return editor.level.base;
@@ -139,21 +158,21 @@
 
     /**
      * What a screen shows of a per-device setting (cards side by side) until it is set
-     * there (CardLook::deviceDefault()): the setting's default on screens wider than
-     * every breakpoint, two up to a tablet's width, one below 768px.
+     * there (CardLook::deviceDefault()): two on a smaller screen, one below 768px, the
+     * setting's default on every other.
      */
     function deviceDefault(editor, key) {
-        const bp = editor.breakpoints.find((entry) => entry.key === editor.device);
+        const screen = screenOf(editor);
         const base = parseInt(editor.config.defaults[key], 10);
 
-        if (!bp) {
+        if (!screen || screen.side !== 'smaller') {
             return base;
         }
 
-        return bp.max >= 768 ? Math.min(2, base) : 1;
+        return screen.width >= 768 ? Math.min(2, base) : 1;
     }
 
-    /** What an empty box says: the wider screens' value, a per-device default on the module's level, else the level's hint. */
+    /** What an empty box says: the value it follows, a per-device default on the module's level, else the level's hint. */
     function hintOf(editor, key, above, fallback) {
         if (above !== undefined) {
             return String(above);
@@ -169,25 +188,26 @@
         return match ? [match[1], match[2]] : ['', ''];
     };
 
-    /** What this level already says for a setting on the screens wider than the current device. */
-    function wider(editor, key) {
-        if (editor.device === '' || editor.config.perDevice.indexOf(key) !== -1) {
+    /** What this level already says for a setting on the screens the current one follows. */
+    function followed(editor, key) {
+        let screen = screenOf(editor);
+
+        if (!screen || (screen.side === 'smaller' && editor.config.perDevice.indexOf(key) !== -1)) {
             return undefined;
         }
 
-        let value = editor.level.base[key];
+        while (screen) {
+            const { parent } = screen;
+            const there = parent === '' ? editor.level.base : (editor.level.bp[parent] || {});
 
-        for (const bp of editor.breakpoints) {
-            if (bp.key === editor.device) {
-                break;
+            if (there[key] !== undefined) {
+                return there[key];
             }
 
-            if (editor.level.bp[bp.key] && editor.level.bp[bp.key][key] !== undefined) {
-                value = editor.level.bp[bp.key][key];
-            }
+            screen = screens.find((entry) => entry.key === parent);
         }
 
-        return value;
+        return undefined;
     }
 
     /** A setting's value as far as this level knows it; the module's own level knows the default too. */
@@ -198,7 +218,7 @@
             return own;
         }
 
-        const above = wider(editor, key);
+        const above = followed(editor, key);
 
         if (above !== undefined) {
             return above;
@@ -234,7 +254,7 @@
         const out = { base: editor.level.base, bp: {} };
 
         Object.keys(editor.level.bp).forEach((key) => {
-            if (written(editor.level.bp[key]).length) {
+            if (listed(key) && written(editor.level.bp[key]).length) {
                 out.bp[key] = editor.level.bp[key];
             }
         });
@@ -287,7 +307,7 @@
 
             row.hidden = !applies(editor, key);
 
-            // The page is built with these: a breakpoint cannot change them.
+            // The page is built with these: no other screen can change them.
             row.querySelectorAll('select, input').forEach((control) => {
                 if (control.dataset.lookTitle === undefined) {
                     control.dataset.lookTitle = control.title;
@@ -322,16 +342,19 @@
         const total = root.querySelector('[data-look-total]');
 
         if (total) {
-            const count = written(editor.level.base).length + Object.keys(editor.level.bp).reduce((sum, key) => sum + written(editor.level.bp[key]).length, 0);
+            const count = written(editor.level.base).length + Object.keys(editor.level.bp).filter(listed).reduce((sum, key) => sum + written(editor.level.bp[key]).length, 0);
 
             total.textContent = String(count);
             total.hidden = count === 0;
         }
 
-        const bp = editor.breakpoints.find((entry) => entry.key === editor.device);
+        const screen = screenOf(editor);
 
-        root.querySelector('[data-look-note]').textContent = bp ? labels.upTo.replace('%d', bp.max) : labels.everyScreen;
+        root.querySelector('[data-look-note]').textContent = screen ? widthsOf(labels, screen) : labels.everyScreen;
     }
+
+    /** The widths a screen covers, in words. */
+    const widthsOf = (labels, screen) => (screen.side === 'smaller' ? labels.upTo : labels.from).replace('%d', screen.width);
 
     /** Show the current device's values in the controls. */
     function paint(root) {
@@ -339,10 +362,12 @@
         const labels = editor.config.labels;
         const own = current(editor, false);
         const moduleBase = editor.config.level === 'module' && editor.device === '';
+        const screen = screenOf(editor);
+        const follows = screen ? (screen.side === 'smaller' ? labels.wider : labels.narrower) : labels.inherit;
 
         root.querySelectorAll('[data-look-field]').forEach((field) => {
             const key = field.dataset.lookField;
-            const above = wider(editor, key);
+            const above = followed(editor, key);
 
             if (field.tagName === 'SELECT') {
                 const blank = field.options[0];
@@ -352,7 +377,7 @@
                 // The module's every-screen choice always has a value: its default shows as chosen.
                 blank.hidden = moduleBase && fallback !== '';
                 blank.disabled = blank.hidden;
-                blank.textContent = editor.device === '' ? labels.inherit : labels.wider + (named ? ' (' + named.textContent + ')' : '');
+                blank.textContent = follows + (named ? ' (' + named.textContent + ')' : '');
                 field.value = own[key] !== undefined ? String(own[key]) : (blank.hidden ? fallback : '');
             } else {
                 field.value = own[key] !== undefined ? String(own[key]) : '';
@@ -360,11 +385,11 @@
             }
         });
 
-        // A size is a number and its unit; an empty one shows the wider screens' on both.
+        // A size is a number and its unit; an empty one shows the followed screen's on both.
         root.querySelectorAll('[data-look-size]').forEach((group) => {
             const key = group.dataset.lookSize;
             const [number, unit] = sizeOf(own[key]);
-            const [aboveNumber, aboveUnit] = sizeOf(wider(editor, key));
+            const [aboveNumber, aboveUnit] = sizeOf(followed(editor, key));
 
             group.querySelector('[data-look-size-number]').value = number;
             group.querySelector('[data-look-size-number]').placeholder = aboveNumber !== '' ? aboveNumber : group.dataset.lookHint;
@@ -374,7 +399,7 @@
         root.querySelectorAll('[data-look-sides]').forEach((group) => {
             const key = group.dataset.lookSides;
             const values = Array.isArray(own[key]) ? own[key] : null;
-            const above = wider(editor, key);
+            const above = followed(editor, key);
 
             group.querySelectorAll('[data-look-side]').forEach((input) => {
                 const index = parseInt(input.dataset.lookSide, 10);
@@ -389,7 +414,7 @@
         paintState(root);
     }
 
-    /** The breakpoint buttons, again, from the template, after the module's list changed. */
+    /** The screens' buttons, from the template. */
     function paintDevices(root) {
         const editor = editorOf(root);
         const host = root.querySelector('[data-look-devices]');
@@ -397,20 +422,49 @@
 
         host.querySelectorAll('[data-look-device]:not([data-look-device=""])').forEach((button) => button.remove());
 
-        editor.breakpoints.forEach((bp) => {
+        screens.forEach((screen) => {
             const button = template.content.firstElementChild.cloneNode(true);
-            const icon = bp.max >= 1024 ? 'desktop' : (bp.max >= 600 ? 'tablet' : 'mobile');
+            const icon = screen.side === 'larger' || screen.width >= 1024 ? 'desktop' : (screen.width >= 600 ? 'tablet' : 'mobile');
 
-            button.dataset.lookDevice = bp.key;
-            button.title = editor.config.labels.upTo.replace('%d', bp.max);
-            button.querySelector('[data-look-device-label]').textContent = bp.label;
+            button.dataset.lookDevice = screen.key;
+            button.title = widthsOf(editor.config.labels, screen);
+            button.querySelector('[data-look-device-label]').textContent = screen.name;
             button.querySelectorAll('[data-look-icon]').forEach((span) => { span.hidden = span.dataset.lookIcon !== icon; });
             host.appendChild(button);
         });
 
-        if (editor.device !== '' && !editor.breakpoints.some((bp) => bp.key === editor.device)) {
+        if (!screenOf(editor)) {
             editor.device = '';
         }
+    }
+
+    /**
+     * Read the module's list of screens from the form. A new row gets its key here, so what is set for it is stored
+     * under it from the first moment.
+     */
+    function readScreens() {
+        const list = document.querySelector(LIST);
+
+        if (!list) {
+            return;
+        }
+
+        const rows = Array.from(list.querySelectorAll('.subform-repeatable-group')).map((row) => {
+            const input = (name) => row.querySelector('[name$="[' + name + ']"]');
+            const key = input('key');
+
+            if (key.value === '') {
+                key.value = 'screen-' + Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+            }
+
+            return { key: key.value, name: input('name').value.trim(), side: input('side').value, width: parseInt(input('width').value, 10) };
+        });
+        const named = rows.filter((row) => row.name !== '' && row.width > 0);
+        const chain = (side, order) => named.filter((row) => row.side === side).sort(order)
+            .map((row, index, all) => ({ ...row, parent: index > 0 ? all[index - 1].key : '' }));
+
+        rowKeys = rows.map((row) => row.key);
+        screens = [...chain('smaller', (a, b) => b.width - a.width), ...chain('larger', (a, b) => a.width - b.width)];
     }
 
     /* events */
@@ -542,41 +596,34 @@
     document.addEventListener('input', onEdit);
     document.addEventListener('change', onEdit);
 
-    // The module's breakpoints changed (the layout builder edits the list live): the
-    // buttons follow, and a renamed breakpoint keeps what was set for it.
-    document.addEventListener('alb:breakpoints', (event) => {
+    /** The list of screens changed: every editor follows, and what was set for a removed screen leaves the value it submits. */
+    function followList() {
+        readScreens();
+
         document.querySelectorAll(ROOT).forEach((root) => {
             const editor = editorOf(root);
 
-            if (!editor.config.live) {
-                return;
-            }
-
-            const renamed = (event.detail && event.detail.renamed) || {};
-
-            Object.keys(renamed).forEach((from) => {
-                if (editor.level.bp[from] && !editor.level.bp[renamed[from]]) {
-                    editor.level.bp[renamed[from]] = editor.level.bp[from];
-                    delete editor.level.bp[from];
-                }
-            });
-
-            if (renamed[editor.device]) {
-                editor.device = renamed[editor.device];
-            }
-
-            editor.breakpoints = ((event.detail && event.detail.list) || []).map((bp) => ({ key: bp.key, label: bp.label, max: bp.max }));
             paintDevices(root);
 
-            if (Object.keys(renamed).length) {
+            if (!Object.keys(editor.level.bp).every(listed)) {
                 store(root);
             }
 
             paint(root);
         });
+    }
+
+    ['input', 'change', 'subform-row-add', 'subform-row-remove'].forEach((type) => {
+        document.addEventListener(type, (event) => {
+            if (event.target.closest(LIST)) {
+                // A row says it is removed while it still stands in the list.
+                setTimeout(followList);
+            }
+        });
     });
 
     function boot(scope) {
+        readScreens();
         (scope || document).querySelectorAll(ROOT).forEach(editorOf);
     }
 
@@ -598,12 +645,7 @@
 
             editor.level = levelOf(level, editor.config.sides);
 
-            if (options && options.breakpoints) {
-                editor.breakpoints = options.breakpoints.map((bp) => ({ key: bp.key, label: bp.label, max: bp.max }));
-                paintDevices(root);
-            }
-
-            editor.device = options && options.device && editor.breakpoints.some((bp) => bp.key === options.device) ? options.device : '';
+            editor.device = options && options.device && screens.some((screen) => screen.key === options.device) ? options.device : '';
             editor.groups = options && Array.isArray(options.groups) ? options.groups : null;
             root.querySelector('[data-look-store]').value = '';
             paint(root);
