@@ -1554,7 +1554,7 @@ try {
             ),
             'order_total'  => $readsRulesInOrder(
                 'Helper/OrderTotalHelper.php',
-                '/->from\(\'#__alfa_order_cart_rule\'\)\s*->where\(\'id_order = \' \. \(int\) \$orderId\)\s*->where\(\'deleted = 0\'\)\s*->order\(\'id_order_cart_rule ASC\'\)/',
+                '/\$of\(\'#__alfa_order_cart_rule\', \[[^\]]*\]\)\s*->where\(\$db->quoteName\(\'deleted\'\) \. \' = 0\'\)\s*->order\(\$db->quoteName\(\'id_order_cart_rule\'\) \. \' ASC\'\)/',
             ),
         ],
         ['charge_pools' => true, 'order_total' => true]);
