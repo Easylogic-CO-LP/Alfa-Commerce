@@ -1,10 +1,10 @@
 <?php
 
 /**
- * TEST ONLY: what serves the administrator pages harness/AdminPages.php made to a browser, run by PHP's built-in server
- * on 127.0.0.1 only. A page comes from the folder the suite made (ALFA_ADMIN_PAGES), and a style, a script, a picture
- * or a font from the site's own folders (ALFA_ADMIN_PAGES_ROOT). It runs no code of the site: an address that names
- * anything else, a request a page's script makes among them, is answered 404.
+ * TEST ONLY: what serves the pages of harness/AdminPages.php to a browser, run by PHP's built-in server on 127.0.0.1
+ * only. A page comes from the folder the suite made (ALFA_ADMIN_PAGES), and a style, a script, a picture, a font or a
+ * film from the site's own folders (ALFA_ADMIN_PAGES_ROOT). It runs no code of the site: an address that names anything
+ * else, a request a page's script makes among them, is answered 404.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -17,7 +17,7 @@ PHP_SAPI === 'cli-server' or exit;
 $types = [
     'css' => 'text/css', 'js' => 'text/javascript', 'mjs' => 'text/javascript', 'json' => 'application/json', 'svg' => 'image/svg+xml',
     'png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'gif' => 'image/gif', 'webp' => 'image/webp', 'ico' => 'image/x-icon',
-    'woff2' => 'font/woff2', 'woff' => 'font/woff', 'ttf' => 'font/ttf', 'html' => 'text/html; charset=utf-8',
+    'woff2' => 'font/woff2', 'woff' => 'font/woff', 'ttf' => 'font/ttf', 'mp4' => 'video/mp4', 'html' => 'text/html; charset=utf-8',
 ];
 $path = rawurldecode((string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH));
 $type = strtolower(pathinfo($path, PATHINFO_EXTENSION));

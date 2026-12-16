@@ -15,6 +15,11 @@
  *   $made['items']['address']       // where the browser opens it
  *   $made['items']['file']          // the same page on the disk, for a suite that reads it with no browser
  *
+ * A suite that draws pages itself, the shop's, puts them beside these: its server's address ($pages->site) is the
+ * site's while they are drawn, so every file they name is asked of it.
+ *
+ *   $address = $pages->put(name: 'a product', html: $page);
+ *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
@@ -35,7 +40,7 @@ final class AdminPages
     /** Pages made at the same time. */
     private const AT_ONCE = 4;
 
-    private function __construct(private readonly int $userId, private readonly int $rows, private readonly string $folder, private readonly string $site)
+    private function __construct(private readonly int $userId, private readonly int $rows, private readonly string $folder, public readonly string $site)
     {
     }
 
@@ -84,6 +89,15 @@ final class AdminPages
         }
 
         throw new RuntimeException('AdminPages: no server answers on 127.0.0.1');
+    }
+
+    /** A page the suite drew itself, kept beside the others; returns where the browser opens it. */
+    public function put(string $name, string $html): string
+    {
+        $file = 'own-' . preg_replace('/[^a-z0-9]+/', '-', strtolower($name)) . '.html';
+        file_put_contents($this->folder . '/' . $file, $html);
+
+        return $this->site . '/' . $file;
     }
 
     /**

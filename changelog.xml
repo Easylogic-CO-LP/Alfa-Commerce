@@ -702,6 +702,7 @@
             <item>The details a visitor without an account typed at the checkout are deleted with the cart, past its retention or joined to the customer's own cart, unless an order, another cart or an account uses them. The daily cleanup of the carts also deletes, a day after the update, the ones that earlier versions left behind, and its report says how many.</item>
             <item>A refund the payment provider reports that staff resolve without recording a new one (Reconcile to an existing refund, Duplicate or invalid report) is a line of the order's history: which refund, how it was resolved and why.</item>
             <item>Joomla's list of extensions shows the same author, e-mail and address for Alfa Commerce and for every module and plugin of its package, and their manifests state the same copyright and licence, GNU General Public License version 3 or later. Who wrote a module is named in its manifest, in a contributor element under the author.</item>
+            <item>The video player of the product gallery now comes with the package.</item>
         </change>
     </changelog>
     <changelog>

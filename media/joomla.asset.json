@@ -387,6 +387,11 @@
       "uri": "com_alfa/libraries/keen-slider.min.css"
     },
     {
+      "name": "com_alfa.plyr",
+      "type": "style",
+      "uri": "com_alfa/libraries/plyr.min.css"
+    },
+    {
       "name": "com_alfa.admin.orders-list",
       "type": "script",
       "uri": "com_alfa/admin/orders-list.min.js",
@@ -676,6 +681,11 @@
       "attributes": {
         "defer": true
       }
+    },
+    {
+      "name": "com_alfa.plyr",
+      "type": "script",
+      "uri": "com_alfa/libraries/plyr.min.js"
     },
     {
       "name": "com_alfa.seo-preview",
