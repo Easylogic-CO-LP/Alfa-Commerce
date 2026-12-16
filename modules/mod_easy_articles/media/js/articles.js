@@ -143,8 +143,8 @@
         }
 
         // The slider's settings on every device (CardLook::bands): cards per view, spacing,
-        // loop, autoplay, each with the width it applies up to; `max` 0 is every screen
-        // wider than the widest breakpoint. Narrowest first: the base options are the
+        // loop, autoplay, each with the width it applies up to (`max`) or from (`min`); the one
+        // with neither is the screens between. Narrowest first: the base options are the
         // narrowest band's and every wider one overrides them from its lower edge.
         let bands = [];
 
@@ -158,7 +158,7 @@
             bands = [{ max: 0, perView: 3, spacing: 16, autoplay: 0, loop: false }];
         }
 
-        bands.sort((a, b) => (a.max || Infinity) - (b.max || Infinity));
+        bands.sort((a, b) => ((a.max || Infinity) - (b.max || Infinity)) || ((a.min || 0) - (b.min || 0)));
 
         // Where every card fits there is nothing to slide to, so that band neither loops nor drags.
         const count = track.children.length;
@@ -168,7 +168,7 @@
 
         bands.forEach((band, index) => {
             if (index > 0) {
-                const query = '(min-width: ' + (bands[index - 1].max + 1) + 'px)';
+                const query = '(min-width: ' + (band.min || bands[index - 1].max + 1) + 'px)';
 
                 queries[query] = options(band);
                 edges.push({ media: window.matchMedia ? window.matchMedia(query) : null, band });

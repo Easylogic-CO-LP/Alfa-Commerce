@@ -82,6 +82,23 @@
 
             <fieldset name="advanced">
 
+                <!-- The screens besides All screens: a name and the widths it covers. A module that holds no list has the
+                     two of Helper\Screens; an emptied list is no other screens. -->
+                <field
+                        name="screens"
+                        type="screens"
+                        addfieldprefix="Easy\Module\EasyArticles\Site\Field"
+                        formsource="modules/mod_easy_articles/forms/screen.xml"
+                        multiple="true"
+                        min="0"
+                        max="6"
+                        buttons="add,remove,move"
+                        layout="joomla.form.field.subform.repeatable-table"
+                        groupByFieldset="true"
+                        label="MOD_EASY_ARTICLES_SCREENS_LBL"
+                        description="MOD_EASY_ARTICLES_SCREENS_DESC"
+                />
+
                 <field
                         name="layout"
                         type="modulelayout"

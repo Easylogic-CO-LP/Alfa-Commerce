@@ -50,6 +50,14 @@
  *         featured products and stored apart, its View all link keeps to them and a tab of the whole catalogue is
  *         named Featured; a categories tab hands the Categories model the filter, and its tree reads the featured
  *         ones at the first level only; a manufacturers tab hands the Manufacturers model the filter.
+ *   [CT13] the screens of the module's list: a module that holds none (never saved with it, or before it) writes the
+ *         rules, the slider's settings and the markup it wrote before there was a list, to the byte, and so does one
+ *         that holds the same two; the arrows and the dots are hidden on the widths they were; a renamed row, another
+ *         order and another width keep what was set for the screen; an emptied list is no other screens; a From screen
+ *         follows All screens, then the narrower From one, and may have more columns and cards; a row that cannot be
+ *         used is left out and the page still draws; the rules of two modules of different lists name their own
+ *         module alone; a tab fetched later lists the screens the page's rules name; a name is in no rule and no
+ *         markup; what the module cache holds is apart from the list.
  *   [CT9] the source: every rule of the stylesheet is scoped with :where(.mod-alfa-catalog), none is forced, no
  *         class, data attribute or id in a layout or a script carries the alfa- prefix (the root's shared class
  *         alfa-app aside, which brings the shop's rules to the cards), nothing names another module, every language
@@ -824,6 +832,7 @@ namespace Joomla\CMS\HTML {
 namespace {
     use Alfa\Module\AlfaCatalog\Site\Helper\AlfaCatalogHelper;
     use Alfa\Module\AlfaCatalog\Site\Helper\CardLook;
+    use Alfa\Module\AlfaCatalog\Site\Helper\Screens;
     use Alfa\Module\AlfaCatalog\Site\Helper\Subjects;
     use Alfa\Module\AlfaCatalog\Site\Provider\CategoriesProvider;
     use Alfa\Module\AlfaCatalog\Site\Provider\ManufacturersProvider;
@@ -1412,6 +1421,132 @@ namespace {
     $records = Providers::of('manufacturers')->records(Providers::of('manufacturers')->query(['man_ids' => [1, 4], 'man_featured' => 1], 'grid'), $params);
     is_same('[CT12] of chosen manufacturers none featured, none shown', $records, []);
     Shop::$featured = ['products' => [], 'categories' => [], 'manufacturers' => []];
+
+    // [CT13] The screens of the module's list.
+    $row = static fn (string $key, string $name, string $side, mixed $width): array => ['key' => $key, 'name' => $name, 'side' => $side, 'width' => $width];
+    $list = static fn (array ...$rows): array => ['screens' => $rows === [] ? [] : array_combine(array_map(static fn (int $index): string => 'screens' . $index, array_keys($rows)), $rows)];
+    // What a module writes for the page: the grids' rules, the sliders', the cards', and the opening tag of its first slider.
+    $written = static function (array $settings, int $id = 42): array {
+        Shop::reset();
+        $params = new Registry($settings);
+        $tabs = AlfaCatalogHelper::definitions($params);
+        $slider = '';
+
+        foreach ($tabs as $tab) {
+            if ($tab['display'] === 'slider' && $slider === '') {
+                $group = array_values(array_filter(AlfaCatalogHelper::getGroups($params, $id, $tab['key']), static fn (array $one): bool => $one['key'] === $tab['key']))[0];
+                preg_match('/<div class="slider".*?>/s', AlfaCatalogHelper::renderGroup((object) ['id' => $id, 'title' => 'Our catalogue'], $params, $group), $found);
+                $slider = (string) preg_replace('/\s+/', ' ', html_entity_decode($found[0] ?? ''));
+            }
+        }
+
+        return [
+            'grid' => AlfaCatalogHelper::responsiveCss($id, $params, $tabs),
+            'slider' => AlfaCatalogHelper::sliderCss($id, $params, $tabs),
+            'cards' => AlfaCatalogHelper::lookCss($id, $params, $tabs),
+            'markup' => $slider,
+        ];
+    };
+    $two = [shown_as('grid', ['kind' => 'categories']), shown_as('slider', ['kind' => 'products', 'limit' => 3])];
+    $set = json_encode(['base' => ['radius' => 8, 'columns' => 5, 'dots' => '1'], 'bp' => ['tablet' => ['columns' => 3, 'shadow' => 'none', 'arrows' => '0'], 'mobile' => ['gap' => 8, 'perView' => 2, 'arrows' => '1', 'dots' => '0']]]);
+    $tabletAndMobile = $list($row('tablet', 'Tablet', 'smaller', 1023), $row('mobile', 'Mobile', 'smaller', 767));
+    $before = [
+        'grid' => '.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-gap:16px;--mod-alfa-catalog-columns:4}'
+            . '@media (max-width:1023px){.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-columns:2}}'
+            . '@media (max-width:767px){.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-columns:1}}',
+        'cards' => '',
+        'markup' => '<div class="slider" data-slider data-no-arrows="desktop" data-state="idle" data-bands="[{"max":0,"perView":3,"spacing":16,"autoplay":0,"loop":false},{"max":1023,"perView":2,"spacing":16,"autoplay":0,"loop":false},{"max":767,"perView":1,"spacing":16,"autoplay":0,"loop":false}]">',
+    ];
+    $beforeSet = [
+        'grid' => '.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-gap:16px;--mod-alfa-catalog-columns:5}'
+            . '@media (max-width:1023px){.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-columns:3}}'
+            . '@media (max-width:767px){.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-gap:8px;--mod-alfa-catalog-columns:1}}',
+        'cards' => ':where(.mod-alfa-catalog) .item-card:is([data-look="42-tab-0"],[data-look="42-tab-1"]){--mod-alfa-catalog-card-radius:8px 8px 8px 8px}'
+            . '@media (max-width:1023px){:where(.mod-alfa-catalog) .item-card:is([data-look="42-tab-0"],[data-look="42-tab-1"]){--mod-alfa-catalog-card-shadow:none}:where(.mod-alfa-catalog) .slider:has(.item-card:is([data-look="42-tab-0"],[data-look="42-tab-1"])) .track{padding-block:12px}}',
+        'markup' => '<div class="slider" data-slider data-no-arrows="desktop tablet" data-no-dots="desktop mobile" data-state="idle" data-bands="[{"max":0,"perView":3,"spacing":16,"autoplay":0,"loop":false},{"max":1023,"perView":2,"spacing":16,"autoplay":0,"loop":false},{"max":767,"perView":2,"spacing":16,"autoplay":0,"loop":false}]">',
+    ];
+    $hidden = static fn (string $name, int $id = 42): string => ':where(.mod-alfa-catalog-' . $id . ') .slider[data-no-arrows~="' . $name . '"]:where(:has([data-look^="' . $id . '-"])) > .arrow,'
+        . ':where(.mod-alfa-catalog-' . $id . ') .slider[data-no-dots~="' . $name . '"]:where(:has([data-look^="' . $id . '-"])) > .dots{display:none}';
+    $without = static fn (array $output): array => array_diff_key($output, ['slider' => 1]);
+
+    is_same('[CT13] a module that holds no list, nothing set: the rules and the markup of before there was one', $without($written(['tabs' => $two])), $before);
+    is_same('[CT13] with settings kept under tablet and mobile: the same again', $without($written(['tabs' => $two, 'card' => $set])), $beforeSet);
+    is_same('[CT13] saved with the same two screens, whatever their order and names: the same again', [
+        $without($written(['tabs' => $two, 'card' => $set] + $tabletAndMobile)),
+        $without($written(['tabs' => $two, 'card' => $set] + $list($row('mobile', 'Phones', 'smaller', '767'), $row('tablet', 'Tablets', 'smaller', '1023')))),
+    ], [$beforeSet, $beforeSet]);
+    is_same('[CT13] the arrows and the dots are hidden on the widths the stylesheet hid them on', $written(['tabs' => $two])['slider'], '@media (min-width:1024px){' . $hidden('desktop') . '}'
+        . '@media (max-width:1023px) and (min-width:768px){' . $hidden('tablet') . '}@media (max-width:767px){' . $hidden('mobile') . '}');
+    is_same('[CT13] the stylesheet itself names no screen', preg_match('/data-no-(arrows|dots)/', (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(catalog_path('media/css/catalog.css')))), 0);
+    is_same('[CT13] a module without a slider writes no rule for one', $written(['tabs' => [$two[0]]])['slider'], '');
+
+    $moved = $written(['tabs' => $two, 'card' => $set] + $list($row('tablet', 'Small laptops', 'smaller', 1100), $row('mobile', 'Mobile', 'smaller', 767)));
+    is_same('[CT13] another name and another width keep what was set for the screen: its width alone changes', $without($moved), str_replace('1023', '1100', $beforeSet));
+
+    $none = $written(['tabs' => $two, 'card' => $set] + $list());
+    is_same('[CT13] an emptied list is no other screens: no query, one setting of the slider, nothing of a screen that is gone', [
+        str_contains($none['grid'] . $none['slider'] . $none['cards'], '@media'),
+        substr_count($none['markup'], '"max"'),
+        Screens::of(new Registry($list())),
+        Screens::of(new Registry(['screens' => ''])),
+    ], [false, 1, [Screens::ALL], [Screens::ALL]]);
+
+    $wide = $list($row('screen-0000000b', 'Wall', 'larger', 2200), $row('screen-0000000a', 'Wide', 'larger', 1600)) ;
+    $wide['screens'] += ['screens2' => $row('tablet', 'Tablet', 'smaller', 1023), 'screens3' => $row('mobile', 'Mobile', 'smaller', 767)];
+    is_same('[CT13] the screens in the order they follow each other, each with the widths no other covers', array_map(static fn (array $screen): array => array_values($screen), Screens::of(new Registry($wide))), [
+        ['', '', 0, '', 1024, 1599],
+        ['tablet', 'smaller', 1023, '', 768, 1023],
+        ['mobile', 'smaller', 767, 'tablet', 0, 767],
+        ['screen-0000000a', 'larger', 1600, '', 1600, 2199],
+        ['screen-0000000b', 'larger', 2200, 'screen-0000000a', 2200, 0],
+    ]);
+    $plain = $written(['tabs' => $two, 'card' => json_encode(['base' => ['columns' => 5, 'perView' => 4]])] + $wide);
+    is_same('[CT13] a From screen with nothing set shows what All screens show; the smaller ones keep their own', [$plain['grid'], preg_replace('/.*data-bands="|">$/', '', $plain['markup'])], [
+        str_replace('columns:4', 'columns:5', $before['grid']),
+        '[{"max":0,"perView":4,"spacing":16,"autoplay":0,"loop":false},{"max":1023,"perView":2,"spacing":16,"autoplay":0,"loop":false},{"max":767,"perView":1,"spacing":16,"autoplay":0,"loop":false},{"max":0,"perView":4,"spacing":16,"autoplay":0,"loop":false,"min":1600},{"max":0,"perView":4,"spacing":16,"autoplay":0,"loop":false,"min":2200}]',
+    ]);
+    $more = $written(['tabs' => $two, 'card' => json_encode(['bp' => ['screen-0000000a' => ['columns' => 6, 'perView' => 5, 'radius' => 12, 'style' => 'overlay'], 'screen-0000000b' => ['gap' => 24]]])] + $wide);
+    is_same('[CT13] it may have more columns and more cards, and the next From screen follows it', [
+        str_contains($more['grid'], '@media (min-width:1600px){.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-columns:6}}@media (min-width:2200px){.mod-alfa-catalog-42 > [data-panel="tab-0"]{--mod-alfa-catalog-gap:24px}}'),
+        str_contains($more['markup'], '"perView":5,"spacing":16,"autoplay":0,"loop":false,"min":1600},{"max":0,"perView":5,"spacing":16,"autoplay":0,"loop":false,"min":2200}]'),
+        preg_match('/@media \(min-width:1600px\)\{[^@]*--mod-alfa-catalog-card-radius:12px 12px 12px 12px[^@]*\}@media \(max-width:2199px\) and \(min-width:1600px\)\{[^@]*title a\{color:inherit\}\}@media \(min-width:2200px\)\{[^@]*title a\{color:inherit\}\}$/', $more['cards']),
+    ], [true, true, 1]);
+
+    $unusable = [
+        'no name' => $row('screen-00000001', ' ', 'smaller', 900),
+        'no width' => $row('screen-00000002', 'A', 'smaller', ''),
+        'too narrow' => $row('screen-00000003', 'A', 'smaller', 239),
+        'too wide' => $row('screen-00000004', 'A', 'larger', 3841),
+        'the same width on its side' => $row('screen-00000005', 'A', 'smaller', 1023),
+        'a From that leaves All screens no width' => $row('screen-00000006', 'A', 'larger', 1024),
+        'no key' => $row('', 'A', 'smaller', 900),
+        'a key that is no key' => $row('a"]{}</style>', 'A', 'smaller', 900),
+        'the key All screens go by' => $row('desktop', 'A', 'smaller', 900),
+        'the key of another row' => $row('tablet', 'A', 'smaller', 900),
+        'text' => [],
+    ];
+    $drawn = [];
+
+    foreach ($unusable as $what => $bad) {
+        $drawn[$what] = $without($written(['tabs' => $two, 'card' => $set, 'screens' => ['screens0' => $tabletAndMobile['screens']['screens0'], 'screens1' => $tabletAndMobile['screens']['screens1'], 'screens2' => $bad ?: 'nonsense']])) === $beforeSet;
+    }
+
+    is_same('[CT13] a row that cannot be used is left out, whatever it holds, and the rest of the list stands', $drawn, array_map(static fn (): bool => true, $unusable));
+    is_same('[CT13] a list is no longer than six rows', \count(Screens::of(new Registry($list(...array_map(static fn (int $n): array => $row('screen-0000000' . $n, 'S' . $n, 'smaller', 300 + 10 * $n), range(1, 9)))))), 7);
+
+    $other = $written(['tabs' => $two, 'card' => $set] + $list($row('mobile', 'Mobile', 'smaller', 500)), 43);
+    $mine = $written(['tabs' => $two, 'card' => $set]);
+    $others = static fn (array $output, int $id): array => array_values(array_unique(preg_match_all('/(?:mod-alfa-catalog-|data-look(?:\^)?=")(\d+)/', $output['grid'] . $output['slider'] . $output['cards'], $found) ? array_diff($found[1], [(string) $id]) : ['none']));
+    is_same('[CT13] two modules of different lists: the rules of each name no other, and only its own widths', [$others($mine, 42), $others($other, 43), str_contains($other['slider'], '767'), str_contains($other['slider'], '(max-width:500px)')], [[], [], false, true]);
+    preg_match_all('/data-no-(?:arrows|dots)="([^"]*)"/', $written(['tabs' => array_reverse($two)] + $wide)['markup'] . $written(['tabs' => $two, 'card' => $set] + $wide)['markup'], $lists);
+    preg_match_all('/data-no-arrows~="([^"]*)"/', $written(['tabs' => $two] + $wide)['slider'], $ruled);
+    is_same('[CT13] every screen a slider of a tab fetched later lists has its rule in the page', [array_diff(explode(' ', implode(' ', $lists[1])), $ruled[1]), \count($ruled[1])], [[], 5]);
+    $shown = $written(['tabs' => $two, 'card' => $set] + $list($row('tablet', '"><script>alert(1)</script>', 'smaller', 1023), $row('mobile', 'Mobile', 'smaller', 767)));
+    is_same('[CT13] a name is in no rule and no markup of the page', $without($shown), $beforeSet);
+    $written(['tabs' => $two]);
+    $stored = Shop::$cacheIds;
+    $written(['tabs' => $two] + $wide);
+    is_same('[CT13] the module cache holds the records alone: another list reads the same entries', Shop::$cacheIds, $stored);
 
     // [CT9] The source.
     $read = static fn (string $file): string => (string) file_get_contents(catalog_path($file));

@@ -17,23 +17,23 @@ namespace Easy\Module\EasyArticles\Site\Helper;
  * how large it may be, fit, frame, crop focus, line limits, title weight, padding,
  * border, corners, shadows).
  *
- * With them, since they are set the same way (per level and per breakpoint), travel
+ * With them, since they are set the same way (per level and per screen), travel
  * the settings of what the cards sit in: whether that is a grid or a slider, the grid's
  * columns and gap, the slider's cards per view, spacing, autoplay, loop, arrows and
- * dots. A few of those have a default of their own on every screen (PER_DEVICE): a
- * narrow screen shows fewer cards whatever a wider one was told.
+ * dots. A few of those have a default of their own on every smaller screen (PER_DEVICE):
+ * a narrow screen shows fewer cards whatever a wider one was told.
  *
  * Two levels set them, the module (its Style tab) and a tab, and each
- * level sets them for every screen and, where it wants, again for a breakpoint (the
- * module's two widths: tablet and mobile). A level is stored as `{"base": {...}, "bp": {"<breakpoint key>": {...}}}`
- * holding only what it sets. On a device a level's own values cascade from every screen
- * down through the wider breakpoints to that one; then the levels are laid over each
- * other, the more specific one winning whatever it sets there.
+ * level sets them for every screen and, where it wants, again for one of the module's
+ * other screens (Screens). A level is stored as `{"base": {...}, "bp": {"<screen key>": {...}}}`
+ * holding only what it sets. On a screen a level's own values cascade from every screen
+ * through the ones between to that one; then the levels are laid over each other, the
+ * more specific one winning whatever it sets there.
  *
  * Nothing of the result travels on the card but the name of its place
  * (`data-look="<module>-<tab>"`): css() writes the rules for every place of a
  * module instance (what differs from the stylesheet on every screen, then what
- * changes at each breakpoint) and the page carries them once, so a tab fetched later
+ * changes on each other screen) and the page carries them once, so a tab fetched later
  * finds its rules waiting.
  *
  * @since  1.0.0
@@ -163,8 +163,8 @@ final class CardLook
     public const UNITS = ['px', 'em', 'rem', '%'];
 
     /**
-     * The settings every screen has a default of its own for (deviceDefault()): how many
-     * cards fit side by side. A value set for wider screens does not reach a narrower
+     * The settings every smaller screen has a default of its own for (deviceDefault()): how
+     * many cards fit side by side. A value set for wider screens does not reach a smaller
      * one (a phone shows one card whatever the desktop was told) until it is set there.
      *
      * @var string[]
@@ -179,7 +179,7 @@ final class CardLook
     public const TEXTS = ['overlayBackground' => 300, 'shadow' => 200, 'shadowHover' => 200];
 
     /**
-     * @var string[] The settings the page is built with rather than styled by: a breakpoint cannot change them.
+     * @var string[] The settings the page is built with rather than styled by: no other screen can change them.
      * @since  1.0.0
      */
     public const BASE_ONLY = ['display', 'intro', 'heading'];
@@ -377,111 +377,103 @@ final class CardLook
         return $partial;
     }
 
-    // Laying levels and breakpoints over each other
+    // Laying levels and screens over each other
 
     /**
-     * The card on every device: '' is every screen, then one entry per breakpoint in
-     * the order given (widest first). On a device each level counts with what it sets
-     * for every screen and for the breakpoints down to that one, the narrower over the
-     * wider; the levels are then laid over the defaults, the later over the earlier.
-     * A setting with a default of its own on every screen (PER_DEVICE) is not carried
-     * down: a device has what a level sets for that very device, else its own default.
+     * The card on every screen of the module. On a screen each level counts with what it
+     * sets for that one and for the ones it follows, the nearer over the farther; the
+     * levels are then laid over the defaults, the later over the earlier. A setting with
+     * a default of its own on every smaller screen (PER_DEVICE) is not carried down to
+     * one: it has what a level sets for that very screen, else its own default.
      *
      * @param array $levels Levels, the module's first and the most specific last.
-     * @param array $breakpoints The module's breakpoints (key, max), widest first.
+     * @param array $screens The module's screens (Screens::of()).
      *
-     * @return array<string, array<string, mixed>> Device ('' or a breakpoint key) => the whole card there.
+     * @return array<string, array<string, mixed>> Screen key ('' is every screen) => the whole card there.
      *
      * @since  1.0.0
      */
-    public static function resolve(array $levels, array $breakpoints): array
+    public static function resolve(array $levels, array $screens): array
     {
         $resolved = [];
-        $carried = array_fill(0, \count($levels), []);
+        $carried = [];
         $perDevice = array_flip(self::PER_DEVICE);
 
-        foreach (array_merge([['key' => '', 'max' => 0]], array_values($breakpoints)) as $breakpoint) {
-            $device = (string) $breakpoint['key'];
+        foreach ($screens as $screen) {
             $card = self::DEFAULTS;
 
             foreach (self::PER_DEVICE as $key) {
-                $card[$key] = self::deviceDefault(key: $key, max: (int) $breakpoint['max']);
+                $card[$key] = self::deviceDefault(key: $key, screen: $screen);
             }
 
             foreach (array_values($levels) as $index => $level) {
-                $own = $device === '' ? ($level['base'] ?? []) : ($level['bp'][$device] ?? []);
-                $carried[$index] = array_replace(array_diff_key($carried[$index], $perDevice), $own);
-                $card = array_replace($card, $carried[$index]);
+                $own = $screen['key'] === '' ? ($level['base'] ?? []) : ($level['bp'][$screen['key']] ?? []);
+                $above = $carried[$screen['parent']][$index] ?? [];
+                $carried[$screen['key']][$index] = array_replace($screen['side'] === 'smaller' ? array_diff_key($above, $perDevice) : $above, $own);
+                $card = array_replace($card, $carried[$screen['key']][$index]);
             }
 
-            $resolved[$device] = $card;
+            $resolved[$screen['key']] = $card;
         }
 
         return $resolved;
     }
 
     /**
-     * What a screen shows of a PER_DEVICE setting until a level says otherwise: the
-     * setting's default on screens wider than every breakpoint, two side by side up to
-     * a tablet's width, one on anything narrower than 768px.
+     * What a screen shows of a PER_DEVICE setting until a level says otherwise: on a
+     * smaller screen two side by side, one on anything narrower than 768px; on every
+     * other screen the setting's default.
      *
      * @param string $key A PER_DEVICE setting.
-     * @param int $max The width the device applies up to; 0 = wider than every breakpoint.
+     * @param array $screen The screen: its side and width.
      *
      *
      * @since  1.0.0
      */
-    public static function deviceDefault(string $key, int $max): int
+    public static function deviceDefault(string $key, array $screen): int
     {
         return match (true) {
-            $max <= 0 => (int) self::DEFAULTS[$key],
-            $max >= 768 => min(2, (int) self::DEFAULTS[$key]),
+            $screen['side'] !== 'smaller' => (int) self::DEFAULTS[$key],
+            $screen['width'] >= 768 => min(2, (int) self::DEFAULTS[$key]),
             default => 1,
         };
     }
 
     /**
-     * A slider's settings on every device, widest first, as the storefront script and
-     * the slider's layout read them: `max` is the width a device applies up to (0 =
-     * wider than every breakpoint) and `autoplay` is in milliseconds.
+     * A slider's settings on every screen, as the storefront script and the slider's
+     * layout read them: `max` is the width a smaller screen applies up to (0 on the
+     * others), `min` the width a larger one applies from, and `autoplay` is in
+     * milliseconds.
      *
-     * @param array<string, array<string, mixed>> $resolved The place on every device (resolve()).
-     * @param array $breakpoints The module's breakpoints (key, max), widest first.
+     * @param array<string, array<string, mixed>> $resolved The place on every screen (resolve()).
+     * @param array $screens The module's screens (Screens::of()).
      *
-     * @return array<int, array{key: string, max: int, perView: int, spacing: int, autoplay: int, loop: bool, arrows: bool, dots: bool}>
+     * @return array<int, array{key: string, max: int, perView: int, spacing: int, autoplay: int, loop: bool, arrows: bool, dots: bool, min?: int}>
      *
      * @since  1.0.0
      */
-    public static function bands(array $resolved, array $breakpoints): array
+    public static function bands(array $resolved, array $screens): array
     {
-        $bands = [];
+        return array_map(static function (array $screen) use ($resolved): array {
+            $there = $resolved[$screen['key']];
 
-        foreach (array_merge([['key' => '', 'max' => 0]], array_values($breakpoints)) as $breakpoint) {
-            $there = $resolved[$breakpoint['key']] ?? null;
-
-            if ($there === null) {
-                continue;
-            }
-
-            $bands[] = [
-                'key' => (string) $breakpoint['key'],
-                'max' => (int) $breakpoint['max'],
+            return [
+                'key' => $screen['key'],
+                'max' => $screen['side'] === 'smaller' ? $screen['width'] : 0,
                 'perView' => (int) $there['perView'],
                 'spacing' => (int) $there['spacing'],
                 'autoplay' => (int) $there['autoplay'] * 1000,
                 'loop' => (bool) $there['loop'],
                 'arrows' => (bool) $there['arrows'],
                 'dots' => (bool) $there['dots'],
-            ];
-        }
-
-        return $bands;
+            ] + ($screen['side'] === 'larger' ? ['min' => $screen['width']] : []);
+        }, $screens);
     }
 
     /**
      * The card the layout is rendered with: the every-screen card, with each part
      * written into the page when any device shows it; the rules hide it on the
-     * others. A breakpoint that shows the image of a card without one takes the
+     * others. A screen that shows the image of a card without one takes the
      * first image any device names.
      *
      * @param array<string, array<string, mixed>> $resolved A card on every device (resolve()).
@@ -654,26 +646,26 @@ final class CardLook
 
     /**
      * The rules of a module instance: for every place, what its cards declare that the
-     * stylesheet does not, then inside each breakpoint's media query what changes from
-     * the wider screens. Places that declare the same share their rules.
+     * stylesheet does not, then for each other screen what changes from the one it
+     * follows. Places that declare the same share their rules.
      *
-     * @param array<string, array<string, array<string, mixed>>> $places Place name => its card on every device (resolve()).
-     * @param array<int, array{key: string, max: int}> $breakpoints The module's breakpoints, widest first.
+     * @param array<string, array<string, array<string, mixed>>> $places Place name => its card on every screen (resolve()).
+     * @param array $screens The module's screens (Screens::of()).
      *
      * @return string CSS.
      *
      * @since  1.0.0
      */
-    public static function css(array $places, array $breakpoints): string
+    public static function css(array $places, array $screens): string
     {
         $bodies = [];
         $baseline = self::baseline();
 
         foreach ($places as $place => $resolved) {
-            $before = $baseline;
+            $declared = [];
             $blocks = [];
 
-            // A part no device shows is not in the page: nothing to hide.
+            // A part no screen shows is not in the page: nothing to hide.
             $shown = self::shown($resolved);
             $absent = array_keys(array_filter(self::PARTS, static fn (string $switch): bool => !$shown[$switch], ARRAY_FILTER_USE_KEY));
             $absent = array_map(static fn (string $switch): string => self::PARTS[$switch], $absent);
@@ -686,26 +678,22 @@ final class CardLook
                 $absent[] = ' .teaser-meta';
             }
 
-            foreach (array_merge([['key' => '', 'max' => 0]], array_values($breakpoints)) as $index => $breakpoint) {
-                if (!isset($resolved[$breakpoint['key']])) {
-                    continue;
-                }
-
-                $now = self::declarations($resolved[$breakpoint['key']]);
+            foreach ($screens as $index => $screen) {
+                $now = self::declarations($resolved[$screen['key']]);
 
                 foreach ($absent as $selector) {
                     $now[$selector]['display'] = $baseline[$selector]['display'];
                 }
 
-                $blocks[$index] = self::changes($before, $now);
-                $before = $now;
+                $blocks[$index] = self::changes($declared[$screen['parent']] ?? $baseline, $now);
+                $declared[$screen['key']] = $now;
             }
 
             $bodies[json_encode($blocks)]['places'][] = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $place);
             $bodies[json_encode($blocks)]['blocks'] = $blocks;
         }
 
-        $css = [];
+        $css = array_fill_keys(array_keys($screens), '');
 
         foreach ($bodies as $body) {
             $names = array_map(static fn (string $place): string => '[data-look="' . $place . '"]', $body['places']);
@@ -719,18 +707,15 @@ final class CardLook
                         $rule .= $property . ':' . $value . ';';
                     }
 
-                    $css[$index] = ($css[$index] ?? '') . rtrim($rule, ';') . '}';
+                    $css[$index] .= rtrim($rule, ';') . '}';
                 }
             }
         }
 
-        $out = $css[0] ?? '';
+        $out = '';
 
-        // Per device, not per width: two breakpoints of one width are still two devices.
-        foreach (array_values($breakpoints) as $index => $breakpoint) {
-            if (($css[$index + 1] ?? '') !== '') {
-                $out .= '@media (max-width:' . (int) $breakpoint['max'] . 'px){' . $css[$index + 1] . '}';
-            }
+        foreach ($screens as $index => $screen) {
+            $out .= Screens::onwards($screen, $css[$index]);
         }
 
         return $out;

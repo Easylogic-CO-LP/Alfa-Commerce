@@ -7,17 +7,17 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * The card settings editor of one level (CardlookField::editor): a device switch (
- * every screen, then one button per breakpoint) and the settings in groups. All the
- * markup is here; look-editor.js shows the current device's values in it, hides what
- * has no effect, and writes the level into the hidden input. The controls carry no
- * name, so only that input is submitted.
+ * every screen, then one button per screen of the module's list) and the settings in
+ * groups. All the markup is here; look-editor.js shows the current device's values in
+ * it, hides what has no effect, and writes the level into the hidden input. The
+ * controls carry no name, so only that input is submitted.
  *
  * On the module's own level a setting is a form row like any other, with its
  * description and the custom properties behind it, and an empty box shows what the
  * stylesheet falls back to. A tab's editor is folded away until it is wanted, and
  * compact; an empty setting in it follows the module.
  *
- * @var array $displayData id, name, level (module|tab), groups, controls, breakpoints, inherit, value, config
+ * @var array $displayData id, name, level (module|tab), groups, controls, inherit, value, config
  */
 
 \defined('_JEXEC') or die;
@@ -33,7 +33,6 @@ extract($displayData);
  * @var string $level
  * @var array $groups
  * @var array $controls
- * @var array $breakpoints
  * @var string $inherit
  * @var string $value
  * @var array $config
@@ -56,12 +55,12 @@ $smallSelect = $module ? '' : ' form-select-sm';
 $lockOn = Text::_('MOD_EASY_ARTICLES_SIDES_LOCK');
 $lockOff = Text::_('MOD_EASY_ARTICLES_SIDES_UNLOCK');
 
-// A device button; the script clones the template below for breakpoints added later.
-$device = static fn (string $key, string $label, int $max, string $icon): string =>
-    '<button type="button" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1" data-look-device="' . $esc($key) . '" aria-pressed="false"'
-    . ($max > 0 ? ' title="' . $esc(sprintf($config['labels']['upTo'], $max)) . '"' : '') . '>'
-    . $icon . '<span data-look-device-label>' . $esc($label) . '</span><span class="easy-look-dot" data-look-dot hidden></span></button>';
-$deviceIcons = '<span data-look-icon="desktop" hidden>' . $icons['desktop'] . '</span><span data-look-icon="tablet">' . $icons['tablet'] . '</span><span data-look-icon="mobile" hidden>' . $icons['mobile'] . '</span>';
+// The icons of a screen's button, of which the script shows the one that fits its width.
+$deviceIcons = '';
+
+foreach (['desktop', 'tablet', 'mobile'] as $icon) {
+    $deviceIcons .= '<span data-look-icon="' . $icon . '" hidden>' . $icons[$icon] . '</span>';
+}
 
 /** One setting's control. */
 $control = static function (string $key, array $setting) use ($esc, $icons, $inherit, $small, $smallSelect, $lockOn, $lockOff): string {
@@ -139,15 +138,12 @@ $control = static function (string $key, array $setting) use ($esc, $icons, $inh
             <button type="button" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1 active" data-look-device="" aria-pressed="true">
                 <?php echo $icons['desktop']; ?><span><?php echo $esc(Text::_('MOD_EASY_ARTICLES_LOOK_DEVICE_ALL')); ?></span><span class="easy-look-dot" data-look-dot hidden></span>
             </button>
-            <?php foreach ($breakpoints as $breakpoint) : ?>
-                <?php echo $device($breakpoint['key'], $breakpoint['label'], (int) $breakpoint['max'], $icons[(int) $breakpoint['max'] >= 1024 ? 'desktop' : ((int) $breakpoint['max'] >= 600 ? 'tablet' : 'mobile')]); ?>
-            <?php endforeach; ?>
         </div>
         <span class="form-text m-0" data-look-note></span>
     </div>
 
     <?php foreach ($groups as $group) : ?>
-        <details class="easy-look-group" data-look-group="<?php echo $esc($group); ?>"<?php echo $module ? ' open' : ''; ?>>
+        <details class="easy-look-group" data-look-group<?php echo $module ? ' open' : ''; ?>>
             <summary>
                 <span class="easy-look-group-name"><?php echo $esc(Text::_('MOD_EASY_ARTICLES_LOOK_GROUP_' . strtoupper($group))); ?></span>
                 <span class="badge bg-info" data-look-count hidden></span>
@@ -184,5 +180,6 @@ $control = static function (string $key, array $setting) use ($esc, $icons, $inh
     </details>
     <?php endif; ?>
 
-    <template data-look-tpl="device"><?php echo $device('', '', 0, $deviceIcons); ?></template>
+    <?php // One screen's button; the script makes one from it for every screen of the module's list.?>
+    <template data-look-tpl="device"><button type="button" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1" data-look-device="" aria-pressed="false"><?php echo $deviceIcons; ?><span data-look-device-label></span><span class="easy-look-dot" data-look-dot hidden></span></button></template>
 </div>

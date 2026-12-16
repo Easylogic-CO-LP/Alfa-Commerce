@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One screen of the module besides All screens (Helper\Screens): an Up to screen covers its width and every narrower
+     one, a From screen its width and every wider one. Its card settings are stored under its key, which the form gives a
+     new row and nobody edits. A fieldset is a column of the table. -->
+<form>
+    <fieldset name="name" label="MOD_ALFA_CATALOG_SCREEN_NAME_LBL" description="MOD_ALFA_CATALOG_SCREEN_NAME_DESC">
+        <field name="key" type="hidden" default="" filter="cmd"/>
+        <field name="name" type="text" default="" required="true" maxlength="40" label="MOD_ALFA_CATALOG_SCREEN_NAME_LBL" hiddenLabel="true"/>
+    </fieldset>
+    <fieldset name="side" label="MOD_ALFA_CATALOG_SCREEN_SIDE_LBL" description="MOD_ALFA_CATALOG_SCREEN_SIDE_DESC">
+        <field name="side" type="list" default="smaller" filter="cmd" validate="options" label="MOD_ALFA_CATALOG_SCREEN_SIDE_LBL" hiddenLabel="true">
+            <option value="smaller">MOD_ALFA_CATALOG_SCREEN_SIDE_SMALLER</option>
+            <option value="larger">MOD_ALFA_CATALOG_SCREEN_SIDE_LARGER</option>
+        </field>
+    </fieldset>
+    <fieldset name="width" label="MOD_ALFA_CATALOG_SCREEN_WIDTH_LBL" description="MOD_ALFA_CATALOG_SCREEN_WIDTH_DESC">
+        <field name="width" type="number" default="" min="240" max="3840" step="1" filter="integer" required="true" label="MOD_ALFA_CATALOG_SCREEN_WIDTH_LBL" hiddenLabel="true"/>
+    </fieldset>
+</form>

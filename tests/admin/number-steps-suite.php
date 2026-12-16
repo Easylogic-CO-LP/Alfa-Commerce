@@ -341,9 +341,11 @@ namespace {
         && $field['min'] !== null && is_numeric($field['min']) && floor((float) $field['min']) !== (float) $field['min'] && !$numericStep($field['step'])), 'where'), []);
     // Named for money or a measure, but whole numbers: a share in percent, a picture's pixels, a tree's levels.
     $whole = ['price_audit_large_share', 'media_thumbnail_width', 'media_thumbnail_height', 'subcatecory_depth'];
+    // The same by its form, where the name alone is also a product's measure: a module's screen, its width in pixels.
+    $wholeByForm = ['forms/screen.xml width'];
     // Money its name does not say: an amount or a percent, by the record's kind.
     $moneyByForm = ['forms/discount.xml value', 'forms/cartrule.xml action_value'];
-    $forMoneyOrMeasure = static fn (array $field): bool => !\in_array($field['name'], $whole, true)
+    $forMoneyOrMeasure = static fn (array $field): bool => !\in_array($field['name'], $whole, true) && !\in_array($field['where'], $wholeByForm, true)
         && (preg_match('/(^|[_-])(cost|amount|price|fee|total_tax|weight|width|height|depth)([_-]|$)/', $field['name']) === 1 || \in_array($field['where'], $moneyByForm, true));
     $check('[NS4] ★ every field for money or a measure, read only or not, is the decimal field without a step of its own, or an order\'s money: a step of a cent fails', array_column(array_filter($numbers, static fn (array $field): bool => $forMoneyOrMeasure($field)
         && !($field['type'] === 'ordermoney' || ($field['type'] === 'decimal' && !$numericStep($field['step'])))), 'where'), []);

@@ -24,6 +24,12 @@
  *   [EA7] ★ its two error lines (articles and subcategories it could not read) land in its own log file,
  *         mod_easy_articles.php: the module registers its own category before it writes, with nothing else registering
  *         it.
+ *   [EA8] ★ its list of screens is its own: a module that holds none writes the rules, the slider's settings and the
+ *         markup it wrote before there was a list, to the byte, and so does one that holds the same two in another
+ *         order under other names; another width keeps what was set for the screen; an emptied list is no other
+ *         screens; a From screen follows All screens and may have more columns and cards; a row that cannot be used
+ *         is left out; two modules of different lists name their own rules alone; the dispatcher puts the rules on
+ *         the page; the form draws the list and gives a new row its key. No Alfa class is asked for.
  *
  * Joomla's site application, with a database that holds nothing: the module and com_content load from the docroot.
  *
@@ -184,11 +190,16 @@ spl_autoload_register(static function (string $class) use (&$askedAlfa): void {
 
 use Easy\Module\EasyArticles\Site\Dispatcher\Dispatcher as EasyArticlesDispatcher;
 use Easy\Module\EasyArticles\Site\Field\CardlookField;
+use Easy\Module\EasyArticles\Site\Helper\CardLook;
 use Easy\Module\EasyArticles\Site\Helper\EasyArticlesHelper;
+use Easy\Module\EasyArticles\Site\Helper\Screens;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
+use Joomla\CMS\User\User;
 use Joomla\Component\Content\Site\Model\ArticlesModel;
+use Joomla\Registry\Registry;
 
 /**
  * A site's database that holds nothing: every read answers no rows, every write is taken; set to fail, every read of
@@ -234,6 +245,16 @@ final class EasyArticlesSuiteDatabase extends \Joomla\Database\Mysqli\MysqliDriv
         self::$fails && preg_match('/#__(?:content|categories)\b/', (string) $this->sql) === 1 && throw new Error('The read failed.');
 
         return [];
+    }
+
+    public function getIterator($column = null, $class = \stdClass::class)
+    {
+        // An iterator over no result.
+        return new class () extends \Joomla\Database\DatabaseIterator {
+            public function __construct()
+            {
+            }
+        };
     }
 
     public function loadObject($class = \stdClass::class)
@@ -362,7 +383,7 @@ try {
     $runner = $app->bootModule('mod_easy_articles', 'site')->getDispatcher($instance, $app);
     // One tab to show, as dispatch() resolves it before it registers the assets.
     (new ReflectionProperty($runner, 'groups'))->setValue($runner, [['key' => 'tab0', 'label' => 'Articles', 'items' => [], 'lazy' => false, 'first' => true, 'link' => '', 'look' => []]]);
-    (new ReflectionMethod($runner, 'registerAssets'))->invoke($runner, new \Joomla\Registry\Registry($instance->params), 5);
+    (new ReflectionMethod($runner, 'registerAssets'))->invoke($runner, new Registry($instance->params), 5);
     $inline = array_map(static fn ($asset): string => (string) $asset->getOption('content'), array_filter($wa->getAssets('style', true), static fn ($asset): bool => (bool) $asset->getOption('inline')));
     $assets = [
         $wa->isAssetActive('style', 'mod_easy_articles.articles'),
@@ -434,6 +455,108 @@ $check('[EA7] ★ both lines are in mod_easy_articles.php, and the tab lists not
     $listed,
 ], [true, true, []]);
 $check('[EA7] and no Alfa class was asked for', $askedAlfa, []);
+
+// EA8
+$askedAlfa = [];
+echo "EA8 its list of screens is its own\n";
+$row = static fn (string $key, string $name, string $side, mixed $width): array => ['key' => $key, 'name' => $name, 'side' => $side, 'width' => $width];
+$list = static fn (array ...$rows): array => ['screens' => $rows === [] ? [] : array_combine(array_map(static fn (int $index): string => 'screens' . $index, array_keys($rows)), $rows)];
+// The module's tabs over three articles, as getGroups() hands them to the layouts.
+$groupsOf = static fn (array $settings): array => array_map(static fn (int $index): array => [
+    'key' => 'tab-' . $index,
+    'label' => 'Articles',
+    'items' => array_map(static fn (int $id): object => (object) ['id' => $id, 'title' => 'Article ' . $id, 'alias' => 'article-' . $id, 'catid' => 2, 'language' => '*', 'introtext' => 'Text', 'images' => '', 'publish_up' => '', 'category_title' => 'News', 'author' => ''], [1, 2, 3]),
+    'lazy' => false,
+    'first' => true,
+    'link' => '',
+    'look' => CardLook::level($settings['tabs'][$index]),
+], array_keys($settings['tabs']));
+// What a module writes for the page: the grids' rules, the sliders', the cards', and the opening tag of its slider.
+$written = static function (array $settings, int $id = 42) use ($groupsOf): array {
+    $params = new Registry($settings);
+    $groups = $groupsOf($settings);
+    preg_match('/<div class="slider".*?>/s', EasyArticlesHelper::renderGroup((object) ['id' => $id], $params, $groups[1]), $found);
+
+    return [
+        'grid' => EasyArticlesHelper::responsiveCss($id, $params, $groups),
+        'slider' => EasyArticlesHelper::sliderCss($id, $params),
+        'cards' => EasyArticlesHelper::lookCss($id, $params, $groups),
+        'markup' => (string) preg_replace('/\s+/', ' ', html_entity_decode($found[0] ?? '')),
+    ];
+};
+$two = ['tabs' => [['card' => ''], ['card' => '{"base":{"display":"slider"}}']]];
+$set = $two + ['card' => json_encode(['base' => ['radius' => 8, 'columns' => 5, 'dots' => '1', 'date' => '0'], 'bp' => ['tablet' => ['columns' => 3, 'shadow' => 'none', 'arrows' => '0'], 'mobile' => ['gap' => 8, 'perView' => 2, 'arrows' => '1', 'dots' => '0', 'showIntro' => '0']]])];
+$before = [
+    'grid' => '.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-gap:16px;--mod-easy-articles-columns:4}'
+        . '@media (max-width:1023px){.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-columns:2}}'
+        . '@media (max-width:767px){.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-columns:1}}',
+    'cards' => '',
+    'markup' => '<div class="slider" data-slider data-no-arrows="desktop" data-state="idle" data-bands="[{"max":0,"perView":3,"spacing":16,"autoplay":0,"loop":false},{"max":1023,"perView":2,"spacing":16,"autoplay":0,"loop":false},{"max":767,"perView":1,"spacing":16,"autoplay":0,"loop":false}]">',
+];
+$beforeSet = [
+    'grid' => '.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-gap:16px;--mod-easy-articles-columns:5}'
+        . '@media (max-width:1023px){.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-columns:3}}'
+        . '@media (max-width:767px){.mod-easy-articles-42 > [data-panel="tab-0"],.mod-easy-articles-42 > [data-panel="tab-1"]{--mod-easy-articles-gap:8px;--mod-easy-articles-columns:1}}',
+    'cards' => '.mod-easy-articles .teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"]){--easy-articles-card-radius:8px 8px 8px 8px}'
+        . '@media (max-width:1023px){.mod-easy-articles .teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"]){--easy-articles-card-shadow:none}.mod-easy-articles .slider:has(.teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"])) .track{padding-block:12px}}'
+        . '@media (max-width:767px){.mod-easy-articles .teaser:is([data-look="42-tab-0"],[data-look="42-tab-1"]) .teaser-intro{display:none}}',
+    'markup' => '<div class="slider" data-slider data-no-arrows="desktop tablet" data-no-dots="desktop mobile" data-state="idle" data-bands="[{"max":0,"perView":3,"spacing":16,"autoplay":0,"loop":false},{"max":1023,"perView":2,"spacing":16,"autoplay":0,"loop":false},{"max":767,"perView":2,"spacing":16,"autoplay":0,"loop":false}]">',
+];
+$without = static fn (array $output): array => array_diff_key($output, ['slider' => 1]);
+$hidden = static fn (string $name, int $id = 42): string => '.mod-easy-articles-' . $id . '[data-mod-easy-articles] .slider[data-no-arrows~="' . $name . '"]:where(:has([data-look^="' . $id . '-"])) > .arrow,'
+    . '.mod-easy-articles-' . $id . '[data-mod-easy-articles] .slider[data-no-dots~="' . $name . '"]:where(:has([data-look^="' . $id . '-"])) > .dots{display:none}';
+
+$check('[EA8] ★ a module that holds no list, nothing set: the rules and the markup of before there was one', $without($written($two)), $before);
+$check('[EA8] ★ with settings kept under tablet and mobile, and saved with the same two screens in another order under other names: the same again', [
+    $without($written($set)),
+    $without($written($set + $list($row('mobile', 'Phones', 'smaller', '767'), $row('tablet', 'Tablets', 'smaller', '1023')))),
+], [$beforeSet, $beforeSet]);
+$check('[EA8] ★ the arrows and the dots are hidden on the widths the stylesheet hid them on, which itself names no screen', [
+    $written($two)['slider'],
+    preg_match('/data-no-(arrows|dots)/', (string) file_get_contents(JPATH_ROOT . '/media/mod_easy_articles/css/articles.min.css')),
+], [
+    '@media (min-width:1024px){' . $hidden('desktop') . '}@media (max-width:1023px) and (min-width:768px){' . $hidden('tablet') . '}@media (max-width:767px){' . $hidden('mobile') . '}',
+    0,
+]);
+$check('[EA8] ★ another name and width keep what was set for the screen', $without($written($set + $list($row('tablet', 'Small laptops', 'smaller', 1100), $row('mobile', 'Mobile', 'smaller', 767)))), str_replace('1023', '1100', $beforeSet));
+$none = $written($set + $list());
+$check('[EA8] ★ an emptied list is no other screens', [str_contains($none['grid'] . $none['slider'] . $none['cards'], '@media'), substr_count($none['markup'], '"max"'), str_contains($none['markup'], 'data-no-')], [false, 1, false]);
+$wide = $list($row('screen-0000000b', 'Wall', 'larger', 2200), $row('screen-0000000a', 'Wide', 'larger', 1600), $row('mobile', 'Mobile', 'smaller', 767));
+$more = $written($two + ['card' => json_encode(['base' => ['columns' => 5], 'bp' => ['screen-0000000a' => ['columns' => 6, 'perView' => 5], 'screen-0000000b' => ['gap' => 24]]])] + $wide);
+$check('[EA8] ★ a From screen follows All screens and the narrower From one, and may have more columns and cards', [
+    preg_replace(['/\.mod-[^{]*\{/', '/--mod-easy-articles-/'], ['{', ''], $more['grid']),
+    preg_match_all('/"perView":(\d+)/', $more['markup'], $views) ? $views[1] : [],
+    preg_match_all('/"min":(\d+)/', $more['markup'], $starts) ? $starts[1] : [],
+], ['{gap:16px;columns:5}@media (max-width:767px){{columns:1}}@media (min-width:1600px){{columns:6}}@media (min-width:2200px){{gap:24px}}', ['3', '1', '5', '5'], ['1600', '2200']]);
+$check('[EA8] ★ a row that cannot be used is left out and the rest of the list stands', array_map(
+    static fn (mixed $bad): bool => $without($written($set + ['screens' => ['screens0' => $row('tablet', 'Tablet', 'smaller', 1023), 'screens1' => $row('mobile', 'Mobile', 'smaller', 767), 'screens2' => $bad]])) === $beforeSet,
+    [$row('a', ' ', 'smaller', 900), $row('a', 'A', 'smaller', ''), $row('a', 'A', 'smaller', 1023), $row('a', 'A', 'larger', 1024), $row('a"]{}</style>', 'A', 'smaller', 900), 'nonsense'],
+), array_fill(0, 6, true));
+$other = $written($set + $list($row('mobile', 'Mobile', 'smaller', 500)), 43);
+$check('[EA8] ★ two modules of different lists: the sliders\' rules of each name no other, on its own widths', [
+    preg_match_all('/mod-easy-articles-(\d+)\[|data-look\^="(\d+)-/', $other['slider'], $names) > 0 ? array_values(array_unique(array_filter(array_merge($names[1], $names[2])))) : [],
+    str_contains($other['slider'], '767'),
+    str_contains($other['slider'], '(max-width:500px)'),
+], [['43'], false, true]);
+
+$runner = $app->bootModule('mod_easy_articles', 'site')->getDispatcher($instance, $app);
+(new ReflectionProperty($runner, 'groups'))->setValue($runner, $groupsOf($set));
+(new ReflectionMethod($runner, 'registerAssets'))->invoke($runner, new Registry($set + $wide), 42);
+$inline = array_map(static fn ($asset): string => (string) $asset->getOption('content'), array_filter($wa->getAssets('style', true), static fn ($asset): bool => (bool) $asset->getOption('inline')));
+$there = $written($set + $wide);
+$check('[EA8] ★ the dispatcher puts the three on the page', array_map(static fn (string $css): bool => \in_array($css, $inline, true), [$there['grid'], $there['slider'], $there['cards']]), [true, true, true]);
+
+$app->loadIdentity(new User());
+$form = new Form('easy-articles-suite', ['control' => 'jform']);
+$form->load('<form><fields name="params"><fieldset name="advanced">' . $manifest->xpath('//fieldset[@name="advanced"]/field[@name="screens"]')[0]->asXML() . '</fieldset></fields></form>');
+$form->bind(['params' => []]);
+$drawn = (string) $form->getInput('screens', 'params');
+$saved = $form->process(['params' => ['screens' => ['screens0' => $row('', 'Wide', 'larger', '1600')]]]);
+$check('[EA8] the form draws its two default rows and gives a new row a key of its own', [
+    substr_count((string) preg_replace('#<template.*?</template>#s', '', $drawn), 'data-group="screens'),
+    preg_match('/^screen-[0-9a-f]{8}$/', (string) ($saved['params']['screens']['screens0']['key'] ?? '')),
+], [2, 1]);
+$check('[EA8] and no Alfa class was asked for', $askedAlfa, []);
 
 require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
 ProcessEnd::removeTree($logs);

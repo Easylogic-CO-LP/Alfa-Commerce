@@ -13,8 +13,8 @@
  * draws itself - the field plugins' surfaces (variant and option choices, specifications, badges), the
  * price, the stock line and add to cart - so the card buys exactly like the shop. A
  * variant or option change re-draws it from $reloadUrl, this module's card endpoint. The
- * card names its place (`data-look`); how it looks there, on every screen and per
- * breakpoint, is in the rules the module writes for that place (CardLook::css).
+ * card names its place (`data-look`); how it looks there, on every screen, is in the
+ * rules the module writes for that place (CardLook::css).
  *
  * The image is the product's generated thumbnail, never its stored image, at the file's versioned address. It loads
  * lazily, since a module's place on the page is not known.

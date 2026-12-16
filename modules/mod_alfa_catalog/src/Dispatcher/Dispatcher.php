@@ -171,11 +171,12 @@ class Dispatcher extends AbstractModuleDispatcher
             CardAssets::buy(document: $document);
         }
 
-        // Every grid tab's gap and columns, on wide screens and at the module's two widths; then the cards: what
-        // every tab sets, on every screen and per breakpoint. For every tab, fetched yet or not, so one opened
+        // On every screen of the module's list: every grid tab's gap and columns, where a slider goes without its
+        // arrows or its dots, then the cards, what every tab sets. For every tab, fetched yet or not, so one opened
         // later is styled.
         foreach ([
             AlfaCatalogHelper::responsiveCss(moduleId: $moduleId, params: $params, tabs: $this->groups),
+            AlfaCatalogHelper::sliderCss(moduleId: $moduleId, params: $params, tabs: $this->groups),
             AlfaCatalogHelper::lookCss(moduleId: $moduleId, params: $params, tabs: $this->groups),
         ] as $css) {
             if ($css !== '') {

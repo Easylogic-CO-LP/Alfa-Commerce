@@ -94,6 +94,23 @@
 
             <fieldset name="advanced" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
+                <!-- The screens besides All screens: a name and the widths it covers. A module that holds no list has the
+                     two of Helper\Screens; an emptied list is no other screens. -->
+                <field
+                        name="screens"
+                        type="screens"
+                        addfieldprefix="Alfa\Module\AlfaCatalog\Site\Field"
+                        formsource="modules/mod_alfa_catalog/forms/screen.xml"
+                        multiple="true"
+                        min="0"
+                        max="6"
+                        buttons="add,remove,move"
+                        layout="joomla.form.field.subform.repeatable-table"
+                        groupByFieldset="true"
+                        label="MOD_ALFA_CATALOG_SCREENS_LBL"
+                        description="MOD_ALFA_CATALOG_SCREENS_DESC"
+                />
+
                 <field name="bestsellers_days" type="number" default="90" min="0" step="1" filter="integer"
                        label="MOD_ALFA_CATALOG_BESTSELLERS_DAYS_LBL" description="MOD_ALFA_CATALOG_BESTSELLERS_DAYS_DESC"/>
                 <field name="bestsellers_cache" type="number" default="60" min="0" step="1" filter="integer"
