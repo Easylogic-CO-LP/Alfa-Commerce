@@ -44,6 +44,8 @@
  *         pointers: a section and a level the chips do not offer, a level sent as text; a field another user has open
  *         409, in the words of the lists' other locked cells; a field that does not exist 404
  *         a write the database refuses 500, in plain words with none of the database's
+ *   [SP7] ★ a record the model's own rule keeps (a system field's DELETE, the default location's Disable): 409 with the
+ *         rule's sentence; a plugin that says no to a DELETE without a word: 409, the record there
  *   [SP9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
  *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
  *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
@@ -88,10 +90,15 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Api\Controller\LabelsController;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\Event\Event;
+use Joomla\Input\Input;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -406,6 +413,37 @@ try {
         (int) $failed['status'], \in_array(ApiCall::errorTitle($failed), $inWords('COM_ALFA_FORMFIELD_VISIBILITY_FAILED'), true),
         preg_match('/sp_keeps_out|constraint|' . preg_quote((string) $app->get('db'), '/') . '/i', $failed['body']), $stored('#__alfa_form_fields', $fieldId, 'billing'),
     ], [500, true, 0, 0]);
+
+    // [SP7] A record the model's own rule keeps. The system field is put in the trash by the suite: no list can.
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_form_fields') . ' SET state = -2 WHERE id = ' . $fieldId)->execute();
+    $kept = $ask('DELETE', 'v1/alfa/formfields/' . $fieldId);
+    $default = (int) $db->setQuery('SELECT id FROM ' . $db->quoteName('#__alfa_inventory_locations') . ' WHERE is_default = 1')->loadResult();
+    $disabled = $ask('POST', 'v1/alfa/locations/state', ['cid' => [$default], 'state' => 0]);
+    $check('[SP7] ★ a system field\'s DELETE and the default location\'s Disable: 409 with the rule\'s sentence, and both are there', [
+        (int) $kept['status'], \in_array(ApiCall::errorTitle($kept), $inWords('COM_ALFA_FORMFIELD_SYSTEM_KEPT'), true), $stored('#__alfa_form_fields', $fieldId, 'state'),
+        (int) $disabled['status'], \in_array(ApiCall::errorTitle($disabled), $inWords('COM_ALFA_LOCATION_ERROR_DISABLE_DEFAULT', ' Nothing was saved.'), true), $stored('#__alfa_inventory_locations', $default, 'state'),
+    ], [409, true, -2, 409, true, 1]);
+
+    // A plugin is heard in this process: the API's controller runs here on the run's label.
+    $label = (int) ($ask('POST', 'v1/alfa/labels', $named($run . ' kept') + ['state' => 1])['json']['data']['id'] ?? 0);
+    $ask('POST', 'v1/alfa/labels/state', ['cid' => [$label], 'state' => -2]);
+    $saysNo = static function (Event $event): void {
+        $event->setArgument('result', [...$event->getArgument('result', []), false]);
+    };
+    $app->loadIdentity(new User($api->userId));
+    $controller = new LabelsController(['option' => 'com_alfa'], $app->bootComponent('com_alfa')->getMVCFactory(), $app, new Input(['id' => $label]));
+    $app->getDispatcher()->addListener('onContentBeforeDelete', $saysNo);
+
+    try {
+        $controller->delete($label);
+        $refused = 'no refusal';
+    } catch (Save $e) {
+        $refused = $e->getCode() . ' ' . $e->getMessage();
+    } finally {
+        $app->getDispatcher()->removeListener('onContentBeforeDelete', $saysNo);
+    }
+
+    $check('[SP7] ★ a plugin that says no to a DELETE and nothing else: 409 saying so, never 204 for a record that is there', [$refused, $stored($labels, $label, 'state')], ['409 ' . Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON'), -2]);
 } catch (\Throwable $e) {
     $check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }

@@ -821,6 +821,11 @@ trait HasApiGuards
                 ]);
                 $this->app->close();
             }
+
+            // A plugin that says no and nothing else: the record is still there.
+            if (!$this->app->getSession()->get('http_status_code_404', false)) {
+                throw new Save(Text::_('COM_ALFA_ACTION_REFUSED_NO_REASON'), 409);
+            }
         }
 
         if ($this->app->getSession()->get('http_status_code_404', false)) {
