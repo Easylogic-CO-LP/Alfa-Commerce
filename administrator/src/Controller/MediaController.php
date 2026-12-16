@@ -8,7 +8,8 @@ use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
-use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressGuard;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaFetch;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaFetchRefused;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -17,9 +18,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Input\Input;
-use RuntimeException;
 use stdClass;
 
 /**
@@ -184,56 +183,48 @@ class MediaController extends BaseController
     }
 
     /**
-     * Validate a remote media URL: check the format, enforce an http/https
-     * scheme, then issue a HEAD request and treat a 2xx/3xx status as accessible.
+     * Whether an address may be added as a link. A link (a media row of type url) is shown from its address and never
+     * fetched, so what is there is not judged, a picture or a page: it is a web address with a host, and it answers
+     * when it is asked as the shop fetches a picture ({@see MediaFetch::status()}). A 2xx status is accessible, and so
+     * is a 3xx, an address that redirects further than the shop follows.
      *
      * @param string $url The URL to validate
+     * @param MediaFetch|null $fetch How the address is asked; null for the guarded requests.
      *
      * @return array Result with 'valid' (bool), 'message' (string: why it is refused, in the administrator's
      *               language; empty when valid) and 'http_code' (int|null)
      * @since  1.0.0
      */
-    protected function validateUrl(string $url): array
+    protected function validateUrl(string $url, ?MediaFetch $fetch = null): array
     {
         $response = ['valid' => false, 'message' => '', 'http_code' => null];
 
-        if (empty($url) || !filter_var($url, FILTER_VALIDATE_URL)) {
+        if ((string) parse_url($url, PHP_URL_HOST) === '') {
             $response['message'] = Text::_('COM_ALFA_MEDIA_URL_INVALID');
             return $response;
         }
 
-        $uri = new Uri($url);
-        $scheme = $uri->getScheme();
-        if (!in_array(strtolower($scheme), ['http', 'https'], true)) {
+        if (!in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true)) {
             $response['message'] = Text::_('COM_ALFA_MEDIA_URL_NOT_WEB');
             return $response;
         }
 
-        // SSRF guard: the target must resolve exclusively to public, routable
-        // addresses, never loopback, link-local (cloud metadata) or private nets.
-        if (!OutboundAddressGuard::isPublicHost(host: $uri->getHost())) {
-            $response['message'] = Text::_('COM_ALFA_MEDIA_ERROR_URL_NOT_ALLOWED');
-            return $response;
-        }
-
         try {
-            // Do NOT follow redirects: the guard only vetted the initial host,
-            // and a public host may 3xx-redirect to an internal target (loopback,
-            // cloud metadata). Stopping at the redirect keeps the SSRF guard honest.
-            $httpOptions = new \Joomla\Registry\Registry();
-            $httpOptions->set('follow_location', false);
-            $httpResponse = (new \Joomla\Http\HttpFactory())->getHttp($httpOptions)->head($url, [], 10);
-            $valid = ($httpResponse->getStatusCode() >= 200 && $httpResponse->getStatusCode() < 400);
-
-            $response['valid'] = $valid;
-            $response['message'] = $valid ? '' : Text::sprintf('COM_ALFA_MEDIA_URL_STATUS', $httpResponse->getStatusCode());
-            $response['http_code'] = $httpResponse->getStatusCode();
-            return $response;
-        } catch (RuntimeException $e) {
-            $response['valid'] = false;
-            $response['message'] = Text::sprintf('COM_ALFA_MEDIA_URL_UNREACHABLE', ErrorText::of($e));
+            $status = ($fetch ?? new MediaFetch())->status(url: $url);
+        } catch (MediaFetchRefused $refused) {
+            // The address, or one it redirects to, is not public.
+            $response['message'] = $refused->reason === MediaFetchRefused::NOT_PUBLIC
+                ? Text::_('COM_ALFA_MEDIA_ERROR_URL_NOT_ALLOWED')
+                : Text::sprintf('COM_ALFA_MEDIA_URL_UNREACHABLE', ErrorText::of($refused));
             return $response;
         }
+
+        $valid = $status >= 200 && $status < 400;
+        $response['valid'] = $valid;
+        $response['message'] = $valid ? '' : Text::sprintf('COM_ALFA_MEDIA_URL_STATUS', $status);
+        $response['http_code'] = $status;
+
+        return $response;
     }
 
     /**
