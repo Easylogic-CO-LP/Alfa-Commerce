@@ -250,12 +250,27 @@ final readonly class MemorySite
                 if ($query === 'SHOW TABLES') {
                     $query = "SELECT name FROM sqlite_master WHERE type = 'table'";
                 } elseif (str_starts_with($query, 'SHOW COLUMNS FROM ')) {
-                    $query = 'SELECT name FROM pragma_table_info(' . $this->quote(trim(substr($query, 18), '`')) . ')';
+                    $query = $this->columnNames(table: trim(substr($query, 18), '`'));
                 } elseif (str_contains($query, 'HAVING') && !str_contains($query, 'GROUP BY')) {
                     $query = str_replace('HAVING', 'GROUP BY 1 HAVING', $query);
                 }
 
                 return parent::prepareStatement($query);
+            }
+
+            /**
+             * The statement that answers a table's columns by their names alone, as MySQL's first column gives them.
+             * They are read by PRAGMA table_info, which every SQLite has; pragma_table_info() needs 3.16.0.
+             *
+             * @param string $table The table's name.
+             */
+            private function columnNames(string $table): string
+            {
+                $names = $this->connection->query('PRAGMA table_info(' . $this->quote($table) . ')')->fetchAll(\PDO::FETCH_COLUMN, 1);
+
+                return $names === []
+                    ? 'SELECT name FROM sqlite_master WHERE 0'
+                    : implode(' UNION ALL ', array_map(fn (string $name): string => 'SELECT ' . $this->quote($name) . ' AS name', $names));
             }
         };
 
