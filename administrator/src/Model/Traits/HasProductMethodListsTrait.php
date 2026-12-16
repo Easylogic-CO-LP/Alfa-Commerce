@@ -58,6 +58,55 @@ trait HasProductMethodListsTrait
     abstract public function methodKind(): MethodKind;
 
     /**
+     * A method that an order, or a payment or parcel of one, names is never deleted: the method's row is the only place
+     * its plugin is written, and the order still needs it. The refusal says how many name it.
+     *
+     * @param int $id The method.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        $kind = $this->methodKind();
+        $db = $this->getDatabase();
+        $naming = static fn (string $table): int => (int) $db->setQuery(
+            $db->getQuery(true)
+                ->select('COUNT(*)')
+                ->from($db->quoteName($table))
+                ->where($db->quoteName('id_' . $kind->value . '_method') . ' = ' . $id),
+        )->loadResult();
+        $orders = $naming('#__alfa_orders');
+        $rows = $naming('#__alfa_order_' . $kind->listName());
+
+        return $orders > 0 || $rows > 0
+            ? DeleteRefusedException::of(sentence: Text::sprintf($kind->textKey('COM_ALFA_{KIND}_DELETE_HAS_ORDERS'), $id, $orders, $rows))
+            : null;
+    }
+
+    /**
+     * Whether no order names any of the methods to delete ({@see self::keptForGood()}); else the first refusal is the
+     * model's error, which the back office prints and the REST delete answers 409.
+     *
+     * @param list<int> $pks The methods.
+     *
+     * @since  3.0.0
+     */
+    private function noOrderNames(array $pks): bool
+    {
+        foreach ($pks as $pk) {
+            $kept = $this->keptForGood(id: $pk);
+
+            if ($kept !== null) {
+                $this->setError($kept);
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Method to change the published state of one or more records. A change that would leave products with no
      * published method on their lists, judged on the whole selection, is not made until the request confirms it (the
      * state unpublish.confirmed, set by the list's controller from the request, and over the REST API by force=1). The

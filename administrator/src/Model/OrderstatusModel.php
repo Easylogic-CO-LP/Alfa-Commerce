@@ -627,6 +627,25 @@ class OrderstatusModel extends AlfaAdminModel
     }
 
     /**
+     * The last status that holds a role is never deleted, and the last published one of a role is not moved to the
+     * trash either.
+     *
+     * @param int $id The status.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        $refusals = [];
+
+        if ($this->removableStatuses(pks: [$id], messageKey: 'COM_ALFA_ORDERSTATUS_DELETE_LAST_ROLE_HOLDER', refusals: $refusals) !== []) {
+            $this->removableStatuses(pks: [$id], messageKey: 'COM_ALFA_ORDERSTATUS_PUBLISH_LAST_ROLE_HOLDER', requireState: 1, refusals: $refusals);
+        }
+
+        return $refusals === [] ? null : DeleteRefusedException::of(sentence: implode(' ', $refusals));
+    }
+
+    /**
      * Drop every `#__alfa_orderstatus_recipients` row pointing at any of
      * the deleted status ids.
      *

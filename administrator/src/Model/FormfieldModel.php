@@ -1105,13 +1105,7 @@ class FormfieldModel extends AlfaAdminModel
             return false;
         }
 
-        $db = $this->getDatabase();
-        $query = $db->getQuery(true)
-            ->select($db->quoteName('id'))
-            ->from($db->quoteName('#__alfa_form_fields'))
-            ->where($db->quoteName('is_system') . ' = 1')
-            ->whereIn($db->quoteName('id'), $pks);
-        $locked = array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
+        $locked = $this->systemRowsOf(pks: $pks);
         $pks = array_values(array_diff($pks, $locked));
 
         return $this->alfaKeepsOut(
@@ -1119,6 +1113,40 @@ class FormfieldModel extends AlfaAdminModel
             refusals: $locked === [] ? [] : [Text::_($pks === [] ? 'COM_ALFA_FORMFIELD_SYSTEM_KEPT' : 'COM_ALFA_FORMFIELD_SYSTEM_LOCKED')],
             delete: $delete,
         );
+    }
+
+    /**
+     * Which of the fields are SYSTEM rows, which are always published and neither trashed nor deleted.
+     *
+     * @param list<int> $pks The ids, at least one.
+     *
+     * @return list<int>
+     *
+     * @since  3.0.0
+     */
+    private function systemRowsOf(array $pks): array
+    {
+        $db = $this->getDatabase();
+
+        return array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__alfa_form_fields'))
+                ->where($db->quoteName('is_system') . ' = 1')
+                ->whereIn($db->quoteName('id'), $pks),
+        )->loadColumn() ?: []);
+    }
+
+    /**
+     * A SYSTEM row is never deleted, and never moved to the trash either.
+     *
+     * @param int $id The field.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        return $this->systemRowsOf(pks: [$id]) === [] ? null : DeleteRefusedException::of(sentence: Text::_('COM_ALFA_FORMFIELD_SYSTEM_KEPT'));
     }
 
     /**

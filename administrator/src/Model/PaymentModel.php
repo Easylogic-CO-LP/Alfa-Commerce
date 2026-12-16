@@ -474,30 +474,9 @@ class PaymentModel extends AlfaAdminModel implements KeepsProductMethodLists
         // plugin element lives: the orders freeze the method's NAME, and a
         // name cannot boot a plugin. Delete the row and every order that used
         // it loses the ability to refund, capture or even name its gateway
-        // correctly. Counted per method so the message can say which and how
-        // many, the same shape the references guard above already uses.
-        foreach ($pks as $pk) {
-            $orders = (int) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__alfa_orders'))
-                    ->where($db->quoteName('id_payment_method') . ' = ' . $pk),
-            )->loadResult();
-
-            $payments = (int) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__alfa_order_payments'))
-                    ->where($db->quoteName('id_payment_method') . ' = ' . $pk),
-            )->loadResult();
-
-            if ($orders > 0 || $payments > 0) {
-                // A model error, not a queued message: the back office prints it, and the REST delete answers
-                // 409 with the sentence instead of 204 for a method that is still there.
-                $this->setError(new DeleteRefusedException(Text::sprintf('COM_ALFA_PAYMENT_DELETE_HAS_ORDERS', $pk, $orders, $payments)));
-
-                return false;
-            }
+        // correctly.
+        if (!$this->noOrderNames(pks: $pks)) {
+            return false;
         }
 
         // Every delete veto, Alfa's and Joomla's, before the transaction: no plugin code runs inside it.

@@ -15,9 +15,6 @@ use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReferenceTakenException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
@@ -569,11 +566,12 @@ class OrdersController extends ApiController
 
     /**
      * Delete an order, unless it is evidence: a document, a payment that was completed or is authorized, a
-     * refund, a dispute or a parcel that left keeps it for good ({@see OrderEvidence}), and the answer is 409 with the
-     * sentence that names them and says that it can be cancelled.
+     * refund, a dispute or a parcel that left keeps it for good
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Order\OrderEvidence}), and the answer is 409 with the
+     * sentence that names them and says that it can be cancelled, whether the order is in the trash or not: putting it
+     * there would not make it deletable. An order that names no currency is kept the same way.
      *
-     * Asked here first, so it is the answer whether the order is in the trash or not: putting it there would not make
-     * it deletable. The model asks again, under the order's lock, and is the real guard; its refusal, like that of an
+     * The model asks both again, under the order's lock, and is the real guard; its refusal, like that of an
      * order whose payment or shipping plugin of record cannot be asked, is a DeleteRefusedException, which the guards
      * answer 409 with its sentence. An id that names no order answers 404.
      *
@@ -589,13 +587,6 @@ class OrdersController extends ApiController
 
         if ($orderId > 0) {
             $this->refuseMissingOrder(orderId: $orderId);
-            $evidence = OrderEvidence::refusal(orderIds: [$orderId]);
-
-            if ($evidence !== null) {
-                throw new Save(message: $evidence->plain, code: 409);
-            }
-
-            $this->refuseOrderWithoutCurrency(orderId: $orderId);
         }
 
         $this->guardedDelete($id);
@@ -636,31 +627,6 @@ class OrdersController extends ApiController
 
         if ($found === 0) {
             throw new ResourceNotFound(Text::_('JLIB_APPLICATION_ERROR_RECORD'), 404);
-        }
-    }
-
-    /**
-     * Answer 409 with the refusal's sentence when the order names no currency.
-     *
-     * The model refuses the delete too, and is the real guard. Raised here as
-     * a sentence of the model's error surfaces through the delete as a 500. An
-     * id that names no order is not this refusal's to answer.
-     *
-     * @param int $orderId The order id.
-     *
-     *
-     * @throws OrderCurrencyException When the order exists and names no currency.
-     *
-     * @since  2.0.0
-     */
-    private function refuseOrderWithoutCurrency(int $orderId): void
-    {
-        try {
-            OrderCurrency::of(orderId: $orderId);
-        } catch (OrderCurrencyException $e) {
-            if ($e->orderExists()) {
-                throw $e;
-            }
         }
     }
 

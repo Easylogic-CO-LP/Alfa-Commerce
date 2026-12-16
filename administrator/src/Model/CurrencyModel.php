@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartPersistenceException;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\Model;
@@ -221,6 +222,20 @@ class CurrencyModel extends AlfaAdminModel
         }
 
         return parent::publish($pks, $value);
+    }
+
+    /**
+     * The store's default currency and the last published one are never deleted, and never moved to the trash either.
+     *
+     * @param int $id The currency.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        $refusals = $this->protectedCurrencies([$id])['refusals'];
+
+        return $refusals === [] ? null : DeleteRefusedException::of(sentence: implode(' ', $refusals));
     }
 
     /**

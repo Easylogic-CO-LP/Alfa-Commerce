@@ -898,8 +898,10 @@ trait HasApiGuards
 
     /**
      * Answer 409 when this resource is deleted from the trash only ({@see self::deletesFromTrash()}) and the record is
-     * not in the trash, before the model is asked: nothing is deleted, archived or checked. A record that does not
-     * exist is left to the delete, which answers 404.
+     * not in the trash, before the model is asked to delete: nothing is deleted or archived. A record the model keeps
+     * for good ({@see AlfaAdminModel::keptForGood()}) is answered with that first, whatever the resource: sent to the
+     * trash, it would be refused there. A record that does not exist is left to the delete, which answers 404, and one
+     * in the trash too, which asks the same rule.
      *
      * @param AdminModel $model The resource's model.
      * @param int $id The record.
@@ -924,6 +926,12 @@ trait HasApiGuards
 
         if ((int) $table->{$state} === AlfaComponent::CONDITION_TRASHED) {
             return;
+        }
+
+        $kept = $model instanceof AlfaAdminModel ? $model->keptForGood(id: $id) : null;
+
+        if ($kept !== null) {
+            throw new Save($kept->plain, 409);
         }
 
         throw new Save(

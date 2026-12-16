@@ -521,6 +521,29 @@ class PlaceModel extends AlfaAdminModel
     }
 
     /**
+     * A place that an order or a customer's address holds is never deleted: the record keeps the place it was saved
+     * with.
+     *
+     * @param int $id The place.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        $db = $this->alfaDriver();
+        $db->transactionStart(true);
+
+        try {
+            $holders = AddressPlaces::holdersOf(db: $db, placeIds: [$id]);
+        } finally {
+            // Only read here: what it locked is given back at once.
+            TransactionState::rollBackLevel(db: $db);
+        }
+
+        return $holders === [] ? null : $this->heldRefusal(db: $db, holders: $holders);
+    }
+
+    /**
      * The refusal of a delete of places that orders or customers' addresses hold, naming each place with how many.
      *
      * @param DatabaseInterface $db The connection.
