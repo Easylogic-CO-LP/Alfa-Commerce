@@ -7,7 +7,7 @@
 	<creationDate>2026-11-03</creationDate>
 	<authorEmail>info@easylogic.gr</authorEmail>
 	<authorUrl>https://easylogic.gr</authorUrl>
-	<version>3.0.0</version>
+	<version>3.0.1</version>
 	<!-- The Alfa Commerce lines this build is made for: the line it ships with. -->
 	<alfacore min="3.0" max="3.0"/>
 	<description>PLG_CONSOLE_ALFA_XML_DESCRIPTION</description>
