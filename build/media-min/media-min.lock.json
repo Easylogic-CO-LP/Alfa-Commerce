@@ -59,7 +59,7 @@
     "media/js/admin/integrity-check.js": ["720d0cf91008e985d52c25a9c3598f20d319ec83e5bde60ef806fcba6e82af82", "df46afbf6c883bffb69de30f908c739f3c5f20b90fae31095e0c3e917f9a446c"],
     "media/js/admin/item-window.js": ["63ce0cf3646af1360e069cbd81e59f1240da69ac014626ca2134e1fe5b21d24d", "971a78e325a1d883208feb4f9e5ee0961cf37bc011563f5dc10ac7ec548f592e"],
     "media/js/admin/ledger-fact-form.js": ["5fee1565efe9d0172f6f795f4922dbf54fcc8cd903a6179c61e170e6d0c25024", "c47854fca780903ddce5537ac8cee267ce81f3f98604790deb197b1fff10eca7"],
-    "media/js/admin/mediazone.js": ["299950ae88791d21cba9662605a94ee674b8c6e89e0dd4110727eef5d79b6856", "73e42f91aae68a1dfd0e81bc1442b59c2128546c3ce9044a4818fc647e7c8eb7"],
+    "media/js/admin/mediazone.js": ["ee78341c6cdbca955730dec36a04938be88a49d5822ca83b1266753ae8778534", "d596e456334ad0f95d5f7865123266e56e57e12eb1f509831fdf7cf604def3aa"],
     "media/js/admin/menu-presets.js": ["804641ecd7f4fc5b2aa92acac87dcac99127cbd7230659bfe01ef729c4a3e779", "b9c775eab4b71031e2772aa28c4403a09f2559350cc9e25d88a505f5c6443f6a"],
     "media/js/admin/multilingual-fields.js": ["7f85cc8d142fc7d76283ace55b7b1c57fb555b6ea64b3a3df991f6440044aaaa", "3b031dd28b2068f96b7ca47f7ba2bc7bf8dd053e55acc32bf445f13282268283"],
     "media/js/admin/notifications.js": ["ecded84901a508b84dfde8cde9b35669eb23d4fa8eca303239eec79980f60420", "9e2052e0a7c2f642c33838784ecfd953d285a4f33ea02b699887aa16222e2b6e"],

@@ -62,6 +62,13 @@ class Router extends RouterView
     private static $manufacturerAliasCache = [];
 
     /**
+     * The category whose path the parsed address names its product on, 0 for none ({@see self::parse()}).
+     *
+     * @since  3.0.1
+     */
+    private int $categoryOfPath = 0;
+
+    /**
      * Router constructor
      *
      * @param SiteApplication $app Application object
@@ -137,6 +144,10 @@ class Router extends RouterView
      * attached, and the segments left over would make Joomla answer "not found" before the dispatcher
      * could answer: the shop is answered as being maintained here, with the dispatcher's 503.
      *
+     * A product's address keeps the category of its path among its values. Joomla's rules hand a child view its
+     * parent's key and then drop the parent's own; here both are category_id, so the category was dropped, and the link
+     * Joomla makes from these values to the page itself (the language filter's hreflang) had no category in it.
+     *
      * @param array<mixed> $segments The URL's segments.
      *
      * @return array<string, mixed> The query values.
@@ -153,7 +164,14 @@ class Router extends RouterView
             throw new RuntimeException(Text::_('COM_ALFA_MAINTENANCE_STOREFRONT'), 503);
         }
 
-        return parent::parse($segments);
+        $this->categoryOfPath = 0;
+        $vars = parent::parse($segments);
+
+        if ($this->categoryOfPath > 0 && ($vars['view'] ?? '') === 'item') {
+            $vars['category_id'] ??= $this->categoryOfPath;
+        }
+
+        return $vars;
     }
 
     // URL PREPROCESSING - Clean SEO URLs
@@ -404,8 +422,9 @@ class Router extends RouterView
         $categoryId = (int) ($query['category_id'] ?? 0);
 
         if ($categoryId > 0) {
-            // Explicitly set so it exists downstream even on SEF URLs.
+            // The path's own, whatever category_id the address asks for after it.
             $this->app->getInput()->set('category_id', $query['category_id']);
+            $this->categoryOfPath = $categoryId;
 
             $product = $this->itemNamed(segment: $segment, categoryId: $categoryId);
 

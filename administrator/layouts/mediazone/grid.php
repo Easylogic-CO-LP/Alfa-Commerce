@@ -77,10 +77,10 @@
 	Text::script('COM_ALFA_MEDIA_THUMBNAIL_ERROR_ALERT');
     Text::script('COM_ALFA_MEDIA_LIMIT_REACHED_ERROR');
 	Text::script('COM_ALFA_MEDIA_DELETE_CONFIRM');
+	Text::script('COM_ALFA_MEDIA_DELETE_LINK_CONFIRM');
 	Text::script('COM_ALFA_MEDIA_NO_VALID_FILES');
 	Text::script('COM_ALFA_MEDIA_SOME_INVALID');
 	Text::script('COM_ALFA_MEDIA_LOAD_PREVIEW_ERROR');
-	Text::script('COM_ALFA_MEDIA_NO_ITEMS');
 	Text::script('COM_ALFA_MEDIA_TYPE_NOT_ALLOWED');
 	Text::script('COM_ALFA_MEDIA_MIME_NOT_SUPPORTED');
 	Text::script('COM_ALFA_MEDIA_FILE_TOO_LARGE');
@@ -167,6 +167,19 @@ HTML;
 	foreach ($pickerAttrs as $key => $value) {
 		$pickerAttrString .= ' ' . $key . '="' . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '"';
 	}
+
+	// What an empty gallery says.
+	$emptyTitle = Text::_('COM_ALFA_MEDIA_NO_ITEMS');
+	$emptyText  = Text::_('COM_ALFA_MEDIA_NO_ITEMS_DESC');
+	$emptyHtml  = <<<HTML
+                    <div class="media-placeholder">
+                        <div class="media-placeholder-icon">
+                            <span class="icon-images" aria-hidden="true"></span>
+                        </div>
+                        <p>{$emptyTitle}</p>
+                        <p class="text-muted">{$emptyText}</p>
+                    </div>
+HTML;
 ?>
 
 
@@ -198,15 +211,11 @@ HTML;
 						<?= LayoutHelper::render('mediazone.item', ['media' => $media], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 					<?php endforeach; ?>
 				<?php else: ?>
-                    <div class="media-placeholder">
-                        <div class="media-placeholder-icon">
-                            <span class="icon-images" aria-hidden="true"></span>
-                        </div>
-                        <p><?= Text::_('COM_ALFA_MEDIA_NO_ITEMS'); ?></p>
-                        <p class="text-muted"><?= Text::_('COM_ALFA_MEDIA_NO_ITEMS_DESC'); ?></p>
-                    </div>
+					<?= $emptyHtml; ?>
 				<?php endif; ?>
             </div>
+            <?php // What the script shows again once the last card is deleted. ?>
+            <template data-media-empty><?= $emptyHtml; ?></template>
         </div>
     </div>
 

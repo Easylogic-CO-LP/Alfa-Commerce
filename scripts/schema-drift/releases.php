@@ -22,6 +22,7 @@ const RELEASES = [
     '2.1.4' => '991e6941dc1782b5fc5ab17cab0973e7627c77f5',
     '2.2.0' => 'e2b67e343eb03f30f0ea3ba658f82f0ef28ad434',
     '2.2.1' => '5f03dca9b650b3fdbd7d67765c68fcdbe5e8bf83',
+    '3.0.0' => 'bdd1b4553e39652d863bd160b1f07c5bee14759b',
 ];
 
 const INSTALL_SQL = 'administrator/sql/install.mysql.utf8.sql';

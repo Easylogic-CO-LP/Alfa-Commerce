@@ -30,6 +30,7 @@
             deleteButtonSelector:       '.media-btn-delete',
             deleteFlagSelector:         '.media-delete-flag',
             sourceInputSelector:        '.media-source-input',
+            typeInputSelector:          'input[name$="[type]"]',
             cardErrorContainerSelector:    '.errors-container',
 
             // Thumbnail
@@ -59,6 +60,7 @@
 
             // Placeholder
             placeholderSelector:        '.media-placeholder',
+            emptyTemplateSelector:      '[data-media-empty]',
 
             // AJAX
             ajaxEndpoint: 'index.php?option=com_alfa&task=media.getSource&format=json',
@@ -89,11 +91,11 @@
             // Messages
             messages: {
                 deleteConfirm:          'COM_ALFA_MEDIA_DELETE_CONFIRM',
+                deleteLinkConfirm:      'COM_ALFA_MEDIA_DELETE_LINK_CONFIRM',
                 noValidFiles:           'COM_ALFA_MEDIA_NO_VALID_FILES',
                 someInvalid:            'COM_ALFA_MEDIA_SOME_INVALID',
                 limitReached:           'COM_ALFA_MEDIA_LIMIT_REACHED_ERROR',
                 loadPreviewError:       'COM_ALFA_MEDIA_LOAD_PREVIEW_ERROR',
-                placeholderText:        'COM_ALFA_MEDIA_NO_ITEMS',
                 thumbnailErrorAlert:    'COM_ALFA_MEDIA_THUMBNAIL_ERROR_ALERT'
             },
         },
@@ -398,9 +400,11 @@
                 if (!card) return;
 
                 const isNew   = card.dataset.isNew === '1';
-                const message = this.getText(this.config.messages.deleteConfirm, 'Delete this image?');
+                const message = card.querySelector(this.config.typeInputSelector)?.value === 'url'
+                    ? this.getText(this.config.messages.deleteLinkConfirm, 'Delete this link?')
+                    : this.getText(this.config.messages.deleteConfirm, 'Delete this image?');
 
-                // Asked first in the administrator's own popup; the image goes on yes.
+                // Asked first in the administrator's own popup; the image or the link goes on yes.
                 Alfa.confirm(message, { confirm: this.getText('JACTION_DELETE', 'Delete'), icon: 'icon-trash' }).then((yes) => {
                     if (yes) {
                         this.removeCard(card, isNew);
@@ -416,7 +420,6 @@
                     this.fileMap.delete(sourceInput.value);
                 }
                 card.remove();
-                this.updatePlaceholder();
                 this.updateFileInputOrder();
             } else {
                 const deleteFlag = card.querySelector(this.config.deleteFlagSelector);
@@ -425,6 +428,8 @@
                     card.classList.add(this.config.deletedCardClass);
                 }
             }
+
+            this.updatePlaceholder();
         },
 
         //  Thumbnail picker
@@ -720,10 +725,11 @@
             const placeholder = container.querySelector(this.config.placeholderSelector);
 
             if (visibleCards.length === 0 && !placeholder) {
-                const div = document.createElement('div');
-                div.className = this.config.placeholderSelector.replace('.', '');
-                div.innerHTML = '<p>' + this.getText(this.config.messages.placeholderText, 'No items') + '</p>';
-                container.appendChild(div);
+                const empty = this.root.querySelector(this.config.emptyTemplateSelector);
+
+                if (empty) {
+                    container.appendChild(empty.content.cloneNode(true));
+                }
             } else if (visibleCards.length > 0 && placeholder) {
                 placeholder.remove();
             }

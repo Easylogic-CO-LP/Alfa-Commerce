@@ -99,9 +99,10 @@ class WebhooksModel extends AlfaListModel
             $query->where($db->quoteName('a.state') . ' = ' . (int) $state);
         }
 
-        $query->order($db->escape((string) $this->getState('list.ordering', 'a.name')) . ' ' . $db->escape((string) $this->getState('list.direction', 'ASC')));
-
-        $this->orderByKeyLast($query, (string) $this->getState('list.ordering', 'a.name'), (string) $this->getState('list.direction', 'ASC'));
+        $ordering = (string) $this->getState('list.ordering', 'a.name');
+        $direction = strtoupper((string) $this->getState('list.direction', 'ASC')) === 'DESC' ? 'DESC' : 'ASC';
+        $query->order($db->quoteName($ordering) . ' ' . $direction);
+        $this->orderByKeyLast($query, $ordering, $direction);
 
         return $query;
     }

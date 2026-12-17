@@ -70,7 +70,7 @@ final class PageHead
     {
         self::describe(
             app: $app,
-            data: static fn (): array => ProductData::of(item: $item, settings: $settings, address: $address),
+            data: static fn (): ?array => ProductData::of(item: $item, settings: $settings, address: $address),
             tags: static fn (): array => ShareTags::of(
                 type: 'product',
                 title: $title,
@@ -160,8 +160,9 @@ final class PageHead
      * Take what the two Options ask for and write it once the page is drawn.
      *
      * @param CMSApplication $app The application.
-     * @param Closure(): array<string, mixed>|null $data Makes the page's own data, null for a page with none but its
-     *                                                   breadcrumb trail.
+     * @param (Closure(): (array<string, mixed>|null))|null $data Makes the page's own data, or null for a product with
+     *                                                            no price; null for a page with none but its
+     *                                                            breadcrumb trail.
      * @param Closure(): list<array<string, string>> $tags Makes the page's share tags.
      *
      * @since  3.0.0
@@ -178,7 +179,7 @@ final class PageHead
 
         try {
             // Made now, while the texts are as written and the product as the page reads it.
-            $made = $forSearch && $data !== null ? [$data()] : [];
+            $made = $forSearch && $data !== null ? array_filter([$data()]) : [];
             $share = $forSharing ? $tags() : [];
             $plugins = AlfaPluginHelper::get();
 

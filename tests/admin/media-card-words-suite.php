@@ -12,9 +12,13 @@
  *        native CSS: the start gives way to an ellipsis, a path that fits is held to the left. An address typed for a
  *        picture from elsewhere stays an ordinary box.
  *   [M3] the minified stylesheet is made from its source; the words are in the language file.
+ *   [M4] ★ deleting a card asks about a link or an image, by the card's own type, and after every delete, of a card
+ *        saved or not, the gallery is looked at again: with none left it says so in the words, and with the picture,
+ *        the page drew an empty one with, which the page keeps aside once.
  *
  * Reads files only: nothing is written. Checked in headless Chrome too: a long path shows "...photo-name-final.jpg",
- * a short one "images/short.jpg" at the left.
+ * a short one "images/short.jpg" at the left; a saved picture, a saved link and a new link deleted one after the other
+ * ask "image", "link", "link", and the words of an empty gallery are there after the last one alone.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/media-card-words-suite.php
  *
@@ -81,9 +85,24 @@ $check('[M2] only the read only box: an address typed stays an ordinary box', [s
 echo "\nM3 built, and the words\n";
 $check('[M3] the minified stylesheet has the rule', str_contains($read(JPATH_ROOT . '/media/com_alfa/css/admin/mediazone.min.css'), '.media-source-input[readonly]{direction:rtl'), true);
 
-foreach (['COM_ALFA_MEDIA_TYPE_IMAGE', 'COM_ALFA_MEDIA_TYPE_URL'] as $key) {
+foreach (['COM_ALFA_MEDIA_TYPE_IMAGE', 'COM_ALFA_MEDIA_TYPE_URL', 'COM_ALFA_MEDIA_DELETE_CONFIRM', 'COM_ALFA_MEDIA_DELETE_LINK_CONFIRM'] as $key) {
     $check("[M3] {$key} is in the language file", (bool) preg_match('/^' . $key . '="[^"]+"$/m', $words), true);
 }
+
+echo "\nM4 deleting a card\n";
+$grid = $read($admin . '/layouts/mediazone/grid.php');
+$script = $read(JPATH_ROOT . '/media/com_alfa/js/admin/mediazone.js');
+$built = $read(JPATH_ROOT . '/media/com_alfa/js/admin/mediazone.min.js');
+$check('[M4] ★ the question is by the card\'s type, and both are handed to the script', [
+    (bool) preg_match("/typeInputSelector\)\?\.value === 'url'\s*\? this\.getText\(this\.config\.messages\.deleteLinkConfirm/", $script),
+    str_contains($grid, "Text::script('COM_ALFA_MEDIA_DELETE_CONFIRM');"), str_contains($grid, "Text::script('COM_ALFA_MEDIA_DELETE_LINK_CONFIRM');"),
+], [true, true, true]);
+$remove = preg_match('/\n        removeCard\(card, isNew\) \{(.*?)\n        \},/s', $script, $found) ? $found[1] : '';
+$check('[M4] ★ a delete of either kind of card ends with the look at the gallery', (bool) preg_match('/\n            \}\s*this\.updatePlaceholder\(\);\s*$/', $remove), true);
+$check('[M4] ★ an empty gallery is drawn from one text, by the page and by the script', [
+    substr_count($grid, 'class="media-placeholder"'), substr_count($grid, '<?= $emptyHtml; ?>'), str_contains($grid, '<template data-media-empty><?= $emptyHtml; ?></template>'), str_contains($script, 'empty.content.cloneNode(true)'),
+], [1, 2, true, true]);
+$check('[M4] the minified script has both', [str_contains($built, 'COM_ALFA_MEDIA_DELETE_LINK_CONFIRM'), str_contains($built, '[data-media-empty]')], [true, true]);
 
 echo "\nmedia card words: {$pass} passed, {$fail} failed\n";
 

@@ -168,8 +168,8 @@ class StockalertsModel extends AlfaListModel
         }
 
         $ordering = (string) $this->getState('list.ordering', 'a.id');
-        $direction = (string) $this->getState('list.direction', 'DESC');
-        $query->order($db->escape($ordering) . ' ' . $db->escape($direction));
+        $direction = strtoupper((string) $this->getState('list.direction', 'DESC')) === 'ASC' ? 'ASC' : 'DESC';
+        $query->order($db->quoteName($ordering) . ' ' . $direction);
         $this->orderByKeyLast($query, $ordering, $direction);
 
         return $query;

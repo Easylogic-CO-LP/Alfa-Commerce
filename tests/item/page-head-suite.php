@@ -19,12 +19,15 @@
  *          variant's price and shows its stock status. An unpublished variant is not there. What they share stands
  *          once: the group states the product's description and its pictures, a variant its own description or none,
  *          its own pictures or the product's first.
- *   [PH3]  ★ a product no price applies to has no offer and no price tag, nowhere a zero and nowhere the shop's text.
- *   [PH4]  ★ a shop that shows its catalogue only: no offer, no price tag, of a product with variants or without.
+ *   [PH3]  ★ a product no price applies to is not stated as a product, as a search engine takes one with an offer, a
+ *          review or a rating: its breadcrumb trail and its share tags stand, with no price tag, nowhere a zero and
+ *          nowhere the shop's text. Of variants, one no price applies to is left out, and the others are told; with a
+ *          price for none, there is no group.
+ *   [PH4]  ★ a shop that shows its catalogue only: no product and no price tag, of one with variants or without.
  *   [PH5]  ★ a visitor whose group is not shown the final price: none, and no variant is priced for it.
  *   [PH6]  ★ a product out of stock and one on backorder say so, as their pages do, and keep their price.
  *   [PH7]  ★ a discount: the price after it; the price before it beside it only where the page prints one.
- *   [PH8]  ★ a price of zero is no offer.
+ *   [PH8]  ★ a price of zero is no offer, and the product is not stated.
  *   [PH19] ★ a currency with no thousands separator: the price of the page, and no warning.
  *   [PH9]  ★ a second language: the names and the texts of that language.
  *   [PH10] ★ a name that closes the script and the tag: the page holds the one script and the tags it should, and they
@@ -431,21 +434,35 @@ try {
     ]);
     $check('[PH2] ★ whichever variant the page displays, it tells the same group', array_map(static fn (?array $one): bool => $one === $group, $groups), [true, true, true]);
 
-    // [PH3] No price applies.
-    $noOffer = static function (array $said): array {
-        $data = $said['data']['Product'] ?? $said['data']['ProductGroup'] ?? [];
-        $offers = array_filter([$data['offers'] ?? null, ...array_column((array) ($data['hasVariant'] ?? []), 'offers')]);
-
-        return [\count($offers), $said['tags']['product:price:amount'] ?? null, $said['tags']['product:price:currency'] ?? null, $data['name'] ?? null];
-    };
+    // [PH3] No price applies: what is stated beside the breadcrumb trail, the price tags, and the name that is shared.
+    $noOffer = static fn (array $said): array => [
+        array_keys($said['data']), $said['tags']['product:price:amount'] ?? null, $said['tags']['product:price:currency'] ?? null, $said['tags']['og:title'] ?? null,
+    ];
+    $trailOnly = static fn (string $name): array => [['BreadcrumbList'], null, null, $named($name)];
     $unpriced = $product('PH unpriced', null);
     [$page] = $item($unpriced);
-    $check('[PH3] ★ no price applies: no offer and no price tag, the rest is told', [$noOffer($says($page)), $printed($page), $says($page)['tags']['og:type'] ?? null], [[0, null, null, $named('PH unpriced')], null, 'product']);
+    $check('[PH3] ★ no price applies: the product is not stated and has no price tag, its trail and its share tags stand', [$noOffer($says($page)), $printed($page), $says($page)['tags']['og:type'] ?? null], [$trailOnly('PH unpriced'), null, 'product']);
     $check('[PH3] the shop\'s text for such a product is in no data and no tag', str_contains((string) strstr($page, '</head>', true), Text::_('COM_ALFA_PRICE_ON_REQUEST')), false);
+
+    // Variants of a product with no price of its own: one with a price and one without, then none with one.
+    $partly = $product('PH partly', null);
+
+    foreach (['S', 'L'] as $ordering => $label) {
+        $of[$label] = $fx->combination($partly, ['ordering' => $ordering + 1]);
+        $fx->linkValues($of[$label], [$size['values'][$label]]);
+    }
+
+    $bare = $noOffer($says($item($partly)[0]));
+    $fx->price($partly, $of['L'], 25.0);
+    $forget();
+    $variants = $says($item($partly)[0])['data']['ProductGroup']['hasVariant'] ?? [];
+    $check('[PH3] ★ of two variants no price applies to one: the other is told alone; no price applies to either: there is no group', [
+        array_map(static fn (array $one): array => [$one['name'] ?? null, $one['offers']['price'] ?? null], $variants), $bare,
+    ], [[[$named('PH partly') . ' - L', '25.00']], $trailOnly('PH partly')]);
 
     // [PH4] The shop shows its catalogue only.
     $options->set('catalogue_only', 1);
-    $check('[PH4] ★ catalogue only: no offer and no price tag', [$noOffer($says($item($simple)[0])), $noOffer($says($item($tee)[0]))], [[0, null, null, $named('PH mug')], [0, null, null, $named('PH tee')]]);
+    $check('[PH4] ★ catalogue only: no product and no price tag', [$noOffer($says($item($simple)[0])), $noOffer($says($item($tee)[0]))], [$trailOnly('PH mug'), $trailOnly('PH tee')]);
     $options->set('catalogue_only', 0);
 
     // [PH5] The visitor is not shown the final price: one of its groups' settings, or the shop's.
@@ -453,9 +470,9 @@ try {
     $options->set('base_price_show', 1);
     [$page, $view] = $item($tee);
     $shown = (new ReflectionProperty($view, 'item'))->getValue($view);
-    $check('[PH5] ★ a visitor not shown the final price: no offer and no price tag, though the product has a price', [
+    $check('[PH5] ★ a visitor not shown the final price: no product and no price tag, though the product has a price', [
         $noOffer($says($item($simple)[0])), $noOffer($says($page)), ($shown->price ?? null) instanceof PriceResult,
-    ], [[0, null, null, $named('PH mug')], [0, null, null, $named('PH tee')], true]);
+    ], [$trailOnly('PH mug'), $trailOnly('PH tee'), true]);
     $options->set('final_price_show', 1);
 
     // [PH6] Out of stock, and on backorder.
@@ -499,7 +516,7 @@ try {
         $options->set('zero_price_display', $how);
 
         return $noOffer($says($item($free)[0]));
-    }, ['show', 'hide', 'text']), array_fill(0, 3, [0, null, null, $named('PH free')]));
+    }, ['show', 'hide', 'text']), array_fill(0, 3, $trailOnly('PH free')));
     $options->set('zero_price_display', 'show');
 
     // [PH9] A second language of the content.
