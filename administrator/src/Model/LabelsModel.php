@@ -55,8 +55,8 @@ class LabelsModel extends AlfaListModel
                 'id', 'a.id',
                 'state', 'a.state',
                 'filterable', 'a.filterable',
-                'created_by', 'a.created_by',
-                'modified_by', 'a.modified_by',
+                'a.created_by',
+                'a.modified_by',
                 // Translatable: resolved via the lang-table COALESCE alias.
                 'name',
             ];

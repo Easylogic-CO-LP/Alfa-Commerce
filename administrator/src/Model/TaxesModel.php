@@ -58,8 +58,8 @@ class TaxesModel extends AlfaListModel
                 // Translatable: resolved via the lang-table COALESCE alias.
                 'name',
                 'ordering', 'a.ordering',
-                'created_by', 'a.created_by',
-                'modified_by', 'a.modified_by',
+                'a.created_by',
+                'a.modified_by',
             ];
         }
 

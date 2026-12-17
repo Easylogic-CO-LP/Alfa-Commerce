@@ -56,8 +56,6 @@ class PlacesModel extends AlfaListModel
                 'parent_id', 'a.parent_id',
                 'code2', 'a.code2',
                 'code3', 'a.code3',
-                'source',
-                'country',
                 'tree',
             ];
         }

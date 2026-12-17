@@ -54,8 +54,8 @@ class PagesectionsModel extends AlfaListModel
                 'ordering', 'a.ordering',
                 'id', 'a.id',
                 'state', 'a.state',
-                'created_by', 'a.created_by',
-                'modified_by', 'a.modified_by',
+                'a.created_by',
+                'a.modified_by',
                 // Translatable: resolved via the lang-table COALESCE alias.
                 'title',
             ];

@@ -57,11 +57,9 @@ class DiscountsModel extends AlfaListModel
             $config['filter_fields'] = [
                 'id', 'a.id',
                 'ordering', 'a.ordering',
-                'created_by', 'a.created_by',
-                'modified_by', 'a.modified_by',
+                'a.created_by',
+                'a.modified_by',
                 'state', 'a.state',
-                // Where the period stands against the clock (RulePeriod), not a column.
-                'period',
                 // Translatable: resolved via the lang-table COALESCE alias.
                 'name',
             ];

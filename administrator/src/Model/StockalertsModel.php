@@ -51,7 +51,7 @@ class StockalertsModel extends AlfaListModel
                 'notified', 'a.notified',
                 'language', 'a.language',
                 'name',
-                'item_id', 'state',
+                'state',
             ];
         }
 

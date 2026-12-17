@@ -60,8 +60,8 @@ class CategoriesModel extends AlfaListModel
         if (empty($config['filter_fields'])) {
             $config['filter_fields'] = [
                 'ordering', 'a.ordering',
-                'created_by', 'a.created_by',
-                'modified_by', 'a.modified_by',
+                'a.created_by',
+                'a.modified_by',
                 'parent_id', 'a.parent_id',
                 'id', 'a.id',
                 'state', 'a.state',
